@@ -6,7 +6,7 @@
 | Date | 2026-12-16 |
 | Game edition/build | Fate/Samurai Remnant, Steam AppID 1902690, installed build 15597839, executable FileVersion 1.0.0.0 |
 | Status | Draft for review |
-| Companion report | [Katana Engine ecosystem audit](katana-engine-ecosystem-audit.md) |
+| Companion report | [Katana Engine ecosystem audit](katana-engine-ecosystem-audit-001.md) |
 | Scope | Two questions: the apparent 60 FPS ceiling, and how to inspect the DX11 anti-aliasing and rendering pipeline |
 
 Evidence labels follow [research/README.md](README.md): **Verified**, **Strongly supported**, **Hypothesis**, **Unknown**, **Disproven**. Observations are kept separate from explanations.
@@ -330,7 +330,7 @@ All URLs accessed 2026-12-16 unless stated otherwise.
 - Official Japanese rendering page: <https://www.gamecity.ne.jp/fate-sr/products/rendering.html>
 - Steam discussion, higher resolution and render scaling: <https://steamcommunity.com/app/1902690/discussions/0/3884974596976482234/>
 - Steam discussion, cutscene skipping with driver AA overrides: <https://steamcommunity.com/app/1902690/discussions/0/3884974596973702460/>
-- Companion audit in this repository: [katana-engine-ecosystem-audit.md](katana-engine-ecosystem-audit.md)
+- Companion audit in this repository: [katana-engine-ecosystem-audit-001.md](katana-engine-ecosystem-audit-001.md)
 - PresentMon, README and CSV metric definitions: <https://github.com/GameTechDev/PresentMon>
 - CapFrameX (uses PresentMon for capture; RTSS only for overlay): <https://github.com/CXWorld/CapFrameX> and <https://www.capframex.com/docs>
 - RenderDoc documentation, FAQ and capture dialog: <https://renderdoc.org/docs/getting_started/faq.html> and <https://renderdoc.org/docs/window/capture_attach.html>

@@ -348,4 +348,4 @@ All URLs accessed 2026-12-16 unless stated otherwise.
 - inipp: <https://github.com/mcmtroffaes/inipp>
 - safetyhook: <https://github.com/cursey/safetyhook>
 - Zydis: <https://github.com/zyantific/zydis>
-- Related repository study: [katana-engine-ecosystem-audit.md](katana-engine-ecosystem-audit.md), [rendering-and-frame-rate-investigation-001.md](rendering-and-frame-rate-investigation-001.md)
+- Related repository study: [katana-engine-ecosystem-audit-001.md](katana-engine-ecosystem-audit-001.md), [rendering-and-frame-rate-investigation-001.md](rendering-and-frame-rate-investigation-001.md)

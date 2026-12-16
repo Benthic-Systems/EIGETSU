@@ -15,12 +15,16 @@ Desktop.ini
 .cache/
 build/
 dist/
+__pycache__/
 
 # Captures and large local research artifacts
 captures/
 *.mp4
 *.mov
 *.avi
+
+# Visual QA toolkit generated capture outputs (large)
+tools/qa/output/Captures/
 
 # Local environment
 .env
