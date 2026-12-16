@@ -1,0 +1,28 @@
+# Operating systems
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary and generated files
+*.tmp
+*.log
+.cache/
+build/
+dist/
+
+# Captures and large local research artifacts
+captures/
+*.mp4
+*.mov
+*.avi
+
+# Local environment
+.env
+.env.*
+!.env.example
