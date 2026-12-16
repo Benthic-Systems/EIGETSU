@@ -207,6 +207,8 @@ float3 CrossBlend(float2 uv, float3 center, float lC)
     // straight and needs no cross-edge blend. If they disagree, the pixel sits
     // on a step and a half-coverage blend is a good estimate.
     float stepness = saturate(abs(lC - side) / (best + 1e-4));
+    if (FilterMode > 2.5)
+        stepness = 1.0;
     float3 neighbor = Fetch(uv + across * texel);
     return lerp(center, neighbor, 0.5 * stepness);
 }

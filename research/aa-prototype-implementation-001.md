@@ -5,7 +5,7 @@
 | Report ID | research-aa-prototype-001 |
 | Date | 2026-12-16 |
 | Game edition/build | Fate/Samurai Remnant, Steam AppID 1902690, installed build 15597839, executable FileVersion 1.0.0.0 |
-| Status | Prototype built and validated offline; in-game test pending |
+| Status | Prototype built and validated offline; in-game load and application verified at 1080p, visual effect negligible with the default settings |
 | Scope | Select an AA approach, build a minimal reversible prototype, validate it outside the game, and define the in-game test |
 | Companion reports | [Rendering and frame-rate investigation](rendering-and-frame-rate-investigation-001.md), [Offline shader inventory](shader-inventory-triage-001.md), [FateSamuraiRemnantFix integration review](lyall-integration-review-001.md), [Permission and modding policy review](permission-and-modding-policy-review-001.md) |
 
@@ -17,7 +17,7 @@ Evidence labels follow [research/README.md](README.md): **Verified**, **Strongly
 - **The proxy works in a real D3D11 application.** In the offline harness it loads, forwards DXGI, patches the factory and swap chain vtables, compiles its shaders, and applies the filter before `Present`. **Verified**.
 - **The selected filter is a step-adaptive cross-edge blend.** On the synthetic 1080p scene, compared with a 4x supersampled and box-downsampled reference, it raised PSNR from 18.54 to 21.75 dB and SSIM from 0.889 to 0.929. Edge-region PSNR rose from 18.54 to 21.74 dB and flat-region PSNR from 25.88 to 31.47 dB. **Verified** for that scene.
 - **The measured GPU cost is small.** At 1080p the AA pass adds roughly 0.04 to 0.10 ms per frame over the copy-only path on the RTX 5070, against a 16.7 ms frame budget. **Verified** in the harness, with run-to-run noise.
-- **In-game behaviour is not yet tested.** The operator must launch the game and establish a repeatable scene. UI softening, motion stability, cutscene behaviour, and compatibility with the game's own AA are **Unknown** until that test is recorded.
+- **In-game loading and hooking are verified, but the default filter is visually negligible.** The proxy loaded in Fate/Samurai Remnant, hooked the swap chain, logged 67 `F7` toggles, and wrote capture pairs at 1920x1080 with swap chain format 91 (`B8G8R8A8_UNORM_SRGB`). On the captured frame the filter changed edge pixels by a mean absolute error of 0.415 of 255, and the operator reported no visible difference. UI readability and motion still need judging, but the default setting is not a compelling visible improvement on this content. **Verified** for the captures; generalisation is **Unknown**.
 - **Nothing in the game installation was modified by this report.** Installation is an explicit, reversible step that adds `dxgi.dll`, `dxgi_orig.dll`, and `FateSRAA.ini`.
 - **Distribution is still governed by the permission position.** This is a local prototype. The EULA question in the permission review is unchanged, and no permission has been granted.
 
@@ -136,7 +136,7 @@ The script removes the files recorded by the install manifest. Original game fil
 - **Spatial only.** No temporal accumulation, no motion vectors, no depth. Fast camera motion can still shimmer, and the filter cannot recover samples that were never rendered.
 - **Overlay ordering.** Steam or NVIDIA overlays may patch the same swap chain vtable after the proxy. If they replace the `Present` entry, the AA hook may stop running. The offline harness has no overlay. In-game behaviour is **Unknown**.
 - **DXGI export drift.** The proxy forwards the DXGI export set observed on this Windows installation. If a future Windows or driver component imports a newly added DXGI export, the proxy would need to be rebuilt with the updated forwarder list.
-- **Format coverage.** The AA pass works on renderable swap chain formats, but the BMP capture supports only 8-bit RGBA/BGRA. The threshold is tuned for SDR. HDR or 10-bit output may need different tuning. The in-game swap chain format is **Unknown** until the log records it.
+- **Format coverage.** The AA pass works on renderable swap chain formats, but the BMP capture supports only 8-bit RGBA/BGRA. The in-game swap chain was 1920x1080 format 91 (`B8G8R8A8_UNORM_SRGB`), so the shader samples linearised sRGB values and the threshold is a linear-luma threshold. HDR or 10-bit output may need different tuning.
 - **Present1 dirty rectangles.** The pass filters the whole back buffer and then forwards the original dirty rectangles. A game that updates only part of the back buffer could see unnecessary work or stale regions. FateSR's usage is **Unknown**.
 - **DRM and anti-cheat.** No anti-cheat was observed, but its absence is not proven. A proxy DLL is a common modding pattern, yet compatibility with the Steam wrapper is **Unknown** until the game runs.
 - **Permission.** The EULA and the project's permission review are unchanged. This prototype is for local testing. Distribution requires the owner's decision and, if pursued, written permission.
@@ -188,19 +188,37 @@ Threshold changes between 0.05 and 0.50 had little effect on this scene because 
 
 The task warned that raw edge-energy reduction is not sufficient evidence. The table therefore separates edge-region and flat-region error, and the visual crops are retained. The flat-region PSNR improves rather than degrades, which argues against a blanket blur.
 
-### 7.3 In-game test procedure
+### 7.3 In-game test
 
-This has not been run yet. The operator steps are:
+A first in-game session was run on 2026-12-16 with the prototype installed in the Steam build. The operator launched the game through Steam, toggled the filter with `F7`, and captured pairs with `F8`.
 
-1. Confirm the game is closed. Install with `Enabled=0` first. Launch through Steam and confirm `FateSRAA.log` records the proxy load, factory hook, and swap chain hook, and that the image is unchanged.
-2. Set `Enabled=1`, relaunch, load a fixed save, and stand at a repeatable spot.
-3. Record the in-game resolution, AA setting, and the swap chain format from the log.
-4. Press `F8` for a before/after pair. Press `F7` and capture the stock-AA comparison.
-5. Repeat at 1080p, 1440p DSR, and 4K DSR with the same camera position.
-6. Inspect UI text, thin geometry, character outlines, and a moving camera. Watch for ghosting (not possible by construction), shimmer, and over-softening.
-7. Record PresentMon frame times with the filter on and off, and confirm cutscenes still play.
+Verified environment and behaviour:
 
-The captures are written to the game directory. They can be copied back for comparison with `test/compare-bmp.ps1` or inspected directly.
+| Item | Result |
+|---|---|
+| Proxy load | `dxgi_orig.dll` loaded, factory and swap chain hooked |
+| Renderer | 1920x1080, swap chain format 91 (`B8G8R8A8_UNORM_SRGB`) |
+| Filter initialization | D3D11 device acquired, shaders compiled, targets created |
+| `F7` toggles logged | 67 |
+| Capture pairs | 6 |
+
+The capture pairs behave as expected. `capture_0000` and `capture_0001` have different before/after images, while `capture_0002` and `capture_0003` are byte-identical because the filter was toggled off when they were taken.
+
+Measured on the sharpest captured pair (12:06, 1080p):
+
+| Metric | Before | After |
+|---|---:|---:|
+| MAE, all regions | 0 | 0.161 |
+| PSNR, all regions (dB) | n/a | 42.249 |
+| MAE, edge mask | 0 | 0.415 |
+| MAE, flat mask | 0 | 0.000 |
+| Laplacian sharpness proxy | 6.940 | 6.500 |
+
+An earlier pair with a softer scene changed even less (MAE 0.014 and 0.027 overall). The changes are confined to edge pixels; flat regions are untouched. The operator's observation was that `F7` produced no visible difference. That is consistent with the measurements.
+
+Interpretation: the proxy, the vtable hooks, the shader, the state save/restore, and the hotkeys all work in the game (**Verified**). The default step-adaptive filter is too conservative to be seen on this content (**Verified** for these captures). Whether a different scene, resolution, or stronger setting would make it worthwhile is **Unknown**.
+
+The remaining in-game checks are UI text readability, motion stability, cutscene behaviour, and 1440p/4K DSR comparison. They are not covered by this session.
 
 ## 8. Visual evidence
 
@@ -210,7 +228,7 @@ The evidence crops are a 480x360 region at (300, 200), scaled 2x with nearest-ne
 - `evidence/crop-aa.png`: smoothed circles and lines with the selected filter.
 - `evidence/crop-reference.png`: the 4x supersampled ground truth.
 
-The filtered crop is visibly closer to the reference than the baseline, with the remaining difference concentrated in the finest line patterns. In-game screenshots are not available yet because the game has not been launched under the prototype.
+The filtered crop is visibly closer to the reference than the baseline, with the remaining difference concentrated in the finest line patterns. In-game captures were inspected during the 1080p session and the difference was not visible; they are not stored in the repository.
 
 ## 9. Performance measurements
 
@@ -227,17 +245,15 @@ The filter cost is dominated by texture samples, not by state save/restore. Redu
 
 ## 10. Recommended next development step
 
-**Run the in-game A/B test with the operator, starting with `Enabled=0` to validate the proxy path alone, then `Enabled=1` on a fixed scene.**
+The in-game result changes the priority. The default filter works but is not visibly useful at 1080p, so the next step is to establish whether any configuration is visibly useful before investing in polish.
 
-The concrete follow-up is:
+**Test the stronger technique at 1080p and 4K DSR, then decide.**
 
-1. Record the log, the swap chain format, and a before/after capture at 1080p.
-2. Judge UI text and thin geometry first. If the UI softens too much, the options are a lower strength, a higher threshold, or a UI-aware variant that needs a pass-order hook that this prototype does not have.
-3. Compare stock AA on and off. The game's AA already smooths edges, so the useful strength may be lower than the offline optimum.
-4. Repeat at 1440p and 4K DSR and measure frame time with PresentMon.
-5. Only after that, decide whether the filter should become a maintained sub-project. That decision should also account for the permission position.
+1. Rebuild and reinstall, then set `Technique=3` in `FateSRAA.ini`. Technique 3 applies the cross-edge blend to every detected edge instead of only staircase steps. On the captured game frame it changed edge pixels by a mean absolute error of 4.86 of 255, against 0.415 for the default. It should be visible. Judge whether it is an improvement or simply blur.
+2. Repeat the capture pair at 4K DSR, where the image is sharper and aliasing is finer.
+3. If neither setting produces a visible improvement, record the negative result and stop pursuing additive post-process AA. The remaining options would be replacing the game's AA pass, which needs pass identification, or temporal reconstruction, which needs motion vectors and depth. Both are outside the current evidence and permission boundary.
 
-If the proxy fails to load in the game, the log will show which step failed (DXGI forwarding, factory hook, swap chain hook, shader compile, or target creation), and that failure is the next debugging target.
+If the proxy fails to load in a later build, the log shows which step failed (DXGI forwarding, factory hook, swap chain hook, shader compile, or target creation), and that failure is the next debugging target.
 
 ## References
 

@@ -203,6 +203,60 @@ static bool SaveBmp(ID3D11Device* device, ID3D11DeviceContext* context,
     return true;
 }
 
+static bool LoadBmp(const char* path, std::vector<unsigned char>& rgba, UINT& width, UINT& height)
+{
+    FILE* file = nullptr;
+    fopen_s(&file, path, "rb");
+    if (!file)
+        return false;
+
+    unsigned char header[54] = {};
+    if (fread(header, 1, sizeof(header), file) != sizeof(header) || header[0] != 'B' || header[1] != 'M')
+    {
+        fclose(file);
+        return false;
+    }
+
+    int w = 0;
+    int h = 0;
+    int bits = 0;
+    UINT offset = 0;
+    memcpy(&offset, &header[10], 4);
+    memcpy(&w, &header[18], 4);
+    memcpy(&h, &header[22], 4);
+    memcpy(&bits, &header[28], 2);
+    if (bits != 24 || w <= 0 || h <= 0)
+    {
+        fclose(file);
+        return false;
+    }
+
+    const UINT stride = ((UINT)w * 3 + 3) & ~3u;
+    std::vector<unsigned char> row(stride);
+    rgba.assign((size_t)w * h * 4, 255);
+    fseek(file, offset, SEEK_SET);
+    for (int y = 0; y < h; ++y)
+    {
+        if (fread(row.data(), 1, stride, file) != stride)
+        {
+            fclose(file);
+            return false;
+        }
+        const int destY = h - 1 - y;
+        for (int x = 0; x < w; ++x)
+        {
+            unsigned char* dest = &rgba[((size_t)destY * w + x) * 4];
+            dest[0] = row[x * 3 + 2];
+            dest[1] = row[x * 3 + 1];
+            dest[2] = row[x * 3 + 0];
+        }
+    }
+    fclose(file);
+    width = (UINT)w;
+    height = (UINT)h;
+    return true;
+}
+
 static ID3DBlob* Compile(const char* source, const char* entry, const char* target)
 {
     ID3DBlob* blob = nullptr;
@@ -254,6 +308,7 @@ int main(int argc, char** argv)
     int capture     = (argc > 5) ? atoi(argv[5]) : 1;
     int debugMode   = (argc > 6) ? atoi(argv[6]) : 0;
     int enableAA    = (argc > 7) ? atoi(argv[7]) : 1;
+    const char* inputPath = (argc > 8) ? argv[8] : nullptr;
     WriteTestIni(threshold, strength, sharpness, technique, capture, debugMode, enableAA);
     DeleteFileW(L"capture_0000_before.bmp");
     DeleteFileW(L"capture_0000_after.bmp");
@@ -399,29 +454,72 @@ int main(int argc, char** argv)
     context->PSSetShader(sceneShader, nullptr, 0);
     context->Draw(3, 0);
 
-    // 4x scene.
-    viewport.Width = (FLOAT)(kWidth * 4);
-    viewport.Height = (FLOAT)(kHeight * 4);
-    context->OMSetRenderTargets(1, &reference4xView, nullptr);
-    context->RSSetViewports(1, &viewport);
-    context->PSSetShader(sceneShader, nullptr, 0);
-    context->Draw(3, 0);
-
-    // Box downsample to 1080p.
-    viewport.Width = (FLOAT)kWidth;
-    viewport.Height = (FLOAT)kHeight;
-    context->OMSetRenderTargets(1, &reference1080View, nullptr);
-    context->RSSetViewports(1, &viewport);
-    context->PSSetShader(downsampleShader, nullptr, 0);
-    context->PSSetShaderResources(0, 1, &reference4xSrv);
-    context->PSSetSamplers(0, 1, &pointSampler);
-    context->Draw(3, 0);
-
-    if (!SaveBmp(device, context, scene1080, L"baseline.bmp") ||
-        !SaveBmp(device, context, reference1080, L"reference.bmp"))
+    if (inputPath)
     {
-        printf("could not save baseline/reference\n");
-        return 1;
+        std::vector<unsigned char> pixels;
+        UINT inputWidth = 0;
+        UINT inputHeight = 0;
+        if (!LoadBmp(inputPath, pixels, inputWidth, inputHeight) ||
+            inputWidth != kWidth || inputHeight != kHeight)
+        {
+            printf("could not load %s as a %ux%u image\n", inputPath, kWidth, kHeight);
+            return 1;
+        }
+
+        D3D11_TEXTURE2D_DESC desc = {};
+        desc.Width = inputWidth;
+        desc.Height = inputHeight;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        D3D11_SUBRESOURCE_DATA init = {};
+        init.pSysMem = pixels.data();
+        init.SysMemPitch = inputWidth * 4;
+        ID3D11Texture2D* loaded = nullptr;
+        if (FAILED(device->CreateTexture2D(&desc, &init, &loaded)))
+        {
+            printf("could not create the input texture\n");
+            return 1;
+        }
+        context->CopyResource(scene1080, loaded);
+        loaded->Release();
+
+        if (!SaveBmp(device, context, scene1080, L"baseline.bmp") ||
+            !SaveBmp(device, context, scene1080, L"reference.bmp"))
+        {
+            printf("could not save baseline/reference\n");
+            return 1;
+        }
+        printf("using %s as the input frame\n", inputPath);
+    }
+    else
+    {
+        // 4x scene.
+        viewport.Width = (FLOAT)(kWidth * 4);
+        viewport.Height = (FLOAT)(kHeight * 4);
+        context->OMSetRenderTargets(1, &reference4xView, nullptr);
+        context->RSSetViewports(1, &viewport);
+        context->PSSetShader(sceneShader, nullptr, 0);
+        context->Draw(3, 0);
+
+        // Box downsample to 1080p.
+        viewport.Width = (FLOAT)kWidth;
+        viewport.Height = (FLOAT)kHeight;
+        context->OMSetRenderTargets(1, &reference1080View, nullptr);
+        context->RSSetViewports(1, &viewport);
+        context->PSSetShader(downsampleShader, nullptr, 0);
+        context->PSSetShaderResources(0, 1, &reference4xSrv);
+        context->PSSetSamplers(0, 1, &pointSampler);
+        context->Draw(3, 0);
+
+        if (!SaveBmp(device, context, scene1080, L"baseline.bmp") ||
+            !SaveBmp(device, context, reference1080, L"reference.bmp"))
+        {
+            printf("could not save baseline/reference\n");
+            return 1;
+        }
     }
     printf("saved baseline.bmp and reference.bmp\n");
 

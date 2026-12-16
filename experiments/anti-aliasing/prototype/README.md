@@ -13,8 +13,13 @@ two DLLs and one INI restores the game completely.
   shaders, and applies the filter. Measured against a 4x supersampled reference,
   the selected filter improves PSNR from 18.54 to 21.75 dB and SSIM from 0.889 to
   0.929 on the synthetic scene.
-- In-game: not yet tested in this repository. The in-game behaviour is Unknown
-  until an operator runs it.
+- In-game: the proxy loaded, hooked the swap chain, and applied the filter in
+  Fate/Samurai Remnant at 1920x1080 (swap chain format 91, BGRA8 sRGB). The
+  default filter changed only edge pixels, by a mean absolute error of 0.415 of
+  255, and was not visible to the operator. Technique 3 is the stronger mode to
+  test next.
+- The remaining in-game questions (UI text, motion, cutscenes, 1440p and 4K DSR)
+  are open. See `research/aa-prototype-implementation-001.md`.
 
 The permission review in `research/permission-and-modding-policy-review-001.md`
 still applies. This is a local prototype, not an authorized distribution.
