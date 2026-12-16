@@ -5,7 +5,7 @@
 | Report ID | research-aa-prototype-001 |
 | Date | 2026-12-16 |
 | Game edition/build | Fate/Samurai Remnant, Steam AppID 1902690, installed build 15597839, executable FileVersion 1.0.0.0 |
-| Status | Prototype built and validated offline; in-game load and application verified at 1080p, visual effect negligible with the default settings |
+| Status | Prototype built and validated offline; in-game load and application verified at 1080p. The default filter is visually negligible; the stronger comparison mode is visible. |
 | Scope | Select an AA approach, build a minimal reversible prototype, validate it outside the game, and define the in-game test |
 | Companion reports | [Rendering and frame-rate investigation](rendering-and-frame-rate-investigation-001.md), [Offline shader inventory](shader-inventory-triage-001.md), [FateSamuraiRemnantFix integration review](lyall-integration-review-001.md), [Permission and modding policy review](permission-and-modding-policy-review-001.md) |
 
@@ -218,6 +218,18 @@ An earlier pair with a softer scene changed even less (MAE 0.014 and 0.027 overa
 
 Interpretation: the proxy, the vtable hooks, the shader, the state save/restore, and the hotkeys all work in the game (**Verified**). The default step-adaptive filter is too conservative to be seen on this content (**Verified** for these captures). Whether a different scene, resolution, or stronger setting would make it worthwhile is **Unknown**.
 
+A second pair was captured after rebuilding with `Technique=3`, the un-gated cross-edge blend. `capture_0001` differs while `capture_0000` is identical (filter off). Measured on `capture_0001`:
+
+| Metric | Before | After |
+|---|---:|---:|
+| MAE, all regions | 0 | 1.312 |
+| PSNR, all regions (dB) | n/a | 30.341 |
+| MAE, edge mask | 0 | 3.078 |
+| MAE, flat mask | 0 | 0.000 |
+| Laplacian sharpness proxy | 8.054 | 8.878 |
+
+The operator reported that the difference was visible with technique 3. The change is a general softening of edge pixels; flat regions are untouched. There is no 4K reference for this frame, so whether it is an improvement rather than a blur is a visual judgement, not a measured result. The rise in the sharpness proxy is likely a side effect of blending, not evidence of restored detail.
+
 The remaining in-game checks are UI text readability, motion stability, cutscene behaviour, and 1440p/4K DSR comparison. They are not covered by this session.
 
 ## 8. Visual evidence
@@ -245,13 +257,11 @@ The filter cost is dominated by texture samples, not by state save/restore. Redu
 
 ## 10. Recommended next development step
 
-The in-game result changes the priority. The default filter works but is not visibly useful at 1080p, so the next step is to establish whether any configuration is visibly useful before investing in polish.
+The in-game result changes the priority. The default filter works but is not visibly useful at 1080p, and the stronger mode is visible but unvalidated against a reference. The next step is to decide whether the stronger mode is an improvement, and to check 4K DSR.
 
-**Test the stronger technique at 1080p and 4K DSR, then decide.**
-
-1. Rebuild and reinstall, then set `Technique=3` in `FateSRAA.ini`. Technique 3 applies the cross-edge blend to every detected edge instead of only staircase steps. On the captured game frame it changed edge pixels by a mean absolute error of 4.86 of 255, against 0.415 for the default. It should be visible. Judge whether it is an improvement or simply blur.
+1. Judge technique 3 on UI text, thin geometry, and a moving camera. It softens edges by design. If it looks like blur rather than cleaner edges, lower `Strength` or return to technique 2.
 2. Repeat the capture pair at 4K DSR, where the image is sharper and aliasing is finer.
-3. If neither setting produces a visible improvement, record the negative result and stop pursuing additive post-process AA. The remaining options would be replacing the game's AA pass, which needs pass identification, or temporal reconstruction, which needs motion vectors and depth. Both are outside the current evidence and permission boundary.
+3. If neither setting produces a convincing improvement, record the negative result and stop pursuing additive post-process AA. The remaining options would be replacing the game's AA pass, which needs pass identification, or temporal reconstruction, which needs motion vectors and depth. Both are outside the current evidence and permission boundary.
 
 If the proxy fails to load in a later build, the log shows which step failed (DXGI forwarding, factory hook, swap chain hook, shader compile, or target creation), and that failure is the next debugging target.
 

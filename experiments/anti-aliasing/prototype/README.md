@@ -16,8 +16,9 @@ two DLLs and one INI restores the game completely.
 - In-game: the proxy loaded, hooked the swap chain, and applied the filter in
   Fate/Samurai Remnant at 1920x1080 (swap chain format 91, BGRA8 sRGB). The
   default filter changed only edge pixels, by a mean absolute error of 0.415 of
-  255, and was not visible to the operator. Technique 3 is the stronger mode to
-  test next.
+  255, and was not visible to the operator. Technique 3 was then tested: it
+  changed edge pixels by 3.078 of 255 and was visible, but it is a general edge
+  softening and has not been validated against a reference.
 - The remaining in-game questions (UI text, motion, cutscenes, 1440p and 4K DSR)
   are open. See `research/aa-prototype-implementation-001.md`.
 
