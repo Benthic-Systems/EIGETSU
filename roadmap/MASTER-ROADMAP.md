@@ -2,7 +2,7 @@
 
 This roadmap describes the intended direction of the Fate/Samurai Remnant ecosystem. Items are proposals until validated and formally scheduled.
 
-## Stage 0 — Project foundation
+## Stage 0: Project foundation
 
 - [x] Establish the ecosystem repository.
 - [x] Define project scope and working principles.
@@ -10,7 +10,7 @@ This roadmap describes the intended direction of the Fate/Samurai Remnant ecosys
 - [ ] Record the target game version(s) and supported platform scope.
 - [ ] Create an initial inventory of existing community tools and modifications.
 
-## Stage 1 — FateSR Enhanced: graphics and performance
+## Stage 1: FateSR Enhanced (graphics and performance)
 
 **First engineering priority: anti-aliasing and image quality.**
 
@@ -30,7 +30,7 @@ Follow-on areas, subject to feasibility:
 - Frame pacing and performance profiling.
 - Compatibility with overlays, cutscenes, and other modifications.
 
-## Stage 2 — Technical research foundation
+## Stage 2: Technical research foundation
 
 - [ ] Document executable and runtime characteristics.
 - [ ] Investigate resource containers and known file formats.
@@ -38,7 +38,7 @@ Follow-on areas, subject to feasibility:
 - [ ] Establish a versioned game-data and compatibility catalogue.
 - [ ] Record findings with confidence levels and reproducible procedures.
 
-## Stage 3 — Asset tooling
+## Stage 3: Asset tooling
 
 Potential projects:
 - Asset browser and metadata inspector.
@@ -49,7 +49,7 @@ Potential projects:
 
 Each tool requires a format and rights review before implementation or distribution.
 
-## Stage 4 — Modding infrastructure
+## Stage 4: Modding infrastructure
 
 Potential projects:
 - Shared SDK and plugin conventions.
@@ -60,7 +60,7 @@ Potential projects:
 
 Build only after real mod workflows establish the requirements.
 
-## Stage 5 — Gameplay and creative projects
+## Stage 5: Gameplay and creative projects
 
 Potential projects:
 - Custom encounter and challenge tools.
@@ -70,7 +70,7 @@ Potential projects:
 - Interactive world atlas and character archive.
 - Story and lore companion applications.
 
-## Stage 6 — Community ecosystem
+## Stage 6: Community ecosystem
 
 - [ ] Public documentation site.
 - [ ] Searchable mod catalogue or distribution integration.

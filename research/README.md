@@ -6,11 +6,11 @@ This directory contains technical research about Fate/Samurai Remnant and the to
 
 Every report should distinguish:
 
-- **Verified** — directly reproduced or supported by reliable primary evidence.
-- **Strongly supported** — multiple independent observations support the conclusion, but direct verification is incomplete.
-- **Hypothesis** — plausible explanation requiring a test.
-- **Unknown** — insufficient evidence.
-- **Disproven** — tested and not supported under the stated conditions.
+- **Verified**: directly reproduced or supported by reliable primary evidence.
+- **Strongly supported**: multiple independent observations support the conclusion, but direct verification is incomplete.
+- **Hypothesis**: plausible explanation requiring a test.
+- **Unknown**: insufficient evidence.
+- **Disproven**: tested and not supported under the stated conditions.
 
 Do not present a hypothesis as a fact.
 

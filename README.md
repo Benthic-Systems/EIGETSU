@@ -6,12 +6,12 @@ This repository is the central home for the initiative: its vision, roadmap, pro
 
 ## Focus areas
 
-- **Graphics and performance** — image quality, anti-aliasing, rendering behavior, frame pacing, and performance analysis.
-- **Reverse engineering** — documented investigation of game systems, resource containers, file formats, and runtime behavior.
-- **Asset tooling** — inspection, extraction, conversion, and authoring workflows for supported game assets.
-- **Modding infrastructure** — shared libraries, plugin interfaces, packaging conventions, compatibility information, and mod management.
-- **Gameplay and creative projects** — experiments and tools that expand how players explore and enjoy the game.
-- **Documentation** — reproducible research, technical specifications, guides, and project records.
+- **Graphics and performance**: image quality, anti-aliasing, rendering behavior, frame pacing, and performance analysis.
+- **Reverse engineering**: documented investigation of game systems, resource containers, file formats, and runtime behavior.
+- **Asset tooling**: inspection, extraction, conversion, and authoring workflows for supported game assets.
+- **Modding infrastructure**: shared libraries, plugin interfaces, packaging conventions, compatibility information, and mod management.
+- **Gameplay and creative projects**: experiments and tools that expand how players explore and enjoy the game.
+- **Documentation**: reproducible research, technical specifications, guides, and project records.
 
 ## First engineering priority
 
