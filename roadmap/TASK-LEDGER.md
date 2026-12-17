@@ -2,7 +2,8 @@
 
 **Snapshot date:** 2026-12-16  
 **Repository:** `Benthic-Systems/FateSR`  
-**Branch:** `main` (ledger proposed on a documentation branch)  
+**Base branch:** `main`  
+**Working branch:** `docs/task-ledger-2026-12-16`  
 **Purpose:** A single, maintained view of completed work, outstanding validation, blockers, and the next engineering sequence.
 
 This ledger reconciles the public repository with the project work records available for this snapshot. A status marked **reported** is based on a project completion report or conversation record that has not necessarily been published to this repository. It is not a claim that the corresponding artifact is present on `main`.
