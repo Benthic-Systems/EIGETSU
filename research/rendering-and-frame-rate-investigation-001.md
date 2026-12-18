@@ -57,11 +57,11 @@ The only actions taken were read-only queries: WMI hardware and display data, th
 | CPU | AMD Ryzen 7 5700X3D, 8 cores, 16 logical processors | WMI |
 | RAM | 31.9 GB reported by the OS | WMI |
 | Display | 1920x1080 active, 143 Hz reported (144 Hz class) | WMI |
-| Game install | `E:\SteamLibrary\steamapps\common\FateSamuraiRemnant` | Steam manifest |
+| Game install | `<game-install>` | Steam manifest |
 | Steam build | 15597839 | `appmanifest_1902690.acf` |
 | Game content size | about 26.6 GB on disk | Steam manifest |
 | Graphics API | Direct3D 11 | PCGamingWiki, Steam requirements |
-| Save data | `C:\Users\alyss\OneDrive\Documents\KoeiTecmo\FateSamuraiRemnant\Savedata\SAVEDATA.BIN` (155,189,688 bytes) | File listing |
+| Save data | `<save-data>\SAVEDATA.BIN` (155,189,688 bytes) | File listing |
 
 Notes on the environment:
 

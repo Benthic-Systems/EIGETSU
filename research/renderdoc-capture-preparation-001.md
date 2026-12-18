@@ -77,7 +77,7 @@ Read-only actions taken: WMI hardware and display queries, a PE header read, a d
 | RAM | 31.9 GB reported by the OS | WMI |
 | Primary display | 1920x1080, 143 Hz reported (144 Hz class) | WMI, WinForms screen data |
 | Other displays | One 1080x1920 portrait display and one 1920x1080 display | WinForms screen data |
-| Game install | `E:\SteamLibrary\steamapps\common\FateSamuraiRemnant` | Steam manifest |
+| Game install | `<game-install>` | Steam manifest |
 | Steam build | 15597839 | `appmanifest_1902690.acf` |
 | Game executable | `FateSamuraiRemnant.exe`, 62,927,488 bytes, PE machine `0x8664` (x64), FileVersion 1.0.0.0 | PE header and version resource |
 | Steam runtime files | `steam_api64.dll`, `steam_appid.txt` containing `1902690` | Directory listing |
