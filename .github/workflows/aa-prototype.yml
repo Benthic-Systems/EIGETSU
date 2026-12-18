@@ -1,0 +1,140 @@
+name: AA prototype build
+
+# Verifies the exact pull-request head (not the synthetic merge commit) and
+# compiles the DXGI proxy plus the offline harness. The harness is never run.
+# Build steps are skipped only for workflow-only PRs when the AA prototype is
+# not present, with an explicit no-build message.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/anti-aliasing/**'
+      - 'research/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Full 40-character commit SHA to verify (for example, the exact FateSR #3 head)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aa-prototype-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build AA prototype
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DISPATCH_REF: ${{ github.event.inputs.ref }}
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.event.inputs.ref }}
+    steps:
+      - name: Validate manual dispatch input
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          if ($env:DISPATCH_REF -notmatch '^[0-9a-fA-F]{40}$') {
+            throw "workflow_dispatch requires a full 40-character commit SHA; got '$env:DISPATCH_REF'."
+          }
+
+      - name: Check out the exact head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || env.DISPATCH_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate and record checked-out commit
+        shell: pwsh
+        run: |
+          $actual = git rev-parse HEAD
+          Write-Host "Checked out $actual"
+          $expected = $env:EXPECTED_SHA
+          if ($expected -and ($actual -ne $expected.ToLower())) {
+            throw "Checked out $actual, expected $expected."
+          }
+
+      - name: Detect AA prototype
+        id: prototype
+        shell: pwsh
+        run: |
+          $present = Test-Path 'experiments/anti-aliasing/prototype/build.ps1'
+          if ($present) {
+            'present=true' >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          'present=false' >> $env:GITHUB_OUTPUT
+          if ('${{ github.event_name }}' -eq 'pull_request') {
+            $base = '${{ github.event.pull_request.base.sha }}'
+            $head = '${{ github.event.pull_request.head.sha }}'
+            git cat-file -e "$base^{commit}" 2>$null
+            if ($LASTEXITCODE -ne 0) {
+              $gitDir = git rev-parse --git-dir
+              if (Test-Path (Join-Path $gitDir 'shallow')) {
+                git fetch --no-tags --unshallow origin
+              } else {
+                git fetch --no-tags origin $base
+              }
+              if ($LASTEXITCODE -ne 0) {
+                throw "Could not fetch history for the pull-request base commit $base."
+              }
+            }
+            $mergeBase = git merge-base $base $head
+            if ($LASTEXITCODE -ne 0 -or -not $mergeBase) {
+              throw "Could not determine the merge base of $base and $head."
+            }
+            $changed = @(git diff --name-only $mergeBase $head)
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Could not diff the pull-request merge base and head.'
+            }
+            $workflowOnly = $changed.Count -gt 0 -and -not ($changed | Where-Object { $_ -notlike '.github/workflows/*' })
+            if ($workflowOnly) {
+              Write-Host 'No build ran: this is a workflow-only PR and the AA prototype is not present.'
+              exit 0
+            }
+          }
+          throw 'The AA prototype is missing at this ref, and this is not a workflow-only PR.'
+
+      - name: Set up MinGW-w64
+        id: msys2
+        if: steps.prototype.outputs.present == 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Parse PowerShell scripts
+        if: steps.prototype.outputs.present == 'true'
+        shell: pwsh
+        run: |
+          $files = @(
+            'experiments/anti-aliasing/prototype/install.ps1',
+            'experiments/anti-aliasing/prototype/uninstall.ps1'
+          )
+          $failed = $false
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "${file}: $($_.Message)" }
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Build proxy and compile harness
+        if: steps.prototype.outputs.present == 'true'
+        shell: pwsh
+        working-directory: experiments/anti-aliasing/prototype
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs['msys2-location'] }}
+        run: |
+          $mingw = Join-Path $env:MSYS2_LOCATION 'ucrt64'
+          .\build.ps1 -MinGW $mingw -WithHarness
