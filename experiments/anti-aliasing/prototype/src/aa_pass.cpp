@@ -1,0 +1,575 @@
+#include "common.h"
+#include "aa_pass.h"
+#include "aa_shader.h"
+#include "config.h"
+#include "log.h"
+
+AaPass g_aaPass;
+
+namespace
+{
+    template <typename T>
+    void SafeRelease(T*& pointer)
+    {
+        if (pointer)
+        {
+            pointer->Release();
+            pointer = nullptr;
+        }
+    }
+
+    using D3DCompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*,
+                                         ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT,
+                                         ID3DBlob**, ID3DBlob**);
+
+    D3DCompileFn LoadD3DCompile()
+    {
+        HMODULE compiler = LoadLibraryA("d3dcompiler_47.dll");
+        if (!compiler)
+            return nullptr;
+        return reinterpret_cast<D3DCompileFn>(GetProcAddress(compiler, "D3DCompile"));
+    }
+
+    struct ShaderParams
+    {
+        float TexelSize[2];
+        float Threshold;
+        float Strength;
+        float Sharpness;
+        float DebugMode;
+        float Technique;
+        float Padding;
+    };
+
+    struct SavedState
+    {
+        std::vector<D3D11_VIEWPORT> viewports;
+        ID3D11RenderTargetView* renderTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+        ID3D11DepthStencilView* depthStencil = nullptr;
+        ID3D11VertexShader* vertexShader = nullptr;
+        ID3D11PixelShader* pixelShader = nullptr;
+        ID3D11InputLayout* inputLayout = nullptr;
+        D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+        ID3D11RasterizerState* rasterizer = nullptr;
+        ID3D11DepthStencilState* depthStencilState = nullptr;
+        UINT stencilRef = 0;
+        ID3D11BlendState* blendState = nullptr;
+        FLOAT blendFactor[4] = {};
+        UINT sampleMask = 0;
+        ID3D11ShaderResourceView* pixelResources[2] = {};
+        ID3D11SamplerState* pixelSampler = nullptr;
+        ID3D11Buffer* pixelConstantBuffer = nullptr;
+
+        void Save(ID3D11DeviceContext* context)
+        {
+            UINT count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+            viewports.resize(count);
+            context->RSGetViewports(&count, viewports.data());
+            viewports.resize(count);
+
+            context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil);
+            context->VSGetShader(&vertexShader, nullptr, nullptr);
+            context->PSGetShader(&pixelShader, nullptr, nullptr);
+            context->IAGetInputLayout(&inputLayout);
+            context->IAGetPrimitiveTopology(&topology);
+            context->RSGetState(&rasterizer);
+            context->OMGetDepthStencilState(&depthStencilState, &stencilRef);
+            context->OMGetBlendState(&blendState, blendFactor, &sampleMask);
+            context->PSGetShaderResources(0, 2, pixelResources);
+            context->PSGetSamplers(0, 1, &pixelSampler);
+            context->PSGetConstantBuffers(0, 1, &pixelConstantBuffer);
+        }
+
+        void Restore(ID3D11DeviceContext* context)
+        {
+            if (!viewports.empty())
+                context->RSSetViewports(static_cast<UINT>(viewports.size()), viewports.data());
+            context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil);
+            context->VSSetShader(vertexShader, nullptr, 0);
+            context->PSSetShader(pixelShader, nullptr, 0);
+            context->IASetInputLayout(inputLayout);
+            context->IASetPrimitiveTopology(topology);
+            context->RSSetState(rasterizer);
+            context->OMSetDepthStencilState(depthStencilState, stencilRef);
+            context->OMSetBlendState(blendState, blendFactor, sampleMask);
+            context->PSSetShaderResources(0, 2, pixelResources);
+            context->PSSetSamplers(0, 1, &pixelSampler);
+            context->PSSetConstantBuffers(0, 1, &pixelConstantBuffer);
+
+            for (auto& target : renderTargets)
+                SafeRelease(target);
+            SafeRelease(depthStencil);
+            SafeRelease(vertexShader);
+            SafeRelease(pixelShader);
+            SafeRelease(inputLayout);
+            SafeRelease(rasterizer);
+            SafeRelease(depthStencilState);
+            SafeRelease(blendState);
+            for (auto& resource : pixelResources)
+                SafeRelease(resource);
+            SafeRelease(pixelSampler);
+            SafeRelease(pixelConstantBuffer);
+        }
+    };
+}
+
+bool AaPass::Initialize(IDXGISwapChain* swapChain)
+{
+    if (!swapChain)
+        return false;
+
+    if (!m_device)
+    {
+        ID3D11Device* device = nullptr;
+        if (FAILED(swapChain->GetDevice(IID_ID3D11Device, reinterpret_cast<void**>(&device))) || !device)
+        {
+            LogMessage("AA: could not get D3D11 device from swap chain");
+            return false;
+        }
+        device->GetImmediateContext(&m_context);
+        m_device = device;
+        QueryPerformanceFrequency(&m_frequency);
+
+        LogMessage("AA: D3D11 device acquired");
+    }
+
+    if (!m_pixelShader && !CompileShaders())
+        return false;
+    if (!m_rasterizer && !CreateStates())
+        return false;
+
+    return true;
+}
+
+bool AaPass::CompileShaders()
+{
+    D3DCompileFn compile = LoadD3DCompile();
+    if (!compile)
+    {
+        LogMessage("AA: d3dcompiler_47.dll or D3DCompile not available");
+        return false;
+    }
+
+    const char* source = kAaShaderSource;
+    ID3DBlob* vertexBlob = nullptr;
+    ID3DBlob* pixelBlob = nullptr;
+    ID3DBlob* errors = nullptr;
+
+    HRESULT hr = compile(source, strlen(source), "FateSRAA.hlsl", nullptr, nullptr,
+                         "VS", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vertexBlob, &errors);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: vertex shader compile failed (0x%08lX): %s", static_cast<unsigned long>(hr),
+                   errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
+        SafeRelease(errors);
+        SafeRelease(vertexBlob);
+        return false;
+    }
+    SafeRelease(errors);
+
+    hr = compile(source, strlen(source), "FateSRAA.hlsl", nullptr, nullptr,
+                 "PS", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &pixelBlob, &errors);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: pixel shader compile failed (0x%08lX): %s", static_cast<unsigned long>(hr),
+                   errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
+        SafeRelease(errors);
+        SafeRelease(vertexBlob);
+        SafeRelease(pixelBlob);
+        return false;
+    }
+    SafeRelease(errors);
+
+    hr = m_device->CreateVertexShader(vertexBlob->GetBufferPointer(), vertexBlob->GetBufferSize(),
+                                      nullptr, &m_vertexShader);
+    if (SUCCEEDED(hr))
+        hr = m_device->CreatePixelShader(pixelBlob->GetBufferPointer(), pixelBlob->GetBufferSize(),
+                                         nullptr, &m_pixelShader);
+
+    SafeRelease(vertexBlob);
+    SafeRelease(pixelBlob);
+
+    if (FAILED(hr))
+    {
+        LogMessage("AA: shader creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    D3D11_BUFFER_DESC bufferDesc = {};
+    bufferDesc.ByteWidth = sizeof(ShaderParams);
+    bufferDesc.Usage = D3D11_USAGE_DYNAMIC;
+    bufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    bufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    hr = m_device->CreateBuffer(&bufferDesc, nullptr, &m_constantBuffer);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: constant buffer creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    LogMessage("AA: shaders compiled");
+    return true;
+}
+
+bool AaPass::CreateStates()
+{
+    D3D11_SAMPLER_DESC samplerDesc = {};
+    samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+    HRESULT hr = m_device->CreateSamplerState(&samplerDesc, &m_sampler);
+    if (FAILED(hr))
+        return false;
+
+    D3D11_RASTERIZER_DESC rasterizerDesc = {};
+    rasterizerDesc.FillMode = D3D11_FILL_SOLID;
+    rasterizerDesc.CullMode = D3D11_CULL_NONE;
+    rasterizerDesc.DepthClipEnable = FALSE;
+    rasterizerDesc.ScissorEnable = FALSE;
+    hr = m_device->CreateRasterizerState(&rasterizerDesc, &m_rasterizer);
+    if (FAILED(hr))
+        return false;
+
+    D3D11_DEPTH_STENCIL_DESC depthDesc = {};
+    depthDesc.DepthEnable = FALSE;
+    depthDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    depthDesc.DepthFunc = D3D11_COMPARISON_ALWAYS;
+    depthDesc.StencilEnable = FALSE;
+    hr = m_device->CreateDepthStencilState(&depthDesc, &m_depthState);
+    if (FAILED(hr))
+        return false;
+
+    D3D11_BLEND_DESC blendDesc = {};
+    blendDesc.RenderTarget[0].BlendEnable = FALSE;
+    blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    hr = m_device->CreateBlendState(&blendDesc, &m_blendState);
+    if (FAILED(hr))
+        return false;
+
+    return true;
+}
+
+bool AaPass::EnsureTargets(ID3D11Texture2D* backBuffer)
+{
+    D3D11_TEXTURE2D_DESC desc = {};
+    backBuffer->GetDesc(&desc);
+
+    if (m_intermediate && m_width == desc.Width && m_height == desc.Height && m_format == desc.Format)
+        return true;
+
+    ReleaseTargets();
+
+    D3D11_TEXTURE2D_DESC targetDesc = desc;
+    targetDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    targetDesc.Usage = D3D11_USAGE_DEFAULT;
+    targetDesc.CPUAccessFlags = 0;
+    targetDesc.MiscFlags = 0;
+    targetDesc.ArraySize = 1;
+    targetDesc.MipLevels = 1;
+    targetDesc.SampleDesc.Count = 1;
+    targetDesc.SampleDesc.Quality = 0;
+
+    HRESULT hr = m_device->CreateTexture2D(&targetDesc, nullptr, &m_intermediate);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: intermediate texture creation failed for %ux%u format %u (0x%08lX)",
+                   desc.Width, desc.Height, static_cast<unsigned>(desc.Format),
+                   static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    hr = m_device->CreateRenderTargetView(m_intermediate, nullptr, &m_intermediateRtv);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: intermediate RTV creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+        ReleaseTargets();
+        return false;
+    }
+
+    // A swap chain back buffer normally has only the render-target bind flag,
+    // so it cannot be read directly. Copy it into a shader-readable texture.
+    D3D11_TEXTURE2D_DESC sourceDesc = targetDesc;
+    sourceDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    hr = m_device->CreateTexture2D(&sourceDesc, nullptr, &m_source);
+    if (SUCCEEDED(hr))
+        hr = m_device->CreateShaderResourceView(m_source, nullptr, &m_sourceSrv);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: source texture creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+        ReleaseTargets();
+        return false;
+    }
+
+    m_width = desc.Width;
+    m_height = desc.Height;
+    m_format = desc.Format;
+    LogMessage("AA: targets created %ux%u format %u", m_width, m_height, static_cast<unsigned>(m_format));
+    return true;
+}
+
+bool AaPass::ShouldCaptureFrame()
+{
+    if (m_captureRemaining > 0)
+    {
+        m_captureRemaining--;
+        return true;
+    }
+    return false;
+}
+
+bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
+{
+    if (!m_device || !m_context || !backBuffer)
+        return false;
+
+    if (g_config.ToggleKey)
+    {
+        if (ConfigKeyDown(g_config.ToggleKey))
+        {
+            g_config.Enabled = !g_config.Enabled;
+            LogMessage("AA: toggled %s", g_config.Enabled ? "on" : "off");
+        }
+    }
+    if (g_config.CaptureKey && ConfigKeyDown(g_config.CaptureKey))
+    {
+        m_captureRemaining = (g_config.CaptureFrames > 0) ? g_config.CaptureFrames : 1;
+    }
+    if (!m_captureInitialized)
+    {
+        m_captureInitialized = true;
+        if (g_config.CaptureFrames > 0)
+            m_captureRemaining = g_config.CaptureFrames;
+    }
+
+    const bool capture = ShouldCaptureFrame() && m_captureSets < g_config.MaxCaptureSets;
+    const bool runAa = g_config.Enabled && EnsureTargets(backBuffer);
+    if (!runAa && !capture)
+        return false;
+
+    LARGE_INTEGER start = {};
+    if (g_config.LogFrameTimes)
+        QueryPerformanceCounter(&start);
+
+    ID3D11DeviceContext* context = m_context;
+    SavedState saved;
+    saved.Save(context);
+
+    // Unbind the back buffer before it is used as a shader input.
+    ID3D11RenderTargetView* nullTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+    context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, nullTargets, nullptr);
+
+    wchar_t baseName[MAX_PATH] = {};
+    if (capture)
+    {
+        swprintf(baseName, MAX_PATH, L"%ls\\capture_%04d", g_moduleDir.c_str(), m_captureSets);
+        if (g_config.CaptureBefore)
+        {
+            std::wstring path = std::wstring(baseName) + L"_before.bmp";
+            if (!SaveTextureBmp(backBuffer, path.c_str()))
+                LogMessage("AA: could not save %ls", path.c_str());
+        }
+    }
+
+    if (runAa)
+    {
+        context->CopyResource(m_source, backBuffer);
+
+        ShaderParams params = {};
+        params.TexelSize[0] = 1.0f / static_cast<float>(m_width);
+        params.TexelSize[1] = 1.0f / static_cast<float>(m_height);
+        params.Threshold = g_config.Threshold;
+        params.Strength = g_config.Strength;
+        params.Sharpness = g_config.Sharpness;
+        params.DebugMode = static_cast<float>(g_config.DebugMode);
+        params.Technique = static_cast<float>(g_config.Technique);
+
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (SUCCEEDED(context->Map(m_constantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+        {
+            memcpy(mapped.pData, &params, sizeof(params));
+            context->Unmap(m_constantBuffer, 0);
+        }
+
+        D3D11_VIEWPORT viewport = {};
+        viewport.Width = static_cast<FLOAT>(m_width);
+        viewport.Height = static_cast<FLOAT>(m_height);
+        viewport.MinDepth = 0.0f;
+        viewport.MaxDepth = 1.0f;
+
+        context->RSSetViewports(1, &viewport);
+        context->RSSetState(m_rasterizer);
+        context->OMSetDepthStencilState(m_depthState, 0);
+        context->OMSetBlendState(m_blendState, nullptr, 0xFFFFFFFF);
+        context->OMSetRenderTargets(1, &m_intermediateRtv, nullptr);
+        context->IASetInputLayout(nullptr);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->VSSetShader(m_vertexShader, nullptr, 0);
+        context->PSSetShader(m_pixelShader, nullptr, 0);
+        context->PSSetShaderResources(0, 1, &m_sourceSrv);
+        context->PSSetSamplers(0, 1, &m_sampler);
+        context->PSSetConstantBuffers(0, 1, &m_constantBuffer);
+        context->Draw(3, 0);
+
+        ID3D11ShaderResourceView* nullResource = nullptr;
+        context->PSSetShaderResources(0, 1, &nullResource);
+        ID3D11RenderTargetView* nullTarget = nullptr;
+        context->OMSetRenderTargets(1, &nullTarget, nullptr);
+        context->CopyResource(backBuffer, m_intermediate);
+    }
+
+    if (capture)
+    {
+        if (g_config.CaptureAfter)
+        {
+            std::wstring path = std::wstring(baseName) + L"_after.bmp";
+            if (!SaveTextureBmp(backBuffer, path.c_str()))
+                LogMessage("AA: could not save %ls", path.c_str());
+        }
+        m_captureSets++;
+    }
+
+    saved.Restore(context);
+
+    if (g_config.LogFrameTimes)
+    {
+        LARGE_INTEGER end = {};
+        QueryPerformanceCounter(&end);
+        double ms = (end.QuadPart - start.QuadPart) * 1000.0 / static_cast<double>(m_frequency.QuadPart);
+        m_accumulatedMs += ms;
+        m_frameCount++;
+        if (m_frameCount >= 120)
+        {
+            LogMessage("AA: average CPU submit time %.3f ms over %d frames", m_accumulatedMs / m_frameCount, m_frameCount);
+            m_accumulatedMs = 0.0;
+            m_frameCount = 0;
+        }
+    }
+
+    return runAa;
+}
+
+void AaPass::ReleaseTargets()
+{
+    SafeRelease(m_sourceSrv);
+    SafeRelease(m_source);
+    SafeRelease(m_intermediateRtv);
+    SafeRelease(m_intermediate);
+    m_width = 0;
+    m_height = 0;
+    m_format = DXGI_FORMAT_UNKNOWN;
+}
+
+void AaPass::OnResizeBuffers()
+{
+    LogMessage("AA: resize, releasing size-dependent resources");
+    ReleaseTargets();
+}
+
+void AaPass::ReleaseAll()
+{
+    ReleaseTargets();
+    SafeRelease(m_constantBuffer);
+    SafeRelease(m_sampler);
+    SafeRelease(m_rasterizer);
+    SafeRelease(m_depthState);
+    SafeRelease(m_blendState);
+    SafeRelease(m_pixelShader);
+    SafeRelease(m_vertexShader);
+}
+
+void AaPass::Shutdown()
+{
+    ReleaseAll();
+    SafeRelease(m_context);
+    SafeRelease(m_device);
+}
+
+bool AaPass::SaveTextureBmp(ID3D11Texture2D* texture, const wchar_t* path)
+{
+    D3D11_TEXTURE2D_DESC desc = {};
+    texture->GetDesc(&desc);
+
+    const bool bgra = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    const bool rgba = desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    if (!bgra && !rgba)
+    {
+        LogMessage("AA: capture skipped, unsupported format %u", static_cast<unsigned>(desc.Format));
+        return false;
+    }
+
+    D3D11_TEXTURE2D_DESC stagingDesc = desc;
+    stagingDesc.BindFlags = 0;
+    stagingDesc.MiscFlags = 0;
+    stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    stagingDesc.Usage = D3D11_USAGE_STAGING;
+
+    ID3D11Texture2D* staging = nullptr;
+    if (FAILED(m_device->CreateTexture2D(&stagingDesc, nullptr, &staging)))
+        return false;
+
+    m_context->CopyResource(staging, texture);
+
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    if (FAILED(m_context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped)))
+    {
+        staging->Release();
+        return false;
+    }
+
+    const UINT width = desc.Width;
+    const UINT height = desc.Height;
+    const UINT rowBytes = width * 3;
+    const UINT padding = (4 - (rowBytes % 4)) % 4;
+    const UINT imageBytes = (rowBytes + padding) * height;
+    const UINT fileBytes = 14 + 40 + imageBytes;
+
+    FILE* file = nullptr;
+    _wfopen_s(&file, path, L"wb");
+    if (!file)
+    {
+        m_context->Unmap(staging, 0);
+        staging->Release();
+        return false;
+    }
+
+    unsigned char header[54] = {};
+    header[0] = 'B';
+    header[1] = 'M';
+    memcpy(&header[2], &fileBytes, 4);
+    UINT offset = 54;
+    memcpy(&header[10], &offset, 4);
+    UINT dibSize = 40;
+    memcpy(&header[14], &dibSize, 4);
+    memcpy(&header[18], &width, 4);
+    memcpy(&header[22], &height, 4);
+    unsigned short planes = 1;
+    memcpy(&header[26], &planes, 2);
+    unsigned short bits = 24;
+    memcpy(&header[28], &bits, 2);
+    memcpy(&header[34], &imageBytes, 4);
+    fwrite(header, 1, sizeof(header), file);
+
+    const unsigned char* source = static_cast<const unsigned char*>(mapped.pData);
+    std::vector<unsigned char> row(rowBytes + padding, 0);
+    for (UINT y = 0; y < height; ++y)
+    {
+        // BMP rows are stored bottom-up.
+        const unsigned char* line = source + (height - 1 - y) * mapped.RowPitch;
+        for (UINT x = 0; x < width; ++x)
+        {
+            const unsigned char* pixel = line + x * 4;
+            row[x * 3 + 0] = bgra ? pixel[0] : pixel[2];
+            row[x * 3 + 1] = pixel[1];
+            row[x * 3 + 2] = bgra ? pixel[2] : pixel[0];
+        }
+        fwrite(row.data(), 1, row.size(), file);
+    }
+
+    fclose(file);
+    m_context->Unmap(staging, 0);
+    staging->Release();
+    LogMessage("AA: saved capture %ls", path);
+    return true;
+}

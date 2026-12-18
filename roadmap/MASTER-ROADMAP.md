@@ -6,9 +6,9 @@ This roadmap describes the intended direction of the Fate/Samurai Remnant ecosys
 
 - [x] Establish the ecosystem repository.
 - [x] Define project scope and working principles.
-- [ ] Establish contribution and release conventions.
-- [ ] Record the target game version(s) and supported platform scope.
-- [ ] Create an initial inventory of existing community tools and modifications.
+- [x] Establish contribution and release conventions (CONTRIBUTING.md, SECURITY.md).
+- [x] Record the target game version(s) and supported platform scope (build 15597839, Windows PC; see research reports).
+- [x] Create an initial inventory of existing community tools and modifications (see research/katana-engine-ecosystem-audit-001.md and research/existing-mods/).
 
 ## Stage 1: FateSR Enhanced (graphics and performance)
 
@@ -18,7 +18,7 @@ This roadmap describes the intended direction of the Fate/Samurai Remnant ecosys
 - [ ] Characterize visible aliasing, shimmering, blur, and temporal instability.
 - [ ] Identify the game's rendering API, presentation path, and relevant rendering stages.
 - [ ] Determine which diagnostic captures and resources are available.
-- [ ] Evaluate external post-processing and driver-level approaches.
+- [x] Evaluate external post-processing and driver-level approaches (documented as options; not yet measured).
 - [ ] Evaluate feasibility of temporal reconstruction and native integration.
 - [ ] Compare candidate approaches for image quality, performance, stability, and compatibility.
 - [ ] Publish a validated solution only when evidence supports it.
@@ -32,11 +32,26 @@ Follow-on areas, subject to feasibility:
 
 ## Stage 2: Technical research foundation
 
-- [ ] Document executable and runtime characteristics.
-- [ ] Investigate resource containers and known file formats.
-- [ ] Catalogue existing mod loaders, hooks, plugins, and community tools.
+- [x] Document executable and runtime characteristics (shader inventory, DX11 inspection routes).
+- [x] Investigate resource containers and known file formats (Katana/fdata tooling review).
+- [x] Catalogue existing mod loaders, hooks, plugins, and community tools.
 - [ ] Establish a versioned game-data and compatibility catalogue.
-- [ ] Record findings with confidence levels and reproducible procedures.
+- [x] Record findings with confidence levels and reproducible procedures (evidence labels per research/README.md).
+
+### Completed research reports
+
+See [research/README.md](../research/README.md) for the full index. Reports completed to date:
+
+- Katana Engine ecosystem audit (community tools, DX11 AA landscape).
+- Rendering and frame-rate investigation 001 (60 FPS ceiling, AA inspection).
+- DirectX 11 inspection routes (RenderDoc policy correction, alternatives).
+- Shader inventory triage 001.
+- Lyall integration review 001.
+- Permission and modding policy review 001.
+- Input and controller experience audit 001.
+- Automated gameplay QA feasibility 001.
+- Resolution helper implementation 001.
+- Visual QA toolkit 001.
 
 ## Stage 3: Asset tooling
 

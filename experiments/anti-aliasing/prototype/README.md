@@ -1,0 +1,140 @@
+# FateSR AA Prototype
+
+A reversible post-process anti-aliasing prototype for Fate/Samurai Remnant.
+
+The prototype is a DXGI proxy DLL. It forwards every DXGI export to a local copy
+of the system DXGI, then patches the swap chain vtable so that a small D3D11
+full-screen pass can run before `Present`. No game file is modified, and removing
+two DLLs and one INI restores the game completely.
+
+## Status
+
+- Offline harness: the proxy loads, hooks a real D3D11 swap chain, compiles its
+  shaders, and applies the filter. Measured against a 4x supersampled reference,
+  the selected filter improves PSNR from 18.54 to 21.75 dB and SSIM from 0.889 to
+  0.929 on the synthetic scene.
+- In-game: the proxy loaded, hooked the swap chain, and applied the filter in
+  Fate/Samurai Remnant at 1920x1080 (swap chain format 91, BGRA8 sRGB). The
+  default filter changed only edge pixels, by a mean absolute error of 0.415 of
+  255, and was not visible to the operator. Technique 3 was then tested: it
+  changed edge pixels by 3.078 of 255 and was visible, but it is a general edge
+  softening and has not been validated against a reference.
+- The remaining in-game questions (UI text, motion, cutscenes, 1440p and 4K DSR)
+  are open. See `research/aa-prototype-implementation-001.md`.
+
+The permission review in `research/permission-and-modding-policy-review-001.md`
+still applies. This is a local prototype, not an authorized distribution.
+
+## Requirements
+
+- Windows 10 or 11, x64.
+- MinGW-w64 with g++ (the project was built with GCC 16.2.0).
+- Fate/Samurai Remnant installed through Steam.
+- PowerShell 7 for the scripts.
+
+No package is downloaded or installed by the build.
+
+## Build
+
+```powershell
+cd experiments\anti-aliasing\prototype
+.\build.ps1 -WithHarness
+```
+
+`build.ps1` looks for `g++` on `PATH`, then in the WinGet package directory.
+Pass `-MinGW <path to mingw64>` if it cannot find the toolchain.
+
+Outputs:
+
+- `build\dxgi.dll`: the proxy.
+- `build\test\harness.exe`: the offline D3D11 harness.
+
+## Install
+
+Close the game, then:
+
+```powershell
+.\install.ps1 -GameDir '<path to Fate/Samurai Remnant>'
+```
+
+`install.ps1` copies `dxgi.dll`, `dxgi_orig.dll` (a local copy of the system
+DXGI) and `FateSRAA.ini` into the game directory and writes a small install
+manifest. It refuses to overwrite an existing `dxgi.dll` unless `-Force` is
+given. `-GameDir` is required; point it at the Fate/Samurai Remnant
+installation directory.
+
+## Use
+
+Launch the game normally through Steam.
+
+- `F7` toggles the filter.
+- `F8` captures frames. Captures are written next to the DLL as
+  `capture_0000_before.bmp` and `capture_0000_after.bmp`.
+- `FateSRAA.log` records loading, hooking, shader compilation, and captures.
+
+The INI controls the filter:
+
+| Key | Meaning |
+|---|---|
+| `Enabled` | Master switch. |
+| `Technique` | 2 is the validated step-adaptive cross-edge blend. 0 and 1 are comparison modes. |
+| `Strength` | Filter amount, 0.0 to 1.0. |
+| `Threshold` | Luma contrast below which nothing is filtered. |
+| `Sharpness` | Optional unsharp amount after filtering. |
+| `CaptureFrames` | Capture the first N frames at startup. |
+| `CaptureKey`, `ToggleKey` | Virtual-key codes, 0 disables. |
+
+## Uninstall
+
+Close the game, then:
+
+```powershell
+.\uninstall.ps1 -GameDir '<path to Fate/Samurai Remnant>' -RemoveLog
+```
+
+The script removes only the files recorded by the install manifest.
+
+## How it works
+
+1. The game loads `dxgi.dll` from its own directory instead of the system one.
+2. The proxy forwards all DXGI exports to `dxgi_orig.dll`.
+3. `CreateDXGIFactory`, `CreateDXGIFactory1`, and `CreateDXGIFactory2` patch the
+   factory vtable. `CreateSwapChain` and its variants patch the swap chain
+   vtable.
+4. The `Present` and `Present1` hooks copy the back buffer into a
+   shader-readable texture, run a full-screen triangle through the AA shader,
+   copy the result back, and restore the D3D11 state they touched.
+5. `ResizeBuffers` releases the size-dependent resources first.
+
+The pass is purely spatial. It keeps no history, so it cannot ghost. It runs
+after the game has composed its frame, including the UI, which is the main
+compatibility trade-off.
+
+## Test harness
+
+`test\harness.cpp` renders a procedural scene at 1080p, renders the identical
+geometry at 4x and box downsamples it as ground truth, then presents once so the
+proxy can capture before/after images. `test\compare-bmp.ps1` reports PSNR,
+MAE, block SSIM, edge-mask metrics, and a Laplacian sharpness proxy.
+
+```powershell
+cd build\test
+.\harness.exe 0.08 1.0 0.0 2 1 0
+..\..\..\test\compare-bmp.ps1 -Baseline baseline.bmp -After capture_0000_after.bmp -Reference reference.bmp
+```
+
+Arguments are threshold, strength, sharpness, technique, capture frames, and
+debug mode.
+
+## Known limitations
+
+- The filter runs after UI composition, so text can be softened. This must be
+  checked in game.
+- The swap chain format must be an 8-bit BGRA/RGBA format for capture. The AA
+  pass itself handles other renderable formats but the threshold is tuned for
+  SDR content.
+- Overlays that patch the same swap chain vtable after this proxy may replace
+  the hook.
+- The proxy forwards the DXGI export set observed on this Windows
+  installation. A newly added DXGI export would require a rebuild.
+- The EULA and permission position are unresolved. See the permission review.
