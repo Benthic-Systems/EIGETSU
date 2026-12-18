@@ -61,7 +61,7 @@ The only actions taken were read-only queries: WMI hardware and display data, th
 | Steam build | 15597839 | `appmanifest_1902690.acf` |
 | Game content size | about 26.6 GB on disk | Steam manifest |
 | Graphics API | Direct3D 11 | PCGamingWiki, Steam requirements |
-| Save data | `%USERPROFILE%\OneDrive\Documents\KoeiTecmo\FateSamuraiRemnant\Savedata\SAVEDATA.BIN` (155,189,688 bytes) | File listing |
+| Save data | `<save-data>\SAVEDATA.BIN` (155,189,688 bytes) | File listing |
 
 Notes on the environment:
 
