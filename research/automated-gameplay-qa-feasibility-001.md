@@ -111,7 +111,7 @@ No game file, memory, or process was touched in this task.
 
 ### 1.4 Permission and environment restrictions
 
-- The agent runs as the interactive user (`alyss`); no elevation was requested or used. PresentMon may require administrator rights for ETW tracing (`--restart_as_admin` is offered by the tool).
+- The agent runs as the interactive user; no elevation was requested or used. PresentMon may require administrator rights for ETW tracing (`--restart_as_admin` is offered by the tool).
 - No UAC prompt automation was attempted; an elevated game or tool would block automated input.
 - The agent has no persistent "computer use" permission; all desktop actions are improvised through shell/Python and are therefore less reliable than a purpose-built automation stack.
 - The in-app browser tool only drives Chromium tabs, not native applications.
@@ -367,7 +367,7 @@ No step launches the game from the agent, changes settings automatically, or tou
 - ShareX (local): `C:\Program Files\ShareX\ShareX.exe`
 - OBS Studio (local): `C:\Program Files\obs-studio\bin\64bit\obs64.exe`
 - Windows Performance Recorder: `C:\Windows\System32\wpr.exe`
-- Python: `C:\Users\alyss\miniconda3\python.exe` (3.14.8), Pillow 13.0.0, NumPy 2.5.5
+- Python: `python` (3.14.8), Pillow 13.0.0, NumPy 2.5.5
 - Win32 API: `SendInput`, `BitBlt`, `GetDIBits`, `PrintWindow`, `EnumWindows`, `GetForegroundWindow` (user32/gdi32)
 - Game: Steam AppID 1902690, build 15597839, `E:\SteamLibrary\steamapps\common\FateSamuraiRemnant`
 - PCGamingWiki, Fate/Samurai Remnant: <https://www.pcgamingwiki.com/wiki/Fate/Samurai_Remnant>

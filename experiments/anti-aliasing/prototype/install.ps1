@@ -5,10 +5,10 @@
 # uninstall.ps1 removes exactly what this script records.
 #
 # Usage:
-#   .\install.ps1
-#   .\install.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\FateSamuraiRemnant'
+#   .\install.ps1 -GameDir '<path to Fate/Samurai Remnant>'
 param(
-    [string]$GameDir = 'E:\SteamLibrary\steamapps\common\FateSamuraiRemnant',
+    [Parameter(Mandatory = $true)]
+    [string]$GameDir,
     [string]$BuildDir = (Join-Path $PSScriptRoot 'build'),
     [switch]$Force,
     [switch]$SkipProcessCheck

@@ -54,13 +54,14 @@ Outputs:
 Close the game, then:
 
 ```powershell
-.\install.ps1
+.\install.ps1 -GameDir '<path to Fate/Samurai Remnant>'
 ```
 
 `install.ps1` copies `dxgi.dll`, `dxgi_orig.dll` (a local copy of the system
 DXGI) and `FateSRAA.ini` into the game directory and writes a small install
 manifest. It refuses to overwrite an existing `dxgi.dll` unless `-Force` is
-given. Pass `-GameDir` for a non-default Steam library.
+given. `-GameDir` is required; point it at the Fate/Samurai Remnant
+installation directory.
 
 ## Use
 
@@ -88,7 +89,7 @@ The INI controls the filter:
 Close the game, then:
 
 ```powershell
-.\uninstall.ps1 -RemoveLog
+.\uninstall.ps1 -GameDir '<path to Fate/Samurai Remnant>' -RemoveLog
 ```
 
 The script removes only the files recorded by the install manifest.

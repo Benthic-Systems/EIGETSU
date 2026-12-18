@@ -1,10 +1,11 @@
 # Removes the prototype from a Fate/Samurai Remnant installation.
 #
 # Usage:
-#   .\uninstall.ps1
-#   .\uninstall.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\FateSamuraiRemnant' -RemoveLog
+#   .\uninstall.ps1 -GameDir '<path to Fate/Samurai Remnant>'
+#   .\uninstall.ps1 -GameDir '<path to Fate/Samurai Remnant>' -RemoveLog
 param(
-    [string]$GameDir = 'E:\SteamLibrary\steamapps\common\FateSamuraiRemnant',
+    [Parameter(Mandatory = $true)]
+    [string]$GameDir,
     [switch]$RemoveLog,
     [switch]$SkipProcessCheck
 )
