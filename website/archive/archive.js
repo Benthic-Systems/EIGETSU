@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {checkCatalog,checkCollections,hostedImagePath,publicURL} from "./archive-core.js";
+import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL} from "./archive-core.js";
 const $=id=>document.getElementById(id);
 let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
 
@@ -42,6 +42,9 @@ function displayPreview(index,{retry=false}={}){
   $("preview-hash").textContent=item.sha256;
   $("preview-source").href=publicURL(catalog.sourcePage);
   $("preview-details").open=false;
+  $("share-fallback").hidden=true;
+  $("share-status").textContent="";
+  $("share-url").value=previewURL(location.href,activeId,item.sha256);
   $("previous").disabled=$("next").disabled=visibleImages.length<2;
 
   // Each request owns its image element. Late events cannot reveal an older image.
@@ -70,16 +73,70 @@ function openPreview(item,button){
   const index=visibleImages.findIndex(x=>x.sha256===item.sha256);
   if(index<0)return;
   opener=button;
+  history.pushState({eigetsuPreview:true},"",previewURL(location.href,activeId,item.sha256));
   displayPreview(index);
   $("preview").showModal();
 }
 function stepPreview(step){
-  if(!visibleImages.length)return;
-  displayPreview((previewIndex+step+visibleImages.length)%visibleImages.length);
+  if(!visibleImages.length||previewIndex<0)return;
+  const index=(previewIndex+step+visibleImages.length)%visibleImages.length;
+  history.replaceState(history.state,"",previewURL(location.href,activeId,visibleImages[index].sha256));
+  displayPreview(index);
+}
+function dismissPreview(){
+  const url=new URL(location.href);
+  $("preview").close();
+  if(!url.searchParams.has("image"))return;
+  if(history.state?.eigetsuPreview)history.back();
+  else{
+    url.searchParams.delete("image");
+    history.replaceState(history.state,"",url);
+  }
+}
+// Restore a direct link or a browser history entry after its catalog loads.
+function syncPreviewFromURL(){
+  if(!catalog)return;
+  const url=new URL(location.href),hash=url.searchParams.get("image");
+  if(!hash){
+    if($("preview").open)$("preview").close();
+    return;
+  }
+  const item=catalog.items.find(x=>x.sha256===hash&&x.hostedPath);
+  if(!item){
+    if($("preview").open)$("preview").close();
+    status("This image link is unavailable in the selected collection.");
+    url.searchParams.delete("image");
+    history.replaceState(null,"",url);
+    return;
+  }
+  if(!visibleImages.includes(item)){
+    $("search").value="";$("category").value="";$("hosted-only").checked=false;
+    render();
+  }
+  const index=visibleImages.indexOf(item);
+  if(index<0)return;
+  if(!$("preview").open){
+    opener=[...$("gallery").querySelectorAll(".tile")].find(b=>b.dataset.sha256===hash)||null;
+    displayPreview(index);$("preview").showModal();
+  }else displayPreview(index);
 }
 $("previous").addEventListener("click",()=>stepPreview(-1));
 $("next").addEventListener("click",()=>stepPreview(1));
-$("close-preview").addEventListener("click",()=>$("preview").close());
+$("close-preview").addEventListener("click",dismissPreview);
+$("preview").addEventListener("cancel",event=>{event.preventDefault();dismissPreview();});
+$("copy-preview").addEventListener("click",async()=>{
+  const input=$("share-url"),value=input.value;
+  try{
+    if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");
+    await navigator.clipboard.writeText(value);
+    if(input.value===value)$("share-status").textContent="Image link copied.";
+  }catch{
+    if(input.value!==value)return;
+    $("share-fallback").hidden=false;
+    $("share-status").textContent="Select and copy the image link.";
+    input.focus();input.select();
+  }
+});
 $("preview").addEventListener("keydown",event=>{
   if(event.key==="ArrowLeft"||event.key==="ArrowRight"){
     event.preventDefault();stepPreview(event.key==="ArrowLeft"?-1:1);
@@ -122,6 +179,7 @@ function render(){
     }
     const button=element("button",undefined,"tile");
     button.type="button";
+    button.dataset.sha256=item.sha256;
     button.setAttribute("aria-label","Open preview for "+displayName(item));
     const image=element("img");
     image.src="./"+hostedImagePath(item.hostedPath);
@@ -153,7 +211,10 @@ async function readJSON(path,signal){
 function selectedFromURL(){
   const url=new URL(location.href),id=url.searchParams.get("collection");
   const match=registry.collections.find(x=>x.id===id);
-  if(id&&!match){url.searchParams.delete("collection");history.replaceState(null,"",url);}
+  if(id&&!match){
+    url.searchParams.delete("collection");url.searchParams.delete("image");
+    history.replaceState(null,"",url);
+  }
   return match||registry.collections[0];
 }
 async function loadCollection(entry){
@@ -178,7 +239,7 @@ async function loadCollection(entry){
     $("source-page").href=publicURL(catalog.sourcePage);
     $("hosted-filter").hidden=catalog.items.every(x=>x.hostedPath);
     $("collection-info").hidden=false;
-    status("");render();
+    status("");render();syncPreviewFromURL();
   }catch(error){
     if(!controller.signal.aborted)status(error.message||"The collection could not be loaded.");
   }
@@ -189,6 +250,7 @@ $("collection").addEventListener("change",()=>{
   if(!entry)return;
   const url=new URL(location.href);
   url.searchParams.set("collection",entry.id);
+  url.searchParams.delete("image");
   history.pushState(null,"",url);
   void loadCollection(entry);
 });
@@ -196,6 +258,7 @@ window.addEventListener("popstate",()=>{
   if(registry){
     const entry=selectedFromURL();
     if(entry.id!==activeId)void loadCollection(entry);
+    else syncPreviewFromURL();
   }
 });
 async function initialize(){

@@ -75,6 +75,11 @@
           <button id="previous" type="button" class="secondary">← Previous</button>
           <button id="next" type="button" class="secondary">Next →</button>
         </div>
+        <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
+        <label id="share-fallback" class="share-fallback" hidden>Image link
+          <input id="share-url" type="url" readonly>
+        </label>
+        <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
         <details id="preview-details">
           <summary>Image details</summary>
           <dl>

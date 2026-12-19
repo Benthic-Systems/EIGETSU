@@ -83,3 +83,7 @@ dl{margin:.75rem 0}dt{font-weight:700;margin-top:.65rem}dd{margin:.1rem 0;overfl
   .gallery{gap:3px}
 }
 @media(prefers-reduced-motion:reduce){.tile img,.tile-caption{transition:none}}
+.share-button{width:100%}
+.share-fallback{display:grid;gap:.35rem;margin-top:.7rem;color:var(--muted);font-size:.85rem}
+.share-fallback input{width:100%;min-width:0;padding:.5rem;background:#171b30;color:var(--paper);border:1px solid var(--line);border-radius:5px}
+.share-status{color:var(--muted);font-size:.82rem;overflow-wrap:anywhere;margin:.4rem 0 0}

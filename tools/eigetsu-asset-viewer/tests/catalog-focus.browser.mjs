@@ -12,7 +12,7 @@ import {setTimeout as delay} from "node:timers/promises";
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
   ...["app.js", "formats.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
-    "fdata.js", "fdata-worker.js", "folder-store.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+    "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -180,6 +180,23 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   ].map(font => document.fonts.load(font).then(faces => faces.map(face => face.status))))`);
   assert.deepEqual(fonts, [["loaded"], ["loaded"], ["loaded"], ["loaded"]]);
 
+  // Type filters are independent between the session and folder views.
+  await evaluate('document.querySelector("#files-tab").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),2);
+  await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),1);
+  assert.match(await evaluate('document.querySelector(".asset-row").textContent'),/Wave pattern/);
+  assert.equal(await evaluate('document.querySelector("#library-count").textContent'),"1");
+  await evaluate('document.querySelector("#folder-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"all");
+  await evaluate('document.querySelector("#type-filter").value="model";document.querySelector("#type-filter").dispatchEvent(new Event("change"));document.querySelector("#catalog-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter-label").hidden'),true);
+  await evaluate('document.querySelector("#files-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"texture");
+  await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"));document.querySelector("#folder-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"model");
+  await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
     const layout = await evaluate(`(() => {
@@ -251,6 +268,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }); document.querySelector("#folder-reconnect").click(); true`);
   await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("Select the folder again")'),"metadata-only save");
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Found 1 loose/);
+  await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),0);
+  await evaluate('document.querySelector("#type-filter").value="model";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),1);
+  await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
   // A canceled replacement leaves the previously saved folder intact and
   // explicitly identifies it in the status.
   await evaluate(`window.Worker=class {

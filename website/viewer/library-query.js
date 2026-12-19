@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Folder entries describe files by extension; session entries already have a kind.
+export function folderAssetKind(extension) {
+  switch (String(extension ?? "").toLowerCase()) {
+    case "g1m": return "model";
+    case "g1t": return "texture";
+    default: return null;
+  }
+}
+
+function matchesType(kind, filter) {
+  return Boolean(kind) && (filter === "all" || kind === filter);
+}
+
+function queryMatcher(query) {
+  const terms = String(query ?? "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (!terms.length) return () => true;
+  return text => {
+    const haystack = String(text ?? "").toLowerCase();
+    return terms.every(term => haystack.includes(term));
+  };
+}
+
+export function filterSessionAssets(entries, query = "", filter = "all") {
+  const matches = queryMatcher(query);
+  return entries.filter(entry => matchesType(entry.kind, filter) && matches(entry.name));
+}
+
+export function filterFolderAssets(entries, query = "", filter = "all") {
+  const matches = queryMatcher(query);
+  return entries.filter(entry => matchesType(folderAssetKind(entry.ext), filter) && matches(entry.searchText));
+}

@@ -19,6 +19,8 @@ only the explicitly listed project files and no game assets.
 
 Select **Open game folder** and choose the Fate/Samurai Remnant installation directory. The browser indexes supported `.fdata` archives and loose `.g1m`/`.g1t` files locally. Indexing may take a minute for a large installation. Search **Game folder** by file ID, archive or an available catalog name, then select a result to decode and preview it. Only the chosen archive entry is decompressed. You can also select individual files with **Open files**, or drop individual files onto the page. Drag to orbit a model, scroll to zoom and use Shift-drag to pan. The inspector can select a submesh, apply a separately opened texture, or export a local OBJ or PNG.
 
+Use the **Asset type** filter in Session files or Game folder to show models or textures. Each view remembers its current type filter while the page is open. Catalog searches show models.
+
 Use **Catalog** to search names, variants, and file IDs. A result shows its evidence level, file ID and SHA-256. **Find in game folder** searches the indexed folder for that ID. An ID is a hint until the decoded model matches the catalog SHA-256. You can also open a corresponding G1M directly to match it by content, even if renamed. The Saber entries are DLC candidates and a scene reference; character identity and costume slots are still unverified. The catalog contains metadata only.
 
 After inspecting a local model, choose **Label this model** to save a personal name, variant and identification note in browser storage. These labels remain in that browser and are never uploaded. A personal label records your assessment and does not establish a verified identity.

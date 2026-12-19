@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import {folderAssetKind,filterSessionAssets,filterFolderAssets} from "../src/library-query.js";
+
+test("folder extensions map only supported assets",()=>{
+  assert.equal(folderAssetKind("G1M"),"model");
+  assert.equal(folderAssetKind("g1t"),"texture");
+  assert.equal(folderAssetKind("fdata"),null);
+  assert.equal(folderAssetKind(null),null);
+});
+
+test("session type and case-insensitive search compose",()=>{
+  const entries=[{name:"Wave pattern",kind:"texture"},{name:"Wave gate",kind:"model"},{name:"Gate",kind:"model"}];
+  assert.deepEqual(filterSessionAssets(entries," WAVE  gate ","model"),[entries[1]]);
+  assert.deepEqual(filterSessionAssets(entries,"wave","texture"),[entries[0]]);
+  assert.equal(filterSessionAssets(entries,"","all").length,3);
+  assert.equal(filterSessionAssets(entries,"","unknown").length,0);
+});
+
+test("folder filters use indexed names and IDs without including unsupported entries",()=>{
+  const entries=[
+    {ext:"g1m",searchText:"Saber 12345678 archive"},
+    {ext:"g1t",searchText:"Saber 87654321 archive"},
+    {ext:"other",searchText:"Saber 12345678"}
+  ];
+  assert.deepEqual(filterFolderAssets(entries,"saber ARCHIVE","model"),[entries[0]]);
+  assert.deepEqual(filterFolderAssets(entries,"87654321","texture"),[entries[1]]);
+  assert.equal(filterFolderAssets(entries,"","all").length,2);
+});

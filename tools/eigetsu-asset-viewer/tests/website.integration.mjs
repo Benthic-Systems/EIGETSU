@@ -7,7 +7,7 @@ const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
 const viewer = new URL("viewer/", site);
 const files = ["index.html", "style.css", "app.js", "formats.js", "renderer.js",
-  "demo.js", "obj.js", "catalog.js", "fdata.js", "fdata-worker.js", "folder-store.js",
+  "demo.js", "obj.js", "catalog.js", "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js",
   "FData-GPL-3.0.txt", "third-party-notices.txt"];
 
 test("landing page links to the viewer and the viewer links home", async () => {

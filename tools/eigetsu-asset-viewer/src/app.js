@@ -4,6 +4,7 @@ import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection} from "./catalog.js";
+import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 
@@ -17,6 +18,7 @@ const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
+const typeFilters={files:"all",folder:"all"};
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
 let folder={name:"",files:[],archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
 let folderRenderTimer=null,folderOpening=false;
@@ -45,6 +47,8 @@ function setLibraryTab(tab){
   if(libraryTab==="folder")folderQuery=$("search").value;
   libraryTab=tab;
   const catalog=tab==="catalog",folderView=tab==="folder";
+  $("type-filter-label").hidden=catalog;
+  $("type-filter").value=typeFilters[tab]||"all";
   $("files-tab").setAttribute("aria-pressed",String(!catalog&&!folderView));
   $("catalog-tab").setAttribute("aria-pressed",String(catalog));
   $("folder-tab").setAttribute("aria-pressed",String(folderView));
@@ -110,6 +114,13 @@ function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefi
 function icon(name){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("class","icon");s.setAttribute("aria-hidden","true");
   const u=document.createElementNS("http://www.w3.org/2000/svg","use");u.setAttribute("href","#i-"+name);s.append(u);return s;}
 function selected(){return library.find(x=>x.id===current);}
+function revealCurrent(){
+  const item=selected();
+  if(!item)return;
+  if(typeFilters.files!=="all"&&typeFilters.files!==item.kind)typeFilters.files="all";
+  if(libraryTab==="files")$("type-filter").value=typeFilters.files;
+  if(libraryTab==="files"&&!filterSessionAssets([item],$("search").value).length)$("search").value="";
+}
 function notice(message){$("notice").textContent=message||"";$("notice").hidden=!message;}
 function viewError(message){$("view-error").textContent=message||"";$("view-error").hidden=!message;}
 function list(){
@@ -117,8 +128,7 @@ function list(){
   if(libraryTab==="folder"){listFolder();return;}
   $("folder-more").hidden=true;
   const root=$("library-list");root.replaceChildren();
-  const term=$("search").value.trim().toLowerCase();
-  const entries=library.filter(x=>x.name.toLowerCase().includes(term));
+  const entries=filterSessionAssets(library,$("search").value,typeFilters.files);
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
@@ -126,7 +136,7 @@ function list(){
     b.append(ico,text);b.addEventListener("click",()=>{current=item.id;textureIndex=0;surface="";show();});root.append(b);
   }
   if(!entries.length)root.append(node("p","No matching files.","empty-list"));
-  $("library-count").textContent=fmt(library.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
+  $("library-count").textContent=fmt(entries.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
 }
 function details(rows){
   const dl=$("file-info");dl.replaceChildren();
@@ -171,8 +181,7 @@ function scheduleFolderList(){
 function listFolder(){
   folderStatus();
   const root=$("library-list");root.replaceChildren();
-  const terms=$("search").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches=folder.entries.filter(e=>terms.every(t=>e.searchText.includes(t)));
+  const matches=filterFolderAssets(folder.entries,$("search").value,typeFilters.folder);
   const count=Math.min(matches.length,folderLimit);
   for(const entry of matches.slice(0,count)){
     const b=node("button",undefined,"asset-row");b.type="button";
@@ -372,7 +381,7 @@ async function openFolderEntry(entry){
   }
   if(folderOpening||loading)return;
   const existing=library.find(x=>x.folderKey===entry.key);
-  if(existing){current=existing.id;textureIndex=0;surface="";setLibraryTab("files");return;}
+  if(existing){current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");return;}
   folderOpening=true;const generation=folderGeneration;
   const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
   try{
@@ -505,6 +514,7 @@ async function openFiles(files,folderKey=null){
     const target=requestedCatalogHash;requestedCatalogHash=null;
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);
     if(match){current=match.id;textureIndex=0;surface="";}
+    if(opened||match)revealCurrent();
     if(opened&&libraryTab!=="files")setLibraryTab("files");else if(libraryTab==="files")show();
     if(target&&!match){
       const message="No selected model matched the catalog SHA-256.";
@@ -613,7 +623,7 @@ $("folder-clear").addEventListener("click",()=>{
 $("folder-more").addEventListener("click",()=>{folderLimit+=100;listFolder();});
 $("catalog-folder").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
-  folderQuery=entry.fileId||entry.name;setLibraryTab("folder");folderLimit=100;listFolder();
+  folderQuery=entry.fileId||entry.name;typeFilters.folder="model";folderLimit=100;setLibraryTab("folder");
   if(!folder.name)void pickFolder();
 });
 $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
@@ -621,7 +631,7 @@ $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibr
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
-  if(item){current=item.id;textureIndex=0;surface="";setLibraryTab("files");return;}
+  if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");return;}
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });
@@ -654,6 +664,12 @@ $("catalog-remove").addEventListener("click",()=>{
 });
 $("file-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openFiles(files);});
 $("file-input").addEventListener("cancel",()=>{requestedCatalogHash=null;});
+$("type-filter").addEventListener("change",()=>{
+  if(libraryTab==="catalog")return;
+  typeFilters[libraryTab]=$("type-filter").value;
+  if(libraryTab==="folder")folderLimit=100;
+  list();
+});
 $("search").addEventListener("input",()=>{if(libraryTab==="folder"){folderQuery=$("search").value;folderLimit=100;}list();});
 $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;

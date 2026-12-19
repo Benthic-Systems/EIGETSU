@@ -47,6 +47,13 @@
         <button id="catalog-tab" type="button" aria-pressed="false">Catalog</button>
       </div>
       <label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="Filter assets" placeholder="Filter assets" autocomplete="off"></label>
+      <label id="type-filter-label" class="library-filter">Asset type
+        <select id="type-filter">
+          <option value="all">All types</option>
+          <option value="model">Models · G1M</option>
+          <option value="texture">Textures · G1T</option>
+        </select>
+      </label>
       <div class="rail-heading"><span id="rail-title">SESSION FILES</span><button id="clear" class="text-button" type="button" disabled>Clear</button></div>
       <div id="library-list" class="library-list"></div>
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
