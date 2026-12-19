@@ -70,6 +70,13 @@
   </main>
   <footer>Independent fan project. Artwork and trademarks belong to their respective rights holders.</footer>
   <dialog id="preview" aria-labelledby="preview-title">
+    <div class="preview-controls">
+      <div class="preview-nav" role="group" aria-label="Browse images">
+        <button id="previous" type="button" class="secondary">← Previous</button>
+        <button id="next" type="button" class="secondary">Next →</button>
+      </div>
+      <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
+    </div>
     <div class="preview-layout">
       <div class="preview-stage">
         <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Scrollable image preview" tabindex="-1" hidden>
@@ -81,15 +88,10 @@
         </div>
       </div>
       <div class="preview-panel">
-        <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
         <p class="eyebrow">Image preview</p>
         <h2 id="preview-title"></h2>
         <p id="preview-position" class="count"></p>
         <p id="preview-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-        <div class="preview-nav" aria-label="Browse images">
-          <button id="previous" type="button" class="secondary">← Previous</button>
-          <button id="next" type="button" class="secondary">Next →</button>
-        </div>
         <button id="zoom-preview" type="button" class="secondary share-button" aria-controls="preview-viewport" disabled>Zoom to actual size</button>
         <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
         <label id="share-fallback" class="share-fallback" hidden>Image link
