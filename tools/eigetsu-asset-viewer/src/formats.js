@@ -330,105 +330,121 @@ export function parseG1M(input) {
     const bytes=bits/8, at=c.pos();c.skip(count*bytes);c.align();indices.push({at,count,bytes});
   }
   c=cursor(0x10008);num=limited(c.u32(),65536,"Submesh count");
-  let renderedV=0, renderedI=0;
+  let renderedV=0, renderedI=0, totalPrimitives=0, extraPrimitives=0;
   for(let i=0;i<num;i++) {
-    const a=Array.from({length:14},()=>c.u32());
-    const [layoutId,ibId,primitive,vs,vc,is,ic]=[a[1],a[7],a[9],a[10],a[11],a[12],a[13]];
-    if(!vc || !ic) continue;
-    const attrs=layouts[layoutId], ib=indices[ibId];
-    const pos=attrs?.find(a=>a.sem===0 && a.layer===0);
-    const normal=attrs?.find(a=>a.sem===3 && a.layer===0);
-    const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
-    // Each blend layer pairs its own weights and indices. Additional layers
-    // require more influences than this renderer supports.
-    const weightAttr=attrs?.find(a=>a.sem===1 && a.layer===0);
-    const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===0);
-    const extraBlend=attrs?.some(a=>(a.sem===1 || a.sem===2) && a.layer!==0);
-    const weightBuffer=weightAttr && buffers[weightAttr.buffer];
-    const jointBuffer=jointAttr && buffers[jointAttr.buffer];
-    const vb=pos && buffers[pos.buffer];
-    const posLayout=pos && vectorLayout(pos.type,3);
-    if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
-       vs+vc>vb.count || is+ic>ib.count || pos.offset+posLayout.width>vb.stride) {
-      warnings.push("Skipped submesh " + i + " with an unsupported layout.");continue;
-    }
-    const maxFaces=primitive===3?ic:Math.max(0,ic-2)*3;
-    renderedV+=vc;renderedI+=maxFaces;
-    limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
-    if(extraBlend)warnings.push("Submesh " + i + " has unsupported additional blend layers; skinning is disabled.");
-    const validWeightLayout=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride;
-    const validJointLayout=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride;
-    if(!extraBlend && (weightAttr || jointAttr) && (!validWeightLayout || !validJointLayout))
-      warnings.push("Submesh " + i + " has an incomplete or unsupported blend layout; skinning is disabled.");
-    let weights=!extraBlend && validWeightLayout && validJointLayout ? new Float32Array(vc*4) : null;
-    let joints=weights ? new Uint8Array(vc*4) : null;
-    const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
-    let ok=true, hasNormals=true, hasUV=true, validWeights=true;
-    for(let j=0;j<vc;j++) {
-      const at=vb.at+(vs+j)*vb.stride+pos.offset;
-      const xyz=readVector(v,at,posLayout,3);
-      if(!xyz || xyz.some(x=>!Number.isFinite(x) || Math.abs(x)>1e12)) {ok=false;break;}
-      positions.set(xyz,j*3);
-      for(const [attr,out,dim] of [[normal,normals,3],[uv,uvs,2]]) {
-        if(!attr) {if(dim===3)hasNormals=false;else hasUV=false;continue;}
-        const b=buffers[attr.buffer];
-        const layout=vectorLayout(attr.type,dim);
-        if(!b || !layout || vs+j>=b.count || attr.offset+layout.width>b.stride) {
-          if(dim===3)hasNormals=false;else hasUV=false;continue;
+    // Each submesh has a 9-word header followed by one 5-word record per primitive.
+    const a=Array.from({length:9},()=>c.u32());
+    const primitiveCount=limited(a[8],65536,"Submesh primitive count");
+    totalPrimitives=limited(totalPrimitives+primitiveCount,65536,"Total primitive count");
+    if(!primitiveCount)warnings.push("Submesh " + i + " has no primitives.");
+    for(let k=0;k<primitiveCount;k++) {
+      const [primitive,vs,vc,is,ic]=Array.from({length:5},()=>c.u32());
+      // Preserve source submesh indices for the first primitive. Extra primitives
+      // get distinct indices after the original submesh index range.
+      const subIndex=k===0?i:num+extraPrimitives++;
+      const layoutId=a[1], ibId=a[7];
+      if(!vc || !ic) continue;
+      const attrs=layouts[layoutId], ib=indices[ibId];
+      const pos=attrs?.find(a=>a.sem===0 && a.layer===0);
+      const normal=attrs?.find(a=>a.sem===3 && a.layer===0);
+      const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
+      // Rigid submeshes use palette slot zero for every vertex.
+      const rigid=!!(a[0]&2);
+      // Each blend layer pairs its own weights and indices. Additional layers
+      // require more influences than this renderer supports.
+      const weightAttr=attrs?.find(a=>a.sem===1 && a.layer===0);
+      const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===0);
+      const extraBlend=!rigid && attrs?.some(a=>(a.sem===1 || a.sem===2) && a.layer!==0);
+      const weightBuffer=weightAttr && buffers[weightAttr.buffer];
+      const jointBuffer=jointAttr && buffers[jointAttr.buffer];
+      const vb=pos && buffers[pos.buffer];
+      const posLayout=pos && vectorLayout(pos.type,3);
+      if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
+         vs+vc>vb.count || is+ic>ib.count || pos.offset+posLayout.width>vb.stride) {
+        warnings.push("Skipped submesh " + subIndex + " with an unsupported layout.");continue;
+      }
+      const maxFaces=primitive===3?ic:Math.max(0,ic-2)*3;
+      renderedV+=vc;renderedI+=maxFaces;
+      limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
+      if(extraBlend)warnings.push("Submesh " + subIndex + " has unsupported additional blend layers; skinning is disabled.");
+      const validWeightLayout=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride;
+      const validJointLayout=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride;
+      if(!rigid && !extraBlend && (weightAttr || jointAttr) && (!validWeightLayout || !validJointLayout))
+        warnings.push("Submesh " + subIndex + " has an incomplete or unsupported blend layout; skinning is disabled.");
+      const rigidEntry=palettes?.[a[2]]?.[0];
+      const validRigid=rigid && !!skeleton && !!rigidEntry && rigidEntry.joint<skeleton.joints.length;
+      if(rigid && !validRigid)warnings.push("Submesh " + subIndex + " has an unavailable rigid palette; skinning is disabled.");
+      let weights=(rigid ? validRigid : !extraBlend && validWeightLayout && validJointLayout) ? new Float32Array(vc*4) : null;
+      let joints=weights ? new Uint8Array(vc*4) : null;
+      const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
+      let ok=true, hasNormals=true, hasUV=true, validWeights=true;
+      for(let j=0;j<vc;j++) {
+        const at=vb.at+(vs+j)*vb.stride+pos.offset;
+        const xyz=readVector(v,at,posLayout,3);
+        if(!xyz || xyz.some(x=>!Number.isFinite(x) || Math.abs(x)>1e12)) {ok=false;break;}
+        positions.set(xyz,j*3);
+        for(const [attr,out,dim] of [[normal,normals,3],[uv,uvs,2]]) {
+          if(!attr) {if(dim===3)hasNormals=false;else hasUV=false;continue;}
+          const b=buffers[attr.buffer];
+          const layout=vectorLayout(attr.type,dim);
+          if(!b || !layout || vs+j>=b.count || attr.offset+layout.width>b.stride) {
+            if(dim===3)hasNormals=false;else hasUV=false;continue;
+          }
+          const vec=readVector(v,b.at+(vs+j)*b.stride+attr.offset,layout,dim);
+          if(!vec || vec.some(x=>!Number.isFinite(x))) {if(dim===3)hasNormals=false;else hasUV=false;}
+          else out.set(vec,j*dim);
         }
-        const vec=readVector(v,b.at+(vs+j)*b.stride+attr.offset,layout,dim);
-        if(!vec || vec.some(x=>!Number.isFinite(x))) {if(dim===3)hasNormals=false;else hasUV=false;}
-        else out.set(vec,j*dim);
-      }
-      if(weights && validWeights) {
-        let sum=0;
-        for(let k=0;k<4;k++) {
-          const w=v.getFloat32(weightBuffer.at+(vs+j)*weightBuffer.stride+weightAttr.offset+k*4,true);
-          if(!Number.isFinite(w) || w<0)validWeights=false;
-          weights[j*4+k]=w;sum+=w;
+        if(rigid && weights)weights[j*4]=1;
+        else if(weights && validWeights) {
+          let sum=0;
+          for(let k=0;k<4;k++) {
+            const w=v.getFloat32(weightBuffer.at+(vs+j)*weightBuffer.stride+weightAttr.offset+k*4,true);
+            if(!Number.isFinite(w) || w<0)validWeights=false;
+            weights[j*4+k]=w;sum+=w;
+          }
+          if(!Number.isFinite(sum) || sum<=0)validWeights=false;
+          if(validWeights)for(let k=0;k<4;k++)weights[j*4+k]/=sum;
         }
-        if(!Number.isFinite(sum) || sum<=0)validWeights=false;
-        if(validWeights)for(let k=0;k<4;k++)weights[j*4+k]/=sum;
+        if(joints && !rigid)for(let k=0;k<4;k++)joints[j*4+k]=v.getUint8(jointBuffer.at+(vs+j)*jointBuffer.stride+jointAttr.offset+k);
       }
-      if(joints)for(let k=0;k<4;k++)joints[j*4+k]=v.getUint8(jointBuffer.at+(vs+j)*jointBuffer.stride+jointAttr.offset+k);
-    }
-    if(!ok) {warnings.push("Skipped submesh " + i + " with unsupported positions.");continue;}
-    if(!validWeights) {
-      warnings.push("Submesh " + i + " has invalid blend weights; skinning is disabled.");
-      weights=null;joints=null;
-    }
-    if(joints) {
-      const palette=palettes?.[a[2]];
-      let valid=!!skeleton && !!palette;
-      for(let k=0;k<joints.length && valid;k++) {
-        const x=joints[k], entry=palette[x/3];
-        // External skeletons are not available to this viewer.
-        // Palette joint indices address the local G1MS joint records.
-        valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
+      if(!ok) {warnings.push("Skipped submesh " + subIndex + " with unsupported positions.");continue;}
+      if(!validWeights) {
+        warnings.push("Submesh " + subIndex + " has invalid blend weights; skinning is disabled.");
+        weights=null;joints=null;
       }
-      if(!valid) {warnings.push("Submesh " + i + " has unverified blend indices or an unavailable palette.");joints=null;}
+      if(joints) {
+        const palette=palettes?.[a[2]];
+        let valid=!!skeleton && !!palette;
+        for(let k=0;k<joints.length && valid;k++) {
+          const x=joints[k], entry=palette[x/3];
+          // External skeletons are not available to this viewer.
+          // Palette joint indices address the local G1MS joint records.
+          valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
+        }
+        if(!valid) {warnings.push("Submesh " + subIndex + " has unverified blend indices or an unavailable palette.");joints=null;}
+      }
+      const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
+      for(let j=0;j<ic;j++) {
+        const at=ib.at+(is+j)*ib.bytes;
+        const x=ib.bytes===1?v.getUint8(at):ib.bytes===2?v.getUint16(at,true):v.getUint32(at,true);
+        raw[j]=x;min=Math.min(min,x);max=Math.max(max,x);
+      }
+      // G1M submesh indices normally address the sliced vertex buffer.
+      const base=max<vc?0:min>=vs && max<vs+vc?vs:-1;
+      if(base<0) {warnings.push("Skipped submesh " + subIndex + " with out-of-range indices.");continue;}
+      if(base)warnings.push("Submesh " + subIndex + " used the absolute-index fallback.");
+      const triangles=new Uint32Array(maxFaces);let written=0;
+      const add=(a,b,d)=>{a-=base;b-=base;d-=base;if(a!==b && b!==d && a!==d){triangles[written++]=a;triangles[written++]=b;triangles[written++]=d;}};
+      if(primitive===3) {
+        if(ic%3) {warnings.push("Skipped incomplete triangle list " + subIndex + ".");continue;}
+        for(let j=0;j<ic;j+=3)add(raw[j],raw[j+1],raw[j+2]);
+      } else for(let j=2;j<ic;j++) {
+        if(j&1)add(raw[j-1],raw[j-2],raw[j]);else add(raw[j-2],raw[j-1],raw[j]);
+      }
+      const faces=triangles.subarray(0,written);
+      if(!hasNormals) computeNormals(positions,faces,normals);
+      if(faces.length)submeshes.push({index:subIndex,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
     }
-    const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
-    for(let j=0;j<ic;j++) {
-      const at=ib.at+(is+j)*ib.bytes;
-      const x=ib.bytes===1?v.getUint8(at):ib.bytes===2?v.getUint16(at,true):v.getUint32(at,true);
-      raw[j]=x;min=Math.min(min,x);max=Math.max(max,x);
-    }
-    // G1M submesh indices normally address the sliced vertex buffer.
-    const base=max<vc?0:min>=vs && max<vs+vc?vs:-1;
-    if(base<0) {warnings.push("Skipped submesh " + i + " with out-of-range indices.");continue;}
-    if(base)warnings.push("Submesh " + i + " used the absolute-index fallback.");
-    const triangles=new Uint32Array(maxFaces);let written=0;
-    const add=(a,b,d)=>{a-=base;b-=base;d-=base;if(a!==b && b!==d && a!==d){triangles[written++]=a;triangles[written++]=b;triangles[written++]=d;}};
-    if(primitive===3) {
-      if(ic%3) {warnings.push("Skipped incomplete triangle list " + i + ".");continue;}
-      for(let j=0;j<ic;j+=3)add(raw[j],raw[j+1],raw[j+2]);
-    } else for(let j=2;j<ic;j++) {
-      if(j&1)add(raw[j-1],raw[j-2],raw[j]);else add(raw[j-2],raw[j-1],raw[j]);
-    }
-    const faces=triangles.subarray(0,written);
-    if(!hasNormals) computeNormals(positions,faces,normals);
-    if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
   }
   if(!submeshes.length) throw new Error("No supported static geometry found.");
   return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount};
@@ -449,3 +465,4 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
   }
   return normals;
 }
+

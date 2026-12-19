@@ -239,6 +239,61 @@ test("skinning selects the submesh palette and uses local joint indices",()=>{
   assert.ok(Math.abs(selected[16]-1)<1e-6 && Math.abs(selected[17])<1e-6);
   assert.equal(view.skinMatrixFor({paletteIndex:9}).length,0);
 });
+test("skin matrices are capped to byte-addressable slots and cached until the pose or skeleton changes",()=>{
+  const view=Object.create(ModelViewport.prototype);view.request=()=>{};
+  const joints=[{scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0]}];
+  const oversized=Array(65_536).fill({joint:0});
+  Object.defineProperty(oversized,86,{get(){throw Error("Unaddressable palette slot accessed");}});
+  const skeleton={joints},palettes=[oversized,[{joint:0}]],mesh={paletteIndex:0};
+  view.setSkeleton(skeleton,palettes);
+  const bind=view.skinMatrixFor(mesh);
+  assert.equal(bind.length,86*16);
+  assert.equal(view.skinMatrixFor(mesh),bind);
+  assert.notEqual(view.skinMatrixFor({paletteIndex:1}),bind);
+  view.poseJoint(0,[0,0,Math.SQRT1_2,Math.SQRT1_2]);
+  const posed=view.skinMatrixFor(mesh);
+  assert.notEqual(posed,bind);
+  assert.ok(Math.abs(posed[1]-1)<1e-6);
+  assert.equal(view.skinMatrixFor(mesh),posed);
+  view.setSkeleton(skeleton,palettes);
+  assert.notEqual(view.skinMatrixFor(mesh),posed);
+  assert.ok(Math.abs(view.skinMatrixFor(mesh)[0]-1)<1e-6);
+});
+test("posed wireframes use skinning and check GPU capacity before calculating or uploading matrices",()=>{
+  const view=Object.create(ModelViewport.prototype),noop=()=>{},states=[],uploads=[];
+  const joints=[{scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0]}];
+  view.request=noop;view.setSkeleton({joints},[[{joint:0},{joint:0}]]);
+  view.poseJoint(0,[0,0,Math.SQRT1_2,Math.SQRT1_2]);
+  let capacity=1,calculations=0;
+  const calculate=view.skinMatrixFor.bind(view);
+  view.skinMatrixFor=mesh=>{calculations++;return calculate(mesh);};
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,LINES:5,UNSIGNED_INT:7,
+    ELEMENT_ARRAY_BUFFER:8,TEXTURE1:9,TEXTURE0:10,TEXTURE_2D:11,RGBA32F:12,RGBA:13,FLOAT:14,
+    TEXTURE_MIN_FILTER:15,TEXTURE_MAG_FILTER:16,NEAREST:17,MAX_TEXTURE_SIZE:18,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,bindVertexArray:noop,bindBuffer:noop,
+    uniform1i:(loc,value)=>{if(loc==="skin")states.push(value);},drawElements:mode=>assert.equal(mode,5),
+    getParameter:()=>capacity,createTexture:()=>({}),activeTexture:noop,bindTexture:noop,texParameteri:noop,
+    texImage2D:(...args)=>uploads.push(args.at(-1))
+  };
+  Object.assign(view,{canvas:{clientWidth:100,clientHeight:100,width:100,height:100},loc:{uSkinned:"skin"},
+    grid:false,wire:true,selected:-1,box:{center:[0,0,0],scale:1},pan:[0,0,0],yaw:0,pitch:0,distance:4,
+    meshes:[0,1].map(index=>({index,paletteIndex:0,skinned:true,vao:{},lb:{},lineCount:6})),
+    wireBuffer:noop});
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.draw();
+    assert.deepEqual(states,[0,0]);assert.equal(calculations,0);assert.equal(uploads.length,0);
+    states.length=0;capacity=2;view.draw();
+    assert.deepEqual(states,[1,1]);assert.equal(calculations,1);assert.equal(uploads.length,1);
+    assert.ok(Math.abs(uploads[0][1]-1)<1e-6,"wireframe uses the posed transform");
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+});
 test("bone texture sampler uses high precision",async()=>{
   const source=await readFile(new URL("../src/renderer.js",import.meta.url),"utf8");
   assert.match(source,/uniform highp sampler2D uBones/);
@@ -316,10 +371,10 @@ test("grid drawing clears skinning state left by a previous frame",()=>{
   };
   view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
   view.loc={uSkinned:"uSkinned"};view.grid=true;view.gridMesh={vao:{},count:4};
-  view.wire=false;view.selected=-1;view.skeleton={};view.skinMatrixFor=()=>new Float32Array(16);
+  view.wire=false;view.selected=-1;view.skeleton={};view.palettes=[[{joint:0}]];view.skinMatrixFor=()=>new Float32Array(16);
   view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];
   view.yaw=0;view.pitch=0;view.distance=4;
-  view.meshes=[{index:0,skinned:true,vao:{},ib:{},color:[1,1,1,1]}];
+  view.meshes=[{index:0,paletteIndex:0,skinned:true,vao:{},ib:{},color:[1,1,1,1]}];
   const original=globalThis.devicePixelRatio;
   try {
     globalThis.devicePixelRatio=1;

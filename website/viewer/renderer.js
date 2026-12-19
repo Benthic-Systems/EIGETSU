@@ -3,6 +3,9 @@ import {computeNormals} from "./formats.js";
 import {IDENTITY,multiply,computeWorlds,bindTransforms} from "./skeleton.js";
 export {computeWorlds} from "./skeleton.js";
 
+// Packed byte indices address palette slots 0, 3, ... 255.
+const MAX_BLEND_SLOTS=86;
+
 function shader(gl,type,source) {
   const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));
@@ -19,8 +22,20 @@ const VERT = [
   "uniform mat4 uVP; uniform vec3 uCenter; uniform float uScale; uniform highp sampler2D uBones; uniform bool uSkinned;",
   "out vec3 vNormal; out vec2 vUV; out vec3 vPosition;",
   "mat4 bone(float slot){int i=int(slot+0.5);return mat4(texelFetch(uBones,ivec2(0,i),0),texelFetch(uBones,ivec2(1,i),0),texelFetch(uBones,ivec2(2,i),0),texelFetch(uBones,ivec2(3,i),0));}",
+  "vec3 skinNormal(mat3 m,vec3 n){",
+  "vec3 largest=max(max(abs(m[0]),abs(m[1])),abs(m[2]));float scale=max(max(largest.x,largest.y),largest.z);",
+  "if(!(scale>0.0) || isnan(scale) || isinf(scale))return n;m/=scale;",
+  // Cofactors give the inverse transpose up to a scalar. Keep the determinant
+  // sign for reflections and use the input normal for a singular blend.
+  "vec3 c0=cross(m[1],m[2]),c1=cross(m[2],m[0]),c2=cross(m[0],m[1]);",
+  "float det=dot(m[0],c0),volume=length(m[0])*length(m[1])*length(m[2]);",
+  "if(!(abs(det)>1e-6*volume))return n;",
+  "vec3 result=mat3(c0,c1,c2)*n*sign(det);",
+  "if(any(isnan(result)) || any(isinf(result)))return n;",
+  "float extent=max(max(abs(result.x),abs(result.y)),abs(result.z));",
+  "return extent>0.0?normalize(result/extent):n;}",
   "void main(){vec4 position=vec4(aPosition,1.0);vec3 normal=aNormal;",
-  "if(uSkinned){mat4 skin=aWeights.x*bone(aJoints.x/3.0)+aWeights.y*bone(aJoints.y/3.0)+aWeights.z*bone(aJoints.z/3.0)+aWeights.w*bone(aJoints.w/3.0);position=skin*position;normal=mat3(skin)*normal;}",
+  "if(uSkinned){mat4 skin=aWeights.x*bone(aJoints.x/3.0)+aWeights.y*bone(aJoints.y/3.0)+aWeights.z*bone(aJoints.z/3.0)+aWeights.w*bone(aJoints.w/3.0);position=skin*position;normal=skinNormal(mat3(skin),normal);}",
   "vPosition=(position.xyz-uCenter)*uScale;vNormal=normal;vUV=aUV;gl_Position=uVP*vec4(vPosition,1.0);}"
 ].join("\n");
 const FRAG = [
@@ -76,7 +91,7 @@ export class ModelViewport {
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
     this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
-    this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;
+    this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
     this.gridMesh=this.makeGrid();this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
@@ -135,7 +150,7 @@ export class ModelViewport {
   // from the bind pose, so an unposed skeleton produces identity skin matrices.
   setSkeleton(skeleton,palettes) {
     this.skeleton=null;this.palettes=null;this.pose=new Map();
-    this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;
+    this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
     if(skeleton) {
       let bind;
       try {bind=bindTransforms(skeleton.joints);}
@@ -149,6 +164,7 @@ export class ModelViewport {
     if(!this.skeleton)return false;
     if(rotation)this.pose.set(index,rotation);else this.pose.delete(index);
     this.skinWorlds=computeWorlds(this.skeleton.joints,this.pose);
+    this.skinMatrixCache.clear();
     this.request();return true;
   }
   // The submesh selects a palette by index. Palette joints index local
@@ -159,11 +175,15 @@ export class ModelViewport {
   // One mat4 per palette slot: animated world * inverse bind.
   skinMatrixFor(mesh) {
     const worlds=this.skinWorlds??this.bindWorlds, entries=this.paletteEntries(mesh);
-    const data=new Float32Array(entries.length*16);
-    entries.forEach((entry,slot)=>{
+    const cached=this.skinMatrixCache.get(mesh.paletteIndex);
+    if(cached)return cached;
+    const count=Math.min(entries.length,MAX_BLEND_SLOTS),data=new Float32Array(count*16);
+    for(let slot=0;slot<count;slot++){
+      const entry=entries[slot];
       const local=entry.joint;
       data.set(multiply(worlds?.[local]??IDENTITY,this.invBind?.[local]??IDENTITY),slot*16);
-    });
+    }
+    if(count)this.skinMatrixCache.set(mesh.paletteIndex,data);
     return data;
   }
   selectSubmesh(index) {
@@ -215,22 +235,28 @@ export class ModelViewport {
       gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
     }
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
+    let maxBoneRows=null,uploadedPalette=null;
     for(const m of this.meshes) {
       if(this.selected>=0 && m.index!==this.selected)continue;
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       const textured=!this.wire&&!!this.texture&&!!m.hasUV;
       gl.uniform1i(l.uTextured,textured?1:0);
       gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
-      const skinned=!this.wire&&m.skinned&&this.skeleton;
+      const skinned=m.skinned&&this.skeleton;
       let applied=false;
       if(skinned) {
-        const matrices=this.skinMatrixFor(m), rows=matrices.length/16;
-        if(rows>0 && rows<=gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
-          if(!this.boneTexture)this.boneTexture=gl.createTexture();
-          gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.boneTexture);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,4,rows,0,gl.RGBA,gl.FLOAT,matrices);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        const rows=Math.min(this.paletteEntries(m).length,MAX_BLEND_SLOTS);
+        maxBoneRows??=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if(rows>0 && rows<=maxBoneRows) {
+          if(uploadedPalette!==m.paletteIndex) {
+            const matrices=this.skinMatrixFor(m);
+            if(!this.boneTexture)this.boneTexture=gl.createTexture();
+            gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.boneTexture);
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,4,rows,0,gl.RGBA,gl.FLOAT,matrices);
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+            gl.activeTexture(gl.TEXTURE0);uploadedPalette=m.paletteIndex;
+          }
           gl.uniform1i(l.uBones,1);gl.activeTexture(gl.TEXTURE0);
           applied=true;
         }

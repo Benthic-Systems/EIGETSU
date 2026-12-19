@@ -250,3 +250,52 @@ test("G1M rejects invalid weights and normalizes positive weights",()=>{
   assert.deepEqual([...m.submeshes[0].skin.weights.slice(0,4)],[.5,.5,0,0]);
   assert.deepEqual(m.warnings,[]);
 });
+
+test("G1M reads every primitive and preserves subsequent submesh boundaries",()=>{
+  const file=g1m({submeshes:[
+    {materialIndex:4,primitives:[{indexStart:0,indexCount:3},{indexStart:3,indexCount:3}]},
+    {materialIndex:6,primitives:[{indexCount:6}]}
+  ]});
+  const m=parseG1M(file);
+  assert.deepEqual(m.submeshes.map(s=>[s.index,s.material,[...s.indices]]),[
+    [0,4,[0,1,2]],[2,4,[0,2,3]],[1,6,[0,1,2,0,2,3]]
+  ]);
+  assert.deepEqual(m.warnings,[]);
+});
+test("G1M skips empty primitive lists without desynchronizing later submeshes",()=>{
+  const m=parseG1M(g1m({submeshes:[
+    {primitives:[]},{primitives:[{indexCount:3}]}
+  ]}));
+  assert.equal(m.submeshes.length,1);assert.equal(m.submeshes[0].index,1);
+  assert.ok(m.warnings.some(w=>/no primitives/.test(w)));
+});
+test("G1M bounds the total primitive count before reading records",()=>{
+  const file=g1m({submeshes:[{primitives:[{indexCount:3}]},{primitives:[{indexCount:3}]}]});
+  let section=file.indexOf("GM1G")+48;
+  while(file.readUInt32LE(section)!==0x10008)section+=file.readUInt32LE(section+4);
+  const second=section+8+4+(9+5)*4;
+  file.writeUInt32LE(65536,second+8*4);
+  assert.throws(()=>parseG1M(file),/Total primitive count exceeds/);
+  file.writeUInt32LE(65537,second+8*4);
+  assert.throws(()=>parseG1M(file),/Submesh primitive count exceeds/);
+});
+test("G1M rigid submeshes use the first slot of their selected palette",()=>{
+  for(const blend of [false,true]) {
+    const m=parseG1M(g1m({submeshFlags:2,skeleton:2,palettes:[[0],[1]],paletteIndex:1,
+      blend,jointValue:1,weightValues:[NaN,0,0,0]}));
+    const skin=m.submeshes[0].skin;
+    assert.equal(m.submeshes[0].paletteIndex,1);
+    assert.deepEqual([...skin.joints],Array(16).fill(0));
+    assert.deepEqual([...skin.weights],[1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0]);
+    assert.deepEqual(m.warnings,[]);
+  }
+});
+test("G1M rigid submeshes fall back to static geometry for unavailable palettes",()=>{
+  for(const options of [{skeleton:0,palettes:[[0]]},{skeleton:1,palettes:[]},
+    {skeleton:1,palettes:[[]]},{skeleton:1,palettes:[[1]]},{skeleton:1,palettes:[[0]],paletteIndex:3}]) {
+    const m=parseG1M(g1m({submeshFlags:2,...options}));
+    assert.equal(m.submeshes.length,1);assert.equal(m.submeshes[0].skin,null);
+    assert.ok(m.warnings.some(w=>/rigid palette/.test(w)));
+  }
+});
+
