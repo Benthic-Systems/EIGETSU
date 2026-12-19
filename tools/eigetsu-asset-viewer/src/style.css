@@ -94,6 +94,7 @@ h1,h2,h3,.brand-title{font-family:"Cormorant Garamond",Georgia,serif;font-weight
 }
 
 .view-bottom .touch-hint{display:none}
+.view-bottom .compact-hint{display:none}
 @media(pointer:coarse),(hover:none){
   .view-bottom .desktop-hint{display:none}
   .view-bottom .touch-hint{display:flex}
@@ -130,6 +131,38 @@ input::placeholder{color:var(--dim);opacity:1}
 .name-value{overflow-wrap:anywhere;font-weight:600;font-size:13px}
 .name-source{color:var(--muted);font-size:12px;text-align:right;flex:none}
 
+#notice{margin:10px clamp(12px,2.5vw,40px)}
+#preview-notice{margin:0 0 12px}
+
+/* On phones, give the selected preview its own panel and keep the library
+   and inspector one action away. Desktop retains the full workspace. */
+@media(max-width:600px){
+  .workspace[data-mobile-panel="library"] #preview-panel,
+  .workspace[data-mobile-panel="library"] #preview-inspector,
+  .workspace[data-mobile-panel="library"][data-library-view="files"] .inspector,
+  .workspace[data-mobile-panel="preview"] .library,
+  .workspace[data-mobile-panel="preview"][data-mobile-inspector="closed"] .inspector{display:none}
+  .workspace[data-mobile-panel="preview"] #mobile-inspector-toggle{
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    margin-top:12px;padding:8px 12px;font-weight:650;background:var(--panel-raised);
+    border:1px solid var(--control-line);border-radius:8px
+  }
+}
+
+/* Keep the two sample types readable on phones, without a horizontal rail. */
+@media(max-width:600px){
+  .workspace[data-library-view="files"] .library-list{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;gap:6px
+  }
+  .workspace:not([data-library-view="files"]) .library-list{flex-direction:column;overflow:visible}
+  .workspace .library-list .asset-row{width:100%;min-width:0;gap:6px;padding:7px 5px}
+  .workspace .library-list .asset-icon{width:27px;height:27px}
+  .workspace .library-list .asset-name,.workspace .library-list .asset-kind{
+    white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere
+  }
+  .view-bottom .desktop-hint,.view-bottom .touch-hint{display:none}
+  .view-bottom .compact-hint{display:flex}
+}
 
 /* Keep the keyboard focus ring inside the clipped preview frame. */
 #model-canvas:focus-visible{outline:3px solid var(--focus);outline-offset:-5px}

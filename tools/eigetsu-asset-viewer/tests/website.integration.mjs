@@ -49,8 +49,9 @@ test("published files match the viewer source and include matching GPL source", 
   const fonts = ["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf",
     "Inter-Regular.ttf", "Inter-Bold.ttf", "OFL-Cormorant-Garamond.txt", "OFL-Inter.txt"];
   const rootFiles = ["LICENSE", "README.md", "package.json", "build.mjs", "preview.mjs", "source-archive.mjs"];
+  const toolFiles = ["tools/build-catalog.mjs"];
   const tests = await readdir(new URL("../tests/", import.meta.url));
-  const expected = [...rootFiles, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
+  const expected = [...rootFiles, ...toolFiles, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
     ...fonts.map(n => "fonts/" + n)];
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
   for (const name of expected) {
