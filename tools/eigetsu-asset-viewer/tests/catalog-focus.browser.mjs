@@ -180,6 +180,47 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   ].map(font => document.fonts.load(font).then(faces => faces.map(face => face.status))))`);
   assert.deepEqual(fonts, [["loaded"], ["loaded"], ["loaded"], ["loaded"]]);
 
+  // Exercise actual WebGL drawing when the browser exposes a context.
+  const graphics=await evaluate(`(async()=>{
+    const canvas=document.createElement("canvas");
+    canvas.style.cssText="position:fixed;left:-1000px;top:0;width:320px;height:240px";
+    document.body.append(canvas);
+    const gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
+    if(!gl){canvas.remove();return {supported:false};}
+    try{
+      const [{ModelViewport},{demoModel}]=await Promise.all([import("./renderer.js"),import("./demo.js")]);
+      const view=new ModelViewport(canvas),meshes=demoModel().submeshes;
+      view.grid=false;view.setModel(meshes);
+      const read=()=>{
+        view.draw();
+        const pixels=new Uint8Array(canvas.width*canvas.height*4);
+        gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        let opaque=0,checksum=0;
+        for(let i=0;i<pixels.length;i+=4){
+          if(pixels[i+3])opaque++;
+          checksum=(checksum+pixels[i]+pixels[i+1]+pixels[i+2]+pixels[i+3])>>>0;
+        }
+        return {opaque,checksum,error:gl.getError()};
+      };
+      const solid=read();
+      view.wire=true;const wire=read();
+      const selected=view.selectSubmesh(meshes[0].index),focused=read();
+      const restored=view.selectSubmesh(-1);
+      view.clearMeshes();
+      return {supported:true,solid,wire,focused,selected,restored};
+    }finally{
+      gl.getExtension("WEBGL_lose_context")?.loseContext();canvas.remove();
+    }
+  })()`);
+  if(graphics.supported){
+    for(const frame of [graphics.solid,graphics.wire,graphics.focused]){
+      assert.ok(frame.opaque>0,"Expected visible geometry");
+      assert.equal(frame.error,0,"WebGL draw error");
+    }
+    assert.notEqual(graphics.solid.checksum,graphics.wire.checksum,"Wireframe should change rendered pixels");
+    assert.equal(graphics.selected,true);assert.equal(graphics.restored,true);
+  }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
+
   // Type filters are independent between the session and folder views.
   await evaluate('document.querySelector("#files-tab").click()');
   assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),2);
