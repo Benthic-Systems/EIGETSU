@@ -36,7 +36,7 @@
     <div class="header-actions">
       <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
       <span class="privacy"><span class="status-dot"></span> Local processing</span>
-      <button id="help" class="icon-button" type="button" aria-label="How to use"><svg class="icon"><use href="#i-help"/></svg></button>
+      <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
       <input id="file-input" type="file" accept=".g1m,.g1t" multiple hidden>
@@ -46,7 +46,7 @@
   <div id="notice" class="notice" role="status" hidden></div>
   <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
-      <div class="section-heading"><div><p class="eyebrow">Workspace</p><h2>Asset library</h2></div><span id="library-count" class="count">2</span></div>
+      <div class="section-heading"><div><h2>Asset library</h2></div><span id="library-count" class="count">2</span></div>
       <div class="library-tabs" aria-label="Library view">
         <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Session</span></button>
         <button id="folder-tab" type="button" aria-pressed="false" aria-label="Game folder"><span class="tab-full">Game folder</span><span class="tab-short" aria-hidden="true">Folder</span></button>
@@ -94,7 +94,6 @@
       </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
-        <p class="eyebrow">Local library</p>
         <h1>Game folder</h1>
         <p class="subtitle">Browse models and textures directly from your Fate/Samurai Remnant installation.</p>
         <div class="catalog-card">
@@ -113,7 +112,7 @@
           <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status"></label>
           <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
-        <div class="catalog-card">
+        <div class="folder-guide">
           <h2>Find an asset</h2>
           <p>Search the library by file ID, archive name or a catalog name such as Saber. Select a result to decode and preview that one file.</p>
           <p class="field-note">Archive IDs are hints until the decoded file’s hash matches a catalog entry. Character identities may still need visual confirmation.</p>

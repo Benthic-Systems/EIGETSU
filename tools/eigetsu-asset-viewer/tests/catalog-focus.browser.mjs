@@ -178,6 +178,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     catch { return false; }
   }, "viewer initialization");
 
+  // Keep headings and a labeled help action easy to find on the opening screen.
+  assert.equal(await evaluate('document.querySelector(".library h2").textContent'),"Asset library");
+  assert.equal(await evaluate('document.querySelector(".folder-guide h2").textContent'),"Find an asset");
+  assert.equal(await evaluate('document.querySelector("#help .help-text").textContent'),"Help");
+  await evaluate('document.querySelector("#help").click()');
+  assert.equal(await evaluate('document.querySelector("#help-dialog").open'),true);
+  await evaluate('document.querySelector("#close-help").click()');
+
   const fonts = await evaluate(`Promise.all([
     '400 20px "Cormorant Garamond"', '700 20px "Cormorant Garamond"',
     '400 15px Inter', '700 15px Inter'

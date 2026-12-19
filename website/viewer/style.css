@@ -117,6 +117,12 @@ input::placeholder{color:var(--dim);opacity:1}
 .tool-link{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;color:var(--muted);font-size:13px;text-decoration:none;white-space:nowrap;border-radius:7px}
 .tool-link:hover{color:var(--paper);text-decoration:underline}
 .tool-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.help-button{width:auto;min-width:38px;gap:5px;padding:0 6px}
+.help-text{display:inline}
+.folder-guide{margin-top:22px;padding:16px 0 0;border-top:1px solid var(--line)}
+.folder-guide h2{font-size:25px;margin:0 0 8px;letter-spacing:-.02em}
+.folder-guide p{color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:600px){.help-text{display:none}.help-button{width:38px;padding:0}}
 #notice{margin:10px clamp(12px,2.5vw,40px)}
 #preview-notice{margin:0 0 12px}
 
