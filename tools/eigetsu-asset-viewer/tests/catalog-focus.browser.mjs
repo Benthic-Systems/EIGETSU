@@ -142,7 +142,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   exited = new Promise(resolve => { browser.once("exit", resolve); browser.once("error", resolve); });
   const endpoint = await waitFor(async () => {
     if (spawnError) throw spawnError;
-    if (browser.exitCode !== null || browser.signalCode !== null) {
+    // Windows launchers can exit successfully before the browser writes its
+    // debugging port. Keep waiting for DevToolsActivePort in that case.
+    if ((browser.exitCode !== null && browser.exitCode !== 0) || browser.signalCode !== null) {
       throw new Error("Chromium exited before starting: " + stderr);
     }
     try {
@@ -180,6 +182,40 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     '400 15px Inter', '700 15px Inter'
   ].map(font => document.fonts.load(font).then(faces => faces.map(face => face.status))))`);
   assert.deepEqual(fonts, [["loaded"], ["loaded"], ["loaded"], ["loaded"]]);
+
+  // The opening screen offers a keyboard-accessible, permission-free sample.
+  const sample = await evaluate(`(()=>{
+    const button=document.querySelector("#try-sample");
+    const rect=button.getBoundingClientRect();
+    window.samplePickerCalls=0;
+    const inputs=["file-input","folder-input"].map(id=>document.getElementById(id));
+    const preventPicker=e=>{window.samplePickerCalls++;e.preventDefault();};
+    for(const input of inputs)input.addEventListener("click",preventPicker,true);
+    const picker=window.showDirectoryPicker;
+    window.restoreSamplePickers=()=>{
+      for(const input of inputs)input.removeEventListener("click",preventPicker,true);
+      if(picker)window.showDirectoryPicker=picker;else delete window.showDirectoryPicker;
+    };
+    window.showDirectoryPicker=()=>{window.samplePickerCalls++;throw Error("Unexpected folder permission");};
+    button.focus();
+    return {visible:rect.width>0&&rect.height>0,focused:document.activeElement===button,
+      description:document.getElementById(button.getAttribute("aria-describedby")).textContent};
+  })()`);
+  assert.equal(sample.visible,true);
+  assert.equal(sample.focused,true);
+  assert.match(sample.description,/without opening files or granting folder access/);
+  await key("Enter","Enter",13);
+  const preview = await evaluate(`({
+    title:document.querySelector("#asset-title").textContent,
+    focus:document.activeElement.id,
+    session:document.querySelector("#files-tab").getAttribute("aria-pressed"),
+    panelHidden:document.querySelector("#folder-panel").hidden,
+    canvasHidden:document.querySelector("#model-canvas").hidden,
+    pickerCalls:window.samplePickerCalls
+  })`);
+  assert.deepEqual(preview,{title:"Procedural gate",focus:"asset-title",session:"true",
+    panelHidden:true,canvasHidden:false,pickerCalls:0});
+  await evaluate('window.restoreSamplePickers();delete window.restoreSamplePickers;delete window.samplePickerCalls;document.querySelector("#folder-tab").click()');
 
   // Exercise actual WebGL drawing when the browser exposes a context.
   const graphics=await evaluate(`(async()=>{
