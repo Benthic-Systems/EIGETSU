@@ -39,7 +39,7 @@ function png(width,height,color){
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",header),
     chunk("IDAT",deflateSync(rows)),chunk("IEND",Buffer.alloc(0))]);
 }
-const fixtures=[png(800,240,80),png(240,800,140),png(500,500,200)];
+const fixtures=[png(1400,1000,80),png(240,800,140),png(500,500,200)];
 const items=fixtures.map((bytes,i)=>({name:["Wide","Tall","Square"][i],filename:i+".png",
   category:"Art",character:"",size:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex"),
   hostedPath:"media/"+i+".png"}));
@@ -129,6 +129,15 @@ try{
     await evaluate('document.querySelector(".tile").focus();document.querySelector(".tile").click()');
     await loaded();
     const first=await rects();
+    await evaluate('document.getElementById("zoom-preview").click()');
+    assert.equal(await evaluate('document.activeElement.id'),"preview-viewport");
+    assert.equal(await evaluate(`(()=>{const v=document.getElementById("preview-viewport"),d=document.getElementById("preview");return v.scrollWidth>v.clientWidth&&v.scrollHeight>v.clientHeight&&getComputedStyle(d).overflowY==="hidden";})()`),true,"one scroll surface");
+    await evaluate('document.getElementById("preview-viewport").scrollLeft=0;document.getElementById("preview-viewport").scrollTop=0');
+    await key("ArrowRight","ArrowRight");
+    await waitFor(()=>evaluate('document.getElementById("preview-viewport").scrollLeft>0'),"keyboard pan");
+    await evaluate('document.getElementById("fit-preview").focus();document.getElementById("fit-preview").click()');
+    assert.equal(await evaluate('document.activeElement.id'),"zoom-preview");
+    assert.deepEqual(await rects(),first,width+" controls moved after fit");
     await evaluate('document.getElementById("next").focus();document.getElementById("next").click()');
     await waitFor(()=>evaluate('!document.getElementById("preview-state").hidden'),"loading state");
     assert.deepEqual(await rects(),first,width+" controls moved while loading");
@@ -143,7 +152,7 @@ try{
     await key("Escape","Escape");
     await waitFor(()=>evaluate('!document.getElementById("preview").open'),"dialog close");
     assert.equal(await evaluate('document.activeElement.className'),"tile");
-    console.log(width+"x"+height+": stable controls across load, portrait, square and error; keyboard and focus passed");
+    console.log(width+"x"+height+": stable controls, zoom pan/fit, load/error, keyboard and focus passed");
   }
 }finally{
   if(ws?.readyState===1){ws.send(JSON.stringify({id:999999,method:"Browser.close"}));await delay(300);}
