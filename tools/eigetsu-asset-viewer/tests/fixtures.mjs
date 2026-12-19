@@ -28,7 +28,7 @@ function skeletonSection(joints) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,palettes=0,textureStages=0,materials=0,stageIndices=null,stageTypes=null,blend=false,jointValue=0}={}) {
+  skeleton=0,palettes=0,textureStages=0,materials=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   const vertex=b((start+4)*stride);
@@ -51,6 +51,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   if(materials)extra.push(section(0x10001,cat(u32(materials),u32(0x100),b(materials*64))));
   if(textureStages){const entries=[];for(let i=0;i<textureStages;i++){const x=b(12);x.writeUInt16LE(stageIndices?.[i]??i,0);x.writeUInt16LE(stageTypes?.[i]??0,4);entries.push(x);}extra.push(section(0x10002,cat(u32(textureStages),u32(0),entries)));}
   if(palettes){const entries=[];for(let i=0;i<palettes;i++){const x=b(12);x.writeUInt32LE(0,0);x.writeUInt32LE(i,4);x.writeUInt32LE(i,8);entries.push(x);}extra.push(section(0x10006,cat(u32(palettes),entries)));}
+  if(params!==null)extra.push(section(0x10003,params));
   const idx=b(indices.length*2);indices.forEach((v,i)=>idx.writeUInt16LE(v,i*2));
   const padded=cat(idx,b((4-idx.length%4)%4));
   const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(16),u32(0),padded));

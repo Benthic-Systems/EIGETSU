@@ -129,6 +129,12 @@
           <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
           <p id="joints-detail" class="joints-detail" role="status"></p>
         </div>
+        <details id="params-panel" class="params-panel" hidden>
+          <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
+          <p class="field-note">Read-only table from the model's material parameter section. Group order follows the material index, but that association is inferred and the parameter meanings are unknown.</p>
+          <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
+          <p id="params-note" class="field-note" role="status"></p>
+        </details>
       </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>

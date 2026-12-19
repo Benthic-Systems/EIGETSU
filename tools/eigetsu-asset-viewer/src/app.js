@@ -664,6 +664,52 @@ function moveJointFocus(event){
   else return;
   event.preventDefault();jointRowElements[position].focus();
 }
+// Material parameter table: read-only groups ordered like the material list.
+// The association is inferred and the type tags are opaque, so rows show the
+// raw name, tag and value bytes (f32 interpretation alongside hex).
+const PARAM_GROUP_LIMIT=64,PARAM_ROW_LIMIT=200;
+const f32Text=x=>Number.isFinite(x)?String(Number(x.toPrecision(6))):String(x);
+const hexText=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(" ");
+function paramValueText(values){
+  const parts=[];
+  if(values.length&&values.length%4===0){
+    const view=new DataView(values.buffer,values.byteOffset,values.byteLength),floats=[];
+    for(let i=0;i<values.length;i+=4)floats.push(f32Text(view.getFloat32(i,true)));
+    parts.push("f32 "+floats.join(", "));
+  }
+  parts.push("hex "+(values.length?hexText(values):"(empty)"));
+  return parts.join(" · ");
+}
+function renderMaterialParams(groups){
+  const panel=$("params-panel"),list=$("params-list"),note=$("params-note");
+  list.replaceChildren();note.textContent="";
+  if(!groups?.length){panel.hidden=true;return;}
+  panel.hidden=false;
+  const total=groups.reduce((n,g)=>n+g.params.length,0);
+  $("params-summary").textContent=fmt(groups.length)+" group"+(groups.length===1?"":"s")+" · "+
+    fmt(total)+" parameter"+(total===1?"":"s")+" · read-only · association inferred";
+  let shown=0;
+  for(const [index,group] of groups.slice(0,PARAM_GROUP_LIMIT).entries()){
+    const card=node("section",undefined,"param-group");
+    const head=node("h4",undefined,"param-head");
+    head.append(node("span","Material "+index,"param-material"),node("span","association inferred","param-inferred"));
+    card.append(head);
+    const rows=group.params.slice(0,Math.max(0,PARAM_ROW_LIMIT-shown));
+    for(const param of rows){
+      const row=node("div",undefined,"param-row");
+      row.append(node("span",param.name,"param-name"),
+        node("span","0x"+param.typeTag.toString(16).padStart(8,"0"),"param-type"),
+        node("span",paramValueText(param.values),"param-values"));
+      card.append(row);shown++;
+    }
+    if(!group.params.length)card.append(node("p","No parameters in this group.","field-note"));
+    else if(rows.length<group.params.length)card.append(node("p","Remaining parameters in this group are not shown.","field-note"));
+    list.append(card);
+  }
+  if(groups.length>PARAM_GROUP_LIMIT||total>PARAM_ROW_LIMIT)
+    note.textContent="Showing the first "+fmt(Math.min(groups.length,PARAM_GROUP_LIMIT))+" of "+fmt(groups.length)+
+      " groups and "+fmt(shown)+" of "+fmt(total)+" parameters. The rest of the table is not displayed.";
+}
 function showModel(item){
   const model=item.data,meshes=model.submeshes;
   $("label-model").hidden=!!item.demo;
@@ -697,6 +743,7 @@ function showModel(item){
   }
   refreshStagePanel();
   renderJoints(model.skeleton);
+  renderMaterialParams(model.materialParams);
 }
 function drawTexture(item,index){
   const canvas=$("texture-canvas"),image=getTexture(item,index);
@@ -837,7 +884,7 @@ function show(){
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("joints-panel").hidden=true;
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
   if(item.kind==="model")showModel(item);
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);

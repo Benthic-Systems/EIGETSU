@@ -8,6 +8,11 @@ const MAX_KIDSOBJDB_RECORDS = 4096;
 const MAX_KIDSOBJDB_PROPERTIES = 4096;
 const KIDSOBJDB_VALUE_HEX = 64;
 const MAX_OID_ENTRIES = 65536;
+const MAX_PARAM_GROUPS = 4096;
+const MAX_PARAM_RECORDS = 4096;
+const MAX_PARAM_RECORDS_TOTAL = 65536;
+const MAX_PARAM_NAME = 256;
+const MAX_PARAM_VALUE = 4096;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -314,6 +319,49 @@ function parseG1MMaterialCount(v, s) {
   span(v,s.start,8+n*64,s.end);
   return n;
 }
+// 0x10003 material parameter table: u32 groupCount, then per group u32
+// recordCount and that many records of [u32 totalBytes][u32 nameFieldBytes]
+// [u32 zero][u32 typeTag][padded NUL-terminated name][raw value bytes]. Group
+// order follows the material list but the association is INFERRED, and the
+// type tags and value meanings are UNKNOWN, so values stay raw bytes.
+export function parseG1MParams(v, s) {
+  const groupCount=limited(u32(v,s.start,s.end),MAX_PARAM_GROUPS,"Material parameter group count");
+  let at=s.start+4, records=0;
+  const groups=[];
+  for(let g=0;g<groupCount;g++) {
+    const recordCount=limited(u32(v,at,s.end),MAX_PARAM_RECORDS,"Material parameter record count");
+    at+=4;
+    const params=[];
+    for(let r=0;r<recordCount;r++) {
+      limited(++records,MAX_PARAM_RECORDS_TOTAL,"Material parameter record count");
+      const totalBytes=u32(v,at,s.end), nameFieldBytes=u32(v,at+4,s.end);
+      const zero=u32(v,at+8,s.end), typeTag=u32(v,at+12,s.end);
+      if(totalBytes<16 || nameFieldBytes>totalBytes-16)
+        throw new Error("Invalid material parameter record size.");
+      span(v,at,totalBytes,s.end);
+      if(zero!==0) throw new Error("Invalid material parameter record padding.");
+      limited(nameFieldBytes,MAX_PARAM_NAME,"Material parameter name length");
+      const nameAt=at+16;
+      let nameLength=0;
+      while(nameLength<nameFieldBytes && v.getUint8(nameAt+nameLength)!==0) nameLength++;
+      if(nameLength===nameFieldBytes) throw new Error("Unterminated material parameter name.");
+      if(!nameLength) throw new Error("Empty material parameter name.");
+      let name="";
+      for(let i=0;i<nameLength;i++) {
+        const code=v.getUint8(nameAt+i);
+        if(code<0x20 || code>0x7e) throw new Error("Invalid material parameter name.");
+        name+=String.fromCharCode(code);
+      }
+      const valueBytes=totalBytes-16-nameFieldBytes;
+      limited(valueBytes,MAX_PARAM_VALUE,"Material parameter value length");
+      params.push({name,typeTag,values:new Uint8Array(v.buffer,v.byteOffset+nameAt+nameFieldBytes,valueBytes)});
+      at+=totalBytes;
+    }
+    groups.push({params});
+  }
+  if(at!==s.end) throw new Error("Material parameter section has trailing bytes.");
+  return groups;
+}
 
 export function parseG1M(input) {
   const v=viewOf(input);
@@ -375,6 +423,7 @@ export function parseG1M(input) {
   const palettes=sectionOptional(0x10006,s=>parseG1MPalettes(v,s));
   const textureStages=sectionOptional(0x10002,s=>parseG1MTextureStages(v,s));
   const materialCount=sectionOptional(0x10001,s=>parseG1MMaterialCount(v,s));
+  const materialParams=sectionOptional(0x10003,s=>parseG1MParams(v,s));
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -483,7 +532,7 @@ export function parseG1M(input) {
     if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],skin:weights||joints?{weights,joints}:null});
   }
   if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,textureStages,materialCount};
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,textureStages,materialCount,materialParams};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {

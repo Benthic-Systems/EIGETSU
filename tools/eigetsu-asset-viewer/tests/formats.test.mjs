@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
@@ -263,4 +263,78 @@ test("OID accepts an empty entry list",()=>{
   assert.deepEqual(o.entries,[]);
   assert.equal(o.maxIndex,0);assert.equal(o.actualMaxIndex,null);
   assert.deepEqual(o.warnings,[]);
+});
+
+// 0x10003 material parameter records: [u32 totalBytes][u32 nameFieldBytes]
+// [u32 zero][u32 typeTag][padded NUL-terminated name][raw value bytes].
+const le32=n=>{const x=Buffer.alloc(4);x.writeUInt32LE(n);return x;};
+function paramRecord(name,typeTag,values){
+  const nameBytes=Buffer.from(name,"ascii"),nameField=(nameBytes.length+1+3)&~3;
+  const total=16+nameField+values.length,out=Buffer.alloc(total);
+  out.writeUInt32LE(total,0);out.writeUInt32LE(nameField,4);out.writeUInt32LE(0,8);out.writeUInt32LE(typeTag,12);
+  nameBytes.copy(out,16);values.copy(out,16+nameField);
+  return out;
+}
+function paramPayload(groups){
+  return Buffer.concat([le32(groups.length),...groups.flatMap(g=>[le32(g.length),...g])]);
+}
+function parseParams(bytes){
+  return parseG1MParams(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),{start:0,end:bytes.length});
+}
+test("G1M material parameters parse groups with int and f32 values",()=>{
+  const intValue=Buffer.from([3,0,0,0]),floatValue=Buffer.alloc(4);floatValue.writeFloatLE(0.5);
+  const groups=parseParams(paramPayload([
+    [paramRecord("nMtrID",0x00010001,intValue),paramRecord("vDithAlp",0x00010004,floatValue)]
+  ]));
+  assert.equal(groups.length,1);
+  assert.deepEqual(groups[0].params.map(p=>p.name),["nMtrID","vDithAlp"]);
+  assert.equal(groups[0].params[0].typeTag,0x00010001);
+  assert.deepEqual([...groups[0].params[0].values],[3,0,0,0]);
+  assert.deepEqual([...groups[0].params[1].values],[...floatValue]);
+});
+test("G1M material parameters allow empty groups",()=>{
+  const groups=parseParams(paramPayload([[], [paramRecord("rmSharp",0x00020003,le32(2))], []]));
+  assert.equal(groups.length,3);
+  assert.deepEqual(groups.map(g=>g.params.length),[0,1,0]);
+  assert.equal(groups[1].params[0].name,"rmSharp");
+});
+test("G1M material parameters reject a truncated name or value",()=>{
+  const record=paramRecord("coeffs",0x00010002,Buffer.alloc(8));
+  const payload=paramPayload([[record]]);
+  assert.throws(()=>parseParams(payload.subarray(0,payload.length-4)),/Truncated or invalid binary range/);
+  const shortRecord=Buffer.from(record);shortRecord.writeUInt32LE(18,0);
+  assert.throws(()=>parseParams(paramPayload([[shortRecord]])),/Invalid material parameter record size/);
+  const unterminated=paramRecord("abcd",1,Buffer.alloc(4));unterminated.fill(0x41,16,16+((4+1+3)&~3));
+  assert.throws(()=>parseParams(paramPayload([[unterminated]])),/Unterminated material parameter name/);
+});
+test("G1M material parameters reject a totalBytes mismatch",()=>{
+  const record=paramRecord("nMtrID",1,le32(0));
+  record.writeUInt32LE(12,0);
+  assert.throws(()=>parseParams(paramPayload([[record]])),/Invalid material parameter record size/);
+  const padding=paramRecord("nMtrID",1,le32(0));padding.writeUInt32LE(1,8);
+  assert.throws(()=>parseParams(paramPayload([[padding]])),/Invalid material parameter record padding/);
+});
+test("G1M material parameters cap groups and records",()=>{
+  assert.equal(parseParams(paramPayload(Array.from({length:4096},()=>[]))).length,4096);
+  assert.throws(()=>parseParams(paramPayload(Array.from({length:4097},()=>[]))),/limit/);
+  assert.equal(parseParams(paramPayload([Array.from({length:4096},()=>paramRecord("x",1,le32(0)))])).length,1);
+  assert.throws(()=>parseParams(paramPayload([Array.from({length:4097},()=>paramRecord("x",1,le32(0)))])),/limit/);
+});
+test("G1M material parameters require the payload to end exactly",()=>{
+  const record=paramRecord("nMtrID",1,le32(0));
+  assert.throws(()=>parseParams(Buffer.concat([paramPayload([[record]]),le32(0)])),/trailing/);
+  assert.throws(()=>parseParams(Buffer.concat([le32(0),le32(0)])),/trailing/);
+  assert.deepEqual(parseParams(le32(0)),[]);
+});
+test("G1M exposes material parameters and keeps geometry when they are malformed",()=>{
+  const valid=parseG1M(g1m({materials:2,params:paramPayload([[paramRecord("nMtrID",1,le32(4))],[]])}));
+  assert.equal(valid.materialParams.length,2);
+  assert.equal(valid.materialParams[0].params[0].name,"nMtrID");
+  assert.equal(parseG1M(g1m()).materialParams,null);
+  const bad=paramPayload([[paramRecord("nMtrID",1,le32(4))]]);
+  bad.writeUInt32LE(0xffff,8);
+  const m=parseG1M(g1m({params:bad}));
+  assert.equal(m.materialParams,null);
+  assert.equal(m.submeshes.length,1);
+  assert.ok(m.warnings.some(w=>/0x10003/.test(w)));
 });
