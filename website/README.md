@@ -16,16 +16,21 @@ corresponding GPL source archive and copies only allowlisted files.
 
 ## Image archive
 
-The `archive/` page includes a metadata-only catalog for the Fate/Samurai
-Remnant third-anniversary lottery. Its source links and SHA-256 values were
-derived from a local download report and the matching files. Artwork is
-not shipped with the site. Visitors can import matching files or a folder
-into their own browser, add other permitted images, and export or restore
-a local backup. Direct URL imports require the source to allow browser
-cross-origin access.
+The archive page displays cataloged, site-hosted raster images when a record
+has a `hostedPath`. Source-only records remain visible with an unavailable
+placeholder. The current anniversary catalog contains 41 source records and
+no hosted artwork. Its hashes and source links were derived from the supplied
+local files. The page has no browser storage, backup, upload, or remote image
+fetching workflow.
 
-To rebuild a catalog from an authorized local folder containing a
-`_download_report.txt` with tab-separated OK, byte count, filename and
-HTTPS image URL fields, run `tools/image-archive/build-catalog.py --help`.
-The script reads image bytes for validation and hashing and writes only
-metadata. Run the tests with `node --test tools/image-archive/*.test.mjs` from the repository root.
+To publish an image with the necessary rights, place the file under
+`website/archive/media/` and set its catalog record's `hostedPath` to a
+relative path such as `media/example.png`. The recorded size and SHA-256 must
+match the file. Keep the source attribution and document the applicable
+license or permission alongside the change.
+
+Run `node tools/image-archive/verify-hosted.mjs` to check the catalog and
+hosted files. Run `node --test tools/image-archive/*.test.mjs` for unit tests
+and `node --test tools/image-archive/archive.browser.mjs` for the isolated
+browser test. The catalog generator accepts a local download report and
+writes metadata only. See `python tools/image-archive/build-catalog.py --help`.
