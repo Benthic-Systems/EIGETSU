@@ -5,8 +5,8 @@ import {readFile,mkdtemp,mkdir,writeFile,rm,realpath} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import {checkCatalog,hostedImagePath,imageType,publicURL} from "../../website/archive/archive-core.js";
-import {verifyHosted} from "./verify-hosted.mjs";
+import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL} from "../../website/archive/archive-core.js";
+import {verifyHosted,verifyCollections} from "./verify-hosted.mjs";
 
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
 const sha256=createHash("sha256").update(png).digest("hex");
@@ -57,4 +57,41 @@ test("landing page links to a storage-free archive",async()=>{
   assert.match(home,/href="\.\/archive\/"/);
   assert.doesNotMatch(page,/backup|file-input|type="file"/i);
   assert.doesNotMatch(script,/indexedDB|localStorage|createObjectURL|fetchImage/);
+});
+
+test("collection registry restricts IDs and catalog paths",()=>{
+  const first={id:"first",title:"First",catalog:"catalog.json"};
+  const second={id:"second",title:"Second",catalog:"collections/second/catalog.json"};
+  const registry={version:1,collections:[first,second]};
+  assert.equal(checkCollections(registry),registry);
+  for(const value of ["../catalog.json","https://example.com/catalog.json",
+      "collections/../catalog.json","collections/second/other.json"])
+    assert.throws(()=>collectionCatalogPath(value));
+  assert.throws(()=>checkCollections({...registry,collections:[first,first]}),/Duplicate/);
+  assert.throws(()=>checkCollections({...registry,collections:[{...second,id:"other"}]}),/match/);
+  assert.throws(()=>checkCollections({...registry,collections:[]}));
+});
+test("integrity verification includes every collection and detects conflicting shared files",async()=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),"eigetsu-collections-test-"));
+  try{
+    await mkdir(path.join(dir,"media"));
+    await mkdir(path.join(dir,"collections","second"),{recursive:true});
+    await writeFile(path.join(dir,"media","fixture.png"),png);
+    const registry={version:1,collections:[
+      {id:"first",title:"First",catalog:"catalog.json"},
+      {id:"second",title:"Second",catalog:"collections/second/catalog.json"}
+    ]};
+    await writeFile(path.join(dir,"collections.json"),JSON.stringify(registry));
+    await writeFile(path.join(dir,"catalog.json"),JSON.stringify(catalog));
+    const second=path.join(dir,"collections","second","catalog.json");
+    await writeFile(second,JSON.stringify(catalog));
+    assert.deepEqual(await verifyCollections(dir),{collections:2,records:2,hosted:1});
+    await writeFile(second,JSON.stringify({...catalog,items:[{...item,sha256:"0".repeat(64)}]}));
+    await assert.rejects(verifyCollections(dir),/Conflicting hosted identity/);
+  }finally{
+    const actual=await realpath(dir),temp=await realpath(os.tmpdir());
+    if(path.dirname(actual)!==temp||!path.basename(actual).startsWith("eigetsu-collections-test-"))
+      throw new Error("Refusing to remove an unexpected test directory.");
+    await rm(actual,{recursive:true,force:true});
+  }
 });

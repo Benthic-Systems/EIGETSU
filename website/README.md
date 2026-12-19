@@ -28,6 +28,21 @@ record's `hostedPath` to a relative path such as `media/example.png`. The
 recorded size and SHA-256 must match the file. Record its source and any
 applicable license or permission alongside the change.
 
+### Adding a collection
+
+Add an entry to 'website/archive/collections.json' with a unique lowercase
+hyphenated ID, a title, and a catalog path such as
+'collections/another-event/catalog.json'. Place that catalog at the specified
+path using the same version 1 schema as 'website/archive/catalog.json'.
+The first registry entry is the default. Collection links use
+'?collection=another-event' and support browser back and forward navigation.
+
+Put hosted raster files directly in 'website/archive/media/' and reference
+them with 'media/filename.ext' in any collection. The path is relative to the
+archive root even for nested catalogs. Shared paths must have the same size
+and SHA-256 in every collection. Keep source attribution and rights records
+with each collection.
+
 Run `node tools/image-archive/verify-hosted.mjs` to check the catalog and
 hosted files. Run `node --test tools/image-archive/*.test.mjs` for unit tests
 and `node --test tools/image-archive/archive.browser.mjs` for the isolated

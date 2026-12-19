@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "collections": [
+    {
+      "id": "fate-sr-third-anniversary",
+      "title": "Fate/Samurai Remnant · 3rd anniversary lottery",
+      "catalog": "catalog.json"
+    }
+  ]
+}

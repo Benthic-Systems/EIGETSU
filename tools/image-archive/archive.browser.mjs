@@ -84,14 +84,22 @@ async function connectCDP(url) {
 
 
 
-test("hosted gallery displays local site assets and filters source-only records", {timeout:60000},async t=>{
+test("collection gallery supports previews, filters and history", {timeout:60000},async t=>{
   const executable=await findChromium();
   const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-archive-test-"));
   const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
   const sha256=createHash("sha256").update(png).digest("hex");
+  const png2=Buffer.concat([png,Buffer.from([0])]);
+  const sha256b=createHash("sha256").update(png2).digest("hex");
+  const registry={version:1,collections:[
+    {id:"first",title:"First collection",catalog:"catalog.json"},
+    {id:"second",title:"Second collection",catalog:"collections/second/catalog.json"}
+  ]};
   const catalog={version:1,title:"Fixture collection",sourcePage:"https://example.com/page",items:[
     {sha256,filename:"fixture.png",name:"Fixture",category:"Illustration",character:"",
       size:png.length,hostedPath:"media/fixture.png"},
+    {sha256:sha256b,filename:"second.png",name:"Second",category:"Illustration",character:"",
+      size:png2.length,hostedPath:"media/second.png"},
     {sha256:"0".repeat(64),filename:"other.png",name:"Other",category:"Illustration",character:"",
       size:100}
   ]};
@@ -99,6 +107,9 @@ test("hosted gallery displays local site assets and filters source-only records"
   const requests=[];
   const server=createServer(async(req,res)=>{
     const name=new URL(req.url,"http://127.0.0.1").pathname;requests.push(name);
+    if(name==="/archive/collections.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(registry));return;}
+    if(name==="/archive/collections/second/catalog.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({...catalog,title:"Second collection",items:[]}));return;}
+    if(name==="/archive/media/second.png"){res.writeHead(200,{"Content-Type":"image/png"}).end(png2);return;}
     if(name==="/archive/catalog.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(catalog));return;}
     if(name==="/archive/media/fixture.png"){res.writeHead(200,{"Content-Type":"image/png"}).end(png);return;}
     const file=name==="/archive/"?"index.html":name.replace(/^\/archive\//,"");
@@ -146,16 +157,38 @@ test("hosted gallery displays local site assets and filters source-only records"
   };
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/archive/"});
-  await waitFor(async()=>{try{return await evaluate('document.querySelectorAll(".card").length===2');}catch{return false;}},"catalog");
-  await waitFor(async()=>await evaluate('document.querySelector(".card img")?.naturalWidth===1'),"hosted image");
-  assert.equal(await evaluate('document.querySelectorAll(".card img").length'),1);
-  assert.match(await evaluate('document.querySelector("#count").textContent'),/1 hosted images/);
-  await evaluate('document.querySelector(".card button").click()');
+  await waitFor(async()=>{try{return await evaluate('document.querySelectorAll(".tile").length===2');}catch{return false;}}, "catalog");
+  await waitFor(async()=>await evaluate('document.querySelector(".tile img")?.naturalWidth===1'),"hosted image");
+  assert.equal(await evaluate('document.querySelector("#collection").options.length'),2);
+  assert.equal(await evaluate('document.querySelector("#collection-info").open'),false);
+  assert.equal(await evaluate('document.querySelector(".filter-details").open'),false);
+  await evaluate('document.querySelector(".tile").focus()');
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",text:String.fromCharCode(13),unmodifiedText:String.fromCharCode(13),windowsVirtualKeyCode:13});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+  await waitFor(async()=>await evaluate('document.querySelector("#preview").open'),"keyboard preview");
   assert.equal(await evaluate('document.querySelector("#preview").open'),true);
-  await evaluate('document.querySelector("#close-preview").click();document.querySelector("#hosted-only").click()');
-  assert.equal(await evaluate('document.querySelectorAll(".card").length'),1);
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
+  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
+  await evaluate('document.querySelector("#preview-details").open=true;document.querySelector("#next").click()');
+  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Second");
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
+  await evaluate('document.querySelector("#preview").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}))');
+  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && document.activeElement===document.querySelector(".tile")'),"focus restoration");
+  await evaluate('document.querySelector("#collection-info").open=true;document.querySelector("#hosted-only").click()');
+  assert.equal(await evaluate('document.querySelectorAll("#gallery > *").length'),2);
   await evaluate('document.querySelector("#search").value="missing";document.querySelector("#search").dispatchEvent(new Event("input"))');
   assert.equal(await evaluate('document.querySelector("#empty").hidden'),false);
+  await evaluate('document.querySelector("#collection").value="second";document.querySelector("#collection").dispatchEvent(new Event("change"))');
+  await waitFor(async()=>await evaluate('document.querySelector("#catalog-title").textContent==="Second collection" && document.querySelector("#status").hidden'),"second collection");
+  assert.match(await evaluate('location.search'),/collection=second/);
+  await evaluate('history.back()');
+  await waitFor(async()=>await evaluate('document.querySelector("#collection").value==="first" && document.querySelectorAll(".tile").length===2'),"history navigation");
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  assert.equal(await evaluate('document.documentElement.scrollWidth<=window.innerWidth'),true);
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#gallery")).gridTemplateColumns.split(" ").length'),3);
   assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url==="/favicon.ico"),
     "Only same-site resources are requested.");
 });
