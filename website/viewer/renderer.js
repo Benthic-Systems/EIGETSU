@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {computeNormals} from "./formats.js";
 import {IDENTITY,multiply,computeWorlds,bindTransforms} from "./skeleton.js";
+import {rampRowV} from "./ramp.js";
 export {computeWorlds} from "./skeleton.js";
 
 // Packed byte indices address palette slots 0, 3, ... 255.
@@ -41,7 +42,7 @@ const VERT = [
 const FRAG = [
   "#version 300 es","precision highp float;",
   "in vec3 vNormal; in vec2 vUV; in vec3 vPosition; uniform vec3 uEye; uniform vec4 uColor; uniform bool uFlat; uniform bool uTextured; uniform bool uDemo;",
-  "uniform sampler2D uMap; out vec4 color;",
+  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; out vec4 color;",
   "void main(){ if(uFlat){color=uColor;return;}",
   "vec4 base=uTextured?texture(uMap,vUV)*uColor:uColor;",
   "if(uTextured && base.a<0.1)discard;",
@@ -57,7 +58,13 @@ const FRAG = [
   "vec3 ambient=mix(vec3(0.03,0.035,0.045),vec3(0.12,0.13,0.16),0.5+0.5*n.y);",
   "vec3 light=ambient+vec3(1.0,0.97,0.92)*key*1.25+vec3(0.55,0.66,0.85)*fill*0.38+vec3(0.55,0.65,0.8)*rim*0.25;",
   "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25;",
-  "vec3 mapped=(albedo*light+spec)*1.15; mapped=mapped/(mapped+vec3(1.0)); mapped=pow(mapped,vec3(1.0/2.2));",
+  // EXPERIMENTAL toon ramp: scale only the diffuse term by the sampled ramp
+  // row, keeping the specular highlight separate. The row mapping is
+  // unverified (see ramp.js). uToon is only set when a ramp texture and a
+  // positive rampIndex exist, so the default shading path is unchanged.
+  "vec3 diffuse=albedo*light;",
+  "if(uToon && uRampV>=0.0)diffuse*=texture(uRamp,vec2(0.5,uRampV)).rgb;",
+  "vec3 mapped=(diffuse+spec)*1.15; mapped=mapped/(mapped+vec3(1.0)); mapped=pow(mapped,vec3(1.0/2.2));",
   "color=vec4(mapped,base.a);}"
 ].join("\n");
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
@@ -86,7 +93,11 @@ export class ModelViewport {
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
     this.selected=-1;this.texture=null;this.box={center:[0,0,0],scale:1};this.frame=0;
-    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned"])
+    // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
+    // and screenshots are unchanged. The ramp occupies texture unit 2 because
+    // unit 0 is the diffuse map and unit 1 is the bone palette.
+    this.toon=false;this.rampTexture=null;this.rampHeight=0;this.rampIndices=null;
+    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
@@ -143,7 +154,7 @@ export class ModelViewport {
     try{for(const m of meshes)this.meshes.push(this.upload(m));}
     catch(e){this.clearMeshes();throw e;}
     this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
-    this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.reset();
+    this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.rampIndices=null;this.reset();
   }
   // Bind-pose skeleton from G1MS plus the joint palettes. Pose overrides are
   // local rotations keyed by local joint index; the inverse bind matrices come
@@ -224,6 +235,27 @@ export class ModelViewport {
       if(!this.texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(this.texture);this.texture=null;throw new Error("The GPU could not upload this texture.");}
     }this.request();
   }
+  // EXPERIMENTAL: designate a decoded G1T texture as the toon ramp. The row
+  // mapping v = (rampIndex - 0.5) / height is unverified for this game.
+  setRampTexture(image) {
+    const gl=this.gl;if(this.rampTexture){gl.deleteTexture(this.rampTexture);this.rampTexture=null;}this.rampHeight=0;
+    if(image?.rgba) {
+      const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if(image.width>max||image.height>max)throw new Error("Ramp texture exceeds this GPU's size limit.");
+      this.rampTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.rampTexture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      if(!this.rampTexture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(this.rampTexture);this.rampTexture=null;throw new Error("The GPU could not upload this ramp texture.");}
+      this.rampHeight=image.height;
+    }this.request();
+  }
+  // Raw rampIndex per material parameter group (see ramp.js). The renderer
+  // maps each mesh's material index to a row v coordinate at draw time.
+  setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
   reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?4.25/1.2:4.25;this.pan=[0,0,0];this.request();}
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
@@ -238,6 +270,11 @@ export class ModelViewport {
       this.pan[1]+distance*Math.sin(this.pitch),this.pan[2]+distance*Math.cos(this.yaw)*cp];
     const vp=multiply(perspective(w/h),lookAt(eye,this.pan)),l=this.loc;
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform3fv(l.uEye,eye);gl.uniform1i(l.uDemo,this.demoFrame?1:0);
+    // Unit 2 keeps the ramp separate from the diffuse map (0) and bones (1).
+    if(this.rampTexture){
+      gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.rampTexture);
+      gl.activeTexture(gl.TEXTURE0);gl.uniform1i(l.uRamp,2);
+    }else gl.uniform1i(l.uRamp,0);
     if(this.grid) {
       gl.uniform3f(l.uCenter,0,0,0);gl.uniform1f(l.uScale,1);gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);
       gl.uniform1i(l.uSkinned,0);
@@ -251,6 +288,10 @@ export class ModelViewport {
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       const textured=!this.wire&&!!this.texture&&!!m.hasUV;
       gl.uniform1i(l.uTextured,textured?1:0);
+      // The group<->material association is inferred, so this row is a guess.
+      const rampV=this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
+      gl.uniform1i(l.uToon,this.toon&&rampV!==null?1:0);
+      gl.uniform1f(l.uRampV,rampV??-1);
       gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
       const skinned=m.skinned&&this.skeleton;
       let applied=false;
