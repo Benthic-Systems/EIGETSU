@@ -324,4 +324,3 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
   }
   return normals;
 }
-

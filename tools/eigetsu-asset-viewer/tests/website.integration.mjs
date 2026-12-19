@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile, readdir} from "node:fs/promises";
+
+const site = new URL("../../../website/", import.meta.url);
+const source = new URL("../src/", import.meta.url);
+const viewer = new URL("viewer/", site);
+const files = ["index.html", "style.css", "app.js", "formats.js", "renderer.js",
+  "demo.js", "obj.js", "catalog.js", "fdata.js", "fdata-worker.js",
+  "FData-GPL-3.0.txt", "third-party-notices.txt"];
+
+test("landing page links to the viewer and the viewer links home", async () => {
+  const home = await readFile(new URL("index.html", site), "utf8");
+  const html = await readFile(new URL("index.html", viewer), "utf8");
+  assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
+  assert.match(html, /<a class="brand" href="\.\.\/" aria-label="EIGETSU home">/);
+  for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+    if (href.startsWith("#") || href === "../") continue;
+    assert.ok(href.startsWith("./"), "Unexpected viewer URL: " + href);
+    assert.ok([...files, "LICENSE.txt", "eigetsu-source.zip"].includes(href.slice(2)),
+      "Missing viewer resource: " + href);
+  }
+});
+
+test("published files match the viewer source and include matching GPL source", async () => {
+  assert.deepEqual((await readdir(viewer)).sort(), [...files, "LICENSE.txt", "eigetsu-source.zip"].sort());
+  for (const name of files) {
+    assert.deepEqual(await readFile(new URL(name, viewer)), await readFile(new URL(name, source)), name);
+  }
+  const zip = await readFile(new URL("eigetsu-source.zip", viewer));
+  const entries = new Map();
+  let offset = 0;
+  while (zip.readUInt32LE(offset) === 0x04034b50) {
+    assert.equal(zip.readUInt16LE(offset + 8), 0, "Expected stored ZIP entry");
+    const size = zip.readUInt32LE(offset + 18), nameLength = zip.readUInt16LE(offset + 26);
+    const extraLength = zip.readUInt16LE(offset + 28);
+    const name = zip.toString("utf8", offset + 30, offset + 30 + nameLength);
+    const start = offset + 30 + nameLength + extraLength;
+    entries.set(name, zip.subarray(start, start + size));
+    offset = start + size;
+  }
+  assert.equal(zip.readUInt32LE(offset), 0x02014b50);
+  for (const name of files) assert.deepEqual(entries.get("src/" + name), await readFile(new URL(name, source)), name);
+  assert.deepEqual(entries.get("build.mjs"), await readFile(new URL("../build.mjs", import.meta.url)));
+  assert.deepEqual(await readFile(new URL("LICENSE.txt", viewer)), await readFile(new URL("../LICENSE", import.meta.url)));
+});

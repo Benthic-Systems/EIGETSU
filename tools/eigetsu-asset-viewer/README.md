@@ -52,3 +52,11 @@ npm run preview
 The preview serves the built static files at `http://127.0.0.1:4173`. Tests use synthetic fixtures. The build copies an explicit allowlist of web files and creates the corresponding source archive in `dist`.
 
 The browser test launches an isolated headless Chromium profile and checks keyboard focus while selecting Catalog entries. Set `CHROMIUM_PATH` to the browser executable if it is not found automatically. The test uses a loopback-only server and removes its temporary profile afterward.
+
+
+## EIGETSU website
+
+From this directory, run `npm run build:website` to build the viewer and
+copy its allowlisted static files and corresponding source archive into
+`website/viewer/`. Commit the generated files alongside the source changes.
+The regular `npm run build` still produces a standalone `dist/` build.

@@ -1,0 +1,4 @@
+# Keep viewer builds and source archives reproducible across platforms.
+tools/eigetsu-asset-viewer/** text eol=lf
+website/viewer/** text eol=lf
+website/viewer/*.zip binary
