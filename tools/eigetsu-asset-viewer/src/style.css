@@ -94,6 +94,7 @@ h1,h2,h3,.brand-title{font-family:"Cormorant Garamond",Georgia,serif;font-weight
 }
 
 .view-bottom .touch-hint{display:none}
+.view-bottom .compact-hint{display:none}
 @media(pointer:coarse),(hover:none){
   .view-bottom .desktop-hint{display:none}
   .view-bottom .touch-hint{display:flex}
@@ -146,6 +147,20 @@ input::placeholder{color:var(--dim);opacity:1}
     margin-top:12px;padding:8px 12px;font-weight:650;background:var(--panel-raised);
     border:1px solid var(--control-line);border-radius:8px
   }
+}
+
+/* Keep the two sample types readable on phones, without a horizontal rail. */
+@media(max-width:600px){
+  .workspace[data-library-view="files"] .library-list{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;gap:6px
+  }
+  .workspace .library-list .asset-row{width:100%;min-width:0;gap:6px;padding:7px 5px}
+  .workspace .library-list .asset-icon{width:27px;height:27px}
+  .workspace .library-list .asset-name,.workspace .library-list .asset-kind{
+    white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere
+  }
+  .view-bottom .desktop-hint,.view-bottom .touch-hint{display:none}
+  .view-bottom .compact-hint{display:flex}
 }
 
 /* Keep the keyboard focus ring inside the clipped preview frame. */

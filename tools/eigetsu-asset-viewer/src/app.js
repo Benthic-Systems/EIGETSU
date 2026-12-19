@@ -571,7 +571,8 @@ function showModel(item){
   $("grid-button").hidden=false;$("fit").hidden=false;
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
-      ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"]]){
+      ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"],
+      ["Pinch or scroll to zoom · Two fingers or Shift-drag to pan","compact-hint"]]){
     const s=node("span",undefined,cls);if(label==="Drag to orbit")s.append(icon("orbit"));
     s.append(document.createTextNode(label));$("view-hint").append(s);
   }

@@ -326,6 +326,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.ok((await phonePanel()).inspector>0,"Inspector opens on request");
   await evaluate('document.querySelector("#mobile-inspector-toggle").click();document.querySelector("#preview-back").click()');
   phone=await phonePanel();assert.equal(phone.panel,"library");assert.ok(phone.library>0);assert.equal(phone.canvas,0);
+  const phoneRows=await evaluate(`(()=>{const list=document.querySelector("#library-list"),rows=[...list.querySelectorAll(".asset-row")];
+    return {width:list.clientWidth,scroll:list.scrollWidth,rects:rows.map(r=>({x:r.offsetLeft,y:r.offsetTop,w:r.offsetWidth})),
+      labels:rows.map(r=>r.querySelector(".asset-kind").textContent)};})()`);
+  assert.equal(phoneRows.scroll,phoneRows.width,"Session rows must not scroll horizontally");
+  assert.equal(phoneRows.rects.length,2);
+  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Both sample types fit in one row");
+  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x);
+  assert.deepEqual(phoneRows.labels,["Synthetic · G1 model","Synthetic · G1 texture"]);
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
     input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
@@ -354,7 +362,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
   await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
   await waitFor(()=>evaluate('matchMedia("(pointer: coarse), (hover: none)").matches'),"touch hints");
-  assert.equal(await evaluate('getComputedStyle(document.querySelector(".touch-hint")).display'),"flex");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".compact-hint")).display'),"flex");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".touch-hint")).display'),"none");
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".desktop-hint")).display'),"none");
   if(graphics.supported){
     await evaluate(`(async()=>{
