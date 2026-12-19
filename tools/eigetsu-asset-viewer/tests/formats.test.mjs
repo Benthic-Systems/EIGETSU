@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
@@ -108,7 +108,7 @@ test("G1M parses nested palettes and material texture stages",()=>{
   assert.deepEqual(m.palettes.map(p=>p.map(e=>e.joint)),[[0],[2,1]]);
   assert.equal(m.submeshes[0].paletteIndex,1);
   assert.equal(m.submeshes[0].material,5);
-  assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+  assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
   assert.equal(m.materialCount,3);
   assert.deepEqual(m.materials.map(x=>x.textures.length),[2,0,1]);
   assert.deepEqual(m.textureStages.map(x=>[x.material,x.index]),[[0,4],[0,7],[2,9]]);
@@ -122,7 +122,7 @@ test("G1M reads blend weights and verified blend indices",()=>{
 });
 test("G1M pairs only the first blend layer and disables unsupported additional layers",()=>{
   const first=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3}));
-  assert.deepEqual([...first.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+  assert.deepEqual([...first.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
   assert.deepEqual(first.warnings,[]);
   for(const options of [{jointLayer:1},{extraBlend:true}]) {
     const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],...options}));
@@ -143,7 +143,7 @@ test("G1M rejects invalid composed skeleton bind transforms without losing geome
     const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointOverrides}));
     assert.equal(m.submeshes.length,1);
     assert.equal(m.skeleton,null);
-    assert.equal(m.submeshes[0].skin.joints,null);
+    assert.equal(m.submeshes[0].skin,null);
     assert.ok(m.warnings.some(w=>/G1MS:.*skinning is disabled/.test(w)));
   }
 });
@@ -208,7 +208,7 @@ test("G1M rejects unverified blend indices and uses the selected palette",()=>{
     {jointValue:0,palettes:[[0]],paletteIndex:8}
   ]) {
     const m=parseG1M(g1m({blend:true,skeleton:2,...options}));
-    assert.equal(m.submeshes[0].skin.joints,null);
+    assert.equal(m.submeshes[0].skin,null);
     assert.ok(m.warnings.some(w=>/blend indices/.test(w)));
   }
 });
@@ -217,13 +217,248 @@ test("G1M without skinning data exposes no skeleton",()=>{
   assert.equal(m.skeleton,null);assert.equal(m.palettes,null);assert.equal(m.submeshes[0].skin,null);
 });
 
+test("KTID parses 8-byte bind records",()=>{
+  const bytes=Buffer.alloc(16);
+  bytes.writeUInt32LE(0,0);bytes.writeUInt32LE(0xdeadbeef,4);
+  bytes.writeUInt32LE(3,8);bytes.writeUInt32LE(0x12345678,12);
+  const k=parseKTID(bytes);
+  assert.equal(k.kind,"ktid");
+  assert.deepEqual(k.records,[{slot:0,object:0xdeadbeef},{slot:3,object:0x12345678}]);
+  assert.equal(k.view.byteLength,16);
+});
+test("KTID rejects a size that is not a multiple of 8",()=>{
+  assert.throws(()=>parseKTID(Buffer.alloc(12)),/multiple of 8/);
+  assert.throws(()=>parseKTID(Buffer.alloc(1)),/multiple of 8/);
+});
+test("KTID caps the record count",()=>{
+  assert.equal(parseKTID(Buffer.alloc(65536*8)).records.length,65536);
+  assert.throws(()=>parseKTID(Buffer.alloc(65537*8)),/limit/);
+});
+test("KTID accepts an empty bind table",()=>{
+  const k=parseKTID(Buffer.alloc(0));
+  assert.equal(k.kind,"ktid");
+  assert.deepEqual(k.records,[]);
+});
+
+// kidsobjdb records: tag, 4-byte version, u32 record size, per-kind fields,
+// u32 property count, 12-byte descriptors and opaque values. Records are
+// padded to a 4-byte boundary but the declared size excludes the padding.
+function kidsobjdbRecord(kind,{version="0100",object=0x11111111,typeInfo=0x22222222,parent=0x33333333,props=[],values=Buffer.alloc(0)}={}){
+  const head=kind==="IDOK"?24:28,size=head+props.length*12+values.length;
+  const record=Buffer.alloc(size);
+  record.write(kind,0,"ascii");record.write(version,4,"ascii");record.writeUInt32LE(size,8);
+  record.writeUInt32LE(object,12);record.writeUInt32LE(typeInfo,16);
+  let at=20;
+  if(kind==="RDOK"){record.writeUInt32LE(parent,20);at=24;}
+  record.writeUInt32LE(props.length,at);at+=4;
+  for(const p of props){record.writeUInt32LE(p.type,at);record.writeUInt32LE(p.count,at+4);record.writeUInt32LE(p.name,at+8);at+=12;}
+  values.copy(record,at);
+  return record;
+}
+function kidsobjdb(...records){
+  return Buffer.concat(records.flatMap(r=>[r,Buffer.alloc((4-r.length%4)%4)]));
+}
+test("kidsobjdb parses an IDOK and RDOK sequence",()=>{
+  const bytes=kidsobjdb(
+    kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}],values:Buffer.from([0xde,0xad,0xbe,0xef,0x01])}),
+    kidsobjdbRecord("RDOK",{object:0x44444444,parent:0x11111111,props:[{type:4,count:3,name:0xcccc}]})
+  );
+  const db=parseKidsobjdb(bytes);
+  assert.equal(db.kind,"kidsobjdb");assert.equal(db.records.length,2);
+  const [idok,rdok]=db.records;
+  assert.equal(idok.kind,"IDOK");assert.equal(idok.version,"0100");
+  assert.equal(idok.object,0x11111111);assert.equal(idok.typeInfo,0x22222222);assert.equal(idok.parent,null);
+  assert.deepEqual(idok.properties,[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}]);
+  assert.equal(idok.values.length,5);assert.equal(idok.values.layout,"UNKNOWN");
+  assert.equal(idok.values.hex,"de ad be ef 01");assert.equal(idok.values.truncated,false);
+  assert.equal(rdok.kind,"RDOK");assert.equal(rdok.object,0x44444444);assert.equal(rdok.parent,0x11111111);
+  assert.equal(rdok.values.length,0);
+});
+test("kidsobjdb rejects unknown record tags",()=>{
+  assert.throws(()=>parseKidsobjdb(Buffer.from("XXXX0000")),/Unknown kidsobjdb record tag/);
+});
+test("kidsobjdb rejects truncated records",()=>{
+  const full=kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:1}],values:Buffer.alloc(4)});
+  assert.throws(()=>parseKidsobjdb(full.subarray(0,full.length-4)),/Truncated or invalid binary range/);
+  assert.throws(()=>parseKidsobjdb(full.subarray(0,10)),/Truncated or invalid binary range/);
+});
+test("kidsobjdb rejects a record size beyond the payload",()=>{
+  const record=kidsobjdbRecord("IDOK");
+  record.writeUInt32LE(record.length+8,8);
+  assert.throws(()=>parseKidsobjdb(record),/Truncated or invalid binary range/);
+  const short=kidsobjdbRecord("IDOK");short.writeUInt32LE(20,8);
+  assert.throws(()=>parseKidsobjdb(short),/Invalid kidsobjdb record size/);
+});
+test("kidsobjdb caps the record count",()=>{
+  const record=kidsobjdbRecord("IDOK");
+  assert.equal(parseKidsobjdb(Buffer.concat(Array(4096).fill(record))).records.length,4096);
+  assert.throws(()=>parseKidsobjdb(Buffer.concat(Array(4097).fill(record))),/limit/);
+});
+test("kidsobjdb caps the property count",()=>{
+  const record=Buffer.alloc(24);
+  record.write("IDOK",0,"ascii");record.writeUInt32LE(24,8);record.writeUInt32LE(4097,20);
+  assert.throws(()=>parseKidsobjdb(record),/limit/);
+});
+test("kidsobjdb bounds the value hex prefix",()=>{
+  const values=parseKidsobjdb(kidsobjdbRecord("IDOK",{values:Buffer.alloc(80,0xab)})).records[0].values;
+  assert.equal(values.length,80);assert.equal(values.truncated,true);
+  assert.equal(values.hex.split(" ").length,64);
+});
+test("kidsobjdb accepts an empty file",()=>{
+  const db=parseKidsobjdb(Buffer.alloc(0));
+  assert.equal(db.kind,"kidsobjdb");
+  assert.deepEqual(db.records,[]);
+});
+
+// oid object tables: 16-byte header {u32 max index, u32 0, u32 0x0696ca22,
+// u32 0} followed by 12-byte {u32 index, u32 object hash, u32 0} entries.
+function oid(entries=[],{maxIndex}={}){
+  const bytes=Buffer.alloc(16+entries.length*12);
+  bytes.writeUInt32LE(maxIndex ?? (entries.length?Math.max(...entries.map(e=>e.index)):0),0);
+  bytes.writeUInt32LE(0x0696CA22,8);
+  entries.forEach((e,i)=>{bytes.writeUInt32LE(e.index,16+i*12);bytes.writeUInt32LE(e.object,20+i*12);});
+  return bytes;
+}
+test("OID parses 12-byte object entries",()=>{
+  const o=parseOID(oid([{index:3,object:0xdeadbeef},{index:7,object:0x12345678}]));
+  assert.equal(o.kind,"oid");
+  assert.equal(o.maxIndex,7);assert.equal(o.actualMaxIndex,7);
+  assert.equal(o.schema,0x0696CA22);
+  assert.deepEqual(o.entries,[{index:3,object:0xdeadbeef},{index:7,object:0x12345678}]);
+  assert.deepEqual(o.warnings,[]);
+  assert.equal(o.view.byteLength,40);
+});
+test("OID rejects payloads shorter than the header",()=>{
+  assert.throws(()=>parseOID(Buffer.alloc(0)),/16-byte header/);
+  assert.throws(()=>parseOID(Buffer.alloc(15)),/16-byte header/);
+});
+test("OID rejects a misaligned entry section",()=>{
+  assert.doesNotThrow(()=>parseOID(Buffer.alloc(16)));
+  assert.throws(()=>parseOID(Buffer.alloc(20)),/multiple of 12/);
+  assert.throws(()=>parseOID(Buffer.alloc(22)),/multiple of 12/);
+});
+test("OID caps the entry count",()=>{
+  assert.equal(parseOID(Buffer.alloc(16+65536*12)).entries.length,65536);
+  assert.throws(()=>parseOID(Buffer.alloc(16+65537*12)),/limit/);
+});
+test("OID warns when the declared max index does not match",()=>{
+  const o=parseOID(oid([{index:1,object:1},{index:9,object:2}],{maxIndex:5}));
+  assert.equal(o.maxIndex,5);assert.equal(o.actualMaxIndex,9);
+  assert.equal(o.entries.length,2);
+  assert.equal(o.warnings.length,1);
+  assert.match(o.warnings[0],/does not match the largest entry index 9/);
+});
+test("OID accepts an empty entry list",()=>{
+  const o=parseOID(oid([]));
+  assert.equal(o.kind,"oid");
+  assert.deepEqual(o.entries,[]);
+  assert.equal(o.maxIndex,0);assert.equal(o.actualMaxIndex,null);
+  assert.deepEqual(o.warnings,[]);
+});
+
+// 0x10003 material parameter records: [u32 totalBytes][u32 nameFieldBytes]
+// [u32 zero][u32 typeTag][padded NUL-terminated name][raw value bytes].
+const le32=n=>{const x=Buffer.alloc(4);x.writeUInt32LE(n);return x;};
+function paramRecord(name,typeTag,values){
+  const nameBytes=Buffer.from(name,"ascii"),nameField=(nameBytes.length+1+3)&~3;
+  const total=16+nameField+values.length,out=Buffer.alloc(total);
+  out.writeUInt32LE(total,0);out.writeUInt32LE(nameField,4);out.writeUInt32LE(0,8);out.writeUInt32LE(typeTag,12);
+  nameBytes.copy(out,16);values.copy(out,16+nameField);
+  return out;
+}
+function paramPayload(groups){
+  return Buffer.concat([le32(groups.length),...groups.flatMap(g=>[le32(g.length),...g])]);
+}
+function parseParams(bytes){
+  return parseG1MParams(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),{start:0,end:bytes.length});
+}
+test("G1M material parameters parse groups with int and f32 values",()=>{
+  const intValue=Buffer.from([3,0,0,0]),floatValue=Buffer.alloc(4);floatValue.writeFloatLE(0.5);
+  const groups=parseParams(paramPayload([
+    [paramRecord("nMtrID",0x00010001,intValue),paramRecord("vDithAlp",0x00010004,floatValue)]
+  ]));
+  assert.equal(groups.length,1);
+  assert.deepEqual(groups[0].params.map(p=>p.name),["nMtrID","vDithAlp"]);
+  assert.equal(groups[0].params[0].typeTag,0x00010001);
+  assert.deepEqual([...groups[0].params[0].values],[3,0,0,0]);
+  assert.deepEqual([...groups[0].params[1].values],[...floatValue]);
+});
+test("G1M material parameters allow empty groups",()=>{
+  const groups=parseParams(paramPayload([[], [paramRecord("rmSharp",0x00020003,le32(2))], []]));
+  assert.equal(groups.length,3);
+  assert.deepEqual(groups.map(g=>g.params.length),[0,1,0]);
+  assert.equal(groups[1].params[0].name,"rmSharp");
+});
+test("G1M material parameters reject a truncated name or value",()=>{
+  const record=paramRecord("coeffs",0x00010002,Buffer.alloc(8));
+  const payload=paramPayload([[record]]);
+  assert.throws(()=>parseParams(payload.subarray(0,payload.length-4)),/Truncated or invalid binary range/);
+  const shortRecord=Buffer.from(record);shortRecord.writeUInt32LE(18,0);
+  assert.throws(()=>parseParams(paramPayload([[shortRecord]])),/Invalid material parameter record size/);
+  const unterminated=paramRecord("abcd",1,Buffer.alloc(4));unterminated.fill(0x41,16,16+((4+1+3)&~3));
+  assert.throws(()=>parseParams(paramPayload([[unterminated]])),/Unterminated material parameter name/);
+});
+test("G1M material parameters reject a totalBytes mismatch",()=>{
+  const record=paramRecord("nMtrID",1,le32(0));
+  record.writeUInt32LE(12,0);
+  assert.throws(()=>parseParams(paramPayload([[record]])),/Invalid material parameter record size/);
+  const unknown08=paramRecord("nMtrID",1,le32(0));unknown08.writeUInt32LE(0xdeadbeef,8);
+  assert.equal(parseParams(paramPayload([[unknown08]]))[0].params[0].unknown08,0xdeadbeef);
+});
+test("G1M material parameters keep unknown08 and raw bytes for unknown type kinds",()=>{
+  const raw=Buffer.from([1,2,3,4,5]);
+  const unknown=paramRecord("mystery",0x00010007,raw);unknown.writeUInt32LE(0xdeadbeef,8);
+  const params=parseParams(paramPayload([[unknown,paramRecord("nMtrID",0x00010001,le32(0)),paramRecord("nInt",0x00010005,le32(1))]])).flatMap(g=>g.params);
+  assert.equal(params[0].unknown08,0xdeadbeef);
+  assert.equal(params[0].kind,7);
+  assert.equal(params[0].known,false);
+  assert.equal(params[0].values.length,raw.length);
+  assert.deepEqual([...params[0].values],[...raw]);
+  assert.equal(params[1].unknown08,0);
+  assert.equal(params[1].kind,1);
+  assert.equal(params[1].known,true);
+  assert.equal(params[2].kind,5);
+  assert.equal(params[2].known,true);
+});
+test("G1M material parameters reject nonzero name padding",()=>{
+  assert.equal(parseParams(paramPayload([[paramRecord("abcd",1,le32(0))]])).length,1);
+  const record=paramRecord("abcd",1,le32(0));
+  record[16+5]=0x41;
+  assert.throws(()=>parseParams(paramPayload([[record]])),/Invalid material parameter name padding/);
+});
+test("G1M material parameters cap groups and records",()=>{
+  assert.equal(parseParams(paramPayload(Array.from({length:4096},()=>[]))).length,4096);
+  assert.throws(()=>parseParams(paramPayload(Array.from({length:4097},()=>[]))),/limit/);
+  assert.equal(parseParams(paramPayload([Array.from({length:4096},()=>paramRecord("x",1,le32(0)))])).length,1);
+  assert.throws(()=>parseParams(paramPayload([Array.from({length:4097},()=>paramRecord("x",1,le32(0)))])),/limit/);
+});
+test("G1M material parameters require the payload to end exactly",()=>{
+  const record=paramRecord("nMtrID",1,le32(0));
+  assert.throws(()=>parseParams(Buffer.concat([paramPayload([[record]]),le32(0)])),/trailing/);
+  assert.throws(()=>parseParams(Buffer.concat([le32(0),le32(0)])),/trailing/);
+  assert.deepEqual(parseParams(le32(0)),[]);
+});
+test("G1M exposes material parameters and keeps geometry when they are malformed",()=>{
+  const valid=parseG1M(g1m({materials:2,params:paramPayload([[paramRecord("nMtrID",1,le32(4))],[]])}));
+  assert.equal(valid.materialParams.length,2);
+  assert.equal(valid.materialParams[0].params[0].name,"nMtrID");
+  assert.equal(parseG1M(g1m()).materialParams,null);
+  const bad=paramPayload([[paramRecord("nMtrID",1,le32(4))]]);
+  bad.writeUInt32LE(0xffff,8);
+  const m=parseG1M(g1m({params:bad}));
+  assert.equal(m.materialParams,null);
+  assert.equal(m.submeshes.length,1);
+  assert.ok(m.warnings.some(w=>/0x10003/.test(w)));
+});
+
+
 test("G1M uses local palette indices with sparse global mappings and legacy skeletons",()=>{
   for(const options of [
     {mapping:[0xffff,2,0,0xffff,1]},
     {skeletonVersion:31}
   ]) {
     const m=parseG1M(g1m({blend:true,skeleton:3,palettes:[[2,1]],jointValue:3,...options}));
-    assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+    assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
     assert.deepEqual(m.warnings,[]);
     if(options.skeletonVersion===31)assert.deepEqual([...m.skeleton.mapping],[0,1,2]);
   }
@@ -236,7 +471,7 @@ test("multiple G1MS chunks leave geometry available with a warning",()=>{
   const m=parseG1M(doubled);
   assert.equal(m.submeshes.length,1);
   assert.equal(m.skeleton,null);
-  assert.equal(m.submeshes[0].skin?.joints,null);
+  assert.equal(m.submeshes[0].skin,null);
   assert.ok(m.warnings.some(w=>/Multiple G1MS/.test(w)));
 });
 test("G1M rejects invalid weights and normalizes positive weights",()=>{

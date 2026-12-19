@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFile,readdir} from "node:fs/promises";
 import {makeSourceZip} from "../source-archive.mjs";
+
+test("standalone preview serves every browser module",async()=>{
+  const preview=await readFile(new URL("../preview.mjs",import.meta.url),"utf8");
+  const source=await readdir(new URL("../src/",import.meta.url));
+  for(const file of source.filter(name=>name.endsWith(".js")))
+    assert.ok(preview.includes('"'+file+'"'),"Preview allowlist is missing "+file);
+});
 
 test("source ZIP has deterministic stored entries and a valid directory",()=>{
   const entries=[["src/a.js",Buffer.from("123456789")],["LICENSE",Buffer.from("license")]];

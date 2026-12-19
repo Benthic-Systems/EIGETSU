@@ -4,6 +4,16 @@ import {bindTransforms} from "./skeleton.js";
 const MAX_PIXELS = 16 * 1024 * 1024;
 const MAX_VERTICES = 2_000_000;
 const MAX_INDICES = 6_000_000;
+const MAX_KTID_RECORDS = 65536;
+const MAX_KIDSOBJDB_RECORDS = 4096;
+const MAX_KIDSOBJDB_PROPERTIES = 4096;
+const KIDSOBJDB_VALUE_HEX = 64;
+const MAX_OID_ENTRIES = 65536;
+const MAX_PARAM_GROUPS = 4096;
+const MAX_PARAM_RECORDS = 4096;
+const MAX_PARAM_RECORDS_TOTAL = 65536;
+const MAX_PARAM_NAME = 256;
+const MAX_PARAM_VALUE = 4096;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -157,6 +167,97 @@ export function decodeTexture(parsed, index = 0) {
   }
   return {width:w,height:h,format:formatName,rgba};
 }
+
+// ktid bind tables carry no magic or header: just repeating 8-byte
+// little-endian records of {u32 slot index, u32 texture object hash}. The
+// object hashes are kidsobjdb object IDs, not G1T file IDs.
+export function parseKTID(input) {
+  const v = viewOf(input);
+  if (v.byteLength % 8) throw new Error("KTID bind table size must be a multiple of 8 bytes.");
+  const count = limited(v.byteLength / 8, MAX_KTID_RECORDS, "KTID record count");
+  span(v, 0, count * 8);
+  const records = [];
+  for (let i = 0; i < count; i++) {
+    const at = i * 8;
+    records.push({slot: u32(v, at), object: u32(v, at + 4)});
+  }
+  return {kind:"ktid", records, view:v};
+}
+
+// kidsobjdb is a sequence of tagged object records: IDOK describes an object
+// instance and RDOK a related/inherited object. Each record declares its own
+// size, so the next record starts at align4(record start + record size).
+// Descriptor value sizes are not documented per type, so values are exposed as
+// an opaque, bounded hex region instead of being decoded into properties.
+function fourCC(v, at) {
+  const text = tag(v, at);
+  return /^[\x20-\x7e]{4}$/.test(text) ? text : "0x" + u32(v, at).toString(16).padStart(8, "0");
+}
+function hexBytes(v, at, length) {
+  return Array.from(new Uint8Array(v.buffer, v.byteOffset + at, length),
+    b => b.toString(16).padStart(2, "0")).join(" ");
+}
+export function parseKidsobjdb(input) {
+  const v = viewOf(input);
+  const records = [];
+  let at = 0;
+  while (at < v.byteLength) {
+    limited(records.length + 1, MAX_KIDSOBJDB_RECORDS, "kidsobjdb record count");
+    span(v, at, 8);
+    const kind = tag(v, at);
+    if (kind !== "IDOK" && kind !== "RDOK") throw new Error("Unknown kidsobjdb record tag " + JSON.stringify(kind) + ".");
+    const version = fourCC(v, at + 4), size = u32(v, at + 8);
+    const head = kind === "IDOK" ? 24 : 28;
+    if (size < head) throw new Error("Invalid kidsobjdb record size.");
+    span(v, at, size);
+    const object = u32(v, at + 12), typeInfo = u32(v, at + 16);
+    const parent = kind === "RDOK" ? u32(v, at + 20) : null;
+    const count = limited(u32(v, at + head - 4), MAX_KIDSOBJDB_PROPERTIES, "kidsobjdb property count");
+    const descriptors = at + head;
+    span(v, descriptors, count * 12, at + size);
+    const properties = [];
+    for (let i = 0; i < count; i++) {
+      const p = descriptors + i * 12;
+      properties.push({type: u32(v, p, at + size), count: u32(v, p + 4, at + size), name: u32(v, p + 8, at + size)});
+    }
+    const valuesAt = descriptors + count * 12, valuesLength = at + size - valuesAt;
+    const shown = Math.min(valuesLength, KIDSOBJDB_VALUE_HEX);
+    records.push({kind, version, object, typeInfo, parent, properties,
+      values: {offset: valuesAt, length: valuesLength, layout: "UNKNOWN",
+        hex: hexBytes(v, valuesAt, shown), truncated: valuesLength > shown}});
+    at += size + (4 - size % 4) % 4;
+  }
+  return {kind:"kidsobjdb", records, view:v};
+}
+
+// oid object tables open with a 16-byte header {u32 declared max index, u32 0,
+// u32 schema hash, u32 0} followed by 12-byte {u32 index, u32 object hash,
+// u32 0} entries. Indices are unique but sparse; the declared max index equals
+// the largest entry index in every verified file, so a mismatch is a warning
+// rather than a rejection.
+export function parseOID(input) {
+  const v = viewOf(input);
+  if (v.byteLength < 16) throw new Error("OID file is shorter than its 16-byte header.");
+  if ((v.byteLength - 16) % 12) throw new Error("OID entry section must be a multiple of 12 bytes.");
+  const count = limited((v.byteLength - 16) / 12, MAX_OID_ENTRIES, "OID entry count");
+  span(v, 0, 16 + count * 12);
+  const maxIndex = u32(v, 0), schema = u32(v, 8);
+  const entries = [];
+  let actualMaxIndex = null;
+  for (let i = 0; i < count; i++) {
+    const at = 16 + i * 12;
+    const entry = {index: u32(v, at), object: u32(v, at + 4)};
+    if (actualMaxIndex === null || entry.index > actualMaxIndex) actualMaxIndex = entry.index;
+    entries.push(entry);
+  }
+  const warnings = [];
+  if (count ? maxIndex !== actualMaxIndex : maxIndex !== 0) {
+    warnings.push(count
+      ? "Declared max index " + maxIndex + " does not match the largest entry index " + actualMaxIndex + "."
+      : "Declared max index " + maxIndex + " but the entry list is empty.");
+  }
+  return {kind:"oid", maxIndex, actualMaxIndex, schema, entries, warnings, view:v};
+}
 function half(x) {
   const sign=(x&0x8000)?-1:1, exp=(x>>10)&31, mant=x&1023;
   return exp===0 ? sign * 2**(-14) * (mant/1024) :
@@ -239,6 +340,53 @@ function parseG1MMaterials(v, s) {
   }
   return materials;
 }
+// 0x10003 material parameter table: u32 groupCount, then per group u32
+// recordCount and that many records of [u32 totalBytes][u32 nameFieldBytes]
+// [u32 unknown08][u32 typeTag][padded NUL-terminated name][raw value bytes].
+// Group order follows the material list but the association is INFERRED. The
+// low 16 bits of typeTag are treated as the value KIND (1-4 = f32 component
+// count, 5 = int32; public-implementation notes, not verified), and any other
+// kind is kept as raw bytes. unknown08 and the value meanings are UNKNOWN.
+export function parseG1MParams(v, s) {
+  const groupCount=limited(u32(v,s.start,s.end),MAX_PARAM_GROUPS,"Material parameter group count");
+  let at=s.start+4, records=0;
+  const groups=[];
+  for(let g=0;g<groupCount;g++) {
+    const recordCount=limited(u32(v,at,s.end),MAX_PARAM_RECORDS,"Material parameter record count");
+    at+=4;
+    const params=[];
+    for(let r=0;r<recordCount;r++) {
+      limited(++records,MAX_PARAM_RECORDS_TOTAL,"Material parameter record count");
+      const totalBytes=u32(v,at,s.end), nameFieldBytes=u32(v,at+4,s.end);
+      const unknown08=u32(v,at+8,s.end), typeTag=u32(v,at+12,s.end);
+      if(totalBytes<16 || nameFieldBytes>totalBytes-16)
+        throw new Error("Invalid material parameter record size.");
+      span(v,at,totalBytes,s.end);
+      limited(nameFieldBytes,MAX_PARAM_NAME,"Material parameter name length");
+      const nameAt=at+16;
+      let nameLength=0;
+      while(nameLength<nameFieldBytes && v.getUint8(nameAt+nameLength)!==0) nameLength++;
+      if(nameLength===nameFieldBytes) throw new Error("Unterminated material parameter name.");
+      if(!nameLength) throw new Error("Empty material parameter name.");
+      for(let i=nameLength+1;i<nameFieldBytes;i++)
+        if(v.getUint8(nameAt+i)!==0) throw new Error("Invalid material parameter name padding.");
+      let name="";
+      for(let i=0;i<nameLength;i++) {
+        const code=v.getUint8(nameAt+i);
+        if(code<0x20 || code>0x7e) throw new Error("Invalid material parameter name.");
+        name+=String.fromCharCode(code);
+      }
+      const valueBytes=totalBytes-16-nameFieldBytes;
+      limited(valueBytes,MAX_PARAM_VALUE,"Material parameter value length");
+      const kind=typeTag&0xffff, known=kind>=1&&kind<=5;
+      params.push({name,typeTag,kind,known,unknown08,values:new Uint8Array(v.buffer,v.byteOffset+nameAt+nameFieldBytes,valueBytes)});
+      at+=totalBytes;
+    }
+    groups.push({params});
+  }
+  if(at!==s.end) throw new Error("Material parameter section has trailing bytes.");
+  return groups;
+}
 
 export function parseG1M(input) {
   const v=viewOf(input);
@@ -302,6 +450,7 @@ export function parseG1M(input) {
   const materials=sectionOptional(0x10002,s=>parseG1MMaterials(v,s));
   const materialCount=materials?.length??null;
   const textureStages=materials?.flatMap((m,material)=>m.textures.map(t=>({...t,material})))??null;
+  const materialParams=sectionOptional(0x10003,s=>parseG1MParams(v,s));
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -415,13 +564,25 @@ export function parseG1M(input) {
       if(joints) {
         const palette=palettes?.[a[2]];
         let valid=!!skeleton && !!palette;
-        for(let k=0;k<joints.length && valid;k++) {
-          const x=joints[k], entry=palette[x/3];
-          // External skeletons are not available to this viewer.
-          // Palette joint indices address the local G1MS joint records.
-          valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
+        for(let vertex=0;vertex<vc && valid;vertex++) {
+          const first=vertex*4;
+          let fallback=-1;
+          for(let k=first;k<first+4;k++) {
+            if(weights[k]===0)continue;
+            const x=joints[k], entry=palette[x/3];
+            // External skeletons are not available to this viewer.
+            // Palette joint indices address the local G1MS joint records.
+            valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
+            if(!valid)break;
+            if(fallback<0)fallback=x;
+          }
+          // The shader fetches all four slots, including zero-weight slots.
+          // Point unused slots at a verified influence before uploading.
+          if(valid && fallback>=0) {
+            for(let k=first;k<first+4;k++)if(weights[k]===0)joints[k]=fallback;
+          } else if(valid)valid=false;
         }
-        if(!valid) {warnings.push("Submesh " + subIndex + " has unverified blend indices or an unavailable palette.");joints=null;}
+        if(!valid) {warnings.push("Submesh " + subIndex + " has unverified blend indices or an unavailable palette.");weights=null;joints=null;}
       }
       const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
       for(let j=0;j<ic;j++) {
@@ -447,7 +608,7 @@ export function parseG1M(input) {
     }
   }
   if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount};
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {

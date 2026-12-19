@@ -17,7 +17,11 @@ only the explicitly listed project files and no game assets.
 
 ## Use
 
-Select **Open game folder** and choose the Fate/Samurai Remnant installation directory. The browser indexes supported `.fdata` archives and loose `.g1m`/`.g1t` files locally. Indexing may take a minute for a large installation. Search **Game folder** by file ID, archive or an available catalog name, then select a result to decode and preview it. Only the chosen archive entry is decompressed. You can also select individual files with **Open files**, or drop individual files onto the page. Drag to orbit a model, scroll to zoom and use Shift-drag to pan. The inspector can frame a selected submesh, toggle wireframe, apply a selected entry from an opened G1T, or export a local OBJ or PNG.
+Select **Open game folder** and choose the Fate/Samurai Remnant installation directory. The browser indexes supported `.fdata` archives and loose `.g1m`/`.g1t` files locally. Indexing may take a minute for a large installation. Search **Game folder** by file ID, archive or an available catalog name, then select a result to decode and preview it. Only the chosen archive entry is decompressed. You can also select individual files with **Open files**, or drop individual files onto the page. Drag to orbit a model, scroll to zoom and use Shift-drag to pan. The inspector can frame a selected submesh, toggle wireframe, apply a selected entry from an opened G1T, or export a local OBJ, glTF, COLLADA or PNG.
+
+For a model with a supported skeleton, use **Load motion** to select local G1A or G2A files. Choose a clip, play or pause it, scrub its frame, and toggle looping. **Clear motions** releases the loaded clips. Motion-to-skeleton matching uses global bone IDs. G1A timing and mapping assumptions remain subject to verification on additional files. glTF and COLLADA exports capture the current pose as a static snapshot. OBJ exports raw geometry.
+
+Load G1T files in the order expected by the model to resolve material stage indices. **Auto-assign textures** assigns resolved diffuse stages for export. The preview displays one selected texture at a time. Selecting a surface manually replaces the automatic export assignments. Normal and other non-diffuse stages are available for inspection and are excluded from automatic base-color assignment.
 
 Use the **Asset type** filter in Session files or Game folder to show models or textures. Each view remembers its current type filter while the page is open. Catalog searches show models.
 
@@ -72,8 +76,9 @@ Index limits and unreadable archives can produce a partial saved index. The view
 ## Supported formats and limits
 
 - Little-endian PC G1T, planar top mip previews for RGBA/BGRA and BC1–BC5. BC7 requires the browser's optional WebGL BPTC extension.
-- Little-endian G1M static geometry, common float/half-float vertex layouts and triangle lists or strips. Local indices are preferred, with a warned absolute-index fallback.
-- Models omit skeleton posing, animation, cloth, automatic material and LOD selection. Texture transparency uses a simple cutout. Texture colors and rendering may differ from the game.
+- Little-endian G1M geometry, common float/half-float vertex layouts and triangle lists or strips. Local indices are preferred, with a warned absolute-index fallback. Supported skeletons use bind-pose skinning and can be posed by locally loaded motions.
+- Little-endian PC G2A versions 0400 and 0500 and G1A version 2400. Unsupported motion blocks may be skipped. Clips are not exported as animations.
+- Cloth, full material effects and automatic LOD selection are omitted. Texture transparency uses a simple cutout. Texture colors and rendering may differ from the game.
 - Unsupported layouts are rejected or skipped with warnings. File and session limits protect browser memory. GPU limits and browser WebGL support vary.
 - The FData reader supports PC entry framing and compression modes 0, 1 and 4 used by the verified installation. It lists known G1M/G1T type IDs, reports unreadable archives and limits indexed results. It does not recover all original filenames or infer character identities.
 - The FData reader is derived from [fdata_dump](https://github.com/DeathChaos25/fdata_dump) at `f2daff3af9ba2cf9f341d272eb50388295dee52c` and distributed under GPL-3.0. See `src/FData-GPL-3.0.txt` and `src/third-party-notices.txt`.

@@ -215,6 +215,41 @@ test("inverse bind matrices invert rotated bind poses",()=>{
   const m=view.skinMatrixFor({paletteIndex:0});
   for(let k=0;k<16;k++)assert.ok(Math.abs(m[k]-(k%5?0:1))<1e-5,"rotated bind pose must yield identity skin");
 });
+test("G1MS bind rotations use inverse quaternion orientation and pose overrides use TRS orientation",()=>{
+  const half=Math.SQRT1_2,joints=[
+    {scale:[1,1,1],parent:-1,rotation:[0,0,half,half],translation:[0,0,0]},
+    {scale:[1,1,1],parent:0,rotation:[0,0,0,1],translation:[1,0,0]}
+  ];
+  const bind=computeWorlds(joints);
+  assert.ok(Math.abs(bind[1][12])<1e-6 && Math.abs(bind[1][13]+1)<1e-6);
+  const pose=new Map([[0,{rotation:[0,0,half,half]}],[1,{translation:[2,0,0],scale:[2,1,1]}]]);
+  const posed=computeWorlds(joints,pose);
+  assert.ok(Math.abs(posed[1][12])<1e-6 && Math.abs(posed[1][13]-2)<1e-6);
+  assert.ok(Math.abs(posed[1][1]-2)<1e-6);
+});
+test("setPose applies a sampled pose and restores the bind pose",()=>{
+  const view=Object.create(ModelViewport.prototype);view.request=()=>{};
+  const joints=[
+    {scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0],w:0},
+    {scale:[1,1,1],parent:0,rotation:[0,0,0,1],translation:[1,0,0],w:0},
+  ];
+  view.setSkeleton({joints,mapping:Uint16Array.of(0,1)},[[{joint:0},{joint:1}]]);
+  const half=Math.SQRT1_2;
+  view.setPose(new Map([[1,{rotation:[0,0,half,half]}]]));
+  const posed=view.skinMatrixFor({paletteIndex:0}).subarray(16,32);
+  assert.ok(Math.abs(posed[1]-1)<1e-6,"90 degree Z rotation applied");
+  view.setPose(new Map());
+  const bind=view.skinMatrixFor({paletteIndex:0});
+  for(let k=0;k<16;k++)assert.ok(Math.abs(bind[16+k]-(k%5?0:1))<1e-6,"bind pose restored");
+});
+test("setPose rejects non-finite world matrices without changing the current pose",()=>{
+  const view=Object.create(ModelViewport.prototype);view.request=()=>{};
+  const joint={scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0]};
+  view.setSkeleton({joints:[joint]},[[{joint:0}]]);
+  const previous=view.pose,worlds=view.skinWorlds;
+  assert.throws(()=>view.setPose(new Map([[0,{translation:[Infinity,0,0]}]])),/non-finite/);
+  assert.equal(view.pose,previous);assert.equal(view.skinWorlds,worlds);
+});
 test("joint traversal is parent-first and survives parent cycles",()=>{
   const joints=[
     {scale:[1,1,1],parent:1,rotation:[0,0,0,1],translation:[0,0,0],w:0},
