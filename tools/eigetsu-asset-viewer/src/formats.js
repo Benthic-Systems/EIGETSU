@@ -20,6 +20,7 @@ function tag(v, at) {
   return String.fromCharCode(...new Uint8Array(v.buffer, v.byteOffset + at, 4));
 }
 function u32(v, p, end) { span(v, p, 4, end); return v.getUint32(p, true); }
+function u16(v, p, end) { span(v, p, 2, end); return v.getUint16(p, true); }
 function limited(n, limit, label) {
   if (n > limit) throw new Error(label + " exceeds the viewer limit.");
   return n;
@@ -172,13 +173,59 @@ function readVector(v, at, layout, components) {
 }
 function semantic(x) { return x>255 ? x>>8 : x; }
 
+// Optional G1M sub-resources used for skinning and material review. Each is
+// parsed leniently: a malformed optional section never blocks geometry preview.
+function parseG1MSkeleton(v, chunk) {
+  const start=chunk.start,end=chunk.end;
+  span(v,start,12,end);
+  const jointDataOffset=u32(v,start+12,end);
+  const jointCount=limited(u16(v,start+20,end),4096,"Joint count");
+  const tableCount=limited(u16(v,start+22,end),4096,"Joint table count");
+  const mapping=new Uint16Array(tableCount);
+  for(let i=0;i<tableCount;i++)mapping[i]=u16(v,start+28+i*2,end);
+  const joints=[];
+  for(let i=0;i<jointCount;i++) {
+    const at=start+jointDataOffset+i*48;
+    span(v,at,48,end);
+    joints.push({
+      scale:[v.getFloat32(at,true),v.getFloat32(at+4,true),v.getFloat32(at+8,true)],
+      parent:v.getInt32(at+12,true),
+      rotation:[v.getFloat32(at+16,true),v.getFloat32(at+20,true),v.getFloat32(at+24,true),v.getFloat32(at+28,true)],
+      translation:[v.getFloat32(at+32,true),v.getFloat32(at+36,true),v.getFloat32(at+40,true)],
+      w:v.getFloat32(at+44,true)
+    });
+  }
+  return {joints,mapping};
+}
+function parseG1MPalettes(v, s) {
+  const n=limited(u32(v,s.start,s.end),65536,"Palette entry count");
+  span(v,s.start,4+n*12,s.end);
+  return Array.from({length:n},(_,i)=>{
+    const at=s.start+4+i*12;
+    return {material:v.getUint32(at,true),physics:v.getUint32(at+4,true),joint:v.getUint32(at+8,true)};
+  });
+}
+function parseG1MTextureStages(v, s) {
+  const n=limited(u32(v,s.start,s.end),65536,"Texture stage count");
+  span(v,s.start,8+n*12,s.end);
+  return Array.from({length:n},(_,i)=>{
+    const at=s.start+8+i*12;
+    return {index:u16(v,at),layer:u16(v,at+2),type:u16(v,at+4),other:u16(v,at+6),tileX:u16(v,at+8),tileY:u16(v,at+10)};
+  });
+}
+function parseG1MMaterialCount(v, s) {
+  const n=limited(u32(v,s.start,s.end),65536,"Material count");
+  span(v,s.start,8+n*64,s.end);
+  return n;
+}
+
 export function parseG1M(input) {
   const v=viewOf(input);
   span(v,0,24);
   if(tag(v,0)!=="_M1G") throw new Error("Expected a little-endian PC G1M file.");
   const end=u32(v,8), first=u32(v,12), count=limited(u32(v,20),4096,"Chunk count");
   if(end>v.byteLength || first<24 || first>=end) throw new Error("Invalid G1M header.");
-  let p=first, geometry=null, chunkNames=[];
+  let p=first, geometry=null, skeletonChunk=null, chunkNames=[];
   for(let i=0;i<count;i++) {
     span(v,p,12,end);
     const name=tag(v,p), size=u32(v,p+8,end);
@@ -188,6 +235,9 @@ export function parseG1M(input) {
     if(name==="GM1G") {
       if(geometry) throw new Error("Multiple geometry chunks are unsupported.");
       geometry={start:p,end:p+size,version:tag(v,p+4).split("").reverse().join("")};
+    } else if(name==="SM1G") {
+      if(skeletonChunk) throw new Error("Multiple skeleton chunks are unsupported.");
+      skeletonChunk={start:p,end:p+size};
     }
     p+=size;
   }
@@ -217,6 +267,18 @@ export function parseG1M(input) {
       align:()=>{const q=(at+3)&~3;span(v,at,q-at,s.end);at=q;}
     };
   }
+  const warnings=[];
+  const optional=(label,fn)=>{
+    try{return fn();}catch(error){warnings.push(label+": "+error.message);return null;}
+  };
+  const sectionOptional=(type,fn)=>{
+    const s=sections.get(type);
+    return s?optional(hex(type),()=>fn(s)):null;
+  };
+  const skeleton=skeletonChunk?optional("G1MS",()=>parseG1MSkeleton(v,skeletonChunk)):null;
+  const palettes=sectionOptional(0x10006,s=>parseG1MPalettes(v,s));
+  const textureStages=sectionOptional(0x10002,s=>parseG1MTextureStages(v,s));
+  const materialCount=sectionOptional(0x10001,s=>parseG1MMaterialCount(v,s));
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -245,7 +307,7 @@ export function parseG1M(input) {
     const bytes=bits/8, at=c.pos();c.skip(count*bytes);c.align();indices.push({at,count,bytes});
   }
   c=cursor(0x10008);num=limited(c.u32(),65536,"Submesh count");
-  let renderedV=0, renderedI=0; const warnings=[];
+  let renderedV=0, renderedI=0;
   for(let i=0;i<num;i++) {
     const a=Array.from({length:14},()=>c.u32());
     const [layoutId,ibId,primitive,vs,vc,is,ic]=[a[1],a[7],a[9],a[10],a[11],a[12],a[13]];
@@ -254,6 +316,15 @@ export function parseG1M(input) {
     const pos=attrs?.find(a=>a.sem===0 && a.layer===0);
     const normal=attrs?.find(a=>a.sem===3 && a.layer===0);
     const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
+    // Skinning attributes: 4x f32 weights (semantic 1) and packed 4x u8 blend
+    // indices (semantic 2, layer 1). Indices are accepted only when every value
+    // is a multiple of three and in palette/mapping range.
+    const weightAttr=attrs?.find(a=>a.sem===1 && a.layer===0);
+    const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===1);
+    const weightBuffer=weightAttr && buffers[weightAttr.buffer];
+    const jointBuffer=jointAttr && buffers[jointAttr.buffer];
+    const weights=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride ? new Float32Array(vc*4) : null;
+    let joints=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride ? new Uint8Array(vc*4) : null;
     const vb=pos && buffers[pos.buffer];
     const posLayout=pos && vectorLayout(pos.type,3);
     if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
@@ -281,8 +352,18 @@ export function parseG1M(input) {
         if(!vec || vec.some(x=>!Number.isFinite(x))) {if(dim===3)hasNormals=false;else hasUV=false;}
         else out.set(vec,j*dim);
       }
+      if(weights)for(let k=0;k<4;k++)weights[j*4+k]=v.getFloat32(weightBuffer.at+(vs+j)*weightBuffer.stride+weightAttr.offset+k*4,true);
+      if(joints)for(let k=0;k<4;k++)joints[j*4+k]=v.getUint8(jointBuffer.at+(vs+j)*jointBuffer.stride+jointAttr.offset+k);
     }
     if(!ok) {warnings.push("Skipped submesh " + i + " with unsupported positions.");continue;}
+    if(joints) {
+      let valid=true;
+      for(let k=0;k<joints.length && valid;k++) {
+        const x=joints[k];
+        valid=x%3===0 && (!palettes?.length || x/3<palettes.length) && (!skeleton?.mapping.length || x<skeleton.mapping.length);
+      }
+      if(!valid) {warnings.push("Submesh " + i + " has unverified blend indices.");joints=null;}
+    }
     const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
     for(let j=0;j<ic;j++) {
       const at=ib.at+(is+j)*ib.bytes;
@@ -303,10 +384,10 @@ export function parseG1M(input) {
     }
     const faces=triangles.subarray(0,written);
     if(!hasNormals) computeNormals(positions,faces,normals);
-    if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6]});
+    if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],skin:weights||joints?{weights,joints}:null});
   }
   if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings};
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,textureStages,materialCount};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {

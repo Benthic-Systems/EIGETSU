@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {ModelViewport} from "../src/renderer.js";
+import {ModelViewport,computeWorlds} from "../src/renderer.js";
 
 test("wireframe uploads all triangle edges and retains their draw count",()=>{
   const viewport=Object.create(ModelViewport.prototype);
@@ -146,4 +146,33 @@ test("model canvas focus stays inside the clipped preview",async()=>{
   assert.match(rule,/outline:3px solid var\(--focus\)/);
   assert.match(rule,/outline-offset:-5px/);
   assert.match(css,/@media\(forced-colors:active\)\s*\{\s*#model-canvas:focus-visible\s*\{outline-color:Highlight\}/);
+});
+
+test("bind pose skin matrices are identity and posed joints rotate around their pivot",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  view.request=()=>{};
+  const joints=[
+    {scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0],w:0},
+    {scale:[1,1,1],parent:0,rotation:[0,0,0,1],translation:[1,0,0],w:0},
+  ];
+  view.setSkeleton({joints,mapping:Uint16Array.of(0,1)},[{material:0,physics:0,joint:0},{material:0,physics:0,joint:1}]);
+  const bind=view.skinMatrixFor({material:0});
+  for(let m=0;m<2;m++)for(let k=0;k<16;k++)assert.ok(Math.abs(bind[m*16+k]-(k%5?0:1))<1e-6,"bind matrix is identity");
+  const half=Math.SQRT1_2;
+  view.poseJoint(1,[0,0,half,half]);
+  const posed=view.skinMatrixFor({material:0}), m1=posed.subarray(16,32);
+  const x=m1[0]*2+m1[12], y=m1[1]*2+m1[13];
+  assert.ok(Math.abs(x-1)<1e-6 && Math.abs(y-1)<1e-6,"(2,0,0) rotates to (1,1,0)");
+  const px=m1[0]+m1[12], py=m1[1]+m1[13];
+  assert.ok(Math.abs(px-1)<1e-6 && Math.abs(py)<1e-6,"pivot stays fixed");
+});
+test("joint traversal is parent-first and survives parent cycles",()=>{
+  const joints=[
+    {scale:[1,1,1],parent:1,rotation:[0,0,0,1],translation:[0,0,0],w:0},
+    {scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[2,0,0],w:0},
+  ];
+  const worlds=computeWorlds(joints);
+  assert.equal(worlds[1][12],2);assert.equal(worlds[0][12],2);
+  const cyclic=[{...joints[0],parent:1},{...joints[1],parent:0}];
+  assert.equal(computeWorlds(cyclic).length,2);
 });

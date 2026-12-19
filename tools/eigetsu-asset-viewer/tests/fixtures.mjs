@@ -12,26 +12,54 @@ export function g1t({format=0x59,blocks,system=0,version="0600",widthExp=2,heigh
   const out=cat(hdr,u32(4),tex,ext,blocks);out.writeUInt32LE(out.length,8);return out;
 }
 function section(id,data){return cat(u32(id),u32(data.length+8),data);}
-export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24}={}) {
+// G1MS chunk: `joints` identity bones with a full 0..n-1 mapping table.
+function skeletonSection(joints) {
+  const tableCount=joints, headerLength=28+tableCount*2, total=headerLength+joints*48;
+  const chunk=b(total);
+  chunk.write("SM1G0032",0);chunk.writeUInt32LE(total,8);chunk.writeUInt32LE(headerLength,12);
+  chunk.writeUInt16LE(joints,20);chunk.writeUInt16LE(tableCount,22);
+  for(let i=0;i<tableCount;i++)chunk.writeUInt16LE(i,28+i*2);
+  for(let i=0;i<joints;i++){
+    const at=headerLength+i*48;
+    chunk.writeFloatLE(1,at);chunk.writeFloatLE(1,at+4);chunk.writeFloatLE(1,at+8);
+    chunk.writeInt32LE(i?i-1:-1,at+12);
+    chunk.writeFloatLE(1,at+28);
+  }
+  return chunk;
+}
+export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
+  skeleton=0,palettes=0,textureStages=0,materials=0,blend=false,jointValue=0}={}) {
+  if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   const vertex=b((start+4)*stride);
   pts.forEach((p,i)=>{const at=(i+start)*stride;
     p.forEach((v,j)=>{if(positionType===11)vertex.writeUInt16LE(v?0x3c00:0,at+2*j);else vertex.writeFloatLE(v,at+4*j);});
     if(normalOffset+12<=stride)vertex.writeFloatLE(1,at+normalOffset+8);
     if(uvOffset+8<=stride){vertex.writeFloatLE(p[0],at+uvOffset);vertex.writeFloatLE(p[1],at+uvOffset+4);}
+    if(blend)vertex.writeFloatLE(1,at+32);
   });
-  const vb=section(0x10004,cat(u32(1),u32(0),u32(stride),u32(start+4),u32(0),vertex));
-  const attr=(offset,type,semantic)=>{const x=b(8);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;return x;};
-  const layout=section(0x10005,cat(u32(1),u32(1),u32(0),u32(3),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5)));
+  const jointData=blend?Buffer.from(Array.from({length:(start+4)*4},(_,i)=>i%4===0?jointValue:0)):null;
+  const vbRecord=blend
+    ?cat(u32(0),u32(stride),u32(start+4),u32(0),vertex,u32(0),u32(4),u32(start+4),u32(0),jointData)
+    :cat(u32(0),u32(stride),u32(start+4),u32(0),vertex);
+  const vb=section(0x10004,cat(u32(blend?2:1),vbRecord));
+  const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
+  const layout=section(0x10005,blend
+    ?cat(u32(1),u32(2),u32(0),u32(1),u32(5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,3,1),attr(0,5,2,1,1))
+    :cat(u32(1),u32(1),u32(0),u32(3),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5)));
+  const extra=[];
+  if(materials)extra.push(section(0x10001,cat(u32(materials),u32(0x100),b(materials*64))));
+  if(textureStages){const entries=[];for(let i=0;i<textureStages;i++){const x=b(12);x.writeUInt16LE(i,0);entries.push(x);}extra.push(section(0x10002,cat(u32(textureStages),u32(0),entries)));}
+  if(palettes){const entries=[];for(let i=0;i<palettes;i++){const x=b(12);x.writeUInt32LE(0,0);x.writeUInt32LE(i,4);x.writeUInt32LE(i,8);entries.push(x);}extra.push(section(0x10006,cat(u32(palettes),entries)));}
   const idx=b(indices.length*2);indices.forEach((v,i)=>idx.writeUInt16LE(v,i*2));
   const padded=cat(idx,b((4-idx.length%4)%4));
   const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(16),u32(0),padded));
   const sub=b(56);[0,0,0,0,0,0,0,0,0,primitive,start,4,0,indices.length].forEach((v,i)=>sub.writeUInt32LE(v,i*4));
   const subs=section(0x10008,cat(u32(1),sub));
-  const sections=cat(vb,layout,ib,subs),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);
-  geo.writeUInt32LE(4,44);
-  const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);header.writeUInt32LE(1,20);
-  const out=cat(header,geo,sections);out.writeUInt32LE(out.length,8);return out;
+  const sections=cat(vb,layout,ib,subs,extra),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);
+  geo.writeUInt32LE(4+extra.length,44);
+  const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);header.writeUInt32LE(skeleton?2:1,20);
+  const out=cat(header,skeleton?skeletonSection(skeleton):b(0),geo,sections);out.writeUInt32LE(out.length,8);return out;
 }
 
 

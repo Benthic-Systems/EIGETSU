@@ -13,10 +13,13 @@ function program(gl,vs,fs) {
   return p;
 }
 const VERT = [
-  "#version 300 es","in vec3 aPosition; in vec3 aNormal; in vec2 aUV;",
-  "uniform mat4 uVP; uniform vec3 uCenter; uniform float uScale;",
+  "#version 300 es","in vec3 aPosition; in vec3 aNormal; in vec2 aUV; in vec4 aJoints; in vec4 aWeights;",
+  "uniform mat4 uVP; uniform vec3 uCenter; uniform float uScale; uniform sampler2D uBones; uniform bool uSkinned;",
   "out vec3 vNormal; out vec2 vUV;",
-  "void main(){vNormal=aNormal;vUV=aUV;gl_Position=uVP*vec4((aPosition-uCenter)*uScale,1.0);}"
+  "mat4 bone(float slot){int i=int(slot+0.5);return mat4(texelFetch(uBones,ivec2(0,i),0),texelFetch(uBones,ivec2(1,i),0),texelFetch(uBones,ivec2(2,i),0),texelFetch(uBones,ivec2(3,i),0));}",
+  "void main(){vec4 position=vec4(aPosition,1.0);vec3 normal=aNormal;",
+  "if(uSkinned){mat4 skin=aWeights.x*bone(aJoints.x/3.0)+aWeights.y*bone(aJoints.y/3.0)+aWeights.z*bone(aJoints.z/3.0)+aWeights.w*bone(aJoints.w/3.0);position=skin*position;normal=mat3(skin)*normal;}",
+  "vNormal=normal;vUV=aUV;gl_Position=uVP*vec4((position.xyz-uCenter)*uScale,1.0);}"
 ].join("\n");
 const FRAG = [
   "#version 300 es","precision highp float;",
@@ -33,6 +36,57 @@ const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l);};
 const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const IDENTITY=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+function quatMatrix([x,y,z,w]) {
+  const xx=x*x,yy=y*y,zz=z*z,xy=x*y,xz=x*z,yz=y*z,xw=x*w,yw=y*w,zw=z*w;
+  return new Float32Array([
+    1-2*(yy+zz), 2*(xy+zw), 2*(xz-yw), 0,
+    2*(xy-zw), 1-2*(xx+zz), 2*(yz+xw), 0,
+    2*(xz+yw), 2*(yz-xw), 1-2*(xx+yy), 0,
+    0,0,0,1
+  ]);
+}
+// Local transform T * R * S for a G1MS joint.
+function trs(translation, rotation, scale) {
+  const m=quatMatrix(rotation);
+  for(let i=0;i<3;i++) {m[i]*=scale[0];m[4+i]*=scale[1];m[8+i]*=scale[2];}
+  m[12]=translation[0];m[13]=translation[1];m[14]=translation[2];
+  return m;
+}
+// Affine 4x4 inverse (rotation/scale/translation only), column-major.
+function invertAffine(m) {
+  const a=m[0],b=m[1],c=m[2],d=m[4],e=m[5],f=m[6],g=m[8],h=m[9],i=m[10];
+  const A=e*i-f*h, B=f*g-d*i, C=d*h-e*g;
+  const det=a*A+b*B+c*C;
+  if(!det || !Number.isFinite(det)) return IDENTITY.slice();
+  const s=1/det;
+  const r00=A*s, r01=(c*h-b*i)*s, r02=(b*f-c*e)*s;
+  const r10=B*s, r11=(a*i-c*g)*s, r12=(c*d-a*f)*s;
+  const r20=C*s, r21=(b*g-a*h)*s, r22=(a*e-b*d)*s;
+  const tx=m[12],ty=m[13],tz=m[14];
+  return new Float32Array([
+    r00,r10,r20,0, r01,r11,r21,0, r02,r12,r22,0,
+    -(r00*tx+r01*ty+r02*tz), -(r10*tx+r11*ty+r12*tz), -(r20*tx+r21*ty+r22*tz), 1
+  ]);
+}
+// Parent-first world transforms. Joints are not guaranteed to be stored in
+// topological order, and a parent cycle must not hang the viewer.
+export function computeWorlds(joints, pose = new Map()) {
+  const worlds = new Array(joints.length), active = new Set();
+  const visit = index => {
+    if (!Number.isInteger(index) || index < 0 || index >= joints.length) return IDENTITY;
+    if (worlds[index]) return worlds[index];
+    if (active.has(index)) return IDENTITY;
+    active.add(index);
+    const joint = joints[index];
+    const local = trs(joint.translation, pose.get(index) ?? joint.rotation, joint.scale);
+    const parent = visit(joint.parent);
+    active.delete(index);
+    return worlds[index] = multiply(parent, local);
+  };
+  for (let i = 0; i < joints.length; i++) visit(i);
+  return worlds;
+}
 function multiply(a,b) {
   const c=new Float32Array(16);
   for(let j=0;j<4;j++)for(let i=0;i<4;i++)for(let k=0;k<4;k++)c[j*4+i]+=a[k*4+i]*b[j*4+k];
@@ -60,9 +114,12 @@ export class ModelViewport {
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;
     this.selected=-1;this.texture=null;this.box={center:[0,0,0],scale:1};this.frame=0;
-    this.loc={};for(const key of ["uVP","uCenter","uScale","uColor","uFlat","uTextured","uMap"])
+    this.loc={};for(const key of ["uVP","uCenter","uScale","uColor","uFlat","uTextured","uMap","uBones","uSkinned"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
+    this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
+    this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
+    this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;
     this.gridMesh=this.makeGrid();this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
@@ -77,8 +134,16 @@ export class ModelViewport {
       this.buffer(gl.ARRAY_BUFFER,m.uvs||new Float32Array(m.positions.length/3*2))];
     for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,bufs[i]);gl.enableVertexAttribArray(this.attrs[i]);gl.vertexAttribPointer(this.attrs[i],i===2?2:3,gl.FLOAT,false,0,0);}
     const ib=this.buffer(gl.ELEMENT_ARRAY_BUFFER,m.indices);
+    let skinned=false;
+    if(m.skin?.joints && m.skin?.weights) {
+      const jointBuffer=this.buffer(gl.ARRAY_BUFFER,m.skin.joints);bufs.push(jointBuffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER,jointBuffer);gl.enableVertexAttribArray(this.skinAttrs[0]);gl.vertexAttribPointer(this.skinAttrs[0],4,gl.UNSIGNED_BYTE,false,0,0);
+      const weightBuffer=this.buffer(gl.ARRAY_BUFFER,m.skin.weights);bufs.push(weightBuffer);
+      gl.bindBuffer(gl.ARRAY_BUFFER,weightBuffer);gl.enableVertexAttribArray(this.skinAttrs[1]);gl.vertexAttribPointer(this.skinAttrs[1],4,gl.FLOAT,false,0,0);
+      skinned=true;
+    }
     gl.bindVertexArray(null);
-    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV};
+    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material};
   }
   wireBuffer(m) {
     if(m.lb)return;
@@ -107,6 +172,37 @@ export class ModelViewport {
     catch(e){this.clearMeshes();throw e;}
     this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
     this.meshBounds=new Map();this.selected=-1;this.reset();
+  }
+  // Bind-pose skeleton from G1MS plus the joint palettes. Pose overrides are
+  // local rotations keyed by local joint index; the inverse bind matrices come
+  // from the bind pose, so an unposed skeleton produces identity skin matrices.
+  setSkeleton(skeleton,palettes) {
+    this.skeleton=skeleton??null;this.palettes=palettes??null;this.pose=new Map();
+    this.bindWorlds=this.skeleton?computeWorlds(this.skeleton.joints):null;
+    this.invBind=this.bindWorlds?this.bindWorlds.map(invertAffine):null;
+    this.skinWorlds=this.bindWorlds;this.request();
+  }
+  poseJoint(index,rotation) {
+    if(!this.skeleton)return false;
+    if(rotation)this.pose.set(index,rotation);else this.pose.delete(index);
+    this.skinWorlds=computeWorlds(this.skeleton.joints,this.pose);
+    this.request();return true;
+  }
+  // Palette entries for a mesh: material-specific when the palette records a
+  // material, otherwise every entry. Palette->joint mapping stays unverified.
+  paletteEntries(mesh) {
+    if(!this.palettes?.length)return [];
+    const own=this.palettes.filter(entry=>entry.material===mesh.material);
+    return own.length?own:this.palettes;
+  }
+  // One mat4 per palette slot: animated world * inverse bind.
+  skinMatrixFor(mesh) {
+    const worlds=this.skinWorlds??this.bindWorlds, entries=this.paletteEntries(mesh);
+    const data=new Float32Array(entries.length*16);
+    entries.forEach((entry,slot)=>{
+      data.set(multiply(worlds?.[entry.joint]??IDENTITY,this.invBind?.[entry.joint]??IDENTITY),slot*16);
+    });
+    return data;
   }
   selectSubmesh(index) {
     if(!Number.isInteger(index)||!this.modelMeshes)return false;
@@ -159,6 +255,19 @@ export class ModelViewport {
       const textured=!this.wire&&!!this.texture&&!!m.hasUV;
       gl.uniform1i(l.uTextured,textured?1:0);
       gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
+      const skinned=!this.wire&&m.skinned&&this.skeleton;
+      gl.uniform1i(l.uSkinned,skinned?1:0);
+      if(skinned) {
+        const matrices=this.skinMatrixFor(m), rows=Math.max(1,matrices.length/16);
+        if(!this.boneTexture)this.boneTexture=gl.createTexture();
+        if(rows<=gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
+          gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.boneTexture);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,4,rows,0,gl.RGBA,gl.FLOAT,matrices);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+          gl.uniform1i(l.uBones,1);gl.activeTexture(gl.TEXTURE0);
+        }
+      }
       if(this.wire)this.wireBuffer(m);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wire?m.lb:m.ib);
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);

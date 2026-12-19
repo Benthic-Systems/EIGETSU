@@ -559,6 +559,7 @@ function showModel(item){
   select.value="-1";$("wire").checked=false;surfaceOptions();
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
+    vp.setSkeleton(model.skeleton,model.palettes);
     vp.setModel(meshes);vp.setTexture(null);applySurface();vp.request();
   }catch(e){viewError(e.message);}
   if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
