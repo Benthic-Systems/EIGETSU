@@ -43,6 +43,8 @@ const fixtures=[png(1400,1000,80),png(240,800,140),png(500,500,200)];
 const items=fixtures.map((bytes,i)=>({name:["Wide","Tall","Square"][i],filename:i+".png",
   category:"Art",character:"",size:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex"),
   hostedPath:"media/"+i+".png"}));
+// The synthetic square stands in for a reviewed panel identity in this UI fixture.
+items[2].sha256="5f25c185a173ddfaff8cbc8c425fce5319c8d47d15484108bfd57650c1b89d70";
 items.push({name:"Unavailable",filename:"3.png",category:"Art",character:"",size:1,
   sha256:"a".repeat(64),hostedPath:"media/3.png"});
 const files=new Map([
@@ -126,6 +128,15 @@ try{
     await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
     await call("Page.navigate",{url:base});
     await waitFor(()=>evaluate('document.querySelectorAll(".tile").length===4'),"gallery");
+    assert.equal(await evaluate('document.getElementById("portrait-previews").checked'),false);
+    await evaluate('document.querySelector(".filter-details").open=true;document.getElementById("portrait-previews").click()');
+    assert.equal(await evaluate(`(()=>{const media=document.querySelector(".portrait-candidate .tile-media").getBoundingClientRect();
+      return media.height>media.width&&document.querySelectorAll(".portrait-candidate").length===1;})()`),true,"curated crop");
+    await evaluate('document.querySelector(".portrait-candidate").click()');await loaded();
+    assert.equal(await evaluate('document.getElementById("preview-image").naturalWidth'),500,"full original in preview");
+    await key("Escape","Escape");
+    await waitFor(()=>evaluate('!document.getElementById("preview").open'),"close crop preview");
+    await evaluate('document.getElementById("portrait-previews").click();document.querySelector(".filter-details").open=false');
     await evaluate('document.querySelector(".tile").focus();document.querySelector(".tile").click()');
     await loaded();
     const first=await rects();

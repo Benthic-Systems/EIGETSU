@@ -5,8 +5,8 @@ import path from "node:path";
 import {makeSourceZip} from "./source-archive.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
-const files=["index.html","style.css","app.js","formats.js","materials.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js","FData-GPL-3.0.txt","third-party-notices.txt"];
-const tests=["catalog.test.mjs","catalog-focus.browser.mjs","fdata-worker.test.mjs","fdata.test.mjs","folder-store.test.mjs","g2a.test.mjs","g1a.test.mjs","joints.test.mjs","library-query.test.mjs","materials.test.mjs","fixtures.mjs","formats.test.mjs","obj.test.mjs","gltf.test.mjs","dae.test.mjs","privacy.test.mjs","renderer.test.mjs","source-archive.test.mjs","website.integration.mjs"];
+const files=["index.html","style.css","app.js","formats.js","materials.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js","FData-GPL-3.0.txt","third-party-notices.txt"];
+const tests=["catalog.test.mjs","catalog-focus.browser.mjs","demo-discovery.test.mjs","fdata-worker.test.mjs","fdata.test.mjs","folder-store.test.mjs","g2a.test.mjs","g1a.test.mjs","joints.test.mjs","library-query.test.mjs","materials.test.mjs","fixtures.mjs","formats.test.mjs","obj.test.mjs","gltf.test.mjs","dae.test.mjs","privacy.test.mjs","renderer.test.mjs","source-archive.test.mjs","website.integration.mjs"];
 const fonts=["CormorantGaramond-Regular.ttf","CormorantGaramond-Bold.ttf","Inter-Regular.ttf","Inter-Bold.ttf","OFL-Cormorant-Garamond.txt","OFL-Inter.txt"];
 const outputs=[...files,"LICENSE.txt","eigetsu-source.zip"];
 
