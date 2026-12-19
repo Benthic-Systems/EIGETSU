@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {checkCatalog,checkCollections,hostedImagePath,publicURL} from "./archive-core.js";
 const $=id=>document.getElementById(id);
-let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null;
+let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
 
 function element(tag,text,cls){
   const e=document.createElement(tag);
@@ -18,14 +18,23 @@ function status(message){
   $("status").textContent=message;
   $("status").hidden=!message;
 }
-function displayPreview(index){
+function clearPreviewImage(){
+  previewRequest++;
+  const image=$("preview-image");
+  image.hidden=true;
+  image.removeAttribute("src");
+  $("preview-state").hidden=true;
+}
+function displayPreview(index,{retry=false}={}){
   const item=visibleImages[index];
   if(!item)return;
+  clearPreviewImage();
+  const token=previewRequest;
   previewIndex=index;
-  $("preview-title").textContent=displayName(item);
-  $("preview-image").alt=displayName(item);
-  $("preview-image").src="./"+hostedImagePath(item.hostedPath);
-  $("preview-position").textContent="Image "+(index+1)+" of "+visibleImages.length;
+  const name=displayName(item),position="Image "+(index+1)+" of "+visibleImages.length;
+  $("preview-title").textContent=name;
+  $("preview-position").textContent=position;
+  $("preview-announcement").textContent=name+", "+position;
   $("preview-filename").textContent=item.filename;
   $("preview-category").textContent=item.category;
   $("preview-character").textContent=item.character||"Not recorded";
@@ -34,7 +43,29 @@ function displayPreview(index){
   $("preview-source").href=publicURL(catalog.sourcePage);
   $("preview-details").open=false;
   $("previous").disabled=$("next").disabled=visibleImages.length<2;
+
+  // Each request owns its image element. Late events cannot reveal an older image.
+  const image=element("img");
+  image.id="preview-image";image.alt=name;image.hidden=true;
+  $("preview-image").replaceWith(image);
+  $("preview-image-status").textContent="Loading image…";
+  $("retry-preview").hidden=true;
+  $("preview-state").hidden=false;
+  image.addEventListener("load",()=>{
+    if(token!==previewRequest)return;
+    image.hidden=false;$("preview-state").hidden=true;
+  },{once:true});
+  image.addEventListener("error",()=>{
+    if(token!==previewRequest)return;
+    $("preview-image-status").textContent="Image could not be loaded.";
+    $("retry-preview").hidden=false;
+  },{once:true});
+  image.src="./"+hostedImagePath(item.hostedPath)+(retry?"?retry="+Date.now():"");
 }
+$("retry-preview").addEventListener("click",()=>{
+  if(previewIndex>=0)displayPreview(previewIndex,{retry:true});
+  $("close-preview").focus();
+});
 function openPreview(item,button){
   const index=visibleImages.findIndex(x=>x.sha256===item.sha256);
   if(index<0)return;
@@ -55,14 +86,28 @@ $("preview").addEventListener("keydown",event=>{
   }
 });
 $("preview").addEventListener("close",()=>{
-  $("preview-image").removeAttribute("src");
+  if($("preview").open)return;
+  clearPreviewImage();
+  $("preview-announcement").textContent="";
   $("preview-details").open=false;
   previewIndex=-1;
   if(opener?.isConnected)opener.focus();
   opener=null;
 });
 
+function updateFilterState(){
+  const count=Number(Boolean($("search").value.trim()))+Number(Boolean($("category").value))+
+    Number($("hosted-only").checked);
+  $("filter-badge").textContent=count+" active";
+  $("filter-badge").hidden=!count;
+  $("clear-filters").hidden=!count;
+}
+$("clear-filters").addEventListener("click",()=>{
+  $("search").value="";$("category").value="";$("hosted-only").checked=false;
+  render();$("search").focus();
+});
 function render(){
+  updateFilterState();
   if(!catalog)return;
   const query=$("search").value.trim().toLowerCase(),category=$("category").value;
   const matches=catalog.items.filter(item=>(!category||item.category===category)&&
@@ -122,7 +167,7 @@ async function loadCollection(entry){
   $("collection-info").hidden=true;$("collection-info").open=false;
   $("empty").hidden=true;status("Loading collection…");
   $("search").value="";$("category").replaceChildren(new Option("All categories",""));
-  $("hosted-only").checked=false;
+  $("hosted-only").checked=false;updateFilterState();
   try{
     const result=checkCatalog(await readJSON(entry.catalog,controller.signal));
     if(controller.signal.aborted)return;

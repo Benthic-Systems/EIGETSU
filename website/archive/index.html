@@ -29,7 +29,7 @@
           <select id="collection" disabled><option>Loading collections…</option></select>
         </label>
         <details class="filter-details">
-          <summary>Search &amp; filters</summary>
+          <summary>Search &amp; filters <span id="filter-badge" class="filter-badge" hidden></span></summary>
           <div class="filter-fields">
             <label>Search
               <input id="search" type="search" placeholder="Name, character or filename">
@@ -38,6 +38,8 @@
               <select id="category"><option value="">All categories</option></select>
             </label>
           </div>
+          <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
+          <button id="clear-filters" type="button" class="secondary clear-filters" hidden>Clear filters</button>
         </details>
       </div>
       <div class="section-heading">
@@ -47,7 +49,6 @@
       <details id="collection-info" class="collection-info" hidden>
         <summary>Collection details</summary>
         <p><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
-        <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
       </details>
       <p id="status" class="status" role="status" aria-live="polite">Loading collections…</p>
       <div id="gallery" class="gallery" aria-label="Image previews"></div>
@@ -57,12 +58,19 @@
   <footer>Independent fan project. Artwork and trademarks belong to their respective rights holders.</footer>
   <dialog id="preview" aria-labelledby="preview-title">
     <div class="preview-layout">
-      <div class="preview-stage"><img id="preview-image" alt=""></div>
+      <div class="preview-stage">
+        <img id="preview-image" alt="" hidden>
+        <div id="preview-state" class="preview-state" hidden>
+          <p id="preview-image-status" role="status"></p>
+          <button id="retry-preview" type="button" class="secondary" hidden>Retry image</button>
+        </div>
+      </div>
       <div class="preview-panel">
         <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
         <p class="eyebrow">Image preview</p>
         <h2 id="preview-title"></h2>
-        <p id="preview-position" class="count" aria-live="polite"></p>
+        <p id="preview-position" class="count"></p>
+        <p id="preview-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
         <div class="preview-nav" aria-label="Browse images">
           <button id="previous" type="button" class="secondary">← Previous</button>
           <button id="next" type="button" class="secondary">Next →</button>
