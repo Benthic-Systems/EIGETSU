@@ -89,3 +89,18 @@ export function sortArchiveItems(items,order="original"){
       return (order==="category"?byCategory||byName:order==="name-desc"?-byName:byName)||a.index-b.index;
     }).map(entry=>entry.item);
 }
+
+// These seven panels have transparent side margins in their verified originals.
+// Match the image identity so future collections never inherit an unreviewed crop.
+const curatedPortraitHashes=new Set([
+  "5f25c185a173ddfaff8cbc8c425fce5319c8d47d15484108bfd57650c1b89d70",
+  "c901ced6384764992d05ee34cd08fca7d2d6a3e9fd5bf6e5bac6513c7e41e028",
+  "b943eeac9590366c68497fb0c38a73e31243f6380e526cee7ca78d9bfb6795eb",
+  "844e34e6d2dd78daed46481dc40a4024ca64cebe2ebae438285d7fb524df2ac7",
+  "27933b36c70b6bc330d5b93d482debfc1b0e901f6e9087a25c3215ff21f27816",
+  "e9a06be8e05dea5e3b372e8928b4b0d6ce6d6aba08e95c1b09ee93c643bfd8a2",
+  "ded9b8bbe957ead9f39f3e69c53adaa18cb8885535b3536a85f03eed843f118a"
+]);
+export function hasCuratedPortrait(item){
+  return Boolean(item?.hostedPath&&curatedPortraitHashes.has(item.sha256));
+}
