@@ -1,0 +1,51 @@
+# EIGETSU Asset Viewer
+
+A browser-local viewer for PC G1M models and G1T textures from Fate/Samurai Remnant. The included gate and wave examples are original procedural fixtures.
+
+## License and source
+
+EIGETSU is distributed under the GNU General Public License, version 3 only
+(`GPL-3.0-only`). See [LICENSE](LICENSE) for the full terms and warranty
+disclaimer. The FData reader was adapted from `fdata_dump` on 2026-12-19.
+Its upstream attribution and license are in `src/third-party-notices.txt` and
+`src/FData-GPL-3.0.txt`. Game assets and trademarks remain with their owners.
+
+The public viewer's help dialog links to `eigetsu-source.zip`, containing the
+complete source, tests and build scripts for the published version. `npm run
+build` regenerates that deterministic archive in `dist`. The archive contains
+only the explicitly listed project files and no game assets.
+
+## Use
+
+Select **Open game folder** and choose the Fate/Samurai Remnant installation directory. The browser indexes supported `.fdata` archives and loose `.g1m`/`.g1t` files locally. Indexing may take a minute for a large installation. Search **Game folder** by file ID, archive or an available catalog name, then select a result to decode and preview it. Only the chosen archive entry is decompressed. You can also select individual files with **Open files**, or drop individual files onto the page. Drag to orbit a model, scroll to zoom and use Shift-drag to pan. The inspector can select a submesh, apply a separately opened texture, or export a local OBJ or PNG.
+
+Use **Catalog** to search names, variants, and file IDs. A result shows its evidence level, file ID and SHA-256. **Find in game folder** searches the indexed folder for that ID. An ID is a hint until the decoded model matches the catalog SHA-256. You can also open a corresponding G1M directly to match it by content, even if renamed. The Saber entries are DLC candidates and a scene reference; character identity and costume slots are still unverified. The catalog contains metadata only.
+
+After inspecting a local model, choose **Label this model** to save a personal name, variant and identification note in browser storage. These labels remain in that browser and are never uploaded. A personal label records your assessment and does not establish a verified identity.
+
+The DLC candidates were selected by comparing the [Saber costume listing](https://store.steampowered.com/app/2473120/) and [SteamDB depot](https://steamdb.info/depot/2473120/subs/) with local archive metadata and CharacterEditor model references. An independent visual or character-slot check is still needed to identify the actual character mesh.
+
+Files are parsed in browser memory. The application has no upload endpoint or network-request API for selected files. Reloading removes the folder and loaded files from the viewer. Clear the folder and session separately to release their references. The site host can still receive ordinary requests for the website itself. Folder selection requires a browser supporting directory input, Web Workers and, for compressed entries, `DecompressionStream`.
+
+## Supported formats and limits
+
+- Little-endian PC G1T, planar top mip previews for RGBA/BGRA and BC1–BC5. BC7 requires the browser's optional WebGL BPTC extension.
+- Little-endian G1M static geometry, common float/half-float vertex layouts and triangle lists or strips. Local indices are preferred, with a warned absolute-index fallback.
+- Models omit skeleton posing, animation, cloth, automatic material and LOD selection. Texture transparency uses a simple cutout. Texture colors and rendering may differ from the game.
+- Unsupported layouts are rejected or skipped with warnings. File and session limits protect browser memory. GPU limits and browser WebGL support vary.
+- The FData reader supports PC entry framing and compression modes 0, 1 and 4 used by the verified installation. It lists known G1M/G1T type IDs, reports unreadable archives and limits indexed results. It does not recover all original filenames or infer character identities.
+- The FData reader is derived from [fdata_dump](https://github.com/DeathChaos25/fdata_dump) at `f2daff3af9ba2cf9f341d272eb50388295dee52c` and distributed under GPL-3.0. See `src/FData-GPL-3.0.txt` and `src/third-party-notices.txt`.
+
+Use only files you are authorized to inspect. This project does not include game assets or modify the installation.
+
+## Development
+
+Requires Node.js with the built-in test runner. No packages are installed.
+
+```sh
+npm test
+npm run build
+npm run preview
+```
+
+The preview serves the built static files at `http://127.0.0.1:4173`. Tests use synthetic fixtures. The build copies an explicit allowlist of web files and creates the corresponding source archive in `dist`.

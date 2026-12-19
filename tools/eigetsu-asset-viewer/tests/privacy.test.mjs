@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile,readdir} from "node:fs/promises";
+
+test("browser sources have no upload or remote request APIs",async()=>{
+  const dir=new URL("../src/",import.meta.url);
+  for(const name of await readdir(dir)){
+    if(!name.endsWith(".js"))continue;
+    const source=await readFile(new URL(name,dir),"utf8");
+    assert.doesNotMatch(source,/\b(?:fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\s*\(/,name);
+  }
+  const html=await readFile(new URL("index.html",dir),"utf8");
+  assert.match(html,/connect-src 'none'/);
+  assert.doesNotMatch(html,/(?:src|href)=["']https?:\/\//i);
+  assert.match(html,/<input\s+id="folder-input"\s+type="file"\s+webkitdirectory\s+multiple\s+hidden>/i);
+  assert.doesNotMatch(html,/<form\b[^>]*enctype=["']multipart\/form-data/i);
+  assert.match(html,/accept="\.g1m,\.g1t"/);
+});

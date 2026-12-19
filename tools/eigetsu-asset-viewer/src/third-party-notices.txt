@@ -1,0 +1,16 @@
+EIGETSU Asset Viewer — third-party notices
+
+EIGETSU is distributed under GNU GPL version 3 only. The complete source
+is available in eigetsu-source.zip. See LICENSE.txt for the license terms.
+
+FData reader (fdata.js)
+The PC FData layout and chunk handling are derived from DeathChaos25's
+fdata_dump, commit f2daff3af9ba2cf9f341d272eb50388295dee52c, via a local
+Python reader. The derived reader is distributed under GNU GPL version 3.
+The reader was adapted and modified for browser-local use in EIGETSU on
+2026-12-19. Its JavaScript source is available as fdata.js and in the
+complete source archive. Upstream notices remain applicable.
+Upstream: https://github.com/DeathChaos25/fdata_dump
+License: FData-GPL-3.0.txt
+
+No game assets are included. Game names and assets belong to their owners.
