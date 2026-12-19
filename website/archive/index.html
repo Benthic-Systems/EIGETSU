@@ -75,11 +75,12 @@
         <button id="previous" type="button" class="secondary">← Previous</button>
         <button id="next" type="button" class="secondary">Next →</button>
       </div>
+      <button id="fit-preview" type="button" class="secondary" aria-controls="preview-viewport" hidden>Fit image</button>
       <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
     </div>
     <div class="preview-layout">
       <div class="preview-stage">
-        <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Scrollable image preview" tabindex="-1" hidden>
+        <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Actual-size image preview" aria-describedby="preview-zoom-help" tabindex="-1" hidden>
           <img id="preview-image" alt="" hidden>
         </div>
         <div id="preview-state" class="preview-state" hidden>
@@ -92,6 +93,7 @@
         <h2 id="preview-title"></h2>
         <p id="preview-position" class="count"></p>
         <p id="preview-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="preview-zoom-help" class="sr-only">Use arrow keys or scroll to pan the image. Select Fit image to return to the full view.</p>
         <button id="zoom-preview" type="button" class="secondary share-button" aria-controls="preview-viewport" disabled>Zoom to actual size</button>
         <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
         <label id="share-fallback" class="share-fallback" hidden>Image link
