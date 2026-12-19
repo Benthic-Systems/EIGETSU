@@ -12,7 +12,7 @@ import {setTimeout as delay} from "node:timers/promises";
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
   ...["app.js", "formats.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
-    "fdata.js", "fdata-worker.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+    "fdata.js", "fdata-worker.js", "folder-store.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -222,4 +222,62 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.match(selected.detail, /Linked LOD candidate/);
   await key("Tab", "Tab", 9);
   assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Seated candidate/);
+
+  // Exercise real IndexedDB, a metadata-only restore, reconnect and removal.
+  await evaluate(`(async () => {
+    const m=await import("./folder-store.js");
+    await m.createFolderStore().save(m.folderSnapshot("Game",[
+      {key:"saved-1",name:"0x12345678.g1m",ext:"g1m",path:"Game/data.fdata",fileId:"12345678"}
+    ],false));
+    return true;
+  })()`);
+  await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?restore=1"});
+  await waitFor(async()=>{try{return await evaluate('location.search==="?restore=1" && !document.querySelector("#folder-reconnect")?.hidden');}catch{return false;}},"saved index restoration");
+  assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/partial index/);
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+  await evaluate('document.querySelector(".asset-row").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"folder-reconnect");
+  assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Reconnect/);
+  await evaluate(`window.showDirectoryPicker=undefined;
+    document.querySelector("#folder-input").click=()=>{window.standardPickerUsed=true;};
+    document.querySelector("#folder-reconnect").click(); true`);
+  assert.equal(await evaluate("window.standardPickerUsed"),true);
+  // Simulate a directory picker. Its non-cloneable handle exercises metadata-only storage.
+  await evaluate(`window.showDirectoryPicker=async()=>({
+    name:"Game",kind:"directory",
+    async *entries(){yield ["sample_12345678.g1m",{kind:"file",
+      async getFile(){return new File(["fixture"],"sample_12345678.g1m");}}];}
+  }); document.querySelector("#folder-reconnect").click(); true`);
+  await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("Select the folder again")'),"metadata-only save");
+  assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Found 1 loose/);
+  await evaluate('document.querySelector("#folder-forget").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#folder-remember").checked && document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget saved folder");
+  assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().load()===null;})()`),true);
+
+  // Origin-private synthetic directory handles can be cloned by supported browsers.
+  // This checks handle storage without a native picker or access to a user directory.
+  const handleSupport=await evaluate(`(async()=>{
+    if(!navigator.storage?.getDirectory)return {supported:false};
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Synthetic game",{create:true});
+    const file=await dir.getFileHandle("sample.g1m",{create:true});
+    const writer=await file.createWritable();await writer.write("fixture");await writer.close();
+    const m=await import("./folder-store.js");
+    const result=await m.createFolderStore().save(m.folderSnapshot("Synthetic game",[
+      {key:"saved-2",name:"sample.g1m",ext:"g1m",path:"Synthetic game/sample.g1m",fileId:null}
+    ],true),dir);
+    const record=await m.createFolderStore().load();
+    return {supported:true,handleSaved:result.handleSaved,kind:record.handle?.kind,
+      permission:await m.folderPermission(record.handle)};
+  })()`);
+  if(handleSupport.supported){
+    assert.equal(handleSupport.handleSaved,true);
+    assert.equal(handleSupport.kind,"directory");
+    assert.equal(handleSupport.permission,"granted");
+    await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?handle=1"});
+    await waitFor(async()=>{try{return await evaluate('location.search==="?handle=1" && document.querySelector("#folder-status")?.textContent.includes("Found 1 loose")');}catch{return false;}},"automatic handle reconnection");
+    assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+    await evaluate('document.querySelector("#folder-forget").click()');
+    await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"remove synthetic handle");
+  }
 });
