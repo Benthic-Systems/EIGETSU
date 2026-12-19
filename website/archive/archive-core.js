@@ -60,3 +60,32 @@ export function checkCollections(registry){
   }
   return registry;
 }
+// Preview links identify a catalog record within a collection and remain on
+// the current site, including when the archive is hosted under a subpath.
+export function previewURL(base,collectionId,sha256){
+  if(typeof collectionId!=="string"||collectionId.length>64||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(collectionId)||
+     typeof sha256!=="string"||!/^[0-9a-f]{64}$/.test(sha256))throw new Error("Invalid preview identity.");
+  const url=new URL(base);
+  // Only the archive identity belongs in a shared link.
+  url.search="";
+  url.searchParams.set("collection",collectionId);
+  url.searchParams.set("image",sha256);
+  url.hash="";
+  return url.href;
+}
+
+// Sorting keeps the catalog order as the tie-breaker and never mutates the catalog.
+const archiveCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
+export function archiveDisplayName(item,index){
+  return item.category==="Other"&&item.name===item.filename.replace(/\.[^.]+$/,"")
+    ? "Collection image "+(index+1) : item.name;
+}
+export function sortArchiveItems(items,order="original"){
+  if(!["name-asc","name-desc","category"].includes(order))return [...items];
+  return items.map((item,index)=>({item,index,name:archiveDisplayName(item,index)}))
+    .sort((a,b)=>{
+      const byName=archiveCollator.compare(a.name,b.name);
+      const byCategory=archiveCollator.compare(a.item.category,b.item.category);
+      return (order==="category"?byCategory||byName:order==="name-desc"?-byName:byName)||a.index-b.index;
+    }).map(entry=>entry.item);
+}

@@ -84,7 +84,7 @@ export class ModelViewport {
     if(m.lb)return;
     const gl=this.gl,lines=new Uint32Array(m.indices.length*2);
     for(let i=0,j=0;i<m.indices.length;i+=3){const a=m.indices[i],b=m.indices[i+1],c=m.indices[i+2];lines.set([a,b,b,c,c,a],j);j+=6;}
-    m.lb=this.buffer(gl.ELEMENT_ARRAY_BUFFER,lines);
+    m.lb=this.buffer(gl.ELEMENT_ARRAY_BUFFER,lines);m.lineCount=lines.length;
   }
   makeGrid() {
     const p=[],n=[],uv=[];
@@ -102,10 +102,24 @@ export class ModelViewport {
     this.meshes=[];
   }
   setModel(meshes) {
-    this.clearMeshes();this.box=bounds(meshes);
+    this.clearMeshes();
     try{for(const m of meshes)this.meshes.push(this.upload(m));}
     catch(e){this.clearMeshes();throw e;}
-    this.selected=-1;this.reset();
+    this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
+    this.meshBounds=new Map();this.selected=-1;this.reset();
+  }
+  selectSubmesh(index) {
+    if(!Number.isInteger(index)||!this.modelMeshes)return false;
+    if(index===-1)this.box=this.fullBox;
+    else {
+      const mesh=this.modelMeshes.find(m=>m.index===index);
+      if(!mesh)return false;
+      if(!this.meshBounds.has(index))this.meshBounds.set(index,bounds([mesh]));
+      this.box=this.meshBounds.get(index);
+    }
+    // Keep the orbit angle while framing the selected geometry.
+    this.selected=index;this.distance=4.25;this.pan=[0,0,0];this.request();
+    return true;
   }
   setTexture(image) {
     const gl=this.gl;if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}

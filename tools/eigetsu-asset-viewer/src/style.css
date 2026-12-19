@@ -60,3 +60,8 @@ h1,h2,h3,.brand-title{font-family:"Cormorant Garamond",Georgia,serif;font-weight
 .primary{color:var(--paper);border-color:var(--violet)}
 .topbar{background:linear-gradient(115deg,var(--ink),var(--indigo))}
 @media(max-width:600px){.brand-title{font-size:24px}.stage h1{font-size:clamp(32px,9vw,44px)}}
+
+
+.library-filter{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;color:var(--muted);font-size:12px}
+.library-filter select{min-width:0;max-width:60%;padding:6px 7px;border:1px solid var(--line);border-radius:7px;background:var(--panel-raised);color:var(--paper)}
+.library-filter+.rail-heading{margin-top:16px}

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseG1T,decodeTexture,parseG1M,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
-import {g1t,g1m} from "./fixtures.mjs";
+import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
 test("BC1 decodes RGB565 endpoints and transparent mode",()=>{
   const p=parseG1T(g1t());const d=decodeTexture(p);
@@ -89,3 +89,13 @@ test("normal generation and original synthetic examples",()=>{
   assert.ok(demoModel().submeshes.length>1);assert.equal(demoTexture().image.rgba.length,256*256*4);
 });
 
+
+test("multi-entry G1T preserves indices and decodes each supported entry",()=>{
+  const red=Buffer.from(Array(16).fill([255,0,0,255]).flat());
+  const blue=Buffer.from(Array(16).fill([0,0,255,255]).flat());
+  const parsed=parseG1T(g1tCollection(g1t({format:0,blocks:red}),g1t({format:254}),g1t({format:0,blocks:blue})));
+  assert.deepEqual(parsed.textures.map(t=>t.supported),[true,false,true]);
+  assert.deepEqual([...decodeTexture(parsed,0).rgba.slice(0,4)],[255,0,0,255]);
+  assert.throws(()=>decodeTexture(parsed,1),/Unsupported format/);
+  assert.deepEqual([...decodeTexture(parsed,2).rgba.slice(0,4)],[0,0,255,255]);
+});

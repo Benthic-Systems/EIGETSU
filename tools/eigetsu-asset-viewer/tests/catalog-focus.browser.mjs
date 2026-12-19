@@ -8,11 +8,12 @@ import {access, mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
+import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
   ...["app.js", "formats.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
-    "fdata.js", "fdata-worker.js", "folder-store.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+    "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -180,6 +181,100 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   ].map(font => document.fonts.load(font).then(faces => faces.map(face => face.status))))`);
   assert.deepEqual(fonts, [["loaded"], ["loaded"], ["loaded"], ["loaded"]]);
 
+  // Exercise actual WebGL drawing when the browser exposes a context.
+  const graphics=await evaluate(`(async()=>{
+    const canvas=document.createElement("canvas");
+    canvas.style.cssText="position:fixed;left:-1000px;top:0;width:320px;height:240px";
+    document.body.append(canvas);
+    const gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
+    if(!gl){canvas.remove();return {supported:false};}
+    try{
+      const [{ModelViewport},{demoModel}]=await Promise.all([import("./renderer.js"),import("./demo.js")]);
+      const view=new ModelViewport(canvas),meshes=demoModel().submeshes;
+      view.grid=false;view.setModel(meshes);
+      const read=()=>{
+        view.draw();
+        const pixels=new Uint8Array(canvas.width*canvas.height*4);
+        gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        let opaque=0,checksum=0;
+        for(let i=0;i<pixels.length;i+=4){
+          if(pixels[i+3])opaque++;
+          checksum=(checksum+pixels[i]+pixels[i+1]+pixels[i+2]+pixels[i+3])>>>0;
+        }
+        return {opaque,checksum,error:gl.getError()};
+      };
+      const solid=read();
+      view.wire=true;const wire=read();
+      const selected=view.selectSubmesh(meshes[0].index),focused=read();
+      const restored=view.selectSubmesh(-1);
+      view.clearMeshes();
+      return {supported:true,solid,wire,focused,selected,restored};
+    }finally{
+      gl.getExtension("WEBGL_lose_context")?.loseContext();canvas.remove();
+    }
+  })()`);
+  if(graphics.supported){
+    for(const frame of [graphics.solid,graphics.wire,graphics.focused]){
+      assert.ok(frame.opaque>0,"Expected visible geometry");
+      assert.equal(frame.error,0,"WebGL draw error");
+    }
+    assert.notEqual(graphics.solid.checksum,graphics.wire.checksum,"Wireframe should change rendered pixels");
+    assert.equal(graphics.selected,true);assert.equal(graphics.restored,true);
+  }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
+
+  // Type filters are independent between the session and folder views.
+  await evaluate('document.querySelector("#files-tab").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),2);
+  await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),1);
+  assert.match(await evaluate('document.querySelector(".asset-row").textContent'),/Wave pattern/);
+  assert.equal(await evaluate('document.querySelector("#library-count").textContent'),"1");
+  await evaluate('document.querySelector("#folder-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"all");
+  await evaluate('document.querySelector("#type-filter").value="model";document.querySelector("#type-filter").dispatchEvent(new Event("change"));document.querySelector("#catalog-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter-label").hidden'),true);
+  await evaluate('document.querySelector("#files-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"texture");
+  await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"));document.querySelector("#folder-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"model");
+  await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+
+  // A G1T can contain several entries, including unsupported formats.
+  const red=Buffer.from(Array(16).fill([255,0,0,255]).flat());
+  const blue=Buffer.from(Array(16).fill([0,0,255,255]).flat());
+  const model=g1m().toString("base64");
+  const textures=g1tCollection(g1t({format:0,blocks:red}),g1t({format:254}),g1t({format:0,blocks:blue})).toString("base64");
+  if(graphics.supported)await evaluate(`(async()=>{
+    const {ModelViewport}=await import("./renderer.js"),original=ModelViewport.prototype.setTexture;
+    ModelViewport.prototype.setTexture=function(image){
+      window.testSurface=image?.rgba?[...image.rgba.slice(0,4)]:null;
+      return original.call(this,image);
+    };
+    window.restoreSurface=()=>{ModelViewport.prototype.setTexture=original;};
+  })()`);
+  await evaluate(`(()=>{
+    const file=(base64,name)=>new File([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],name);
+    const transfer=new DataTransfer();
+    transfer.items.add(file(`+JSON.stringify(model)+`,"sample-model.g1m"));
+    transfer.items.add(file(`+JSON.stringify(textures)+`,"sample-textures.g1t"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;
+    input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await waitFor(async()=>await evaluate('document.querySelector("#asset-title").textContent==="sample-textures.g1t"'),"synthetic textures");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
+  await evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="sample-textures.g1t").value;s.dispatchEvent(new Event("change"));})()');
+  assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
+  assert.equal(await evaluate('document.querySelector("#surface-entry").options[1].disabled'),true);
+  await evaluate('document.querySelector("#surface-entry").value="2";document.querySelector("#surface-entry").dispatchEvent(new Event("change"))');
+  if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[0,0,255,255]);
+  await evaluate('document.querySelector("#surface-entry").value="1";document.querySelector("#surface-entry").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"2");
+  await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),true);
+  if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
+  await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
+
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
     const layout = await evaluate(`(() => {
@@ -251,6 +346,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }); document.querySelector("#folder-reconnect").click(); true`);
   await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("Select the folder again")'),"metadata-only save");
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Found 1 loose/);
+  await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),0);
+  await evaluate('document.querySelector("#type-filter").value="model";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),1);
+  await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
   // A canceled replacement leaves the previously saved folder intact and
   // explicitly identifies it in the status.
   await evaluate(`window.Worker=class {

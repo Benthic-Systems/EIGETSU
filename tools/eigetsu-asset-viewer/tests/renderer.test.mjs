@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import {ModelViewport} from "../src/renderer.js";
+
+test("wireframe uploads all triangle edges and retains their draw count",()=>{
+  const viewport=Object.create(ModelViewport.prototype);
+  viewport.gl={ELEMENT_ARRAY_BUFFER:7};
+  let uploads=0;
+  viewport.buffer=(target,lines)=>{
+    assert.equal(target,7);uploads++;
+    assert.deepEqual([...lines],[0,1,1,2,2,0,2,1,1,3,3,2]);
+    return "buffer";
+  };
+  const mesh={indices:Uint32Array.of(0,1,2,2,1,3),lb:null};
+  viewport.wireBuffer(mesh);viewport.wireBuffer(mesh);
+  assert.equal(mesh.lb,"buffer");
+  assert.equal(mesh.lineCount,12);
+  assert.equal(uploads,1);
+});
+
+test("selecting a submesh frames its own bounds and restores the full model",()=>{
+  const viewport=Object.create(ModelViewport.prototype);
+  let requests=0;
+  viewport.upload=m=>({index:m.index});
+  viewport.clearMeshes=()=>{viewport.meshes=[];};
+  viewport.request=()=>{requests++;};
+  const meshes=[
+    {index:2,positions:Float32Array.of(-10,0,0,0,2,0)},
+    {index:7,positions:Float32Array.of(8,4,2,10,6,4)}
+  ];
+  viewport.setModel(meshes);
+  const full=viewport.box;
+  assert.deepEqual(full.center,[0,3,2]);
+  assert.equal(full.scale,.1);
+  viewport.yaw=1;viewport.pitch=.5;viewport.pan=[1,2,3];viewport.distance=9;
+  assert.equal(viewport.selectSubmesh(7),true);
+  assert.deepEqual(viewport.box.center,[9,5,3]);
+  assert.equal(viewport.box.scale,1);
+  assert.deepEqual(viewport.pan,[0,0,0]);
+  assert.equal(viewport.distance,4.25);
+  assert.equal(viewport.yaw,1);assert.equal(viewport.pitch,.5);
+  const cached=viewport.box;
+  assert.equal(viewport.selectSubmesh(2),true);
+  assert.equal(viewport.selectSubmesh(7),true);
+  assert.equal(viewport.box,cached);
+  const before=requests;
+  assert.equal(viewport.selectSubmesh(99),false);
+  assert.equal(viewport.selectSubmesh(NaN),false);
+  assert.equal(requests,before);
+  assert.equal(viewport.selected,7);
+  assert.equal(viewport.selectSubmesh(-1),true);
+  assert.equal(viewport.box,full);
+  assert.equal(viewport.selected,-1);
+});
+
+test("draw submits the full wireframe edge count and switches back to triangles",()=>{
+  const viewport=Object.create(ModelViewport.prototype),draws=[];
+  const noop=()=>{};
+  viewport.gl={
+    ELEMENT_ARRAY_BUFFER:1,LINES:2,TRIANGLES:3,UNSIGNED_INT:4,
+    COLOR_BUFFER_BIT:8,DEPTH_BUFFER_BIT:16,DEPTH_TEST:32,CULL_FACE:64,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform1i:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,
+    bindVertexArray:noop,bindBuffer:noop,
+    drawElements:(mode,count)=>draws.push({mode,count})
+  };
+  viewport.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  viewport.grid=false;viewport.wire=true;viewport.selected=-1;
+  viewport.box={center:[0,0,0],scale:1};viewport.pan=[0,0,0];
+  viewport.yaw=0;viewport.pitch=0;viewport.distance=4;viewport.loc={};
+  viewport.buffer=()=>({});
+  viewport.meshes=[{index:0,indices:Uint32Array.of(0,1,2,2,1,3),count:6,ib:{},vao:{},color:[1,1,1,1]}];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    viewport.draw();viewport.wire=false;viewport.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(draws,[{mode:2,count:12},{mode:3,count:6}]);
+});

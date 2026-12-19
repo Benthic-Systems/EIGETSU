@@ -8,6 +8,7 @@ import {access,mkdtemp,readFile,realpath,rm,writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
+import {deflateSync} from "node:zlib";
 async function findChromium() {
   if (process.env.CHROMIUM_PATH) {
     await access(process.env.CHROMIUM_PATH);
@@ -87,7 +88,22 @@ async function connectCDP(url) {
 test("collection gallery supports previews, filters and history", {timeout:60000},async t=>{
   const executable=await findChromium();
   const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-archive-test-"));
-  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
+  // A generated raster large enough to require scrolling at actual size.
+  const width=1024,height=768,raw=Buffer.alloc((width*4+1)*height);
+  for(let y=0;y<height;y++)raw.fill(Buffer.from([y%256,90,180,255]),y*(width*4+1)+1,(y+1)*(width*4+1));
+  const crc32=bytes=>{
+    let crc=0xffffffff;
+    for(const byte of bytes){crc^=byte;for(let n=0;n<8;n++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+    return (crc^0xffffffff)>>>0;
+  };
+  const chunk=(type,data)=>{
+    const name=Buffer.from(type),length=Buffer.alloc(4),crc=Buffer.alloc(4);
+    length.writeUInt32BE(data.length);crc.writeUInt32BE(crc32(Buffer.concat([name,data])));
+    return Buffer.concat([length,name,data,crc]);
+  };
+  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(width,0);ihdr.writeUInt32BE(height,4);ihdr[8]=8;ihdr[9]=6;
+  const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",ihdr),
+    chunk("IDAT",deflateSync(raw)),chunk("IEND",Buffer.alloc(0))]);
   const sha256=createHash("sha256").update(png).digest("hex");
   const png2=Buffer.concat([png,Buffer.from([0])]);
   const sha256b=createHash("sha256").update(png2).digest("hex");
@@ -165,7 +181,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/archive/"});
   await waitFor(async()=>{try{return await evaluate('document.querySelectorAll(".tile").length===2');}catch{return false;}}, "catalog");
-  await waitFor(async()=>await evaluate('[...document.querySelectorAll(".tile img")].every(x=>x.complete&&x.naturalWidth===1)'),"hosted images");
+  await waitFor(async()=>await evaluate('[...document.querySelectorAll(".tile img")].every(x=>x.complete&&x.naturalWidth===1024)'),"hosted images");
   await send("Network.enable");await send("Network.setCacheDisabled",{cacheDisabled:true});
   assert.equal(await evaluate('document.querySelector("#collection").options.length'),2);
   assert.equal(await evaluate('document.querySelector("#collection-info").open'),false);
@@ -177,11 +193,34 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   assert.equal(await evaluate('document.querySelector("#preview").open'),true);
   assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
   assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
-  await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-image").naturalWidth===1'),"first preview");
+  assert.match(await evaluate('location.search'),new RegExp("image="+sha256));
+  assert.equal(await evaluate('new URL(document.querySelector("#share-url").value).searchParams.get("collection")'),"first");
+  await evaluate('Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{throw Error("denied")}}});document.querySelector("#copy-preview").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#share-fallback").hidden'),"clipboard fallback");
+  assert.equal(await evaluate('document.activeElement.id'),"share-url");
+  await evaluate('Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async value=>{window.copiedLink=value}}});document.querySelector("#copy-preview").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#share-status").textContent==="Image link copied."'),"clipboard copy");
+  assert.equal(await evaluate('new URL(window.copiedLink).searchParams.get("image")'),sha256);
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-image").naturalWidth===1024'),"first preview");
+  await evaluate('document.querySelector("#zoom-preview").focus();document.querySelector("#zoom-preview").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"preview-viewport");
+  assert.equal(await evaluate('document.querySelector("#preview-viewport").scrollWidth>document.querySelector("#preview-viewport").clientWidth'),true);
+  const initialScroll=await evaluate('document.querySelector("#preview-viewport").scrollLeft');
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39});
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-viewport").scrollLeft')>initialScroll,"keyboard image scrolling");
+  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
+  await evaluate('document.querySelector("#zoom-preview").focus();document.querySelector("#zoom-preview").click()');
+  assert.equal(await evaluate('document.querySelector("#zoom-preview").textContent'),"Zoom to actual size");
+  await evaluate('document.querySelector("#zoom-preview").click()');
   holdSecond=true;
   await evaluate('document.querySelector("#preview-details").open=true;document.querySelector("#next").click()');
   await waitFor(async()=>pendingSecond,"delayed second image");
   assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Second");
+  assert.equal(await evaluate('document.querySelector("#zoom-preview").textContent'),"Zoom to actual size");
+  assert.equal(await evaluate('document.querySelector("#zoom-preview").disabled'),true);
+  assert.match(await evaluate('location.search'),new RegExp("image="+sha256b));
+  assert.equal(await evaluate('document.querySelector("#share-fallback").hidden'),true);
   assert.equal(await evaluate('document.querySelector("#preview-image").hidden'),true);
   assert.equal(await evaluate('document.querySelector("#preview-image-status").textContent'),"Loading image…");
   assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
@@ -199,12 +238,24 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   assert.equal(await evaluate('document.querySelector("#preview-image").hidden'),true);
   assert.equal(await evaluate('document.querySelector("#preview-image-status").textContent'),"Image could not be loaded.");
   failSecond=false;await evaluate('document.querySelector("#retry-preview").click()');
-  await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-image").naturalWidth===1'),"retried preview");
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-image").naturalWidth===1024'),"retried preview");
   assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Second");
   assert.equal(retryRequests,1);
   await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
-  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && document.activeElement===document.querySelector(".tile")'),"focus restoration");
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && document.activeElement===document.querySelector(".tile") && !new URL(location.href).searchParams.has("image")'),"focus restoration");
+  await evaluate('history.forward()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview").open && document.querySelector("#preview-title").textContent==="Second"'),"forward preview");
+  await evaluate('history.back()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"back closes preview");
+  await evaluate('document.querySelector("#sort").value="name-desc";document.querySelector("#sort").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector(".tile").getAttribute("aria-label")'),"Open preview for Second");
+  await evaluate('document.querySelector(".tile").click();document.querySelector("#next").click()');
+  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
+  await evaluate('document.querySelector("#close-preview").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"sorted preview closed");
+  await evaluate('document.querySelector("#sort").value="original";document.querySelector("#sort").dispatchEvent(new Event("change"))');
+
   await evaluate('document.querySelector(".filter-details").open=true;document.querySelector("#hosted-only").click()');
   assert.equal(await evaluate('document.querySelectorAll("#gallery > *").length'),2);
   await evaluate('document.querySelector("#search").value="missing";document.querySelector("#search").dispatchEvent(new Event("input"));document.querySelector(".filter-details").open=false');
@@ -220,6 +271,18 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   assert.match(await evaluate('location.search'),/collection=second/);
   await evaluate('history.back()');
   await waitFor(async()=>await evaluate('document.querySelector("#collection").value==="first" && document.querySelectorAll(".tile").length===2'),"history navigation");
+  const base="http://127.0.0.1:"+server.address().port+"/archive/";
+  await send("Page.navigate",{url:base+"?collection=first&image="+sha256b});
+  await waitFor(async()=>{try{return await evaluate('document.querySelector("#preview")?.open && document.querySelector("#preview-title").textContent==="Second"');}catch{return false;}}, "direct image link");
+  await evaluate('document.querySelector("#close-preview").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"close direct link");
+  await send("Page.navigate",{url:base+"?collection=first&image=invalid"});
+  await waitFor(async()=>{try{return await evaluate('document.querySelector("#status")?.textContent.includes("unavailable")');}catch{return false;}}, "invalid image link");
+  assert.equal(await evaluate('document.querySelector("#preview").open'),false);
+  await send("Page.navigate",{url:base+"?collection=unknown&image="+sha256});
+  await waitFor(async()=>{try{return await evaluate('!new URL(location.href).searchParams.has("collection") && document.querySelectorAll(".tile").length===2');}catch{return false;}}, "unknown collection link");
+  assert.equal(await evaluate('document.querySelector("#preview").open'),false);
+  assert.equal(await evaluate('new URL(location.href).searchParams.has("image")'),false);
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert.equal(await evaluate('document.documentElement.scrollWidth<=window.innerWidth'),true);
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#gallery")).gridTemplateColumns.split(" ").length'),3);

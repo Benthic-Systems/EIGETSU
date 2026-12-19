@@ -5,7 +5,7 @@ import {readFile,mkdtemp,mkdir,writeFile,rm,realpath} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL} from "../../website/archive/archive-core.js";
+import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems} from "../../website/archive/archive-core.js";
 import {verifyHosted,verifyCollections} from "./verify-hosted.mjs";
 
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
@@ -94,4 +94,30 @@ test("integrity verification includes every collection and detects conflicting s
       throw new Error("Refusing to remove an unexpected test directory.");
     await rm(actual,{recursive:true,force:true});
   }
+});
+
+test("image links preserve the hosted subpath and replace old preview parameters",()=>{
+  const url=new URL(previewURL("https://example.com/EIGETSU/archive/?collection=old&image=old&x=1#main","first",sha256));
+  assert.equal(url.pathname,"/EIGETSU/archive/");
+  assert.equal(url.searchParams.get("collection"),"first");
+  assert.equal(url.searchParams.get("image"),sha256);
+  assert.equal(url.searchParams.has("x"),false);
+  assert.equal(url.hash,"");
+  for(const [id,hash] of [["../other",sha256],["first","bad"],["first","A".repeat(64)]])
+    assert.throws(()=>previewURL(url,id,hash),/Invalid preview identity/);
+});
+
+test("gallery sorting is stable, numeric and keeps original labels and input order",()=>{
+  const entries=[
+    {name:"z",filename:"z.png",category:"Other"},
+    {name:"Panel 10",filename:"p10.png",category:"Panel"},
+    {name:"Panel 2",filename:"p2.png",category:"Panel"},
+    {name:"Panel 2",filename:"p2b.png",category:"Panel"}
+  ];
+  assert.equal(archiveDisplayName(entries[0],0),"Collection image 1");
+  assert.deepEqual(sortArchiveItems(entries,"name-asc"),[entries[0],entries[2],entries[3],entries[1]]);
+  assert.deepEqual(sortArchiveItems(entries,"name-desc"),[entries[1],entries[2],entries[3],entries[0]]);
+  assert.deepEqual(sortArchiveItems(entries,"category"),[entries[0],entries[2],entries[3],entries[1]]);
+  assert.deepEqual(sortArchiveItems(entries,"unknown"),entries);
+  assert.equal(entries[0].name,"z");
 });

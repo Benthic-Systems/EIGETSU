@@ -28,6 +28,14 @@
         <label class="collection-picker">Collection
           <select id="collection" disabled><option>Loading collections…</option></select>
         </label>
+        <label class="sort-picker">Sort by
+          <select id="sort">
+            <option value="original">Collection order</option>
+            <option value="name-asc">Name A–Z</option>
+            <option value="name-desc">Name Z–A</option>
+            <option value="category">Category, then name</option>
+          </select>
+        </label>
         <details class="filter-details">
           <summary>Search &amp; filters <span id="filter-badge" class="filter-badge" hidden></span></summary>
           <div class="filter-fields">
@@ -59,7 +67,9 @@
   <dialog id="preview" aria-labelledby="preview-title">
     <div class="preview-layout">
       <div class="preview-stage">
-        <img id="preview-image" alt="" hidden>
+        <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Scrollable image preview" tabindex="-1" hidden>
+          <img id="preview-image" alt="" hidden>
+        </div>
         <div id="preview-state" class="preview-state" hidden>
           <p id="preview-image-status" role="status"></p>
           <button id="retry-preview" type="button" class="secondary" hidden>Retry image</button>
@@ -75,6 +85,12 @@
           <button id="previous" type="button" class="secondary">← Previous</button>
           <button id="next" type="button" class="secondary">Next →</button>
         </div>
+        <button id="zoom-preview" type="button" class="secondary share-button" aria-controls="preview-viewport" disabled>Zoom to actual size</button>
+        <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
+        <label id="share-fallback" class="share-fallback" hidden>Image link
+          <input id="share-url" type="url" readonly>
+        </label>
+        <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
         <details id="preview-details">
           <summary>Image details</summary>
           <dl>

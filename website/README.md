@@ -28,6 +28,16 @@ record's `hostedPath` to a relative path such as `media/example.png`. The
 recorded size and SHA-256 must match the file. Record its source and any
 applicable license or permission alongside the change.
 
+Use **Sort by** to browse in collection order, by name, or by category.
+Previous and Next follow the current sort and filters. Use **Zoom to actual size**
+to inspect details and scroll the preview, and **Fit image** to restore the full view.
+
+Open an image and select **Copy image link** to share that preview. The link
+includes its collection and image identity and opens directly in the gallery.
+Previous and Next update the link, and browser Back and Forward restore the
+preview. If clipboard access is unavailable, select and copy the displayed
+link manually. Unavailable image links show a message in the gallery.
+
 ### Adding a collection
 
 Add an entry to 'website/archive/collections.json' with a unique lowercase

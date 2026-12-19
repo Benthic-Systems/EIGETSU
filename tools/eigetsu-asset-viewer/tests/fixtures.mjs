@@ -34,3 +34,14 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const out=cat(header,geo,sections);out.writeUInt32LE(out.length,8);return out;
 }
 
+
+// Combine single-entry synthetic G1T fixtures into one container.
+export function g1tCollection(...files){
+  if(!files.length)throw new Error("At least one fixture is required.");
+  const header=Buffer.alloc(Math.max(32,28+files.length*4)),blocks=files.map(f=>f.subarray(36));
+  files[0].copy(header,0,0,32);
+  header.writeUInt32LE(header.length,12);header.writeUInt32LE(files.length,16);
+  let offset=files.length*4;
+  const offsets=files.map((_,i)=>{const at=u32(offset);offset+=blocks[i].length;return at;});
+  const out=cat(header,offsets,blocks);out.writeUInt32LE(out.length,8);return out;
+}
