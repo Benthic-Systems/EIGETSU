@@ -159,3 +159,16 @@ dialog[open].is-zoomed{display:flex;flex-direction:column;overflow:hidden}
   .is-zoomed #fit-preview{grid-row:2;grid-column:1/-1;justify-self:start;margin-left:0}
   .is-zoomed #close-preview{grid-row:1;grid-column:2}
 }
+
+/* Optional crops remove the transparent side margins of reviewed panels only.
+   The original file is always used in the full preview. */
+.portrait-help{color:var(--muted);font-size:.8rem}
+.gallery.portrait-previews{align-items:start}
+.portrait-previews .portrait-candidate .tile-media{position:relative;aspect-ratio:2/3}
+.portrait-previews .portrait-candidate .tile-media img{
+  position:absolute;left:50%;width:auto;height:100%;max-width:none;
+  object-fit:contain;transform:translateX(-50%)
+}
+@media(hover:hover){
+  .portrait-previews .portrait-candidate:hover .tile-media img{transform:translateX(-50%)}
+}

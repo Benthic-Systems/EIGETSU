@@ -5,7 +5,7 @@ import {readFile,mkdtemp,mkdir,writeFile,rm,realpath} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems} from "../../website/archive/archive-core.js";
+import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait} from "../../website/archive/archive-core.js";
 import {verifyHosted,verifyCollections} from "./verify-hosted.mjs";
 
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
@@ -13,6 +13,16 @@ const sha256=createHash("sha256").update(png).digest("hex");
 const item={name:"Fixture",filename:"fixture.png",category:"Illustration",character:"",
   size:png.length,sha256,hostedPath:"media/fixture.png",imageUrl:"https://example.com/fixture.png"};
 const catalog={version:1,title:"Fixture collection",sourcePage:"https://example.com/page",items:[item]};
+
+test("portrait crops are restricted to reviewed hosted image identities",async()=>{
+  const actual=JSON.parse(await readFile(new URL("../../website/archive/catalog.json",import.meta.url),"utf8"));
+  const reviewed=actual.items.filter(hasCuratedPortrait);
+  assert.equal(reviewed.length,7);
+  assert.ok(reviewed.every(x=>x.category==="Special panel"));
+  assert.equal(hasCuratedPortrait({...reviewed[0],hostedPath:null}),false);
+  assert.equal(hasCuratedPortrait({...reviewed[0],sha256:"0".repeat(64)}),false);
+  assert.equal(hasCuratedPortrait(item),false);
+});
 
 test("only site-local raster paths can be displayed",()=>{
   assert.equal(hostedImagePath("media/fixture.png"),"media/fixture.png");

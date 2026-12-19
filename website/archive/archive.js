@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems} from "./archive-core.js";
+import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait} from "./archive-core.js";
 const $=id=>document.getElementById(id);
 let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
 let catalogPositions=new Map(),actualSize=false;
@@ -193,12 +193,14 @@ function render(){
     [displayName(item),item.name,item.filename,item.category,item.character].join(" ").toLowerCase().includes(query));
   visibleImages=matches.filter(item=>item.hostedPath);
   const gallery=$("gallery"),fragment=document.createDocumentFragment();
+  gallery.classList.toggle("portrait-previews",$("portrait-previews").checked);
   for(const item of matches){
     if(!item.hostedPath){
       fragment.append(element("div",item.name+" · Image not hosted","placeholder"));
       continue;
     }
     const button=element("button",undefined,"tile");
+    if(hasCuratedPortrait(item))button.classList.add("portrait-candidate");
     button.type="button";
     button.dataset.sha256=item.sha256;
     button.setAttribute("aria-label","Open preview for "+displayName(item));
@@ -224,6 +226,9 @@ $("search").addEventListener("input",render);
 $("category").addEventListener("change",render);
 $("sort").addEventListener("change",render);
 $("hosted-only").addEventListener("change",render);
+$("portrait-previews").addEventListener("change",()=>{
+  $("gallery").classList.toggle("portrait-previews",$("portrait-previews").checked);
+});
 
 async function readJSON(path,signal){
   const response=await fetch("./"+path,{credentials:"same-origin",signal});
@@ -248,6 +253,7 @@ async function loadCollection(entry){
   $("gallery").replaceChildren();$("count").textContent="";
   $("catalog-title").textContent=entry.title;
   $("collection-info").hidden=true;$("collection-info").open=false;
+  $("portrait-option").hidden=true;$("portrait-help").hidden=true;
   $("empty").hidden=true;status("Loading collection…");
   $("search").value="";$("category").replaceChildren(new Option("All categories",""));
   $("hosted-only").checked=false;updateFilterState();
@@ -261,6 +267,9 @@ async function loadCollection(entry){
     for(const name of categories)$("category").append(new Option(name,name));
     $("source-page").href=publicURL(catalog.sourcePage);
     $("hosted-filter").hidden=catalog.items.every(x=>x.hostedPath);
+    const hasPortraits=catalog.items.some(hasCuratedPortrait);
+    $("portrait-option").hidden=!hasPortraits;$("portrait-help").hidden=!hasPortraits;
+    if(!hasPortraits)$("portrait-previews").checked=false;
     $("collection-info").hidden=false;
     status("");render();syncPreviewFromURL();
   }catch(error){
