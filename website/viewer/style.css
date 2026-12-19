@@ -136,6 +136,7 @@ input::placeholder{color:var(--dim);opacity:1}
   .workspace[data-library-view="files"] .library-list{
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;gap:6px
   }
+  .workspace:not([data-library-view="files"]) .library-list{flex-direction:column;overflow:visible}
   .workspace .library-list .asset-row{width:100%;min-width:0;gap:6px;padding:7px 5px}
   .workspace .library-list .asset-icon{width:27px;height:27px}
   .workspace .library-list .asset-name,.workspace .library-list .asset-kind{
