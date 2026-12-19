@@ -676,7 +676,7 @@ $("clear").addEventListener("click",()=>{
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
   current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
 });
-$("submesh").addEventListener("change",()=>{if(viewport){viewport.selected=Number($("submesh").value);viewport.request();}});
+$("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
 $("surface").addEventListener("change",()=>{surface=$("surface").value;applySurface();});
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});

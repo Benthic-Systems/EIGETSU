@@ -134,7 +134,8 @@
       <div class="inspector-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Model display</h3>
-        <label class="field">Submesh<select id="submesh"><option value="-1">All submeshes</option></select></label>
+        <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
+        <p id="submesh-note" class="field-note">Selecting a submesh frames its geometry in the preview.</p>
         <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
         <label class="field">Surface texture<select id="surface"><option value="">None</option></select></label>
         <p class="field-note">Choose an opened G1T to apply its first texture to the raw geometry.</p>

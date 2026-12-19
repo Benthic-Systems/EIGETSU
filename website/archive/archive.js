@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL} from "./archive-core.js";
+import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems} from "./archive-core.js";
 const $=id=>document.getElementById(id);
 let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
+let catalogPositions=new Map();
 
 function element(tag,text,cls){
   const e=document.createElement(tag);
@@ -10,9 +11,7 @@ function element(tag,text,cls){
   return e;
 }
 function displayName(item){
-  if(item.category==="Other"&&item.name===item.filename.replace(/\.[^.]+$/,""))
-    return "Collection image "+(catalog.items.indexOf(item)+1);
-  return item.name;
+  return archiveDisplayName(item,catalogPositions.get(item));
 }
 function status(message){
   $("status").textContent=message;
@@ -167,9 +166,10 @@ function render(){
   updateFilterState();
   if(!catalog)return;
   const query=$("search").value.trim().toLowerCase(),category=$("category").value;
-  const matches=catalog.items.filter(item=>(!category||item.category===category)&&
+  const sorted=sortArchiveItems(catalog.items,$("sort").value);
+  const matches=sorted.filter(item=>(!category||item.category===category)&&
     (!$("hosted-only").checked||item.hostedPath)&&
-    [item.name,item.filename,item.category,item.character].join(" ").toLowerCase().includes(query));
+    [displayName(item),item.name,item.filename,item.category,item.character].join(" ").toLowerCase().includes(query));
   visibleImages=matches.filter(item=>item.hostedPath);
   const gallery=$("gallery"),fragment=document.createDocumentFragment();
   for(const item of matches){
@@ -201,6 +201,7 @@ function render(){
 }
 $("search").addEventListener("input",render);
 $("category").addEventListener("change",render);
+$("sort").addEventListener("change",render);
 $("hosted-only").addEventListener("change",render);
 
 async function readJSON(path,signal){
@@ -233,6 +234,7 @@ async function loadCollection(entry){
     const result=checkCatalog(await readJSON(entry.catalog,controller.signal));
     if(controller.signal.aborted)return;
     catalog=result;
+    catalogPositions=new Map(catalog.items.map((item,index)=>[item,index]));
     $("catalog-title").textContent=catalog.title;
     const categories=[...new Set(catalog.items.map(x=>x.category))].sort();
     for(const name of categories)$("category").append(new Option(name,name));

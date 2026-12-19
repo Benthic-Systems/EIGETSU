@@ -219,6 +219,14 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await waitFor(async()=>await evaluate('document.querySelector("#preview").open && document.querySelector("#preview-title").textContent==="Second"'),"forward preview");
   await evaluate('history.back()');
   await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"back closes preview");
+  await evaluate('document.querySelector("#sort").value="name-desc";document.querySelector("#sort").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector(".tile").getAttribute("aria-label")'),"Open preview for Second");
+  await evaluate('document.querySelector(".tile").click();document.querySelector("#next").click()');
+  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
+  await evaluate('document.querySelector("#close-preview").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"sorted preview closed");
+  await evaluate('document.querySelector("#sort").value="original";document.querySelector("#sort").dispatchEvent(new Event("change"))');
+
   await evaluate('document.querySelector(".filter-details").open=true;document.querySelector("#hosted-only").click()');
   assert.equal(await evaluate('document.querySelectorAll("#gallery > *").length'),2);
   await evaluate('document.querySelector("#search").value="missing";document.querySelector("#search").dispatchEvent(new Event("input"));document.querySelector(".filter-details").open=false');

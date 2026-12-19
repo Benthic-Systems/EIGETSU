@@ -73,3 +73,19 @@ export function previewURL(base,collectionId,sha256){
   url.hash="";
   return url.href;
 }
+
+// Sorting keeps the catalog order as the tie-breaker and never mutates the catalog.
+const archiveCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
+export function archiveDisplayName(item,index){
+  return item.category==="Other"&&item.name===item.filename.replace(/\.[^.]+$/,"")
+    ? "Collection image "+(index+1) : item.name;
+}
+export function sortArchiveItems(items,order="original"){
+  if(!["name-asc","name-desc","category"].includes(order))return [...items];
+  return items.map((item,index)=>({item,index,name:archiveDisplayName(item,index)}))
+    .sort((a,b)=>{
+      const byName=archiveCollator.compare(a.name,b.name);
+      const byCategory=archiveCollator.compare(a.item.category,b.item.category);
+      return (order==="category"?byCategory||byName:order==="name-desc"?-byName:byName)||a.index-b.index;
+    }).map(entry=>entry.item);
+}
