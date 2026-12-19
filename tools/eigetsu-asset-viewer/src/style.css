@@ -130,3 +130,9 @@ input::placeholder{color:var(--dim);opacity:1}
 .name-value{overflow-wrap:anywhere;font-weight:600;font-size:13px}
 .name-source{color:var(--muted);font-size:12px;text-align:right;flex:none}
 
+
+/* Keep the keyboard focus ring inside the clipped preview frame. */
+#model-canvas:focus-visible{outline:3px solid var(--focus);outline-offset:-5px}
+@media(forced-colors:active){
+  #model-canvas:focus-visible{outline-color:Highlight}
+}
