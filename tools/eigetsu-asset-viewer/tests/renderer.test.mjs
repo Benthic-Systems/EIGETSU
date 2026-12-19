@@ -166,6 +166,14 @@ test("bind pose skin matrices are identity and posed joints rotate around their 
   const px=m1[0]+m1[12], py=m1[1]+m1[13];
   assert.ok(Math.abs(px-1)<1e-6 && Math.abs(py)<1e-6,"pivot stays fixed");
 });
+test("inverse bind matrices invert rotated bind poses",()=>{
+  const half=Math.SQRT1_2;
+  const joints=[{scale:[1,1,1],parent:-1,rotation:[0,0,half,half],translation:[0,0,0],w:0}];
+  const view=Object.create(ModelViewport.prototype);view.request=()=>{};
+  view.setSkeleton({joints,mapping:Uint16Array.of(0)},[{material:0,physics:0,joint:0}]);
+  const m=view.skinMatrixFor({material:0});
+  for(let k=0;k<16;k++)assert.ok(Math.abs(m[k]-(k%5?0:1))<1e-5,"rotated bind pose must yield identity skin");
+});
 test("joint traversal is parent-first and survives parent cycles",()=>{
   const joints=[
     {scale:[1,1,1],parent:1,rotation:[0,0,0,1],translation:[0,0,0],w:0},

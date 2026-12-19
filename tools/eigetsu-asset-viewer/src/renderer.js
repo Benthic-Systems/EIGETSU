@@ -65,8 +65,10 @@ function invertAffine(m) {
   const r20=C*s, r21=(b*g-a*h)*s, r22=(a*e-b*d)*s;
   const tx=m[12],ty=m[13],tz=m[14];
   return new Float32Array([
-    r00,r10,r20,0, r01,r11,r21,0, r02,r12,r22,0,
-    -(r00*tx+r01*ty+r02*tz), -(r10*tx+r11*ty+r12*tz), -(r20*tx+r21*ty+r22*tz), 1
+    r00, r01, r02, 0,
+    r10, r11, r12, 0,
+    r20, r21, r22, 0,
+    -(r00*tx + r10*ty + r20*tz), -(r01*tx + r11*ty + r21*tz), -(r02*tx + r12*ty + r22*tz), 1
   ]);
 }
 // Parent-first world transforms. Joints are not guaranteed to be stored in
@@ -256,18 +258,20 @@ export class ModelViewport {
       gl.uniform1i(l.uTextured,textured?1:0);
       gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
       const skinned=!this.wire&&m.skinned&&this.skeleton;
-      gl.uniform1i(l.uSkinned,skinned?1:0);
+      let applied=false;
       if(skinned) {
-        const matrices=this.skinMatrixFor(m), rows=Math.max(1,matrices.length/16);
-        if(!this.boneTexture)this.boneTexture=gl.createTexture();
-        if(rows<=gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
+        const matrices=this.skinMatrixFor(m), rows=matrices.length/16;
+        if(rows>0 && rows<=gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
+          if(!this.boneTexture)this.boneTexture=gl.createTexture();
           gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.boneTexture);
           gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,4,rows,0,gl.RGBA,gl.FLOAT,matrices);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
           gl.uniform1i(l.uBones,1);gl.activeTexture(gl.TEXTURE0);
+          applied=true;
         }
       }
+      gl.uniform1i(l.uSkinned,applied?1:0);
       if(this.wire)this.wireBuffer(m);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wire?m.lb:m.ib);
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);
