@@ -112,3 +112,9 @@ input::placeholder{color:var(--dim);opacity:1}
 /* The landing-page crescent identifies the home link. */
 .brand .site-mark{width:34px;height:34px;flex:none;color:var(--paper)}
 .brand{min-height:44px}
+
+/* Keep the keyboard focus ring inside the clipped preview frame. */
+#model-canvas:focus-visible{outline:3px solid var(--focus);outline-offset:-5px}
+@media(forced-colors:active){
+  #model-canvas:focus-visible{outline-color:Highlight}
+}

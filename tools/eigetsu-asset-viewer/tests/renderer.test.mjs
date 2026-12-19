@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {ModelViewport} from "../src/renderer.js";
 
 test("wireframe uploads all triangle edges and retains their draw count",()=>{
@@ -121,4 +122,28 @@ test("mouse pan and wheel zoom remain bounded",()=>{
   assert.equal(view.distance,.35);
   handlers.get("wheel")({deltaY:100000,preventDefault:()=>{}});
   assert.equal(view.distance,35);
+});
+
+test("canvas keyboard controls leave Tab available for navigation",()=>{
+  const handlers=new Map(),view=Object.create(ModelViewport.prototype);
+  view.canvas={addEventListener:(name,fn)=>handlers.set(name,fn)};
+  Object.assign(view,{yaw:0,pitch:0,distance:4,pan:[0,0,0],request:()=>{}});
+  view.bind();
+  const key=key=>{let prevented=false;handlers.get("keydown")({key,preventDefault:()=>{prevented=true;}});return prevented;};
+  assert.equal(key("Tab"),false);
+  assert.equal(key("ArrowRight"),true);assert.equal(view.yaw,.1);
+  assert.equal(key("ArrowUp"),true);assert.equal(view.pitch,.1);
+  assert.equal(key("+"),true);assert.equal(view.distance,3.6);
+  assert.equal(key("-"),true);assert.ok(view.distance>3.6);
+  view.reset=()=>{view.yaw=0;};
+  assert.equal(key("F"),true);assert.equal(view.yaw,0);
+});
+
+test("model canvas focus stays inside the clipped preview",async()=>{
+  const css=await readFile(new URL("../src/style.css",import.meta.url),"utf8");
+  const rule=css.match(/#model-canvas:focus-visible\s*\{([^}]+)\}/)?.[1];
+  assert.ok(rule,"Canvas has a dedicated visible focus rule");
+  assert.match(rule,/outline:3px solid var\(--focus\)/);
+  assert.match(rule,/outline-offset:-5px/);
+  assert.match(css,/@media\(forced-colors:active\)\s*\{\s*#model-canvas:focus-visible\s*\{outline-color:Highlight\}/);
 });
