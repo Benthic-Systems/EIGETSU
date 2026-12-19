@@ -184,6 +184,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#help .help-text").textContent'),"Help");
   await evaluate('document.querySelector("#help").click()');
   assert.equal(await evaluate('document.querySelector("#help-dialog").open'),true);
+  assert.match(await evaluate('document.querySelector("#help-dialog").textContent'),/arrow keys.*\+ or −.*F/s);
   await evaluate('document.querySelector("#close-help").click()');
 
   const fonts = await evaluate(`Promise.all([
@@ -224,6 +225,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })`);
   assert.deepEqual(preview,{title:"Procedural gate",focus:"asset-title",session:"true",
     panelHidden:true,canvasHidden:false,pickerCalls:0});
+  assert.equal(await evaluate('document.querySelector("#viewport").classList.contains("demo-preview")'),true);
   await evaluate('window.restoreSamplePickers();delete window.restoreSamplePickers;delete window.samplePickerCalls;document.querySelector("#folder-tab").click()');
 
   // Exercise actual WebGL drawing when the browser exposes a context.
@@ -248,22 +250,25 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
         }
         return {opaque,checksum,error:gl.getError()};
       };
-      const solid=read();
+      view.setModel(meshes,{demo:true});view.distance=4.25;
+      const demoLight=read();
+      view.setModel(meshes);const solid=read();
       view.wire=true;const wire=read();
       const selected=view.selectSubmesh(meshes[0].index),focused=read();
       const restored=view.selectSubmesh(-1);
       view.clearMeshes();
-      return {supported:true,solid,wire,focused,selected,restored};
+      return {supported:true,demoLight,solid,wire,focused,selected,restored};
     }finally{
       gl.getExtension("WEBGL_lose_context")?.loseContext();canvas.remove();
     }
   })()`);
   if(graphics.supported){
-    for(const frame of [graphics.solid,graphics.wire,graphics.focused]){
+    for(const frame of [graphics.demoLight,graphics.solid,graphics.wire,graphics.focused]){
       assert.ok(frame.opaque>0,"Expected visible geometry");
       assert.equal(frame.error,0,"WebGL draw error");
     }
     assert.notEqual(graphics.solid.checksum,graphics.wire.checksum,"Wireframe should change rendered pixels");
+    assert.notEqual(graphics.demoLight.checksum,graphics.solid.checksum,"Synthetic lighting should change rendered pixels");
     assert.equal(graphics.selected,true);assert.equal(graphics.restored,true);
   }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
 
@@ -307,6 +312,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await waitFor(async()=>await evaluate('document.querySelector("#asset-title").textContent==="sample-textures.g1t"'),"synthetic textures");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
+  assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),"sample-model.g1m");
+  assert.equal(await evaluate('document.querySelector("#viewport").classList.contains("demo-preview")'),false);
+  assert.equal(await evaluate('document.querySelector("#view-hint").textContent.includes("F to reset")'),false);
   await evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="sample-textures.g1t").value;s.dispatchEvent(new Event("change"));})()');
   assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");

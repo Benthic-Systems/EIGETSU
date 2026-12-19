@@ -123,6 +123,7 @@ input::placeholder{color:var(--dim);opacity:1}
 .folder-guide h2{font-size:25px;margin:0 0 8px;letter-spacing:-.02em}
 .folder-guide p{color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
 @media(max-width:600px){.help-text{display:none}.help-button{width:38px;padding:0}}
+.demo-preview .view-bottom{left:0;right:0;bottom:0;padding:8px 12px;background:#1b2134f5;border-top:1px solid var(--line)}
 #notice{margin:10px clamp(12px,2.5vw,40px)}
 #preview-notice{margin:0 0 12px}
 

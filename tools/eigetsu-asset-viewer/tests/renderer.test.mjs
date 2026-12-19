@@ -55,6 +55,45 @@ test("selecting a submesh frames its own bounds and restores the full model",()=
   assert.equal(viewport.selected,-1);
 });
 
+test("demo framing resets independently of local models",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  view.clearMeshes=()=>{view.meshes=[];};view.upload=()=>({});view.request=()=>{};
+  const meshes=[{index:0,positions:Float32Array.of(-1,0,0,1,1,0)}];
+  view.setModel(meshes,{demo:true});
+  assert.equal(view.distance,4.25/1.2);
+  view.selectSubmesh(0);assert.equal(view.distance,4.25);
+  view.selectSubmesh(-1);assert.equal(view.distance,4.25/1.2);
+  view.distance=10;view.reset();assert.equal(view.distance,4.25/1.2);
+  view.setModel(meshes);assert.equal(view.distance,4.25);assert.equal(view.demoFrame,false);
+  view.selectSubmesh(-1);assert.equal(view.distance,4.25);
+});
+
+test("portrait demo framing and lighting do not alter imported model rendering",()=>{
+  const view=Object.create(ModelViewport.prototype),matrices=[],demoUniforms=[];
+  const noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:(_,__,m)=>matrices.push([...m]),uniform1i:(loc,v)=>{if(loc==="uDemo")demoUniforms.push(v);},uniform3fv:noop,
+    uniform1f:noop,bindVertexArray:noop};
+  view.canvas={clientWidth:100,clientHeight:200,width:100,height:200};
+  Object.assign(view,{grid:false,wire:false,selected:-1,meshes:[],loc:{uDemo:"uDemo"},box:{center:[0,0,0],scale:1},
+    pan:[0,0,0],yaw:.65,pitch:.32,distance:4.25});
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.demoFrame=false;view.draw();view.draw();
+    view.demoFrame=true;view.draw();
+    view.demoFrame=false;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(matrices[0],matrices[1]);
+  assert.notDeepEqual(matrices[0],matrices[2]);
+  assert.deepEqual(matrices[0],matrices[3]);
+  assert.deepEqual(demoUniforms,[0,0,1,0]);
+});
+
 test("draw submits the full wireframe edge count and switches back to triangles",()=>{
   const viewport=Object.create(ModelViewport.prototype),draws=[];
   const noop=()=>{};

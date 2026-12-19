@@ -20,13 +20,14 @@ const VERT = [
 ].join("\n");
 const FRAG = [
   "#version 300 es","precision highp float;",
-  "in vec3 vNormal; in vec2 vUV; uniform vec4 uColor; uniform bool uFlat; uniform bool uTextured;",
+  "in vec3 vNormal; in vec2 vUV; uniform vec4 uColor; uniform bool uFlat; uniform bool uTextured; uniform bool uDemo;",
   "uniform sampler2D uMap; out vec4 color;",
   "void main(){ if(uFlat){color=uColor;return;}",
   "vec4 base=uTextured?texture(uMap,vUV)*uColor:uColor;",
   "if(uTextured && base.a<0.1)discard;",
   "vec3 n=normalize(vNormal); if(!gl_FrontFacing)n=-n;",
   "float l=0.34+0.49*max(dot(n,normalize(vec3(0.5,0.85,0.6))),0.0)+0.17*max(dot(n,normalize(vec3(-0.8,0.3,-0.6))),0.0);",
+  "if(uDemo)l=0.43+0.50*max(dot(n,normalize(vec3(0.5,0.85,0.6))),0.0)+0.22*max(dot(n,normalize(vec3(-0.8,0.3,-0.6))),0.0);",
   "color=vec4(base.rgb*l,base.a);}"
 ].join("\n");
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
@@ -60,7 +61,7 @@ export class ModelViewport {
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;
     this.selected=-1;this.texture=null;this.box={center:[0,0,0],scale:1};this.frame=0;
-    this.loc={};for(const key of ["uVP","uCenter","uScale","uColor","uFlat","uTextured","uMap"])
+    this.loc={};for(const key of ["uVP","uCenter","uScale","uColor","uFlat","uTextured","uDemo","uMap"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
     this.gridMesh=this.makeGrid();this.reset();this.bind();
@@ -101,12 +102,12 @@ export class ModelViewport {
     const gl=this.gl;for(const m of this.meshes){gl.deleteVertexArray(m.vao);for(const b of m.bufs)gl.deleteBuffer(b);gl.deleteBuffer(m.ib);gl.deleteBuffer(m.lb);}
     this.meshes=[];
   }
-  setModel(meshes) {
+  setModel(meshes,{demo=false}={}) {
     this.clearMeshes();
     try{for(const m of meshes)this.meshes.push(this.upload(m));}
     catch(e){this.clearMeshes();throw e;}
     this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
-    this.meshBounds=new Map();this.selected=-1;this.reset();
+    this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.reset();
   }
   selectSubmesh(index) {
     if(!Number.isInteger(index)||!this.modelMeshes)return false;
@@ -118,7 +119,7 @@ export class ModelViewport {
       this.box=this.meshBounds.get(index);
     }
     // Keep the orbit angle while framing the selected geometry.
-    this.selected=index;this.distance=4.25;this.pan=[0,0,0];this.request();
+    this.selected=index;this.distance=this.demoFrame&&index===-1?4.25/1.2:4.25;this.pan=[0,0,0];this.request();
     return true;
   }
   setTexture(image) {
@@ -136,7 +137,7 @@ export class ModelViewport {
       if(!this.texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(this.texture);this.texture=null;throw new Error("The GPU could not upload this texture.");}
     }this.request();
   }
-  reset() {this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];this.request();}
+  reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?4.25/1.2:4.25;this.pan=[0,0,0];this.request();}
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
@@ -144,13 +145,16 @@ export class ModelViewport {
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.useProgram(this.prog);
-    const cp=Math.cos(this.pitch),eye=[this.pan[0]+this.distance*Math.sin(this.yaw)*cp,
-      this.pan[1]+this.distance*Math.sin(this.pitch),this.pan[2]+this.distance*Math.cos(this.yaw)*cp];
+    // Keep the demo in frame on portrait canvases, including after a resize.
+    const distance=this.distance/(this.demoFrame?Math.min(1,w/h):1);
+    const cp=Math.cos(this.pitch),eye=[this.pan[0]+distance*Math.sin(this.yaw)*cp,
+      this.pan[1]+distance*Math.sin(this.pitch),this.pan[2]+distance*Math.cos(this.yaw)*cp];
     const vp=multiply(perspective(w/h),lookAt(eye,this.pan)),l=this.loc;
-    gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);
+    gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform1i(l.uDemo,this.demoFrame?1:0);
     if(this.grid) {
       gl.uniform3f(l.uCenter,0,0,0);gl.uniform1f(l.uScale,1);gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);
-      gl.uniform4f(l.uColor,.29,.35,.46,1);gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
+      if(this.demoFrame)gl.uniform4f(l.uColor,.22,.27,.35,1);else gl.uniform4f(l.uColor,.29,.35,.46,1);
+      gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
     }
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
     for(const m of this.meshes) {
