@@ -145,3 +145,17 @@ h1{margin:.15rem 0 .6rem}
   .sort-picker{flex:1 1 9rem;min-width:0}
   .filter-details:not([open]){flex:0 1 auto}
 }
+
+/* Actual-size view uses the image viewport as its only scroll surface. */
+dialog[open].is-zoomed{display:flex;flex-direction:column;overflow:hidden}
+.is-zoomed .preview-controls{position:static;flex:none}
+#fit-preview{margin-left:auto}
+.is-zoomed .preview-layout{display:block;flex:1;min-height:0}
+.is-zoomed .preview-stage{height:100%;min-height:0}
+.is-zoomed .preview-panel{display:none}
+.is-zoomed .preview-viewport{overscroll-behavior:contain}
+@media(max-width:360px){
+  .is-zoomed .preview-controls{display:grid;grid-template-columns:1fr auto}
+  .is-zoomed #fit-preview{grid-row:2;grid-column:1/-1;justify-self:start;margin-left:0}
+  .is-zoomed #close-preview{grid-row:1;grid-column:2}
+}
