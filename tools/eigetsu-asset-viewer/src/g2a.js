@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded, read-only decoder for little-endian PC G2A motion resources.
+// Track sampling and pose resolution are shared with G1A in ./motion.js.
+import {sampleTrack, samplePose, expmapRotation} from "./motion.js";
+export {sampleTrack, samplePose, expmapRotation};
+
 const MAGIC = "_A2G";
 const VERSION_0400 = "0400";
 const VERSION_0500 = "0500";
@@ -7,7 +11,6 @@ const START = 0x20;
 const RECORD_BYTES = 32;
 const MAX_BONES = 4096;
 const MAX_TRACK_KEYS = 4096;
-const ROTATION = 0, POSITION = 1, SCALE = 2;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -95,70 +98,3 @@ export function parseMotion(input) {
   return {kind: "motion", format: "G2A", version, fps, length, bones, recordCount};
 }
 
-// Evaluate one track at a frame, clamped to the clip. Each key stores the end
-// frame of its segment, so the segment span runs to the next key or the clip.
-export function sampleTrack(track, clipLength, frame) {
-  const frames = track?.frames;
-  if (!frames?.length) return [0, 0, 0];
-  const length = Number.isFinite(clipLength) && clipLength >= 0 ? clipLength : frames[frames.length - 1];
-  const at = Number.isFinite(frame) ? frame : 0;
-  let seg, t;
-  if (at <= frames[0]) {
-    seg = 0; t = 0;
-  } else if (at >= length) {
-    seg = frames.length - 1; t = 1;
-  } else {
-    seg = frames.length - 1;
-    for (let i = 0; i < frames.length - 1; i++) {
-      if (frames[i] <= at && at < frames[i + 1]) { seg = i; break; }
-    }
-    const next = seg + 1 < frames.length ? frames[seg + 1] : length;
-    t = (at - frames[seg]) / Math.max(1, next - frames[seg]);
-  }
-  const coefs = track.coefs?.[seg];
-  if (!coefs) return [0, 0, 0];
-  const out = [0, 0, 0];
-  for (let axis = 0; axis < 3; axis++) {
-    out[axis] = ((coefs[3][axis] * t + coefs[2][axis]) * t + coefs[1][axis]) * t + coefs[0][axis];
-  }
-  return out;
-}
-
-// Rotation vector (axis * angle) -> unit quaternion [x, y, z, w].
-export function expmapRotation(vector) {
-  if (!vector || vector.length < 3 || !Number.isFinite(vector[0]) ||
-      !Number.isFinite(vector[1]) || !Number.isFinite(vector[2])) {
-    throw new Error("Rotation vector must have three finite components.");
-  }
-  const [x, y, z] = vector;
-  const angle = Math.hypot(x, y, z);
-  if (angle < 1e-6) return [x * 0.5, y * 0.5, z * 0.5, 1];
-  const factor = Math.sin(angle / 2) / angle;
-  return [x * factor, y * factor, z * factor, Math.cos(angle / 2)];
-}
-
-// Resolve a motion onto a G1MS skeleton: global bone IDs index the
-// global-to-local mapping, and 0xFFFF (or an out-of-range ID) is skipped.
-export function samplePose(motion, skeleton, frame) {
-  if (!motion?.bones) throw new Error("Expected a parsed G2A motion.");
-  const mapping = skeleton?.mapping, jointCount = skeleton?.joints?.length;
-  const pose = new Map();
-  if (!mapping?.length) return pose;
-  for (const bone of motion.bones) {
-    const global = bone.boneId;
-    if (!Number.isInteger(global) || global < 0 || global >= mapping.length) continue;
-    const local = mapping[global];
-    if (local === 0xFFFF || !Number.isInteger(local) || local < 0) continue;
-    if (jointCount !== undefined && local >= jointCount) continue;
-    for (const track of bone.tracks) {
-      const value = sampleTrack(track, motion.length, frame);
-      const entry = pose.get(local) ?? {};
-      if (track.channel === ROTATION) entry.rotation = expmapRotation(value);
-      else if (track.channel === POSITION) entry.translation = value;
-      else if (track.channel === SCALE) entry.scale = value;
-      else continue;
-      pose.set(local, entry);
-    }
-  }
-  return pose;
-}

@@ -8,6 +8,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
+import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 
 const $=id=>document.getElementById(id);
@@ -933,7 +934,10 @@ async function openMotions(files){
     const ext=file.name.toLowerCase().split(".").pop();
     if(!["g1a","g2a"].includes(ext)){errors.push(file.name+": unsupported motion type.");continue;}
     try{
-      const motion=parseMotion(await file.arrayBuffer());
+      const bytes=await file.arrayBuffer();
+      const magic=String.fromCharCode(...new Uint8Array(bytes,0,Math.min(4,bytes.byteLength)));
+      const motion=magic==="_A2G"?parseMotion(bytes):magic==="_A1G"?parseG1A(bytes):null;
+      if(!motion)throw new Error("Unsupported motion container (expected G2A or G1A).");
       motions.push({name:file.name,size:file.size,motion});
       motionSelection=motions.length-1;
     }catch(error){errors.push(file.name+": "+error.message);}
