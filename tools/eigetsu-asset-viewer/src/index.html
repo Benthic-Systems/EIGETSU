@@ -42,7 +42,8 @@
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
-  <div class="workspace">
+  <div id="notice" class="notice" role="status" hidden></div>
+  <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
       <div class="section-heading"><div><p class="eyebrow">Workspace</p><h2>Asset library</h2></div><span id="library-count" class="count">2</span></div>
       <div class="library-tabs" aria-label="Library view">
@@ -83,7 +84,7 @@
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
-      <div id="notice" class="notice" role="status" hidden></div>
+      <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
         <div class="summary-grid" id="summary-grid"></div>

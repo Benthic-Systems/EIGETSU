@@ -112,6 +112,22 @@ input::placeholder{color:var(--dim);opacity:1}
 /* The landing-page crescent identifies the home link. */
 .brand .site-mark{width:34px;height:34px;flex:none;color:var(--paper)}
 .brand{min-height:44px}
+#notice{margin:10px clamp(12px,2.5vw,40px)}
+
+/* On phones, give the selected preview its own panel and keep the library
+   and inspector one action away. Desktop retains the full workspace. */
+@media(max-width:600px){
+  .workspace[data-mobile-panel="library"] #preview-panel,
+  .workspace[data-mobile-panel="library"] #preview-inspector,
+  .workspace[data-mobile-panel="library"][data-library-view="files"] .inspector,
+  .workspace[data-mobile-panel="preview"] .library,
+  .workspace[data-mobile-panel="preview"][data-mobile-inspector="closed"] .inspector{display:none}
+  .workspace[data-mobile-panel="preview"] #mobile-inspector-toggle{
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    margin-top:12px;padding:8px 12px;font-weight:650;background:var(--panel-raised);
+    border:1px solid var(--control-line);border-radius:8px
+  }
+}
 
 /* Keep the keyboard focus ring inside the clipped preview frame. */
 #model-canvas:focus-visible{outline:3px solid var(--focus);outline-offset:-5px}
