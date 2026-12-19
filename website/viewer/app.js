@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {parseG1T,parseG1M,decodeTexture} from "./formats.js";
+import {ModelViewport,decodeBC7} from "./renderer.js";
+import {demoModel,demoTexture} from "./demo.js";
+import {serializeOBJ} from "./obj.js";
+import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection} from "./catalog.js";
+import {readFDataEntry} from "./fdata.js";
+
+const $=id=>document.getElementById(id);
+const library=[
+  {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
+  {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
+];
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", loading=false, loadGeneration=0;
+const LABEL_KEY="eigetsu.personal-labels.v1";
+let personal=[];
+try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
+let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
+let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
+let folder={name:"",files:[],archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+let folderRenderTimer=null,folderOpening=false;
+const catalogEntries=()=>[...referenceEntries,...personal];
+function savePersonal(){
+  try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
+}
+function setLibraryTab(tab){
+  if(libraryTab==="folder")folderQuery=$("search").value;
+  libraryTab=tab;
+  const catalog=tab==="catalog",folderView=tab==="folder";
+  $("files-tab").setAttribute("aria-pressed",String(!catalog&&!folderView));
+  $("catalog-tab").setAttribute("aria-pressed",String(catalog));
+  $("folder-tab").setAttribute("aria-pressed",String(folderView));
+  for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
+  for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
+  for(const id of ["folder-panel","folder-inspector"])$(id).hidden=!folderView;
+  $("search").value=folderView?folderQuery:"";
+  $("search").placeholder=catalog||folderView?"Search names or IDs":"Filter assets";
+  $("search").setAttribute("aria-label",catalog?"Search catalog":folderView?"Search game folder":"Filter assets");
+  $("rail-title").textContent=catalog?"CATALOG ENTRIES":folderView?"GAME ASSETS":"SESSION FILES";
+  $("clear").hidden=catalog||folderView;
+  if(!folderView)$("folder-more").hidden=true;
+  if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
+  else if(catalog)$("rail-note").textContent="Search names, variants or file IDs. Catalog entries include their evidence level.";
+  else $("rail-note").textContent="Open individual .g1m or .g1t files. Your session clears when you close this page.";
+  if(catalog||folderView)list();else show();
+}
+function renderCatalog(){
+  const entry=catalogEntries().find(e=>e.id===catalogSelection);
+  $("catalog-content").hidden=!entry;
+  $("catalog-title").textContent=entry?entry.name:"Character catalog";
+  $("catalog-subtitle").textContent=entry?entry.variant:"Search by character, variant or file ID.";
+  if(!entry)return;
+  $("catalog-status").textContent=entry.status==="personal"?"Personal label":entry.status==="candidate"?"DLC candidate · unverified":"Scene reference · unverified";
+  $("catalog-status").dataset.status=entry.status;
+  $("catalog-evidence").textContent=entry.evidence;
+  const info=$("catalog-info");info.replaceChildren();
+  for(const [label,value] of [["File ID",entry.fileId||"Unknown"],["SHA-256",entry.sha256],["Other names",entry.aliases.join(", ")||"None"]]){
+    const row=node("div");row.append(node("dt",label),node("dd",value));info.append(row);
+  }
+  const opened=library.find(x=>!x.demo&&x.kind==="model"&&matchCatalog([entry],x.sha256).length);
+  $("catalog-instructions").textContent=opened?"A matching file is already open.":
+    "Use Find in game folder to search your installation by file ID, or open an individual G1M. Matching uses SHA-256.";
+  $("catalog-open").textContent=opened?"View open model":"Open files";
+  $("catalog-folder").hidden=!entry.fileId;
+  $("catalog-remove").hidden=entry.status!=="personal";
+  $("catalog-message").textContent="";
+}
+function listCatalog(){
+  const root=$("library-list"),entries=searchCatalog(catalogEntries(),$("search").value);
+  root.replaceChildren();
+  if(!entries.some(e=>e.id===catalogSelection))catalogSelection=entries[0]?.id??null;
+  for(const entry of entries){
+    const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(entry.id===catalogSelection));
+    const ico=node("span",undefined,"asset-icon");ico.append(icon("cube"));
+    const text=node("span",undefined,"asset-text");
+    text.append(node("span",entry.name,"asset-name"),node("span",entry.variant,"asset-kind"));
+    b.append(ico,text);b.addEventListener("click",()=>{
+      catalogSelection=entry.id;
+      markCatalogSelection(root.children,b);
+      renderCatalog();
+    });root.append(b);
+  }
+  if(!entries.length)root.append(node("p","No matching catalog entries.","empty-list"));
+  $("library-count").textContent=fmt(entries.length);
+  renderCatalog();
+}
+const MAX_FILE=256*1024*1024;
+const MAX_SESSION=512*1024*1024,MAX_FILES=32;
+const fmt=n=>new Intl.NumberFormat().format(n);
+function size(n){return n<1024?fmt(n)+" B":n<1048576?(n/1024).toFixed(1)+" KiB":(n/1048576).toFixed(1)+" MiB";}
+function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
+function icon(name){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("class","icon");s.setAttribute("aria-hidden","true");
+  const u=document.createElementNS("http://www.w3.org/2000/svg","use");u.setAttribute("href","#i-"+name);s.append(u);return s;}
+function selected(){return library.find(x=>x.id===current);}
+function notice(message){$("notice").textContent=message||"";$("notice").hidden=!message;}
+function viewError(message){$("view-error").textContent=message||"";$("view-error").hidden=!message;}
+function list(){
+  if(libraryTab==="catalog"){listCatalog();return;}
+  if(libraryTab==="folder"){listFolder();return;}
+  $("folder-more").hidden=true;
+  const root=$("library-list");root.replaceChildren();
+  const term=$("search").value.trim().toLowerCase();
+  const entries=library.filter(x=>x.name.toLowerCase().includes(term));
+  for(const item of entries){
+    const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
+    const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":"G1 texture"),"asset-kind"));
+    b.append(ico,text);b.addEventListener("click",()=>{current=item.id;textureIndex=0;surface="";show();});root.append(b);
+  }
+  if(!entries.length)root.append(node("p","No matching files.","empty-list"));
+  $("library-count").textContent=fmt(library.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
+}
+function details(rows){
+  const dl=$("file-info");dl.replaceChildren();
+  for(const [a,b] of rows){const pair=node("div");pair.append(node("dt",a),node("dd",String(b)));dl.append(pair);}
+}
+function metrics(rows){
+  const el=$("summary-grid");el.replaceChildren();
+  for(const [a,b] of rows){const box=node("div",undefined,"metric");box.append(node("span",a),node("strong",String(b)));el.append(box);}
+}
+// Folder results retain file handles and small descriptors. Payloads are read
+// only when a result is opened, and never leave the browser.
+const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
+const localPath=file=>file.webkitRelativePath||file.name;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.g1[mt]$/i.exec(name)?.[1].toLowerCase()??null;
+const referencesById=new Map();
+for(const entry of referenceEntries){
+  if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
+  referencesById.get(entry.fileId).push(entry);
+}
+function addFolderEntry(entry){
+  const refs=referencesById.get(entry.fileId)||[];
+  entry.reference=refs[0]??null;
+  entry.searchText=[entry.name,entry.fileId,entry.path,...refs.flatMap(r=>[r.name,r.variant,...r.aliases])].join(" ").toLowerCase();
+  folder.entries.push(entry);
+}
+function folderStatus(){
+  $("folder-status").textContent=folder.status;
+  $("folder-cancel").hidden=!folder.indexing;
+  $("folder-clear").hidden=!folder.name;
+  $("folder-choose").textContent=folder.name?"Choose another folder":"Choose game folder";
+}
+function scheduleFolderList(){
+  if(libraryTab!=="folder"||folderRenderTimer!==null)return;
+  folderRenderTimer=setTimeout(()=>{folderRenderTimer=null;if(libraryTab==="folder")listFolder();},200);
+}
+function listFolder(){
+  folderStatus();
+  const root=$("library-list");root.replaceChildren();
+  const terms=$("search").value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches=folder.entries.filter(e=>terms.every(t=>e.searchText.includes(t)));
+  const count=Math.min(matches.length,folderLimit);
+  for(const entry of matches.slice(0,count)){
+    const b=node("button",undefined,"asset-row");b.type="button";
+    const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":"image"));
+    const text=node("span",undefined,"asset-text");
+    text.append(node("span",entry.reference?entry.reference.name+" · "+entry.name:entry.name,"asset-name"),
+      node("span",entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path,"asset-kind"));
+    b.title=entry.path+" · "+entry.name;b.append(ico,text);
+    b.addEventListener("click",()=>openFolderEntry(entry));root.append(b);
+  }
+  if(!matches.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives…":"No matching assets."):"Choose a game folder to begin.","empty-list"));
+  $("library-count").textContent=fmt(matches.length);
+  $("folder-more").hidden=count>=matches.length;
+  $("folder-more").textContent="Show more ("+fmt(matches.length-count)+" remaining)";
+}
+function stopFolderWorker(){
+  if(folderWorker){folderWorker.terminate();folderWorker=null;}
+}
+function resetFolder(){
+  folderGeneration++;stopFolderWorker();
+  folder={name:"",archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+  folderLimit=100;folderOpening=false;
+}
+async function chooseFolder(files){
+  if(!files.length)return;
+  resetFolder();const generation=folderGeneration;
+  folder.name=localPath(files[0]).split("/")[0]||"Selected folder";
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t)$/i.test(f.name));
+  folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.g1[mt]$/i.test(f.name));
+  const loose=allLoose.slice(0,100000);
+  for(let i=0;i<loose.length;i++){
+    const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
+    addFolderEntry({key:"loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)});
+  }
+  if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
+  const total=folder.archives.length;
+  if(!total){
+    folder.status=loose.length?"Found "+fmt(loose.length)+" loose models and textures. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m or .g1t files found. Choose the game installation folder.";
+    folderStatus();return;
+  }
+  if(typeof Worker!=="function"||total>30000){
+    folder.status=total>30000?"This folder exceeds the 30,000-archive limit.":"This browser cannot run the local indexer. Try a current Chrome, Edge or Firefox.";
+    folderStatus();return;
+  }
+  folder.indexing=true;folder.status="Indexing "+fmt(total)+" local archives…";folderStatus();
+  try{
+    const worker=new Worker(new URL("./fdata-worker.js",import.meta.url),{type:"module"});folderWorker=worker;
+    worker.onmessage=event=>{
+      if(generation!==folderGeneration)return;
+      const m=event.data;
+      if(m.type==="batch"){
+        const file=folder.archives[m.fileIndex];if(!file)return;
+        for(const descriptor of m.entries){
+          const fileId=hexId(descriptor.id),name="0x"+fileId+"."+descriptor.ext;
+          addFolderEntry({key:"archive-"+m.fileIndex+"-"+descriptor.offset,fileIndex:m.fileIndex,descriptor,
+            fileId,name,ext:descriptor.ext,path:localPath(file)});
+        }
+        scheduleFolderList();
+      }else if(m.type==="progress"){
+        folder.status="Indexed "+fmt(m.done)+" of "+fmt(m.total)+" archives · "+fmt(folder.entries.length)+" assets"+(m.errors?" · "+fmt(m.errors)+" unreadable archives":"")+".";
+        if(m.done%25===0||m.done===m.total)folderStatus();
+      }else if(m.type==="done"){
+        folder.indexing=false;stopFolderWorker();
+        folder.status="Found "+fmt(folder.entries.length)+" models and textures across "+fmt(m.done)+" archives."+
+          (m.errors?" "+fmt(m.errors)+" archives could not be read. "+(m.failures[0]?.message||""):"")+
+          (m.truncated||allLoose.length>loose.length?" Results reached the index limit. Select a smaller folder for the rest.":"");
+        folderStatus();scheduleFolderList();
+      }else if(m.type==="error"){
+        folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;folderStatus();scheduleFolderList();
+      }
+    };
+    worker.onerror=()=>{
+      if(generation!==folderGeneration)return;
+      folder.indexing=false;stopFolderWorker();folder.status="The archive indexer failed. Try a current browser or open individual files.";folderStatus();scheduleFolderList();
+    };
+    worker.postMessage({type:"index",files:folder.archives});
+  }catch(error){folder.indexing=false;stopFolderWorker();folder.status="Unable to start the indexer: "+error.message;folderStatus();}
+}
+async function openFolderEntry(entry){
+  if(folderOpening||loading)return;
+  const existing=library.find(x=>x.folderKey===entry.key);
+  if(existing){current=existing.id;textureIndex=0;surface="";setLibraryTab("files");return;}
+  folderOpening=true;const generation=folderGeneration;
+  const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
+  try{
+    let file=entry.file;
+    if(!file){
+      const bytes=await readFDataEntry(folder.archives[entry.fileIndex],entry.descriptor);
+      file=new File([bytes],entry.name,{type:"application/octet-stream"});
+    }
+    if(generation!==folderGeneration)return;
+    await openFiles([file],entry.key);
+    if(!library.some(x=>x.folderKey===entry.key)){
+      folder.status="Could not open "+entry.name+". Check the file format and session limits.";
+    }else if(folder.status===openingStatus)folder.status=prior;
+  }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
+  finally{if(generation===folderGeneration){folderOpening=false;folderStatus();}}
+}
+function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
+function getTexture(item,index){
+  if(item.demo)return item.data.image;
+  const key=item.id+":"+index;if(imageCache?.key===key)return imageCache.value;
+  let img=decodeTexture(item.data,index);if(img.compressed)img=decodeBC7(img);
+  imageCache={key,value:img};return img;
+}
+function ensureViewport(){
+  if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
+  return viewport;
+}
+function surfaceOptions(){
+  const sel=$("surface");sel.replaceChildren(option("","None"));
+  for(const t of library.filter(x=>x.kind==="texture")){
+    const first=t.data.textures.findIndex(x=>x.supported);
+    if(first>=0)sel.append(option(t.id,t.name+" · "+first));
+  }
+  if(![...sel.options].some(o=>o.value===surface))surface="";
+  sel.value=surface;
+}
+function applySurface(){
+  if(!viewport)return;
+  if(!surface){viewport.setTexture(null);return;}
+  const item=library.find(x=>x.id===surface);
+  if(!item)return;
+  const index=item.data.textures.findIndex(t=>t.supported);
+  try{viewport.setTexture(getTexture(item,index));}
+  catch(e){viewport.setTexture(null);notice(e.message);}
+}
+function showModel(item){
+  const model=item.data,meshes=model.submeshes;
+  $("label-model").hidden=!!item.demo;
+  $("label-model").disabled=!item.sha256;
+  $("label-model").title=item.sha256?"":"SHA-256 requires a secure browser context.";
+  $("kind-label").textContent="Model";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" 3D VIEW"));
+  $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
+  $("grid-button").hidden=false;$("fit").hidden=false;
+  $("view-hint").replaceChildren();
+  for(const label of ["Drag to orbit","Scroll to zoom","Shift + drag to pan"]){const s=node("span");if(label==="Drag to orbit")s.append(icon("orbit"));s.append(document.createTextNode(label));$("view-hint").append(s);}
+  const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
+  details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)]]);
+  const select=$("submesh");select.replaceChildren(option(-1,"All submeshes"));
+  for(const m of meshes)select.append(option(m.index,"Submesh "+m.index));
+  select.value="-1";$("wire").checked=false;surfaceOptions();
+  try{
+    const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
+    vp.setModel(meshes);vp.setTexture(null);applySurface();vp.request();
+  }catch(e){viewError(e.message);}
+  if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
+  if(!item.demo){
+    const matches=matchCatalog(catalogEntries(),item.sha256);
+    const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
+    notice((model.warnings?.length?model.warnings.slice(0,2).join(" ")+" ":"")+"Static raw geometry preview. Skinning, animation, cloth and automatic materials are not applied."+labels);
+  }
+}
+function drawTexture(item,index){
+  const canvas=$("texture-canvas"),image=getTexture(item,index);
+  canvas.width=image.width;canvas.height=image.height;
+  const ctx=canvas.getContext("2d");ctx.putImageData(new ImageData(image.rgba,image.width,image.height),0,0);
+  const zoom=$("texture-zoom").value;canvas.style.width=zoom==="fit"?"":(image.width*Number(zoom))+"px";
+  canvas.style.height=zoom==="fit"?"":(image.height*Number(zoom))+"px";
+  $("texture-wrap").classList.toggle("native",zoom!=="fit");
+  $("png-export").disabled=false;
+  const t=item.data.textures[index];
+  details([["Format",t.formatName],["Container","G1T"],["Version",item.data.version],["Source",item.demo?"Synthetic":"Local file"]]);
+  metrics([["Dimensions",t.width+" × "+t.height],["Entries",fmt(item.data.textures.length)],["Mip levels",fmt(t.mips||1)]]);
+}
+function showTexture(item){
+  const ts=item.data.textures;
+  $("kind-label").textContent="Texture";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" TEXTURE"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=false;$("model-controls").hidden=true;$("texture-controls").hidden=false;
+  $("grid-button").hidden=true;$("fit").hidden=true;$("view-hint").replaceChildren(node("span","Local texture preview"));
+  const sel=$("texture-entry");sel.replaceChildren();
+  ts.forEach((t,i)=>sel.append(option(i,"Texture "+i+" · "+t.width+" × "+t.height+" · "+t.formatName,!t.supported)));
+  if(!ts[textureIndex]?.supported)textureIndex=ts.findIndex(t=>t.supported);
+  sel.value=String(textureIndex);$("texture-zoom").value="fit";$("png-export").disabled=true;
+  if(textureIndex<0){viewError("No supported planar textures in this file.");return;}
+  try{drawTexture(item,textureIndex);}catch(e){viewError(e.message);}
+}
+function show(){
+  const item=selected();if(!item)return;
+  notice("");viewError("");list();
+  $("asset-title").textContent=item.name;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":"Texture preview");
+  if(item.kind==="model")showModel(item);else showTexture(item);
+}
+async function openFiles(files,folderKey=null){
+  if(loading){notice("Wait for the current selection to finish, or clear the session.");return;}
+  const generation=++loadGeneration,errors=[];let opened=false;loading=true;list();
+  try {
+  for(const file of files){
+    if(generation!==loadGeneration)return;
+    const ext=file.name.toLowerCase().split(".").pop();
+    if(!["g1m","g1t"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
+    const local=library.filter(x=>!x.demo);
+    if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
+    const used=local.reduce((n,x)=>n+x.cost,0);
+    if(used+file.size>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
+    try{
+      const bytes=await file.arrayBuffer();
+      if(generation!==loadGeneration)return;
+      const data=ext==="g1m"?parseG1M(bytes):parseG1T(bytes);
+      const sha256=ext==="g1m"?await sha256Bytes(bytes):null;
+      if(generation!==loadGeneration)return;
+      const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      if(used+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
+      const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
+      library.push(item);current=item.id;textureIndex=0;surface="";opened=true;
+    }catch(e){errors.push(file.name+": "+e.message);}
+  }
+  if(generation===loadGeneration){
+    const target=requestedCatalogHash;requestedCatalogHash=null;
+    const match=target&&library.find(x=>!x.demo&&x.sha256===target);
+    if(match){current=match.id;textureIndex=0;surface="";}
+    if(opened&&libraryTab!=="files")setLibraryTab("files");else if(libraryTab==="files")show();
+    if(target&&!match){
+      const message="No selected model matched the catalog SHA-256.";
+      if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
+    }
+    if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""));
+  }
+  } finally {if(generation===loadGeneration){loading=false;list();}}
+}
+function saveBlob(blob,name){
+  const url=URL.createObjectURL(blob),a=node("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function exportOBJ(){
+  const item=selected();if(item?.kind!=="model")return;
+  const meshes=item.data.submeshes.filter(m=>!viewport||viewport.selected<0||m.index===viewport.selected);
+  const count=meshes.reduce((n,m)=>n+m.positions.length/3,0);
+  const triangles=meshes.reduce((n,m)=>n+m.indices.length/3,0);
+  if(count>500000||triangles>500000){notice("OBJ export is limited to 500,000 vertices and triangles per download.");return;}
+  saveBlob(new Blob([serializeOBJ(meshes)],{type:"text/plain"}),item.name.replace(/\.[^.]+$/,"")+".obj");
+}
+$("open").addEventListener("click",()=>{requestedCatalogHash=null;$("file-input").click();});
+function pickFolder(){
+  if(libraryTab!=="folder")setLibraryTab("folder");
+  $("folder-input").value="";$("folder-input").click();
+}
+$("open-folder").addEventListener("click",pickFolder);
+$("folder-choose").addEventListener("click",pickFolder);
+$("folder-tab").addEventListener("click",()=>{if(libraryTab!=="folder")setLibraryTab("folder");});
+$("folder-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await chooseFolder(files);});
+$("folder-cancel").addEventListener("click",()=>{
+  stopFolderWorker();folder.indexing=false;folder.status="Indexing canceled. The partial list contains "+fmt(folder.entries.length)+" assets.";folderStatus();listFolder();
+});
+$("folder-clear").addEventListener("click",()=>{resetFolder();folderQuery="";$("search").value="";listFolder();});
+$("folder-more").addEventListener("click",()=>{folderLimit+=100;listFolder();});
+$("catalog-folder").addEventListener("click",()=>{
+  const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
+  folderQuery=entry.fileId||entry.name;setLibraryTab("folder");folderLimit=100;listFolder();
+  if(!folder.name)pickFolder();
+});
+$("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
+$("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
+$("catalog-open").addEventListener("click",()=>{
+  const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
+  const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
+  if(item){current=item.id;textureIndex=0;surface="";setLibraryTab("files");return;}
+  requestedCatalogHash=entry.sha256;
+  $("file-input").value="";$("file-input").click();
+});
+$("label-model").addEventListener("click",()=>{
+  const item=selected();if(!item||item.demo||item.kind!=="model"||!item.sha256)return;
+  const prior=personal.find(e=>e.sha256===item.sha256);
+  $("label-name").value=prior?.name??"";
+  $("label-aliases").value=prior?.aliases.join(", ")??"";
+  $("label-variant").value=prior?.variant??"";
+  $("label-evidence").value=prior?.evidence??"";
+  $("label-dialog").showModal();
+});
+$("label-close").addEventListener("click",()=>$("label-dialog").close());
+$("label-form").addEventListener("submit",e=>{
+  e.preventDefault();const item=selected();if(!item||item.demo||!item.sha256)return;
+  let label;
+  try{label=makePersonalLabel({name:$("label-name").value,aliases:$("label-aliases").value,
+    variant:$("label-variant").value,evidence:$("label-evidence").value,sha256:item.sha256,fileId:item.fileId});}
+  catch(err){$("label-evidence").setCustomValidity(err.message);$("label-evidence").reportValidity();return;}
+  personal=personal.filter(x=>x.sha256!==label.sha256);personal.push(label);
+  const saved=savePersonal();$("label-dialog").close();
+  catalogSelection=label.id;setLibraryTab("catalog");
+  if(!saved)$("catalog-message").textContent="Browser storage is unavailable. This label will last for this session only.";
+});
+$("label-form").addEventListener("input",()=>$("label-evidence").setCustomValidity(""));
+$("catalog-remove").addEventListener("click",()=>{
+  const entry=personal.find(x=>x.id===catalogSelection);if(!entry||!confirm("Remove this personal label from this browser?"))return;
+  personal=personal.filter(x=>x.id!==entry.id);const saved=savePersonal();catalogSelection=null;listCatalog();
+  if(!saved)$("catalog-message").textContent="Browser storage is unavailable. The saved label may return after reload.";
+});
+$("file-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openFiles(files);});
+$("file-input").addEventListener("cancel",()=>{requestedCatalogHash=null;});
+$("search").addEventListener("input",()=>{if(libraryTab==="folder"){folderQuery=$("search").value;folderLimit=100;}list();});
+$("clear").addEventListener("click",()=>{
+  loadGeneration++;loading=false;
+  for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
+  current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
+});
+$("submesh").addEventListener("change",()=>{if(viewport){viewport.selected=Number($("submesh").value);viewport.request();}});
+$("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
+$("surface").addEventListener("change",()=>{surface=$("surface").value;applySurface();});
+$("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
+$("fit").addEventListener("click",()=>viewport?.reset());
+$("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);viewError("");try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
+$("texture-zoom").addEventListener("change",()=>{try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);}});
+$("png-export").addEventListener("click",()=>{
+  const item=selected();if(item?.kind!=="texture")return;
+  const name=item.name.replace(/\.[^.]+$/,"")+"_"+textureIndex+".png";
+  $("texture-canvas").toBlob(b=>{if(b)saveBlob(b,name);},"image/png");
+});
+$("obj-export").addEventListener("click",exportOBJ);
+const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
+for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
+let dragDepth=0;
+window.addEventListener("dragenter",e=>{e.preventDefault();if(e.dataTransfer?.types.includes("Files")){$("drop-overlay").hidden=false;dragDepth++;}});
+window.addEventListener("dragover",e=>e.preventDefault());
+window.addEventListener("dragleave",e=>{e.preventDefault();if(--dragDepth<=0){dragDepth=0;$("drop-overlay").hidden=true;}});
+window.addEventListener("drop",async e=>{
+  e.preventDefault();dragDepth=0;$("drop-overlay").hidden=true;
+  const items=[...(e.dataTransfer?.items||[])];
+  if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
+    if(libraryTab!=="files")setLibraryTab("files");
+    notice("Use Open game folder to select a folder. You can also drop individual G1M or G1T files.");return;
+  }
+  await openFiles([...(e.dataTransfer?.files||[])]);
+});
+setLibraryTab("folder");

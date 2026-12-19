@@ -42,4 +42,3 @@ export function demoTexture() {
   }
   return {kind:"demoTexture",version:"Procedural",textures:[{index:0,width,height,formatName:"RGBA8",mips:1,supported:true}],image:{width,height,rgba,format:"RGBA8"}};
 }
-

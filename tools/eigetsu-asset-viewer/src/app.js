@@ -477,4 +477,3 @@ window.addEventListener("drop",async e=>{
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
 setLibraryTab("folder");
-

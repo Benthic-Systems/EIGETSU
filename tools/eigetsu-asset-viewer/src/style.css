@@ -36,3 +36,5 @@ dialog{width:min(480px,calc(100% - 30px));background:var(--panel2);color:var(--t
 #folder-status{overflow-wrap:anywhere}
 @media(max-width:600px){.topbar{flex-wrap:wrap}.header-actions{flex-wrap:wrap}.header-actions .primary,.header-actions .secondary{font-size:13px}.library-tabs button{padding:8px}}
 
+
+.brand{color:inherit;text-decoration:none}.brand:focus-visible{outline:2px solid var(--teal);outline-offset:4px}

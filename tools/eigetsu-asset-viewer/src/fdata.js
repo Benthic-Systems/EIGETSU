@@ -166,4 +166,3 @@ export async function readFDataEntry(file, entry) {
   }
   return output.buffer;
 }
-

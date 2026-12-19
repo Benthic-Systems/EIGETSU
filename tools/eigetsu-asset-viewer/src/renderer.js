@@ -213,4 +213,3 @@ export function decodeBC7(image) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }
-
