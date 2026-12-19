@@ -38,20 +38,26 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0]}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],mixedUV=false}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
-  const vertex=b((start+4)*stride);
+  let vertex=b((start+4)*stride);
   pts.forEach((p,i)=>{const at=(i+start)*stride;
     p.forEach((v,j)=>{if(positionType===11)vertex.writeUInt16LE(v?0x3c00:0,at+2*j);else vertex.writeFloatLE(v,at+4*j);});
     if(normalOffset+12<=stride)vertex.writeFloatLE(1,at+normalOffset+8);
     if(uvOffset+8<=stride){vertex.writeFloatLE(p[0],at+uvOffset);vertex.writeFloatLE(p[1],at+uvOffset+4);}
     if(blend)for(let k=0;k<4;k++)vertex.writeFloatLE(weightValues[k],at+32+k*4);
   });
+  if(mixedUV){
+    const duplicate=Buffer.from(vertex);
+    for(let i=0;i<4;i++)duplicate.writeFloatLE(NaN,(start+i)*stride+uvOffset);
+    vertex=cat(vertex,duplicate);
+  }
+  const vertexCount=(start+4)*(mixedUV?2:1);
   const jointData=blend?Buffer.from(Array.from({length:(start+4)*4},(_,i)=>i%4===0?jointValue:0)):null;
   const vbRecord=blend
-    ?cat(u32(0),u32(stride),u32(start+4),u32(0),vertex,u32(0),u32(4),u32(start+4),u32(0),jointData)
-    :cat(u32(0),u32(stride),u32(start+4),u32(0),vertex);
+    ?cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex,u32(0),u32(4),u32(start+4),u32(0),jointData)
+    :cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex);
   const vb=section(0x10004,cat(u32(blend?2:1),vbRecord));
   const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
   const layout=section(0x10005,blend

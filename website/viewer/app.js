@@ -584,23 +584,34 @@ function applySurface(){
   applySurfaceTexture();
   markStageActive();
 }
+function surfaceWarning(message){
+  const warning=$("surface-warning");
+  warning.textContent=message||"";warning.hidden=!message;
+}
 function applySurfaceTexture(){
-  if(!viewport)return;
-  if(!surface){viewport.setTexture(null);return;}
+  surfaceWarning("");
+  if(!surface){viewport?.setTexture(null);return;}
   const item=library.find(x=>x.id===surface&&x.kind==="texture");
   const texture=item?.data.textures[surfaceIndex];
   if(!texture?.supported){
-    viewport.setTexture(null);
-    notice(item?"Texture "+surfaceIndex+" is in an unsupported format and cannot be shown. Pick another entry.":null);
+    viewport?.setTexture(null);
+    surfaceWarning(item?"Texture "+surfaceIndex+" is in an unsupported format and cannot be shown. Pick another entry.":null);
     return;
   }
+  const model=selected(),meshes=model?.kind==="model"?model.data.submeshes:[];
+  const materials=new Set(surfaceTargets().map(target=>target.material));
+  const missing=meshes.filter(m=>materials.has(m.material??0)&&(m.hasUV===false||!m.uvs));
+  if(meshes.length&&!meshes.some(m=>m.hasUV!==false&&m.uvs))
+    surfaceWarning("This model has no texture coordinates (UVs), so the texture cannot be displayed or exported.");
+  else if(missing.length)
+    surfaceWarning("Submesh"+(missing.length===1?" ":"es ")+missing.slice(0,5).map(m=>m.index).join(", ")+
+      (missing.length>5?" and "+(missing.length-5)+" more":"")+(missing.length===1?" lacks":" lack")+
+      " texture coordinates (UVs). Assigned textures cannot be exported for these submeshes.");
+  if(!viewport)return;
   try{
     viewport.setTexture(getTexture(item,surfaceIndex));
-    const model=selected();
-    const submeshes=model?.kind==="model"?model.data.submeshes:null;
-    if(submeshes&&!submeshes.some(s=>s.hasUV))notice("This model has no texture coordinates (UVs), so the texture cannot be displayed on it.");
   }
-  catch(e){viewport.setTexture(null);notice(e.message);}
+  catch(e){viewport.setTexture(null);surfaceWarning(e.message);}
 }
 function textureItems(){return library.filter(x=>x.kind==="texture"&&!x.demo);}
 // The toon ramp is experimental. Its row mapping is unverified, and the
@@ -1026,15 +1037,19 @@ function exportOBJ(){
 }
 // Export automatic diffuse assignments together. A manually selected texture
 // applies to matching diffuse stages, or to all materials when it has no stage.
-function exportTextures(){
+function surfaceTargets(){
   let targets=autoSurfaces;
   if(!targets.length){
     if(!surface||surfaceIndex<0)return [];
     const matches=stageRows.filter(r=>r.status==="assigned"&&r.entry.itemId===surface&&r.entry.index===surfaceIndex);
     const materials=matches.length?matches.filter(r=>r.stage.type===1).map(r=>r.material):
-      (selected()?.data?.submeshes??[]).map(m=>m.material);
+      (selected()?.data?.submeshes??[]).map(m=>m.material??0);
     targets=[...new Set(materials)].map(material=>({material,itemId:surface,index:surfaceIndex}));
   }
+  return targets;
+}
+function exportTextures(){
+  const targets=surfaceTargets();
   const images=new Map(),exports=[];let pixels=0;
   for(const target of targets){
     const item=library.find(x=>x.id===target.itemId&&x.kind==="texture"),entry=item?.data.textures[target.index];
@@ -1052,14 +1067,14 @@ function exportTextures(){
 function exportGLTFModel(){
   const item=selected();if(item?.kind!=="model")return;
   try{
-    const gltf=exportGLTF(item.data,{textures:exportTextures(),pose:viewport?.pose??null});
+    const gltf=exportGLTF(item.data,{textures:exportTextures(),pose:viewport?.skeleton?viewport.pose:null});
     saveBlob(new Blob([JSON.stringify(gltf)],{type:"model/gltf+json"}),item.name.replace(/\.[^.]+$/,"")+".gltf");
   }catch(e){notice(e.message);}
 }
 function exportDAEModel(){
   const item=selected();if(item?.kind!=="model")return;
   try{
-    const dae=exportDAE(item.data,{textures:exportTextures(),pose:viewport?.pose??null});
+    const dae=exportDAE(item.data,{textures:exportTextures(),pose:viewport?.skeleton?viewport.pose:null});
     saveBlob(new Blob([dae],{type:"model/vnd.collada+xml"}),item.name.replace(/\.[^.]+$/,"")+".dae");
   }catch(e){notice(e.message);}
 }
@@ -1320,9 +1335,9 @@ $("toon-toggle").addEventListener("change",()=>{
   viewport.request();
 });
 $("ramp-use").addEventListener("click",()=>{
-  const item=selected();if(item?.kind!=="texture"||!viewport)return;
+  const item=selected();if(item?.kind!=="texture")return;
   try{
-    viewport.setRampTexture(getTexture(item,textureIndex));
+    ensureViewport().setRampTexture(getTexture(item,textureIndex));
     rampItemId=item.id;rampTextureIndex=textureIndex;refreshToonStatus();
     notice("Texture "+textureIndex+" of "+item.name+" is now the experimental toon ramp. The row mapping is unverified.");
   }catch(e){notice(e.message);}

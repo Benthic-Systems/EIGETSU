@@ -564,13 +564,25 @@ export function parseG1M(input) {
       if(joints) {
         const palette=palettes?.[a[2]];
         let valid=!!skeleton && !!palette;
-        for(let k=0;k<joints.length && valid;k++) {
-          const x=joints[k], entry=palette[x/3];
-          // External skeletons are not available to this viewer.
-          // Palette joint indices address the local G1MS joint records.
-          valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
+        for(let vertex=0;vertex<vc && valid;vertex++) {
+          const first=vertex*4;
+          let fallback=-1;
+          for(let k=first;k<first+4;k++) {
+            if(weights[k]===0)continue;
+            const x=joints[k], entry=palette[x/3];
+            // External skeletons are not available to this viewer.
+            // Palette joint indices address the local G1MS joint records.
+            valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
+            if(!valid)break;
+            if(fallback<0)fallback=x;
+          }
+          // The shader fetches all four slots, including zero-weight slots.
+          // Point unused slots at a verified influence before uploading.
+          if(valid && fallback>=0) {
+            for(let k=first;k<first+4;k++)if(weights[k]===0)joints[k]=fallback;
+          } else if(valid)valid=false;
         }
-        if(!valid) {warnings.push("Submesh " + subIndex + " has unverified blend indices or an unavailable palette.");joints=null;}
+        if(!valid) {warnings.push("Submesh " + subIndex + " has unverified blend indices or an unavailable palette.");weights=null;joints=null;}
       }
       const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
       for(let j=0;j<ic;j++) {

@@ -86,8 +86,34 @@ test("the toon toggle drives the ramp uniforms",()=>{
 test("the toon ramp is opt-in and only scales the diffuse term",async()=>{
   const source=await readFile(new URL("../src/renderer.js",import.meta.url),"utf8");
   assert.match(source,/this\.toon=false/,"the constructor keeps the ramp off");
-  assert.match(source,/if\(uToon && uRampV>=0\.0\)diffuse\*=texture\(uRamp,vec2\(0\.5,uRampV\)\)\.rgb;/);
+  assert.match(source,/if\(uToon && uRampV>=0\.0\)diffuse\*=texture\(uRamp,vec2\(key,uRampV\)\)\.rgb;/);
   assert.match(source,/vec3 mapped=\(diffuse\+spec\)/,"specular stays outside the ramp modulation");
+});
+
+test("ramp uploads preserve the previous texture and restore the active unit on failure",()=>{
+  const bindings=new Map(),deleted=[];let active=0,next=0,error=0;
+  const gl={
+    TEXTURE0:0,TEXTURE2:2,TEXTURE_2D:3,MAX_TEXTURE_SIZE:4,NO_ERROR:0,
+    RGBA:5,UNSIGNED_BYTE:6,UNPACK_ALIGNMENT:7,TEXTURE_MIN_FILTER:8,TEXTURE_MAG_FILTER:9,
+    TEXTURE_WRAP_S:10,TEXTURE_WRAP_T:11,LINEAR:12,REPEAT:13,CLAMP_TO_EDGE:14,
+    activeTexture:u=>{active=u;},bindTexture:(_,t)=>bindings.set(active,t),
+    createTexture:()=>({id:++next}),deleteTexture:t=>deleted.push(t),
+    getParameter:()=>1024,pixelStorei:()=>{},texImage2D:()=>{},texParameteri:()=>{},
+    getError:()=>{const e=error;error=0;return e;}
+  };
+  const view=Object.create(ModelViewport.prototype);Object.assign(view,{gl,request:()=>{}});
+  const image={width:2,height:1,rgba:new Uint8Array(8)};
+  view.setRampTexture(image);const ramp=view.rampTexture;
+  view.setTexture(image);const diffuse=view.texture;
+  assert.equal(active,gl.TEXTURE0);assert.equal(bindings.get(gl.TEXTURE0),diffuse);
+  assert.equal(bindings.get(gl.TEXTURE2),ramp);
+  error=1;assert.throws(()=>view.setRampTexture(image),/could not upload/);
+  assert.equal(view.rampTexture,ramp);assert.equal(view.rampHeight,1);
+  assert.equal(bindings.get(gl.TEXTURE2),ramp);assert.equal(bindings.get(gl.TEXTURE0),diffuse);
+  assert.equal(active,gl.TEXTURE0);assert.equal(deleted.includes(ramp),false);
+  assert.throws(()=>view.setRampTexture({...image,width:1025}),/size limit/);
+  assert.equal(view.rampTexture,ramp);assert.equal(active,gl.TEXTURE0);
+  view.setRampTexture(null);assert.equal(view.rampTexture,null);assert.equal(view.rampHeight,0);
 });
 test("setModel drops ramp indices from the previous model",()=>{
   const view=Object.create(ModelViewport.prototype);

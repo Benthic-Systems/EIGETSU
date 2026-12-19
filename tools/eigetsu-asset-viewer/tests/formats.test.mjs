@@ -108,7 +108,7 @@ test("G1M parses nested palettes and material texture stages",()=>{
   assert.deepEqual(m.palettes.map(p=>p.map(e=>e.joint)),[[0],[2,1]]);
   assert.equal(m.submeshes[0].paletteIndex,1);
   assert.equal(m.submeshes[0].material,5);
-  assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+  assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
   assert.equal(m.materialCount,3);
   assert.deepEqual(m.materials.map(x=>x.textures.length),[2,0,1]);
   assert.deepEqual(m.textureStages.map(x=>[x.material,x.index]),[[0,4],[0,7],[2,9]]);
@@ -122,7 +122,7 @@ test("G1M reads blend weights and verified blend indices",()=>{
 });
 test("G1M pairs only the first blend layer and disables unsupported additional layers",()=>{
   const first=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3}));
-  assert.deepEqual([...first.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+  assert.deepEqual([...first.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
   assert.deepEqual(first.warnings,[]);
   for(const options of [{jointLayer:1},{extraBlend:true}]) {
     const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],...options}));
@@ -143,7 +143,7 @@ test("G1M rejects invalid composed skeleton bind transforms without losing geome
     const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointOverrides}));
     assert.equal(m.submeshes.length,1);
     assert.equal(m.skeleton,null);
-    assert.equal(m.submeshes[0].skin.joints,null);
+    assert.equal(m.submeshes[0].skin,null);
     assert.ok(m.warnings.some(w=>/G1MS:.*skinning is disabled/.test(w)));
   }
 });
@@ -208,7 +208,7 @@ test("G1M rejects unverified blend indices and uses the selected palette",()=>{
     {jointValue:0,palettes:[[0]],paletteIndex:8}
   ]) {
     const m=parseG1M(g1m({blend:true,skeleton:2,...options}));
-    assert.equal(m.submeshes[0].skin.joints,null);
+    assert.equal(m.submeshes[0].skin,null);
     assert.ok(m.warnings.some(w=>/blend indices/.test(w)));
   }
 });
@@ -458,7 +458,7 @@ test("G1M uses local palette indices with sparse global mappings and legacy skel
     {skeletonVersion:31}
   ]) {
     const m=parseG1M(g1m({blend:true,skeleton:3,palettes:[[2,1]],jointValue:3,...options}));
-    assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+    assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
     assert.deepEqual(m.warnings,[]);
     if(options.skeletonVersion===31)assert.deepEqual([...m.skeleton.mapping],[0,1,2]);
   }
@@ -471,7 +471,7 @@ test("multiple G1MS chunks leave geometry available with a warning",()=>{
   const m=parseG1M(doubled);
   assert.equal(m.submeshes.length,1);
   assert.equal(m.skeleton,null);
-  assert.equal(m.submeshes[0].skin?.joints,null);
+  assert.equal(m.submeshes[0].skin,null);
   assert.ok(m.warnings.some(w=>/Multiple G1MS/.test(w)));
 });
 test("G1M rejects invalid weights and normalizes positive weights",()=>{

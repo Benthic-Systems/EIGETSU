@@ -230,8 +230,9 @@
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
+        <p id="surface-warning" class="field-note" role="status" hidden></p>
         <label class="check-row"><span>Toon ramp (experimental)</span><input type="checkbox" id="toon-toggle" aria-describedby="toon-note"></label>
-        <p id="toon-note" class="field-note">Unverified: the row mapping from <b>rampIndex</b> to ramp texture row follows external research for another game and is not confirmed for this one.</p>
+        <p id="toon-note" class="field-note">Unverified: the row mapping from <b>rampIndex</b> follows research for another game. The horizontal coordinate uses the key light response.</p>
         <p id="toon-status" class="field-note" role="status">No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.</p>
         <div class="stage-panel">
           <div class="stage-panel-head">

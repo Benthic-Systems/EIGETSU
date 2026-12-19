@@ -5,7 +5,8 @@
 // research: v = (rampIndex - 0.5) / rampTextureHeight. That mechanism is
 // UNPROVEN for Fate/Samurai Remnant, and the row orientation (which end of the
 // texture row 0 is) is unverified too. Observed rampIndex values in the sample
-// data are {0-6, 8, 10, 18, 20}; a rampIndex of 0 or less means "no ramp".
+// data are {0-6, 8, 10, 18, 20}; the key-light response is an experimental
+// horizontal coordinate. A rampIndex of 0 or less means "no ramp".
 // The best candidate ramp texture so far (G1T file ID 989a5cef, BC7 256x256)
 // is a lead, not a confirmed ramp.
 

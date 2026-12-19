@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createServer} from "node:http";
-import {access, mkdtemp, readFile, realpath, rm} from "node:fs/promises";
+import {access, mkdir, mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
@@ -102,7 +102,7 @@ async function connectCDP(url) {
   };
 }
 
-test("Catalog accepts pointer and keyboard input across viewport sizes", {timeout:60000}, async t => {
+test("Catalog accepts pointer and keyboard input across viewport sizes", {timeout:120000}, async t => {
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-browser-test-"));
   const server = createServer(async (req, res) => {
@@ -172,6 +172,16 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const response = await send("Runtime.evaluate", {expression, returnByValue:true, awaitPromise:true});
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
     return response.result.value;
+  };
+  let downloads=0;
+  const downloadExport=async (button,name)=>{
+    const directory=path.join(profile,"download-"+(++downloads));
+    await mkdir(directory);
+    await cdp.call("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:directory});
+    await evaluate('document.querySelector('+JSON.stringify("#"+button)+').click()');
+    return waitFor(async()=>{
+      try{return await readFile(path.join(directory,name),"utf8");}catch{return false;}
+    },name+" download");
   };
   const key = async (key, code, virtualKey) => {
     const fields = {key, code, windowsVirtualKeyCode:virtualKey, nativeVirtualKeyCode:virtualKey};
@@ -344,6 +354,17 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#type-filter").value'),"model");
   await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
 
+  // Static geometry exports must download with and without an assigned texture.
+  await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Procedural gate")).click()');
+  const demoGltf=JSON.parse(await downloadExport("gltf-export","Procedural gate.gltf"));
+  assert.ok(demoGltf.meshes.length);assert.equal(demoGltf.images?.length??0,0);
+  assert.match(await downloadExport("dae-export","Procedural gate.dae"),/<library_geometries>/);
+  await evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="Wave pattern").value;s.dispatchEvent(new Event("change"));})()');
+  const texturedGltf=JSON.parse(await downloadExport("gltf-export","Procedural gate.gltf"));
+  assert.equal(texturedGltf.images.length,1);
+  assert.match(await downloadExport("dae-export","Procedural gate.dae"),/<library_images>\s*<image /);
+  await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
+
   // A G1T can contain several entries, including unsupported formats.
   const red=Buffer.from(Array(16).fill([255,0,0,255]).flat());
   const blue=Buffer.from(Array(16).fill([0,0,255,255]).flat());
@@ -370,6 +391,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),"sample-model.g1m");
   assert.equal(await evaluate('document.querySelector("#viewport").classList.contains("demo-preview")'),false);
   assert.equal(await evaluate('document.querySelector("#view-hint").textContent.includes("F to reset")'),false);
+  assert.ok(JSON.parse(await downloadExport("gltf-export","sample-model.gltf")).meshes.length);
+  assert.match(await downloadExport("dae-export","sample-model.dae"),/<library_geometries>/);
   await evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="sample-textures.g1t").value;s.dispatchEvent(new Event("change"));})()');
   assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
@@ -408,6 +431,47 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#dae-export").disabled'),false);
   await evaluate('document.querySelector("#dae-export").focus()');
   assert.equal(await evaluate('document.activeElement.id'),"dae-export");
+
+  // Surface warnings survive rerenders and mobile navigation without replacing
+  // the model's other notices. Mixed UVs follow the actual export assignments.
+  const noUV=g1m({uvOffset:1000}).toString("base64");
+  const mixedUV=g1m({mixedUV:true,materials:[[0],[2]],stageTypes:[1,1],submeshes:[
+    {materialIndex:0,primitives:[{}]},{materialIndex:1,primitives:[{vertexStart:4}]}
+  ]}).toString("base64");
+  await evaluate(`(()=>{
+    const transfer=new DataTransfer(),file=(data,name)=>new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],name);
+    transfer.items.add(file(${JSON.stringify(mixedUV)},"mixed-uv.g1m"));
+    transfer.items.add(file(${JSON.stringify(noUV)},"no-uv.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="no-uv.g1m"'),"UV fixtures");
+  const chooseTexture=()=>evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="sample-textures.g1t").value;s.dispatchEvent(new Event("change"));})()');
+  const warning=()=>evaluate('({hidden:document.querySelector("#surface-warning").hidden,text:document.querySelector("#surface-warning").textContent})');
+  const otherNotice=await evaluate('document.querySelector("#notice").textContent');
+  await chooseTexture();
+  assert.match((await warning()).text,/no texture coordinates/);
+  assert.equal((await warning()).hidden,false);
+  assert.equal(await evaluate('document.querySelector("#notice").textContent'),otherNotice);
+  await evaluate('document.querySelector("#catalog-tab").click();document.querySelector("#files-tab").click()');
+  assert.match((await warning()).text,/no texture coordinates/);
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await evaluate('document.querySelector("#catalog-tab").click();document.querySelector("#files-tab").click();document.querySelector("#mobile-inspector-toggle").click()');
+  assert.equal(await evaluate('document.querySelector("#surface-warning").getBoundingClientRect().height>0'),true);
+  assert.match((await warning()).text,/no texture coordinates/);
+  await send("Emulation.clearDeviceMetricsOverride");
+  await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
+  assert.deepEqual(await warning(),{hidden:true,text:""});
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("mixed-uv.g1m")).click()');
+  await chooseTexture();
+  assert.equal((await warning()).hidden,true,"The manually selected diffuse stage targets a UV-enabled material");
+  await evaluate('document.querySelector("#surface-entry").value="2";document.querySelector("#surface-entry").dispatchEvent(new Event("change"))');
+  assert.match((await warning()).text,/Submesh 1 lacks texture coordinates/);
+  await evaluate('document.querySelector("#surface-entry").value="0";document.querySelector("#surface-entry").dispatchEvent(new Event("change"))');
+  assert.equal((await warning()).hidden,true,"A valid target clears the prior warning");
+  await evaluate('document.querySelector("#auto-assign").click();document.querySelector("#stage-list button").click()');
+  assert.match((await warning()).text,/Submesh 1 lacks texture coordinates/,"Auto-assigned exports retain their warning when previewing a different stage");
+  await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
+  assert.deepEqual(await warning(),{hidden:true,text:""});
   if(graphics.supported){
     // Track the actual viewport so the controls are checked against rendered pose state.
     await evaluate(`(async()=>{
@@ -778,4 +842,53 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await send("Page.navigate",{url:origin+"/"});
   await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
   assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
+  if(graphics.supported){
+    // Designate a ramp before opening any model. The hidden canvas must not
+    // leave the active texture unit pointing at the ramp during a later upload.
+    await evaluate(`(async()=>{
+      const {ModelViewport}=await import("./renderer.js"),original=ModelViewport.prototype.setRampTexture;
+      ModelViewport.prototype.setRampTexture=function(image){window.rampTestView=this;return original.call(this,image);};
+    })()`);
+    const firstTexture=g1t({format:0,blocks:Buffer.from(Array(16).fill([255,0,0,255]).flat())}).toString("base64");
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(firstTexture)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"first-ramp.g1t"));
+      const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="first-ramp.g1t"'),"texture-first preview");
+    await evaluate('document.querySelector("#ramp-use").click()');
+    assert.match(await evaluate('document.querySelector("#toon-status").textContent'),/first-ramp.g1t/);
+    assert.equal(await evaluate(`(()=>{
+      const view=window.rampTestView,gl=view.gl,ramp=view.rampTexture;
+      view.setTexture({width:1,height:1,rgba:new Uint8Array([255,255,255,255])});
+      const diffuseOnZero=gl.getParameter(gl.TEXTURE_BINDING_2D)===view.texture;
+      gl.activeTexture(gl.TEXTURE2);const rampOnTwo=gl.getParameter(gl.TEXTURE_BINDING_2D)===ramp;
+      gl.activeTexture(gl.TEXTURE0);
+      try{view.setRampTexture({width:gl.getParameter(gl.MAX_TEXTURE_SIZE)+1,height:1,rgba:new Uint8Array(4)});}catch{}
+      return diffuseOnZero&&rampOnTwo&&view.rampTexture===ramp&&gl.getParameter(gl.ACTIVE_TEXTURE)===gl.TEXTURE0;
+    })()`),true,"Texture units and the existing ramp survive a rejected replacement");
+    const bands=await evaluate(`(async()=>{
+      const {ModelViewport}=await import("./renderer.js"),canvas=document.createElement("canvas");
+      canvas.style.cssText="position:fixed;left:-1000px;top:0;width:320px;height:240px";document.body.append(canvas);
+      const view=new ModelViewport(canvas),gl=view.gl;
+      const quad=(index,x0,x1,n)=>({
+        index,material:0,hasUV:true,color:[1,1,1,1],
+        positions:new Float32Array([x0,-.7,0,x1,-.7,0,x1,.7,0,x0,.7,0]),
+        normals:new Float32Array([...n,...n,...n,...n]),uvs:new Float32Array([0,0,1,0,1,1,0,1]),
+        indices:new Uint32Array([0,1,2,0,2,3])
+      });
+      try{
+        view.grid=false;view.setModel([quad(0,-1,-.1,[.45,.82,.55]),quad(1,.1,1,[-.45,-.82,-.55])]);
+        view.setRampIndices([1]);view.toon=true;view.yaw=0;view.pitch=0;view.distance=4.25;view.pan=[0,0,0];
+        view.setRampTexture({width:2,height:1,rgba:new Uint8Array([255,0,0,255,0,0,255,255])});
+        view.setTexture({width:1,height:1,rgba:new Uint8Array([255,255,255,255])});
+        view.draw();
+        const pixel=x=>{const p=new Uint8Array(4);gl.readPixels(x,120,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p];};
+        return {left:pixel(110),right:pixel(210),error:gl.getError()};
+      }finally{if(view.frame)cancelAnimationFrame(view.frame);gl.getExtension("WEBGL_lose_context")?.loseContext();canvas.remove();}
+    })()`);
+    assert.equal(bands.error,0);
+    assert.ok(bands.left[2]>bands.left[0]&&bands.right[0]>bands.right[2],
+      "Different key-light responses sample different ramp colors: "+JSON.stringify(bands));
+  }
 });

@@ -59,11 +59,11 @@ const FRAG = [
   "vec3 light=ambient+vec3(1.0,0.97,0.92)*key*1.25+vec3(0.55,0.66,0.85)*fill*0.38+vec3(0.55,0.65,0.8)*rim*0.25;",
   "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25;",
   // EXPERIMENTAL toon ramp: scale only the diffuse term by the sampled ramp
-  // row, keeping the specular highlight separate. The row mapping is
-  // unverified (see ramp.js). uToon is only set when a ramp texture and a
-  // positive rampIndex exist, so the default shading path is unchanged.
+  // row using the key light response as the horizontal coordinate. Both the
+  // row mapping and light response are unverified (see ramp.js). The specular
+  // highlight remains separate and the default shading path is unchanged.
   "vec3 diffuse=albedo*light;",
-  "if(uToon && uRampV>=0.0)diffuse*=texture(uRamp,vec2(0.5,uRampV)).rgb;",
+  "if(uToon && uRampV>=0.0)diffuse*=texture(uRamp,vec2(key,uRampV)).rgb;",
   "vec3 mapped=(diffuse+spec)*1.15; mapped=mapped/(mapped+vec3(1.0)); mapped=pow(mapped,vec3(1.0/2.2));",
   "color=vec4(mapped,base.a);}"
 ].join("\n");
@@ -221,7 +221,8 @@ export class ModelViewport {
     return true;
   }
   setTexture(image) {
-    const gl=this.gl;if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}
+    const gl=this.gl;gl.activeTexture(gl.TEXTURE0);
+    if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}
     if(image?.rgba) {
       const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if(image.width>max||image.height>max)throw new Error("Texture exceeds this GPU's size limit.");
@@ -238,20 +239,29 @@ export class ModelViewport {
   // EXPERIMENTAL: designate a decoded G1T texture as the toon ramp. The row
   // mapping v = (rampIndex - 0.5) / height is unverified for this game.
   setRampTexture(image) {
-    const gl=this.gl;if(this.rampTexture){gl.deleteTexture(this.rampTexture);this.rampTexture=null;}this.rampHeight=0;
-    if(image?.rgba) {
-      const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if(image.width>max||image.height>max)throw new Error("Ramp texture exceeds this GPU's size limit.");
-      this.rampTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.rampTexture);
+    const gl=this.gl;gl.activeTexture(gl.TEXTURE0);
+    if(!image?.rgba){
+      if(this.rampTexture)gl.deleteTexture(this.rampTexture);
+      this.rampTexture=null;this.rampHeight=0;gl.activeTexture(gl.TEXTURE0);this.request();return;
+    }
+    const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    if(image.width>max||image.height>max)throw new Error("Ramp texture exceeds this GPU's size limit.");
+    const next=gl.createTexture();
+    if(!next)throw new Error("The GPU could not upload this ramp texture.");
+    try{
+      gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,next);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      if(!this.rampTexture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(this.rampTexture);this.rampTexture=null;throw new Error("The GPU could not upload this ramp texture.");}
-      this.rampHeight=image.height;
-    }this.request();
+      if(gl.getError()!==gl.NO_ERROR)throw new Error("The GPU could not upload this ramp texture.");
+    }catch(e){
+      gl.deleteTexture(next);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.rampTexture);throw e;
+    }finally{gl.activeTexture(gl.TEXTURE0);}
+    if(this.rampTexture)gl.deleteTexture(this.rampTexture);
+    this.rampTexture=next;this.rampHeight=image.height;this.request();
   }
   // Raw rampIndex per material parameter group (see ramp.js). The renderer
   // maps each mesh's material index to a row v coordinate at draw time.
