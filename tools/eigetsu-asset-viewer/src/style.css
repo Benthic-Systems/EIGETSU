@@ -185,3 +185,21 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .objdb-props td:nth-child(2){color:var(--muted);font-variant-numeric:tabular-nums}
 .objdb-values{margin:7px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--dim);overflow-wrap:anywhere}
 .objdb-records>.bind-more{padding:10px 12px}
+/* G1M joint list: bind skeleton rows in parent-first order. */
+.joints-panel{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.joints-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
+.joints-head h3{margin:0;font-size:21px}
+.joints-head .field-note{margin:0}
+.joints-list{list-style:none;margin:9px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel-raised);max-height:300px;overflow:auto}
+.joints-list:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.joint-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 10px;padding:5px 10px 5px calc(10px + var(--depth,0) * 11px);border-bottom:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
+.joint-row:last-child{border-bottom:0}
+.joint-row:hover{background:#293958}
+.joint-row[aria-current="true"]{background:#293958;box-shadow:inset 3px 0 var(--accent)}
+.joint-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.joint-index{min-width:4ch;color:var(--paper);font-weight:700;font-variant-numeric:tabular-nums}
+.joint-global{min-width:5ch;color:var(--accent);font-variant-numeric:tabular-nums}
+.joint-trs{font-family:ui-monospace,Consolas,monospace;color:var(--dim);overflow-wrap:anywhere}
+.joints-detail{min-height:1.5em;margin:8px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:600px){.joints-head h3{font-size:19px}.joint-row{padding-left:calc(8px + var(--depth,0) * 7px)}}
+

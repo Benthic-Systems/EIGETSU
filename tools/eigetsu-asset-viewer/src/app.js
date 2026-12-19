@@ -12,6 +12,7 @@ import {parseMotion,samplePose} from "./g2a.js";
 import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets} from "./materials.js";
+import {jointRows} from "./joints.js";
 
 const $=id=>document.getElementById(id);
 const library=[
@@ -612,6 +613,56 @@ function autoAssignTextures(){
     ?"Assigned "+assigned+" of "+total+" material stages. The preview shows Material "+last.material+"'s texture; select a stage row to preview another."
     :"No stage indices resolve against the loaded G1T files.");
 }
+// Joint panel: bind skeleton rows in parent-first order. The list is the one
+// focusable element; arrow keys move focus between its rows and the detail
+// line mirrors the focused joint's full TRS.
+const jointNumber=(value,digits)=>Number.isFinite(value)?value.toFixed(digits):String(value);
+const jointVector=(values,digits=3)=>values.map(value=>jointNumber(value,digits)).join(", ");
+let jointRowsData=[],jointRowElements=[];
+function jointDetail(row){
+  return "Joint "+row.index+" · "+(row.globalId===null?"global unmapped":"global "+row.globalId)+
+    " · "+(row.parent===null?"root":"parent "+row.parent)+" · depth "+row.depth+
+    " · T ("+jointVector(row.translation,6)+") · R ("+jointVector(row.rotation,6)+
+    ") · S ("+jointVector(row.scale,6)+")";
+}
+function setJointActive(position){
+  jointRowElements.forEach((row,index)=>row.setAttribute("aria-current",String(index===position)));
+  const row=jointRowsData[position];
+  $("joints-detail").textContent=row?jointDetail(row):"";
+}
+function renderJoints(skeleton){
+  const panel=$("joints-panel"),list=$("joints-list");
+  jointRowsData=[];jointRowElements=[];list.replaceChildren();$("joints-detail").textContent="";
+  if(!skeleton?.joints?.length){panel.hidden=true;return;}
+  const result=jointRows(skeleton);
+  jointRowsData=result.rows;panel.hidden=false;
+  $("joints-summary").textContent=fmt(result.total)+" joint"+(result.total===1?"":"s")+
+    (result.truncated?" · showing the first "+fmt(result.rows.length):"")+
+    " · parent-first order · arrow keys move through the rows";
+  for(const [position,row] of result.rows.entries()){
+    const item=node("li",undefined,"joint-row");
+    item.id="joint-row-"+position;item.tabIndex=-1;
+    item.style.setProperty("--depth",String(Math.min(row.depth,20)));
+    item.title=jointDetail(row);
+    item.append(node("span","#"+row.index,"joint-index"),
+      node("span",row.globalId===null?"-":"G"+row.globalId,"joint-global"),
+      node("span","T "+jointVector(row.translation)+" · R "+jointVector(row.rotation),"joint-trs"));
+    item.addEventListener("focus",()=>setJointActive(position));
+    item.addEventListener("click",()=>item.focus());
+    list.append(item);jointRowElements.push(item);
+  }
+}
+function moveJointFocus(event){
+  if(!jointRowElements.length)return;
+  const current=jointRowElements.indexOf(document.activeElement);
+  let position;
+  if(event.key==="ArrowDown")position=current<0?0:Math.min(current+1,jointRowElements.length-1);
+  else if(event.key==="ArrowUp")position=current<0?jointRowElements.length-1:Math.max(current-1,0);
+  else if(event.key==="Home")position=0;
+  else if(event.key==="End")position=jointRowElements.length-1;
+  else return;
+  event.preventDefault();jointRowElements[position].focus();
+}
 function showModel(item){
   const model=item.data,meshes=model.submeshes;
   $("label-model").hidden=!!item.demo;
@@ -644,6 +695,7 @@ function showModel(item){
     notice((model.warnings?.length?model.warnings.slice(0,2).join(" ")+" ":"")+"Static raw geometry preview. Skinning, animation, cloth and automatic materials are not applied."+labels);
   }
   refreshStagePanel();
+  renderJoints(model.skeleton);
 }
 function drawTexture(item,index){
   const canvas=$("texture-canvas"),image=getTexture(item,index);
@@ -784,7 +836,7 @@ function show(){
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("joints-panel").hidden=true;
   if(item.kind==="model")showModel(item);
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
@@ -1093,6 +1145,7 @@ $("surface-entry").addEventListener("change",()=>{
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
 $("auto-assign").addEventListener("click",autoAssignTextures);
+$("joints-list").addEventListener("keydown",moveJointFocus);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);viewError("");try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
