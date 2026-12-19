@@ -10,6 +10,8 @@ import {readFDataEntry} from "./fdata.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 
 const $=id=>document.getElementById(id);
+// Standalone previews have no sibling archive. The hosted viewer does.
+if(/\/viewer\/(?:index\.html)?$/.test(location.pathname))$("archive-link").hidden=false;
 const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
@@ -101,6 +103,16 @@ $("preview-back").addEventListener("click",()=>{
   setMobileInspector(false);
   $("files-tab").focus({preventScroll:true});
   document.querySelector(".library").scrollIntoView({block:"start",behavior:"auto"});
+});
+$("tablet-inspector-jump").addEventListener("click",()=>{
+  const inspector=$("preview-inspector");
+  inspector.focus({preventScroll:true});
+  inspector.scrollIntoView({block:"start",behavior:"auto"});
+});
+$("tablet-inspector-back").addEventListener("click",()=>{
+  const title=$("asset-title");
+  title.focus({preventScroll:true});
+  title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
 });
 function renderCatalog(){
   $("catalog-asset").hidden=true;

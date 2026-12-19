@@ -96,7 +96,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-browser-test-"));
   const server = createServer(async (req, res) => {
-    const name = new URL(req.url, "http://127.0.0.1").pathname.slice(1) || "index.html";
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    const name = (pathname.startsWith("/viewer/") ? pathname.slice(8) : pathname.slice(1)) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
       let bytes;
@@ -397,6 +398,24 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.activeElement.id'),"asset-title");
   assert.equal(await evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")'),"true");
   await evaluate('document.querySelector("#folder-tab").click()');
+  // Tablet controls keep their full accessible names and provide a round trip
+  // to the inspector without pushing the preview below the library.
+  await send("Emulation.setDeviceMetricsOverride",{width:768,height:1024,deviceScaleFactor:1,mobile:false});
+  await evaluate('document.querySelector("#files-tab").click()');
+  const tablet=await evaluate(`(()=>{const q=s=>document.querySelector(s),r=e=>e.getBoundingClientRect();
+    return {page:document.documentElement.scrollWidth,width:document.documentElement.clientWidth,
+      privacy:getComputedStyle(q(".topbar .privacy")).display,
+      short:getComputedStyle(q("#files-tab .tab-short")).display,
+      label:q("#files-tab").getAttribute("aria-label"),jump:r(q("#tablet-inspector-jump")).height,
+      canvas:r(q("#model-canvas")).width};})()`);
+  assert.equal(tablet.page,tablet.width,"Tablet layout has no horizontal overflow");
+  assert.equal(tablet.privacy,"none");assert.equal(tablet.short,"inline");
+  assert.equal(tablet.label,"Session files");assert.ok(tablet.jump>0&&tablet.canvas>400);
+  await evaluate('document.querySelector("#tablet-inspector-jump").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"preview-inspector");
+  await evaluate('document.querySelector("#tablet-inspector-back").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
+  await evaluate('document.querySelector("#folder-tab").click()');
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
     const layout = await evaluate(`(() => {
@@ -596,4 +615,20 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");const store=m.createFolderStore();return await store.load()===null;})()`),true);
     }finally{await cdp.call("Target.closeTarget",{targetId:second.targetId});}
   }
+  // The hosted viewer links to its sibling archive; standalone previews do not.
+  const origin="http://127.0.0.1:"+server.address().port;
+  await send("Page.navigate",{url:origin+"/viewer/"});
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/viewer/" && !document.querySelector("#archive-link")?.hidden');}catch{return false;}},"hosted archive link");
+  assert.equal(await evaluate('document.querySelector("#archive-link").pathname'),"/archive/");
+  for(const width of [390,768,1440]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:false});
+    const layout=await evaluate(`(()=>{const a=document.querySelector("#archive-link").getBoundingClientRect();
+      return {left:a.left,right:a.right,width:document.documentElement.scrollWidth,viewport:innerWidth};})()`);
+    assert.ok(layout.left>=0&&layout.right<=width,"Archive link should fit at "+width);
+    assert.ok(layout.width<=layout.viewport,"Hosted viewer should not overflow at "+width);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await send("Page.navigate",{url:origin+"/"});
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
+  assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
 });
