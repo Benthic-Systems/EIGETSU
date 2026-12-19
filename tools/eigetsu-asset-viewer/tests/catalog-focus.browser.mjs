@@ -96,7 +96,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-browser-test-"));
   const server = createServer(async (req, res) => {
-    const name = new URL(req.url, "http://127.0.0.1").pathname.slice(1) || "index.html";
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    const name = (pathname.startsWith("/viewer/") ? pathname.slice(8) : pathname.slice(1)) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
       let bytes;
@@ -614,4 +615,20 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");const store=m.createFolderStore();return await store.load()===null;})()`),true);
     }finally{await cdp.call("Target.closeTarget",{targetId:second.targetId});}
   }
+  // The hosted viewer links to its sibling archive; standalone previews do not.
+  const origin="http://127.0.0.1:"+server.address().port;
+  await send("Page.navigate",{url:origin+"/viewer/"});
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/viewer/" && !document.querySelector("#archive-link")?.hidden');}catch{return false;}},"hosted archive link");
+  assert.equal(await evaluate('document.querySelector("#archive-link").pathname'),"/archive/");
+  for(const width of [390,768,1440]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:false});
+    const layout=await evaluate(`(()=>{const a=document.querySelector("#archive-link").getBoundingClientRect();
+      return {left:a.left,right:a.right,width:document.documentElement.scrollWidth,viewport:innerWidth};})()`);
+    assert.ok(layout.left>=0&&layout.right<=width,"Archive link should fit at "+width);
+    assert.ok(layout.width<=layout.viewport,"Hosted viewer should not overflow at "+width);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await send("Page.navigate",{url:origin+"/"});
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
+  assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
 });

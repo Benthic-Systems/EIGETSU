@@ -15,8 +15,10 @@ test("landing page links to the viewer and the viewer links home", async () => {
   const html = await readFile(new URL("index.html", viewer), "utf8");
   assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
   assert.match(html, /<a class="brand" href="\.\.\/" aria-label="Asset Viewer, EIGETSU home">/);
+  assert.match(html, /<a id="archive-link" class="tool-link" href="\.\.\/archive\/" hidden>Image archive<\/a>/);
+  await readFile(new URL("archive/index.html", site));
   for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
-    if (href.startsWith("#") || href === "../") continue;
+    if (href.startsWith("#") || href === "../" || href === "../archive/") continue;
     if (href.startsWith("../fonts/")) {
       await readFile(new URL(href.slice(3), site));
       continue;
@@ -49,8 +51,9 @@ test("published files match the viewer source and include matching GPL source", 
   const fonts = ["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf",
     "Inter-Regular.ttf", "Inter-Bold.ttf", "OFL-Cormorant-Garamond.txt", "OFL-Inter.txt"];
   const rootFiles = ["LICENSE", "README.md", "package.json", "build.mjs", "preview.mjs", "source-archive.mjs"];
+  const toolFiles = ["tools/build-catalog.mjs"];
   const tests = await readdir(new URL("../tests/", import.meta.url));
-  const expected = [...rootFiles, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
+  const expected = [...rootFiles, ...toolFiles, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
     ...fonts.map(n => "fonts/" + n)];
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
   for (const name of expected) {
