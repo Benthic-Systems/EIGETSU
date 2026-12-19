@@ -254,11 +254,11 @@ function collectMatches(asset, {bySha, byFileId}) {
 // resolution indexes.
 export function buildCatalogModel({entries = [], meta = null, references = [], personal = [], identities = []} = {}) {
   const extensions = new Map(), allFileIds = new Map(), shaGroups = new Map();
-  const archives = new Set();
+  const archiveNames = new Set();
   let totalBytes = 0;
   for (const entry of entries) {
     extensions.set(entry.ext, (extensions.get(entry.ext) ?? 0) + 1);
-    archives.add(entry.archive);
+    archiveNames.add(entry.archive);
     totalBytes += entry.size;
     let sha = shaGroups.get(entry.sha256);
     if (!sha) shaGroups.set(entry.sha256, sha = {sha256: entry.sha256, count: 0, totalBytes: 0});
@@ -290,34 +290,32 @@ export function buildCatalogModel({entries = [], meta = null, references = [], p
       identityRank[b.kind] - identityRank[a.kind] || a.name.localeCompare(b.name));
   };
   return {
-    entries, meta, extensions, extensionList, archives, totalBytes,
+    entries, meta, extensions, extensionList, totalBytes,
     duplicateGroups, duplicateRows, fileIdGroups, fileIdCollisions, identityFor, namesFor,
     stats: {
-      entries: entries.length, extensions: extensions.size, archives: archives.size,
+      entries: entries.length, extensions: extensions.size, archives: archiveNames.size,
       bytes: totalBytes, duplicateGroups: duplicateGroups.size,
       duplicateRows, fileIdCollisions, identities: identities.length
     }
   };
 }
 
-function searchable(asset, identity, names = null) {
-  const parts = [asset.fileId, "0x" + asset.fileId, asset.typeId, "0x" + asset.typeId,
-    asset.ext, asset.archive, asset.sha256];
-  const entry = identity?.entry;
-  if (entry) parts.push(entry.name, entry.variant, ...(entry.aliases ?? []));
-  if (names) for (const record of names) parts.push(record.name);
-  return normalizeSearch(parts.join(" "));
-}
-
 // Every whitespace-separated term must match at least one indexed field.
-// File IDs and type IDs match with or without a 0x prefix, SHA-256 terms match
-// full values or any prefix, and every matching embedded name is searchable.
+// File IDs and type IDs match with or without a 0x prefix, names and aliases
+// match as substrings, and SHA-256 terms match the full value or any prefix.
 export function searchAssets(assets, query, identityFor = null, namesFor = null) {
   const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return assets;
   return assets.filter(asset => {
-    const haystack = searchable(asset, identityFor ? identityFor(asset) : null, namesFor ? namesFor(asset) : null);
-    return terms.every(term => haystack.includes(term));
+    const parts = [asset.fileId, "0x" + asset.fileId, asset.typeId, "0x" + asset.typeId,
+      asset.ext, asset.archive];
+    const identity = identityFor ? identityFor(asset) : null;
+    const entry = identity?.entry;
+    if (entry) parts.push(entry.name, entry.variant, ...(entry.aliases ?? []));
+    const names = namesFor ? namesFor(asset) : null;
+    if (names) for (const record of names) parts.push(record.name);
+    const haystack = normalizeSearch(parts.join(" "));
+    return terms.every(term => haystack.includes(term) || asset.sha256.startsWith(term));
   });
 }
 

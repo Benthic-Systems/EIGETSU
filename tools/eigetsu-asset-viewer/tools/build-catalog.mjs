@@ -9,7 +9,7 @@ import {once} from "node:events";
 import {createInterface} from "node:readline";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
-import {MAX_CATALOG_IDENTITIES, MAX_IDENTITY_NAME} from "../src/catalog.js";
+import {MAX_CATALOG_IDENTITIES, MAX_IDENTITY_NAME, MAX_CATALOG_ENTRIES} from "../src/catalog.js";
 
 export const USAGE = "Usage: node tools/build-catalog.mjs --entries <entries.jsonl> --archives <archives.jsonl> [--names <names.jsonl>] --out <catalog.jsonl>";
 const hex = (value, length) => typeof value === "string" && new RegExp("^[0-9a-f]{" + length + "}$").test(value);
@@ -98,6 +98,7 @@ export async function buildCatalog({entriesPath, archivesPath, namesPath = null,
   await eachLine(entriesPath, (line, number) => {
     const entry = readEntry(line, number);
     entries++;
+    if (entries > MAX_CATALOG_ENTRIES) throw new Error("entries file exceeds the " + fmt(MAX_CATALOG_ENTRIES) + " entry limit.");
     bytes += entry.bytes;
     extensions.add(extensionOf(entry.output));
     shaCounts.set(entry.sha256, (shaCounts.get(entry.sha256) ?? 0) + 1);

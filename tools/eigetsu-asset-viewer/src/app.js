@@ -633,7 +633,8 @@ async function openFiles(files,folderKey=null){
     if(opened||match)focusPreview();
     if(target&&!match){
       const message="No selected file matched the catalog SHA-256.";
-      if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
+      if(inventory&&libraryTab==="catalog"&&assetSelection)$("asset-message").textContent=message;
+      else if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
     }
     if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""));
   }
@@ -779,7 +780,7 @@ $("catalog-clear").addEventListener("click",()=>{
   inventory=null;assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
   $("filter-ext").replaceChildren(option("","All extensions"));
   $("catalog-import-status").dataset.status="";
-  $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 JSONL file to browse the full inventory.";
+  $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 JSONL file to browse the full inventory.";
   syncInventoryControls();
   if(libraryTab==="catalog")list();
 });
