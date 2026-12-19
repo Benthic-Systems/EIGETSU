@@ -5,7 +5,7 @@ import path from "node:path";
 import {makeSourceZip} from "./source-archive.mjs";
 const root=path.dirname(fileURLToPath(import.meta.url)),src=path.join(root,"src"),dist=path.join(root,"dist");
 const files=["index.html","style.css","app.js","formats.js","renderer.js","demo.js","obj.js","catalog.js","fdata.js","fdata-worker.js","FData-GPL-3.0.txt","third-party-notices.txt"];
-const tests=["catalog.test.mjs","fdata-worker.test.mjs","fdata.test.mjs","fixtures.mjs","formats.test.mjs","obj.test.mjs","privacy.test.mjs","source-archive.test.mjs"];
+const tests=["catalog.test.mjs","catalog-focus.browser.mjs","fdata-worker.test.mjs","fdata.test.mjs","fixtures.mjs","formats.test.mjs","obj.test.mjs","privacy.test.mjs","source-archive.test.mjs"];
 const sourceFiles=["LICENSE","README.md","package.json","build.mjs","preview.mjs","source-archive.mjs",
   ...files.map(n=>"src/"+n),...tests.map(n=>"tests/"+n)];
 const outputs=[...files,"LICENSE.txt","eigetsu-source.zip"];

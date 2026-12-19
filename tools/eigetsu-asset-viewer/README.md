@@ -40,12 +40,15 @@ Use only files you are authorized to inspect. This project does not include game
 
 ## Development
 
-Requires Node.js with the built-in test runner. No packages are installed.
+Supported development runtime is Node.js 24.x. No packages are installed. The browser regression test requires an installed Edge, Chrome or Chromium browser.
 
 ```sh
 npm test
+npm run test:browser
 npm run build
 npm run preview
 ```
 
 The preview serves the built static files at `http://127.0.0.1:4173`. Tests use synthetic fixtures. The build copies an explicit allowlist of web files and creates the corresponding source archive in `dist`.
+
+The browser test launches an isolated headless Chromium profile and checks keyboard focus while selecting Catalog entries. Set `CHROMIUM_PATH` to the browser executable if it is not found automatically. The test uses a loopback-only server and removes its temporary profile afterward.
