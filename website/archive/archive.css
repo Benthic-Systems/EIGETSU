@@ -133,3 +133,15 @@ input::placeholder{color:var(--muted);opacity:1}
 .brand{display:inline-flex;align-items:center;gap:.55rem}
 .brand .site-mark{width:2rem;height:2rem;flex:none;color:var(--paper)}
 .brand{min-height:44px}
+
+/* Keep the collection and browsing controls close to the first image. */
+main{padding:clamp(1rem,2.5vw,2rem) 0 2rem}
+h1{margin:.15rem 0 .6rem}
+.section-heading{margin:.75rem 0 .4rem}
+.collection-bar{gap:.55rem;padding:.5rem 0}
+.collection-info{margin:.2rem 0 .45rem}
+.status{margin:.5rem 0}
+@media(max-width:450px){
+  .sort-picker{flex:1 1 9rem;min-width:0}
+  .filter-details:not([open]){flex:0 1 auto}
+}

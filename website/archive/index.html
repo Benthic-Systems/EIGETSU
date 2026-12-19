@@ -29,8 +29,12 @@
     <p class="eyebrow">Visual references</p>
     <h1>Image archive</h1>
     <section aria-labelledby="catalog-title">
+      <div class="section-heading">
+        <h2 id="catalog-title">Collection</h2>
+        <p id="count" class="count" aria-live="polite"></p>
+      </div>
       <div class="collection-bar">
-        <label class="collection-picker">Collection
+        <label id="collection-picker" class="collection-picker" hidden>Collection
           <select id="collection" disabled><option>Loading collections…</option></select>
         </label>
         <label class="sort-picker">Sort by
@@ -54,10 +58,6 @@
           <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
           <button id="clear-filters" type="button" class="secondary clear-filters" hidden>Clear filters</button>
         </details>
-      </div>
-      <div class="section-heading">
-        <h2 id="catalog-title">Collection</h2>
-        <p id="count" class="count" aria-live="polite"></p>
       </div>
       <details id="collection-info" class="collection-info" hidden>
         <summary>Collection details</summary>

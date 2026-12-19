@@ -285,6 +285,7 @@ async function initialize(){
     registry=checkCollections(await readJSON("collections.json"));
     const select=$("collection");select.replaceChildren();
     for(const entry of registry.collections)select.append(new Option(entry.title,entry.id));
+    $("collection-picker").hidden=registry.collections.length<2;
     select.disabled=false;
     await loadCollection(selectedFromURL());
   }catch(error){status(error.message||"The collection list could not be loaded.");}
