@@ -19,7 +19,7 @@ function model() {
         normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
         uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
         indices: Uint32Array.of(0, 1, 2, 0, 2, 3), skin: null},
-      {index: 1, material: 1, hasUV: false,
+      {index: 1, material: 1, paletteIndex: 1, hasUV: false,
         positions: new Float32Array([0, 0, 1, 1, 0, 1, 0, 1, 1]),
         normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
         uvs: new Float32Array(0),
@@ -36,10 +36,10 @@ function model() {
       ],
       mapping: Uint16Array.of(0, 1)
     },
-    palettes: [{material: 1, physics: 0, joint: 0}, {material: 1, physics: 0, joint: 1}],
+    palettes: [[], [{physics: 0, joint: 0}, {physics: 0, joint: 1}]],
     textureStages: [
-      {index: 0, layer: 0, type: 3, other: 0, tileX: 0, tileY: 0},
-      {index: 1, layer: 0, type: 1, other: 0, tileX: 0, tileY: 0}
+      {material: 0, index: 0, layer: 0, type: 3, other: 0, tileX: 0, tileY: 0},
+      {material: 1, index: 1, layer: 0, type: 1, other: 0, tileX: 0, tileY: 0}
     ],
     materialCount: 2
   };
@@ -84,9 +84,10 @@ function multiply(a, b) {
 test("glTF export writes geometry, accessors and an aligned embedded buffer", () => {
   const gltf = exportGLTF(model());
   assert.equal(gltf.asset.version, "2.0");
-  assert.equal(gltf.meshes.length, 1);
-  assert.equal(gltf.meshes[0].primitives.length, 2);
-  const [first, second] = gltf.meshes[0].primitives;
+  assert.equal(gltf.meshes.length, 2);
+  assert.equal(gltf.meshes[0].primitives.length, 1);
+  assert.equal(gltf.meshes[1].primitives.length, 1);
+  const first = gltf.meshes[0].primitives[0], second = gltf.meshes[1].primitives[0];
   const position = gltf.accessors[first.attributes.POSITION];
   assert.equal(position.type, "VEC3");
   assert.equal(position.componentType, 5126);
@@ -121,10 +122,10 @@ test("skin joints and inverse bind matrices follow the bind pose", () => {
   assert.equal(accessor.type, "MAT4");
   assert.equal(accessor.count, 2);
   const ibm = readFloats(gltf, accessor, 0, 16);
-  const world = worldMatrix([1, 2, 3], [0, 0, half, half], [2, 2, 2]);
+  const world = worldMatrix([1, 2, 3], [0, 0, -half, half], [2, 2, 2]);
   const product = multiply(ibm, world);
   for (let k = 0; k < 16; k++) assert.ok(Math.abs(product[k] - (k % 5 ? 0 : 1)) < 1e-5, "IBM times bind world is identity");
-  assert.ok(Math.abs(ibm[12] + 1) < 1e-5 && Math.abs(ibm[13] - 0.5) < 1e-5 && Math.abs(ibm[14] + 1.5) < 1e-5);
+  assert.ok(Math.abs(ibm[12] - 1) < 1e-5 && Math.abs(ibm[13] + 0.5) < 1e-5 && Math.abs(ibm[14] + 1.5) < 1e-5);
 });
 
 test("a pose Map is baked into joint nodes without touching inverse bind matrices", () => {
@@ -143,7 +144,10 @@ test("a pose Map is baked into joint nodes without touching inverse bind matrice
 });
 
 test("materials carry stage labels and only assigned textures become baseColorTextures", () => {
-  const gltf = exportGLTF(model(), {textures: [{material: 1, texture: {width: 2, height: 2, rgba: RGBA}}]});
+  const textured = model();
+  textured.submeshes[1].hasUV = true;
+  textured.submeshes[1].uvs = new Float32Array(6);
+  const gltf = exportGLTF(textured, {textures: [{material: 1, texture: {width: 2, height: 2, rgba: RGBA}}]});
   assert.equal(gltf.materials.length, 2);
   assert.equal(gltf.materials[0].name, "Material 0 - Normal map (verified)");
   assert.equal(gltf.materials[1].name, "Material 1 - Diffuse (unverified)");
@@ -170,7 +174,7 @@ test("materials carry stage labels and only assigned textures become baseColorTe
 
 test("skinned primitives export JOINTS_0, WEIGHTS_0 and normalized weights", () => {
   const gltf = exportGLTF(model());
-  const [first, second] = gltf.meshes[0].primitives;
+  const first = gltf.meshes[0].primitives[0], second = gltf.meshes[1].primitives[0];
   assert.equal(first.attributes.JOINTS_0, undefined);
   assert.equal(first.attributes.WEIGHTS_0, undefined);
   const jointsAccessor = gltf.accessors[second.attributes.JOINTS_0];

@@ -450,6 +450,8 @@ test("G1M exposes material parameters and keeps geometry when they are malformed
   assert.equal(m.submeshes.length,1);
   assert.ok(m.warnings.some(w=>/0x10003/.test(w)));
 });
+
+
 test("G1M uses local palette indices with sparse global mappings and legacy skeletons",()=>{
   for(const options of [
     {mapping:[0xffff,2,0,0xffff,1]},

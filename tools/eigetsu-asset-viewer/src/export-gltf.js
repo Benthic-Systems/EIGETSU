@@ -3,8 +3,9 @@
 // matrices share one embedded binary buffer; textures become embedded PNG data
 // URIs. A pose Map is baked into the joint nodes as a static snapshot, never as
 // an animation.
-import {stageTypeInfo} from "./materials.js";
+import {stageTypeInfo, materialStageMap} from "./materials.js";
 import {normalizeQuaternion} from "./motion.js";
+import {bindRotation} from "./skeleton.js";
 import {encodePNG} from "./png.js";
 
 const FLOAT = 5126, UNSIGNED_BYTE = 5121, UNSIGNED_SHORT = 5123, UNSIGNED_INT = 5125;
@@ -29,14 +30,17 @@ function finite(values, length, label) {
 }
 
 function base64(bytes) {
+  const chunks = [];
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
     const a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0;
     out += BASE64[a >> 2] + BASE64[((a & 3) << 4) | (b >> 4)] +
       (i + 1 < bytes.length ? BASE64[((b & 15) << 2) | (c >> 6)] : "=") +
       (i + 2 < bytes.length ? BASE64[c & 63] : "=");
+    if (out.length >= 16384) { chunks.push(out); out = ""; }
   }
-  return out;
+  chunks.push(out);
+  return chunks.join("");
 }
 
 // Column-major 4x4 helpers, matching the viewer's skinning math.
@@ -144,6 +148,19 @@ function floatData(values, label, length = null) {
   return out;
 }
 
+// glTF requires unit normals. A degenerate source normal has no defined
+// direction, so use a stable fallback for that vertex.
+function normalData(values, label, length) {
+  const input = floatData(values, label, length), out = new Float32Array(length);
+  for (let i = 0; i < length; i += 3) {
+    const norm = Math.hypot(input[i], input[i + 1], input[i + 2]);
+    if (norm) {
+      out[i] = input[i] / norm; out[i + 1] = input[i + 1] / norm; out[i + 2] = input[i + 2] / norm;
+    } else out[i + 2] = 1;
+  }
+  return out;
+}
+
 function indexData(values, at, vertexCount) {
   if (!values || typeof values.length !== "number") fail("Submesh " + at + " has no indices.");
   if (!values.length || values.length % 3) fail("Submesh " + at + " indices must form complete triangles.");
@@ -156,37 +173,39 @@ function indexData(values, at, vertexCount) {
   return out;
 }
 
-// Mirrors the renderer: material-specific palette entries when present.
-function paletteEntries(palettes, material) {
-  const list = Array.isArray(palettes) ? palettes : [];
-  const own = list.filter(entry => entry?.material === material);
-  return own.length ? own : list;
-}
-
 function skinAttributes(submesh, at, vertexCount, jointCount, palettes) {
-  const entries = paletteEntries(palettes, submesh.material);
-  if (!entries.length) fail("Submesh " + at + " has skin data but the model has no palette entries.");
+  const entries = Array.isArray(palettes) ? palettes[submesh.paletteIndex ?? 0] : null;
+  if (!Array.isArray(entries) || !entries.length) fail("Submesh " + at + " has skin data but the model has no palette entries.");
   const weightsIn = submesh.skin.weights, jointsIn = submesh.skin.joints;
-  if (weightsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin weights do not match the vertex count.");
-  if (jointsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin joints do not match the vertex count.");
+  if (!weightsIn || weightsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin weights do not match the vertex count.");
+  if (!jointsIn || jointsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin joints do not match the vertex count.");
   const jointValues = new Uint16Array(vertexCount * 4), weights = new Float32Array(vertexCount * 4);
   for (let v = 0; v < vertexCount; v++) {
+    const influences = [];
     let sum = 0;
     for (let k = 0; k < 4; k++) {
-      const i = v * 4 + k, raw = jointsIn[i];
+      const i = v * 4 + k, weight = weightsIn[i];
+      if (!Number.isFinite(weight) || weight < 0) fail("Submesh " + at + " has an invalid skin weight.");
+      if (weight === 0) continue;
+      const raw = jointsIn[i];
       if (!Number.isInteger(raw) || raw < 0 || raw % 3) fail("Submesh " + at + " has an invalid blend index.");
       const entry = entries[raw / 3];
-      if (!entry || !Number.isInteger(entry.joint) || entry.joint < 0 || entry.joint >= jointCount) {
+      if (!entry || !Number.isInteger(entry.joint) || entry.joint < 0 || entry.joint >= jointCount || entry.joint > 65535) {
         fail("Submesh " + at + " references a joint outside the skeleton.");
       }
-      const weight = weightsIn[i];
-      if (!Number.isFinite(weight) || weight < 0) fail("Submesh " + at + " has an invalid skin weight.");
-      jointValues[i] = entry.joint;
-      weights[i] = weight;
+      // A joint may appear more than once in the source. Merge its weights
+      // so the exported vertex has only one nonzero influence per joint.
+      const existing = influences.find(influence => influence.joint === entry.joint);
+      if (existing) existing.weight += weight;
+      else influences.push({joint: entry.joint, weight});
       sum += weight;
     }
-    if (sum > 0) for (let k = 0; k < 4; k++) weights[v * 4 + k] /= sum;
-    else weights[v * 4] = 1;
+    if (!Number.isFinite(sum)) fail("Submesh " + at + " has an invalid skin weight sum.");
+    if (!sum) { weights[v * 4] = 1; continue; }
+    influences.forEach((influence, k) => {
+      jointValues[v * 4 + k] = influence.joint;
+      weights[v * 4 + k] = influence.weight / sum;
+    });
   }
   return {joints: jointValues, weights};
 }
@@ -201,8 +220,8 @@ export function exportGLTF(model, options = {}) {
   if (pose !== null && !(pose instanceof Map)) fail("pose must be a Map of joint overrides or null.");
 
   const materialCount = Number.isInteger(model.materialCount) && model.materialCount >= 0 ? model.materialCount : null;
-  const stages = Array.isArray(model.textureStages) ? model.textureStages : [];
-  const materialIndices = [];
+  const stages = materialStageMap(model.textureStages);
+  const materialIndices = [], materialSet = new Set();
   submeshes.forEach((submesh, at) => {
     // Procedural demo meshes carry no material; they share material 0.
     const material = submesh?.material ?? 0;
@@ -210,12 +229,13 @@ export function exportGLTF(model, options = {}) {
     if (materialCount !== null && material >= materialCount) {
       fail("Submesh " + at + " references material " + material + " beyond the model's " + materialCount + " materials.");
     }
-    if (!materialIndices.includes(material)) materialIndices.push(material);
+    if (!materialSet.has(material)) { materialSet.add(material); materialIndices.push(material); }
   });
   materialIndices.sort((a, b) => a - b);
   const materialMap = new Map(materialIndices.map((material, index) => [material, index]));
 
   const texturesByMaterial = new Map();
+  let totalPixels = 0;
   textureList.forEach((entry, at) => {
     if (!entry || typeof entry !== "object") fail("Texture entry " + at + " is invalid.");
     const material = entry.material, texture = entry.texture;
@@ -226,7 +246,11 @@ export function exportGLTF(model, options = {}) {
     if (!ArrayBuffer.isView(rgba) || rgba.BYTES_PER_ELEMENT !== 1 || rgba.length !== texture.width * texture.height * 4) {
       fail("Texture entry " + at + " must carry width \u00d7 height RGBA bytes.");
     }
-    if (materialIndices.includes(material) && !texturesByMaterial.has(material)) texturesByMaterial.set(material, texture);
+    if (materialSet.has(material) && !texturesByMaterial.has(material)) {
+      totalPixels += texture.width * texture.height;
+      if (!Number.isSafeInteger(totalPixels) || totalPixels > 32 * 1024 * 1024) fail("Textures exceed the export pixel limit.");
+      texturesByMaterial.set(material, texture);
+    }
   });
 
   const skeleton = model.skeleton ?? null;
@@ -244,17 +268,10 @@ export function exportGLTF(model, options = {}) {
       } else parents.push(-1);
       bindLocals.push({
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
-        rotation: normalizeQuaternion(finite(joint.rotation, 4, "Joint " + at + " rotation")),
+        rotation: bindRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });
     });
-    for (let at = 0; at < joints.length; at++) {
-      const seen = new Set([at]);
-      for (let p = parents[at]; p >= 0; p = parents[p]) {
-        if (seen.has(p)) fail("The skeleton joint hierarchy contains a cycle.");
-        seen.add(p);
-      }
-    }
     for (const key of pose?.keys() ?? []) {
       if (!Number.isInteger(key) || key < 0 || key >= joints.length) fail("Pose references joint " + key + " outside the skeleton.");
     }
@@ -267,12 +284,24 @@ export function exportGLTF(model, options = {}) {
       });
     });
     const bindMatrices = bindLocals.map(local => localMatrix(local.translation, local.rotation, local.scale));
-    const visit = index => {
-      if (worlds[index]) return worlds[index];
-      const parent = parents[index];
-      return worlds[index] = parent >= 0 ? multiply(visit(parent), bindMatrices[index]) : bindMatrices[index];
-    };
-    for (let at = 0; at < joints.length; at++) visit(at);
+    const state = new Uint8Array(joints.length);
+    for (let at = 0; at < joints.length; at++) {
+      if (worlds[at]) continue;
+      const chain = [];
+      let index = at;
+      while (index >= 0 && !worlds[index] && state[index] === 0) {
+        state[index] = 1;
+        chain.push(index);
+        index = parents[index];
+      }
+      if (index >= 0 && state[index] === 1) fail("The skeleton joint hierarchy contains a cycle.");
+      let parent = index >= 0 ? worlds[index] : null;
+      while (chain.length) {
+        const joint = chain.pop();
+        parent = worlds[joint] = parent ? multiply(parent, bindMatrices[joint]) : bindMatrices[joint];
+        state[joint] = 2;
+      }
+    }
   }
 
   const gltf = {
@@ -283,7 +312,7 @@ export function exportGLTF(model, options = {}) {
   const state = {gltf, buffer: bufferBuilder()};
 
   for (const material of materialIndices) {
-    const info = stageTypeInfo(stages[material]?.type);
+    const info = stageTypeInfo(stages.get(material)?.type);
     const output = {
       name: "Material " + material + " - " + info.label + " (" + info.confidence + ")",
       doubleSided: false,
@@ -301,7 +330,7 @@ export function exportGLTF(model, options = {}) {
     gltf.materials.push(output);
   }
 
-  const primitives = [];
+  const staticPrimitives = [], skinnedPrimitives = [];
   submeshes.forEach((submesh, at) => {
     if (!submesh || typeof submesh !== "object") fail("Submesh " + at + " is invalid.");
     const positions = floatData(submesh.positions, "Submesh " + at + " positions");
@@ -322,10 +351,11 @@ export function exportGLTF(model, options = {}) {
       if (indices[i] > maxIndex) maxIndex = indices[i];
       if (indices[i] < minIndex) minIndex = indices[i];
     }
-    const normals = submesh.normals ? floatData(submesh.normals, "Submesh " + at + " normals", vertexCount * 3) : null;
+    const normals = submesh.normals ? normalData(submesh.normals, "Submesh " + at + " normals", vertexCount * 3) : null;
     const uvs = submesh.hasUV !== false && submesh.uvs ? floatData(submesh.uvs, "Submesh " + at + " UVs", vertexCount * 2) : null;
+    if (texturesByMaterial.has(submesh.material ?? 0) && !uvs) fail("Submesh " + at + " has an assigned texture but no UVs.");
     let skin = null;
-    if (submesh.skin?.weights && submesh.skin?.joints) {
+    if (submesh.skin) {
       if (!joints) fail("Submesh " + at + " has skin data but the model has no skeleton.");
       skin = skinAttributes(submesh, at, vertexCount, joints.length, model.palettes);
     }
@@ -341,23 +371,23 @@ export function exportGLTF(model, options = {}) {
       });
       attributes.WEIGHTS_0 = addAccessor(state, {data: skin.weights, type: "VEC4", componentType: FLOAT, target: ARRAY_BUFFER});
     }
-    const indexType = maxIndex < 65536 ? UNSIGNED_SHORT : UNSIGNED_INT;
+    // The maximum value of an index component type is reserved by glTF.
+    const indexType = maxIndex < 65535 ? UNSIGNED_SHORT : UNSIGNED_INT;
     const indexValues = indexType === UNSIGNED_SHORT ? Uint16Array.from(indices) : indices;
     const indicesAccessor = addAccessor(state, {
       data: indexValues, type: "SCALAR", componentType: indexType,
       target: ELEMENT_ARRAY_BUFFER, min: [minIndex], max: [maxIndex]
     });
-    primitives.push({attributes, indices: indicesAccessor, material: materialMap.get(submesh.material ?? 0), mode: 4});
+    const primitive = {attributes, indices: indicesAccessor, material: materialMap.get(submesh.material ?? 0), mode: 4};
+    (skin ? skinnedPrimitives : staticPrimitives).push(primitive);
   });
-  gltf.meshes.push({name: "G1M mesh", primitives});
-
-  const meshNode = {name: "G1M mesh", mesh: 0};
   if (joints) {
-    const inverseBind = new Float32Array(joints.length * 16);
-    worlds.forEach((world, at) => inverseBind.set(invertAffine(world), at * 16));
-    const inverseBindAccessor = addAccessor(state, {data: inverseBind, type: "MAT4", componentType: FLOAT});
-    gltf.skins = [{name: "G1MS skin", joints: joints.map((_, at) => at), inverseBindMatrices: inverseBindAccessor}];
-    meshNode.skin = 0;
+    if (skinnedPrimitives.length) {
+      const inverseBind = new Float32Array(joints.length * 16);
+      worlds.forEach((world, at) => inverseBind.set(invertAffine(world), at * 16));
+      const inverseBindAccessor = addAccessor(state, {data: inverseBind, type: "MAT4", componentType: FLOAT});
+      gltf.skins = [{name: "G1MS skin", joints: joints.map((_, at) => at), inverseBindMatrices: inverseBindAccessor}];
+    }
     const children = joints.map(() => []);
     parents.forEach((parent, at) => { if (parent >= 0) children[parent].push(at); });
     gltf.nodes = locals.map((local, at) => {
@@ -371,10 +401,30 @@ export function exportGLTF(model, options = {}) {
       return node;
     });
   }
-  const meshNodeIndex = gltf.nodes.length;
-  gltf.nodes.push(meshNode);
-  const roots = parents.map((parent, at) => parent < 0 ? at : -1).filter(at => at >= 0);
-  gltf.scenes.push({nodes: joints ? [...roots, meshNodeIndex] : [meshNodeIndex]});
+  let roots = parents.map((parent, at) => parent < 0 ? at : -1).filter(at => at >= 0);
+  if (skinnedPrimitives.length) {
+    if (roots.length > 1) {
+      const root = gltf.nodes.length;
+      gltf.nodes.push({name: "G1MS root", children: roots});
+      roots = [root];
+    }
+    gltf.skins[0].skeleton = roots[0];
+  }
+  const meshNodes = [];
+  // A skinned node requires skin attributes on every primitive. Keep static
+  // geometry in its own mesh so a pose cannot deform it.
+  for (const [name, primitives, skinned] of [
+    ["G1M mesh", staticPrimitives, false], ["G1M skinned mesh", skinnedPrimitives, true]
+  ]) {
+    if (!primitives.length) continue;
+    const mesh = gltf.meshes.length;
+    gltf.meshes.push({name, primitives});
+    const node = {name, mesh};
+    if (skinned) node.skin = 0;
+    meshNodes.push(gltf.nodes.length);
+    gltf.nodes.push(node);
+  }
+  gltf.scenes.push({nodes: [...roots, ...meshNodes]});
 
   const binary = state.buffer.finish();
   gltf.buffers.push({byteLength: binary.length, uri: "data:application/octet-stream;base64," + base64(binary)});

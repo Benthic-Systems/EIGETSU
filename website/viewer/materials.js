@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Material texture-stage interpretation for the asset viewer.
+//
+// Materials own zero or more texture stages in G1M section 0x10002.
+// A stage index addresses the
+// ordered concatenation of the model's G1T texture entries, so the viewer
+// resolves it against the G1T files the user has loaded, in load order.
+//
+// Stage type meanings are only partially verified. Type 3 is a verified normal
+// map; the other labels are plausible interpretations and say so, and an
+// unknown type is never given a guessed meaning. A stage whose index is outside
+// the loaded entries stays unresolved.
+
+const TYPE_INFO = new Map([
+  [3, {label: "Normal map", confidence: "verified"}],
+  [8, {label: "Normal map", confidence: "unverified"}],
+  [12, {label: "Normal map", confidence: "unverified"}],
+  [1, {label: "Diffuse", confidence: "unverified"}],
+  [13, {label: "Specular or mask", confidence: "unverified"}],
+  [14, {label: "Specular or mask", confidence: "unverified"}],
+  [15, {label: "Specular or mask", confidence: "unverified"}],
+  [19, {label: "Specular or mask", confidence: "unverified"}]
+]);
+const UNKNOWN_TYPE = {label: "Unknown", confidence: "unknown"};
+
+export function stageTypeInfo(type) {
+  const info = TYPE_INFO.get(type);
+  return info ? {...info} : {...UNKNOWN_TYPE};
+}
+
+// Concatenate every texture entry of every loaded G1T in load order. All
+// entries occupy a slot, including unsupported formats, so stage indices stay
+// aligned with the G1T containers.
+export function textureEntries(textureItems) {
+  const entries = [];
+  for (const item of textureItems) {
+    const textures = item?.data?.textures ?? [];
+    for (let index = 0; index < textures.length; index++) {
+      entries.push({itemId: item.id, itemName: item.name, index, texture: textures[index]});
+    }
+  }
+  return entries;
+}
+
+export function resolveStage(stage, entries) {
+  if (!stage || !Number.isInteger(stage.index) || stage.index < 0) {
+    return {status: "unresolved", reason: "No valid texture index."};
+  }
+  if (stage.index >= entries.length) {
+    return {status: "unresolved", reason: "Index " + stage.index + " is outside " +
+      entries.length + " loaded texture " + (entries.length === 1 ? "entry" : "entries") + "."};
+  }
+  const entry = entries[stage.index];
+  if (!entry.texture?.supported) {
+    return {status: "unresolved", reason: "Texture " + stage.index + " is unsupported by the viewer."};
+  }
+  return {status: "assigned", entry};
+}
+
+// The parser flattens stages but retains each stage's material index.
+// Older callers without an explicit material index use the array position.
+function stageMaterial(stage, index) {
+  if (!stage || typeof stage !== "object") return null;
+  const material = stage.material === undefined ? index : stage.material;
+  return Number.isSafeInteger(material) && material >= 0 ? material : null;
+}
+
+// Choose a diffuse stage for the material's display label when available.
+export function materialStageMap(textureStages) {
+  const out = new Map();
+  if (!Array.isArray(textureStages)) return out;
+  textureStages.forEach((stage, index) => {
+    const material = stageMaterial(stage, index);
+    if (material === null) return;
+    const previous = out.get(material);
+    if (!previous || (previous.type !== 1 && stage.type === 1)) out.set(material, stage);
+  });
+  return out;
+}
+
+// One row per texture stage, retaining the owning material even when a
+// material has no stages or more than one stage.
+export function stageAssignments({textureStages, materialCount = null, textureItems = []} = {}) {
+  const entries = textureEntries(textureItems);
+  const stages = Array.isArray(textureStages) ? textureStages : [];
+  const count = Number.isSafeInteger(materialCount) && materialCount >= 0 ? materialCount : null;
+  return stages.map((stage, index) => {
+    const material = stageMaterial(stage, index);
+    const type = stageTypeInfo(stage?.type);
+    const resolution = material === null
+      ? {status: "unresolved", reason: "No valid material index."}
+      : count !== null && material >= count
+        ? {status: "unresolved", reason: "No material " + material + " exists in this model."}
+        : resolveStage(stage, entries);
+    return {material, stage, ...type, ...resolution};
+  });
+}
+
+// Only diffuse stages are suitable for automatic base-color assignment.
+export function assignableTargets(assignments) {
+  const targets = [], assigned = new Set();
+  for (const row of assignments) {
+    if (row.status !== "assigned" || row.stage?.type !== 1 || assigned.has(row.material)) continue;
+    assigned.add(row.material);
+    targets.push({material: row.material, itemId: row.entry.itemId, index: row.entry.index});
+  }
+  return targets;
+}

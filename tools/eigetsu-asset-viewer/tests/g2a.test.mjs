@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseMotion,sampleTrack,expmapRotation,samplePose} from "../src/g2a.js";
 import {computeWorlds} from "../src/renderer.js";
+import {estimateMotionBytes} from "../src/motion.js";
 
 // Entirely synthetic G2A bytes. No game data is embedded.
 function u16(n) { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; }
@@ -43,6 +44,17 @@ function buildMotion({version = "0400", fps = 60, length = 10, bones = [], recor
   header.writeUInt32LE(timingBytes ?? timing.length, 20);
   return cat(header, table, timing, records);
 }
+
+test("motion session estimates account for expanded curves and source bytes", () => {
+  const motion=parseMotion(buildMotion({bones:[{boneId:0,tracks:[{channel:1,frames:[0,5,10]}]}],
+    records:[constant(1,0,0),constant(2,0,0),constant(3,0,0)]}));
+  const size=estimateMotionBytes(motion,100);
+  assert.ok(size>100+3*32,"decoded key storage is included");
+  assert.equal(estimateMotionBytes(motion,200)-size,100);
+  const track=motion.bones[0].tracks[0],key=track.coefs.pop();
+  assert.ok(estimateMotionBytes(motion,100)<size,"removing a decoded key reduces the estimate");
+  track.coefs.push(key);
+});
 
 test("G2A parses the header, bone directory and curve records", () => {
   const rows = [[15, 1, 2, 3], [14, 2, 0, 0], [15, 0, 0, 0], [15, 0, 0, 0]];
@@ -116,7 +128,7 @@ test("G2A samples cubic segments and clamps to the clip", () => {
   assert.deepEqual(sampleTrack(track, 20, 15), [5, 0, 0]);
   assert.deepEqual(sampleTrack(track, 20, 25), [0, 1, 0]);
   const cubic = {frames: [0], coefs: [[[1, 0, 0], [0, 0, 0], [0, 0, 0], [1, 0, 0]]]};
-  assert.deepEqual(sampleTrack(cubic, 10, 5), [1.125, 0, 0]);
+  assert.deepEqual(sampleTrack(cubic, 10, 5), [1, 0, 0]);
   assert.deepEqual(sampleTrack({frames: [], coefs: []}, 10, 5), [0, 0, 0]);
 });
 
@@ -145,7 +157,7 @@ test("G2A poses resolve through the G1MS global-to-local mapping", () => {
   const skeleton = {joints: new Array(4), mapping: Uint16Array.of(2, 0xFFFF, 1, 7)};
   const pose = samplePose(motion, skeleton, 0);
   assert.equal(pose.size, 2);
-  assert.deepEqual([...pose.get(2).rotation], expmapRotation([1, 0, 0]));
+  assert.deepEqual([...pose.get(2).rotation], expmapRotation([-1, 0, 0]));
   assert.deepEqual(pose.get(1).translation, [1, 2, 3]);
   assert.equal(pose.has(0), false);
   assert.equal(pose.has(3), false);
@@ -166,4 +178,54 @@ test("world transforms accept full TRS pose overrides and legacy quaternions", (
   assert.deepEqual([...legacy[0].slice(12, 15)], [10, 0, 0]);
   assert.ok(Math.abs(legacy[0][0]) < 1e-6 && Math.abs(legacy[0][1] - 1) < 1e-6);
   assert.deepEqual([...computeWorlds(joints)[0].slice(12, 15)], [10, 0, 0]);
+});
+
+test("G2A rounds a directory timing offset down to four bytes", () => {
+  const file = buildMotion({bones: [{boneId: 1, tracks: [{channel: 1, frames: [0]}]}], records: [constant(4, 5, 6)]});
+  file.writeUInt32LE((file.readUInt32LE(0x20) | (3 << 14)) >>> 0, 0x20);
+  assert.deepEqual(sampleTrack(parseMotion(file).bones[0].tracks[0], 10, 0), [4, 5, 6]);
+});
+
+test("G2A samples constant single keys and the preceding segment at the clip end", () => {
+  const rising = record([[15, 2, 0, 0], [15, 4, 0, 0], [15, 0, 0, 0], [15, 0, 0, 0]]);
+  const unused = record([[15, 100, 0, 0], [15, 8, 0, 0], [15, 0, 0, 0], [15, 0, 0, 0]]);
+  const m = parseMotion(buildMotion({length: 10, bones: [
+    {boneId: 0, tracks: [{channel: 1, frames: [0, 10]}]},
+    {boneId: 1, tracks: [{channel: 1, frames: [0], firstRecord: 0}]}
+  ], records: [rising, unused]}));
+  assert.deepEqual(sampleTrack(m.bones[0].tracks[0], 10, 5), [4, 0, 0]);
+  assert.deepEqual(sampleTrack(m.bones[0].tracks[0], 10, 10), [6, 0, 0]);
+  assert.deepEqual(sampleTrack(m.bones[0].tracks[0], 10, 20), [6, 0, 0]);
+  assert.deepEqual(sampleTrack(m.bones[1].tracks[0], 10, 5), [2, 0, 0]);
+});
+
+test("G2A rejects unordered and out-of-clip key times", () => {
+  for (const frames of [[0, 7, 4], [0, 11]]) {
+    const file = buildMotion({length: 10, bones: [{boneId: 0, tracks: [{channel: 1, frames}]}],
+      records: frames.map(() => constant(0, 0, 0))});
+    assert.throws(() => parseMotion(file), /key times/);
+  }
+});
+
+test("G2A ignores zero-duration keys at the clip end", () => {
+  const rising = record([[15, 2, 0, 0], [15, 4, 0, 0], [15, 0, 0, 0], [15, 0, 0, 0]]);
+  const unused = record([[15, 100, 0, 0], [15, 8, 0, 0], [15, 0, 0, 0], [15, 0, 0, 0]]);
+  const m = parseMotion(buildMotion({length: 10, bones: [
+    {boneId: 0, tracks: [{channel: 1, frames: [0, 10, 10]}]}
+  ], records: [rising, unused, unused]}));
+  const track = m.bones[0].tracks[0];
+  assert.ok(Math.abs(sampleTrack(track, 10, 9.999)[0] - 6) < 0.001);
+  assert.deepEqual(sampleTrack(track, 10, 10), [6, 0, 0]);
+  assert.deepEqual(sampleTrack(track, 10, 20), [6, 0, 0]);
+});
+
+test("G2A bounds total decoded keys even when bone offsets alias", () => {
+  const frames = Array.from({length: 4096}, (_, i) => i);
+  const original = buildMotion({length: 4095, bones: [{boneId: 0, tracks: [{channel: 1, frames}]}],
+    records: frames.map(() => constant(0, 0, 0))});
+  const header = Buffer.from(original.subarray(0, 0x20));
+  header.writeUInt32LE((4095 | ((65 * 4) << 18)) >>> 0, 16);
+  const table = cat(...Array.from({length: 65}, (_, i) => u32((i << 4) | 1)));
+  const file = cat(header, table, original.subarray(0x24));
+  assert.throws(() => parseMotion(file), /total key limit/);
 });

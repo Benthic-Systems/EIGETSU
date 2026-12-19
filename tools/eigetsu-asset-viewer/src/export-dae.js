@@ -5,8 +5,9 @@
 // as a static snapshot, never as an animation. Textures become embedded PNG
 // data URIs, and every name is XML-escaped. Matrices and array data keep the
 // viewer's column-major layout.
-import {stageTypeInfo} from "./materials.js";
+import {stageTypeInfo, materialStageMap} from "./materials.js";
 import {normalizeQuaternion} from "./motion.js";
+import {bindRotation} from "./skeleton.js";
 import {encodePNG} from "./png.js";
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -17,7 +18,22 @@ function fail(message) { throw new Error(message); }
 
 function escapeXML(value) {
   if (typeof value !== "string") fail("Expected a string to XML-escape.");
-  return value.replace(/[&<>"']/g, character => ENTITIES[character]);
+  // XML 1.0 forbids control characters and unpaired surrogate code units.
+  return Array.from(value, character => {
+    const cp = character.codePointAt(0);
+    if (!(cp === 9 || cp === 10 || cp === 13 || (cp >= 0x20 && cp <= 0xd7ff) ||
+          (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff))) return "\ufffd";
+    return ENTITIES[character] ?? character;
+  }).join("");
+}
+
+// COLLADA 1.4.1 name attributes are NCNames. Preserve Unicode letters
+// while replacing spaces and punctuation that the schema cannot accept.
+function xmlName(value, fallback = "unnamed") {
+  let name = value.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, "_").replace(/^_+|_+$/g, "");
+  if (!name) name = fallback;
+  if (!/^[\p{L}_]/u.test(name)) name = "_" + name;
+  return escapeXML(name);
 }
 
 // Six fixed decimals keep the document deterministic; -0 prints as 0.
@@ -57,14 +73,17 @@ function finite(values, length, label) {
 }
 
 function base64(bytes) {
+  const chunks = [];
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
     const a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0;
     out += BASE64[a >> 2] + BASE64[((a & 3) << 4) | (b >> 4)] +
       (i + 1 < bytes.length ? BASE64[((b & 15) << 2) | (c >> 6)] : "=") +
       (i + 2 < bytes.length ? BASE64[c & 63] : "=");
+    if (out.length >= 16384) { chunks.push(out); out = ""; }
   }
-  return out;
+  chunks.push(out);
+  return chunks.join("");
 }
 
 // Column-major 4x4 helpers, matching the viewer's skinning math.
@@ -138,6 +157,19 @@ function floatData(values, label, length = null) {
   return out;
 }
 
+// glTF requires unit normals. A degenerate source normal has no defined
+// direction, so use a stable fallback for that vertex.
+function normalData(values, label, length) {
+  const input = floatData(values, label, length), out = new Float32Array(length);
+  for (let i = 0; i < length; i += 3) {
+    const norm = Math.hypot(input[i], input[i + 1], input[i + 2]);
+    if (norm) {
+      out[i] = input[i] / norm; out[i + 1] = input[i + 1] / norm; out[i + 2] = input[i + 2] / norm;
+    } else out[i + 2] = 1;
+  }
+  return out;
+}
+
 function indexData(values, at, vertexCount) {
   if (!values || typeof values.length !== "number") fail("Submesh " + at + " has no indices.");
   if (!values.length || values.length % 3) fail("Submesh " + at + " indices must form complete triangles.");
@@ -150,37 +182,39 @@ function indexData(values, at, vertexCount) {
   return out;
 }
 
-// Mirrors the renderer: material-specific palette entries when present.
-function paletteEntries(palettes, material) {
-  const list = Array.isArray(palettes) ? palettes : [];
-  const own = list.filter(entry => entry?.material === material);
-  return own.length ? own : list;
-}
-
 function skinAttributes(submesh, at, vertexCount, jointCount, palettes) {
-  const entries = paletteEntries(palettes, submesh.material);
-  if (!entries.length) fail("Submesh " + at + " has skin data but the model has no palette entries.");
+  const entries = Array.isArray(palettes) ? palettes[submesh.paletteIndex ?? 0] : null;
+  if (!Array.isArray(entries) || !entries.length) fail("Submesh " + at + " has skin data but the model has no palette entries.");
   const weightsIn = submesh.skin.weights, jointsIn = submesh.skin.joints;
-  if (weightsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin weights do not match the vertex count.");
-  if (jointsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin joints do not match the vertex count.");
+  if (!weightsIn || weightsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin weights do not match the vertex count.");
+  if (!jointsIn || jointsIn.length !== vertexCount * 4) fail("Submesh " + at + " skin joints do not match the vertex count.");
   const jointValues = new Uint16Array(vertexCount * 4), weights = new Float32Array(vertexCount * 4);
   for (let v = 0; v < vertexCount; v++) {
+    const influences = [];
     let sum = 0;
     for (let k = 0; k < 4; k++) {
-      const i = v * 4 + k, raw = jointsIn[i];
+      const i = v * 4 + k, weight = weightsIn[i];
+      if (!Number.isFinite(weight) || weight < 0) fail("Submesh " + at + " has an invalid skin weight.");
+      if (weight === 0) continue;
+      const raw = jointsIn[i];
       if (!Number.isInteger(raw) || raw < 0 || raw % 3) fail("Submesh " + at + " has an invalid blend index.");
       const entry = entries[raw / 3];
-      if (!entry || !Number.isInteger(entry.joint) || entry.joint < 0 || entry.joint >= jointCount) {
+      if (!entry || !Number.isInteger(entry.joint) || entry.joint < 0 || entry.joint >= jointCount || entry.joint > 65535) {
         fail("Submesh " + at + " references a joint outside the skeleton.");
       }
-      const weight = weightsIn[i];
-      if (!Number.isFinite(weight) || weight < 0) fail("Submesh " + at + " has an invalid skin weight.");
-      jointValues[i] = entry.joint;
-      weights[i] = weight;
+      // A joint may appear more than once in the source. Merge its weights
+      // so the exported vertex has only one nonzero influence per joint.
+      const existing = influences.find(influence => influence.joint === entry.joint);
+      if (existing) existing.weight += weight;
+      else influences.push({joint: entry.joint, weight});
       sum += weight;
     }
-    if (sum > 0) for (let k = 0; k < 4; k++) weights[v * 4 + k] /= sum;
-    else weights[v * 4] = 1;
+    if (!Number.isFinite(sum)) fail("Submesh " + at + " has an invalid skin weight sum.");
+    if (!sum) { weights[v * 4] = 1; continue; }
+    influences.forEach((influence, k) => {
+      jointValues[v * 4 + k] = influence.joint;
+      weights[v * 4 + k] = influence.weight / sum;
+    });
   }
   return {joints: jointValues, weights};
 }
@@ -188,7 +222,7 @@ function skinAttributes(submesh, at, vertexCount, jointCount, palettes) {
 function builder() {
   const lines = [];
   return {
-    line(depth, text) { lines.push("  ".repeat(depth) + text); },
+    line(depth, text) { lines.push("  ".repeat(Math.min(depth, 16)) + text); },
     finish() { return lines.join("\n") + "\n"; }
   };
 }
@@ -204,8 +238,8 @@ export function exportDAE(model, options = {}) {
   if (pose !== null && !(pose instanceof Map)) fail("pose must be a Map of joint overrides or null.");
 
   const materialCount = Number.isInteger(model.materialCount) && model.materialCount >= 0 ? model.materialCount : null;
-  const stages = Array.isArray(model.textureStages) ? model.textureStages : [];
-  const materialIndices = [];
+  const stages = materialStageMap(model.textureStages);
+  const materialIndices = [], materialSet = new Set();
   submeshes.forEach((submesh, at) => {
     // Procedural demo meshes carry no material; they share material 0.
     const material = submesh?.material ?? 0;
@@ -213,11 +247,12 @@ export function exportDAE(model, options = {}) {
     if (materialCount !== null && material >= materialCount) {
       fail("Submesh " + at + " references material " + material + " beyond the model's " + materialCount + " materials.");
     }
-    if (!materialIndices.includes(material)) materialIndices.push(material);
+    if (!materialSet.has(material)) { materialSet.add(material); materialIndices.push(material); }
   });
   materialIndices.sort((a, b) => a - b);
 
   const texturesByMaterial = new Map();
+  let totalPixels = 0;
   textureList.forEach((entry, at) => {
     if (!entry || typeof entry !== "object") fail("Texture entry " + at + " is invalid.");
     const material = entry.material, texture = entry.texture;
@@ -228,7 +263,11 @@ export function exportDAE(model, options = {}) {
     if (!ArrayBuffer.isView(rgba) || rgba.BYTES_PER_ELEMENT !== 1 || rgba.length !== texture.width * texture.height * 4) {
       fail("Texture entry " + at + " must carry width \u00d7 height RGBA bytes.");
     }
-    if (materialIndices.includes(material) && !texturesByMaterial.has(material)) texturesByMaterial.set(material, texture);
+    if (materialSet.has(material) && !texturesByMaterial.has(material)) {
+      totalPixels += texture.width * texture.height;
+      if (!Number.isSafeInteger(totalPixels) || totalPixels > 32 * 1024 * 1024) fail("Textures exceed the export pixel limit.");
+      texturesByMaterial.set(material, texture);
+    }
   });
 
   const skeleton = model.skeleton ?? null;
@@ -245,20 +284,13 @@ export function exportDAE(model, options = {}) {
         parents.push(parent);
       } else parents.push(-1);
       if (joint.name !== undefined && typeof joint.name !== "string") fail("Joint " + at + " name must be a string.");
-      jointNames.push(escapeXML(typeof joint.name === "string" && joint.name ? joint.name : "Joint " + at));
+      jointNames.push(xmlName(typeof joint.name === "string" && joint.name ? joint.name : "Joint " + at, "Joint_" + at));
       bindLocals.push({
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
-        rotation: normalizeQuaternion(finite(joint.rotation, 4, "Joint " + at + " rotation")),
+        rotation: bindRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });
     });
-    for (let at = 0; at < joints.length; at++) {
-      const seen = new Set([at]);
-      for (let p = parents[at]; p >= 0; p = parents[p]) {
-        if (seen.has(p)) fail("The skeleton joint hierarchy contains a cycle.");
-        seen.add(p);
-      }
-    }
     for (const key of pose?.keys() ?? []) {
       if (!Number.isInteger(key) || key < 0 || key >= joints.length) fail("Pose references joint " + key + " outside the skeleton.");
     }
@@ -271,12 +303,24 @@ export function exportDAE(model, options = {}) {
       });
     });
     const bindMatrices = bindLocals.map(local => localMatrix(local.translation, local.rotation, local.scale));
-    const visit = index => {
-      if (worlds[index]) return worlds[index];
-      const parent = parents[index];
-      return worlds[index] = parent >= 0 ? multiply(visit(parent), bindMatrices[index]) : bindMatrices[index];
-    };
-    for (let at = 0; at < joints.length; at++) visit(at);
+    const state = new Uint8Array(joints.length);
+    for (let at = 0; at < joints.length; at++) {
+      if (worlds[at]) continue;
+      const chain = [];
+      let index = at;
+      while (index >= 0 && !worlds[index] && state[index] === 0) {
+        state[index] = 1;
+        chain.push(index);
+        index = parents[index];
+      }
+      if (index >= 0 && state[index] === 1) fail("The skeleton joint hierarchy contains a cycle.");
+      let parent = index >= 0 ? worlds[index] : null;
+      while (chain.length) {
+        const joint = chain.pop();
+        parent = worlds[joint] = parent ? multiply(parent, bindMatrices[joint]) : bindMatrices[joint];
+        state[joint] = 2;
+      }
+    }
   }
   const inverseBind = new Float64Array(joints ? joints.length * 16 : 0);
   worlds.forEach((world, at) => inverseBind.set(invertAffine(world), at * 16));
@@ -289,10 +333,11 @@ export function exportDAE(model, options = {}) {
     const vertexCount = positions.length / 3;
     for (let i = 0; i < positions.length; i++) if (!Number.isFinite(positions[i])) fail("Submesh " + at + " has a non-finite position.");
     const indices = indexData(submesh.indices, at, vertexCount);
-    const normals = submesh.normals ? floatData(submesh.normals, "Submesh " + at + " normals", vertexCount * 3) : null;
+    const normals = submesh.normals ? normalData(submesh.normals, "Submesh " + at + " normals", vertexCount * 3) : null;
     const uvs = submesh.hasUV !== false && submesh.uvs ? floatData(submesh.uvs, "Submesh " + at + " UVs", vertexCount * 2) : null;
+    if (texturesByMaterial.has(submesh.material ?? 0) && !uvs) fail("Submesh " + at + " has an assigned texture but no UVs.");
     let skin = null;
-    if (submesh.skin?.weights && submesh.skin?.joints) {
+    if (submesh.skin) {
       if (!joints) fail("Submesh " + at + " has skin data but the model has no skeleton.");
       skin = skinAttributes(submesh, at, vertexCount, joints.length, model.palettes);
     }
@@ -306,6 +351,9 @@ export function exportDAE(model, options = {}) {
   b.line(2, "<contributor>");
   b.line(3, "<authoring_tool>EIGETSU Asset Viewer</authoring_tool>");
   b.line(2, "</contributor>");
+  const timestamp = new Date().toISOString();
+  b.line(2, "<created>" + timestamp + "</created>");
+  b.line(2, "<modified>" + timestamp + "</modified>");
   b.line(2, '<unit meter="1" name="meter"/>');
   b.line(2, "<up_axis>Y_UP</up_axis>");
   b.line(1, "</asset>");
@@ -314,7 +362,7 @@ export function exportDAE(model, options = {}) {
     b.line(1, "<library_images>");
     for (const [material, texture] of texturesByMaterial) {
       const png = encodePNG(texture.rgba, texture.width, texture.height);
-      b.line(2, '<image id="image-' + material + '" name="' + escapeXML("Material " + material) + '">');
+      b.line(2, '<image id="image-' + material + '" name="Material_' + material + '">');
       b.line(3, "<init_from>data:image/png;base64," + base64(png) + "</init_from>");
       b.line(2, "</image>");
     }
@@ -324,7 +372,7 @@ export function exportDAE(model, options = {}) {
   b.line(1, "<library_effects>");
   for (const material of materialIndices) {
     const hasTexture = texturesByMaterial.has(material);
-    b.line(2, '<effect id="effect-' + material + '" name="' + escapeXML("Material " + material) + '">');
+    b.line(2, '<effect id="effect-' + material + '" name="Material_' + material + '">');
     b.line(3, "<profile_COMMON>");
     if (hasTexture) {
       b.line(4, '<newparam sid="diffuse-surface-' + material + '">');
@@ -353,9 +401,9 @@ export function exportDAE(model, options = {}) {
 
   b.line(1, "<library_materials>");
   for (const material of materialIndices) {
-    const info = stageTypeInfo(stages[material]?.type);
+    const info = stageTypeInfo(stages.get(material)?.type);
     const name = "Material " + material + " - " + info.label + " (" + info.confidence + ")";
-    b.line(2, '<material id="material-' + material + '" name="' + escapeXML(name) + '">');
+    b.line(2, '<material id="material-' + material + '" name="' + xmlName(name) + '">');
     b.line(3, '<instance_effect url="#effect-' + material + '"/>');
     b.line(2, "</material>");
   }
@@ -363,7 +411,7 @@ export function exportDAE(model, options = {}) {
 
   b.line(1, "<library_geometries>");
   meshes.forEach((mesh, at) => {
-    b.line(2, '<geometry id="geometry-' + at + '" name="G1M submesh ' + at + '">');
+    b.line(2, '<geometry id="geometry-' + at + '" name="G1M_submesh_' + at + '">');
     b.line(3, "<mesh>");
     const sources = [["positions", "X Y Z", mesh.positions, 3]];
     if (mesh.normals) sources.push(["normals", "X Y Z", mesh.normals, 3]);
@@ -400,7 +448,7 @@ export function exportDAE(model, options = {}) {
     b.line(1, "<library_controllers>");
     for (const at of skinned) {
       const skin = meshes[at].skin, vertexCount = skin.weights.length / 4;
-      b.line(2, '<controller id="controller-' + at + '" name="G1M submesh ' + at + ' skin">');
+      b.line(2, '<controller id="controller-' + at + '" name="G1M_submesh_' + at + '_skin">');
       b.line(3, '<skin source="#geometry-' + at + '">');
       b.line(4, "<bind_shape_matrix>" + formatAll(IDENTITY) + "</bind_shape_matrix>");
       b.line(4, '<source id="controller-' + at + '-joints">');
@@ -446,29 +494,38 @@ export function exportDAE(model, options = {}) {
   }
 
   b.line(1, "<library_visual_scenes>");
-  b.line(2, '<visual_scene id="scene" name="G1M scene">');
+  b.line(2, '<visual_scene id="scene" name="G1M_scene">');
   if (joints) {
     const children = joints.map(() => []);
     parents.forEach((parent, at) => { if (parent >= 0) children[parent].push(at); });
-    const emitJoint = (at, depth) => {
+    // Use an explicit stack to handle deep hierarchies without overflowing.
+    const stack = roots.slice().reverse().map(at => ({at, depth: 3, close: false}));
+    while (stack.length) {
+      const {at, depth, close} = stack.pop();
+      if (close) { b.line(depth, "</node>"); continue; }
       b.line(depth, '<node id="joint-' + at + '" sid="joint-' + at + '" name="' + jointNames[at] + '" type="JOINT">');
       const local = locals[at];
       b.line(depth + 1, "<translate>" + formatAll(local.translation) + "</translate>");
       b.line(depth + 1, "<rotate>" + formatAll(axisAngle(local.rotation)) + "</rotate>");
       b.line(depth + 1, "<scale>" + formatAll(local.scale) + "</scale>");
-      for (const child of children[at]) emitJoint(child, depth + 1);
-      b.line(depth, "</node>");
-    };
-    for (const root of roots) emitJoint(root, 3);
+      stack.push({at, depth, close: true});
+      for (let k = children[at].length - 1; k >= 0; k--) stack.push({at: children[at][k], depth: depth + 1, close: false});
+    }
   }
   meshes.forEach((mesh, at) => {
-    b.line(3, '<node id="mesh-' + at + '" name="G1M submesh ' + at + '" type="NODE">');
+    b.line(3, '<node id="mesh-' + at + '" name="G1M_submesh_' + at + '" type="NODE">');
     if (mesh.skin) {
       b.line(4, '<instance_controller url="#controller-' + at + '">');
       for (const root of roots) b.line(5, "<skeleton>#joint-" + root + "</skeleton>");
       b.line(5, "<bind_material>");
       b.line(6, "<technique_common>");
-      b.line(7, '<instance_material symbol="material-symbol-' + mesh.material + '" target="#material-' + mesh.material + '"/>');
+      if (mesh.uvs && texturesByMaterial.has(mesh.material)) {
+        b.line(7, '<instance_material symbol="material-symbol-' + mesh.material + '" target="#material-' + mesh.material + '">');
+        b.line(8, '<bind_vertex_input semantic="UVSET0" input_semantic="TEXCOORD" input_set="0"/>');
+        b.line(7, "</instance_material>");
+      } else {
+        b.line(7, '<instance_material symbol="material-symbol-' + mesh.material + '" target="#material-' + mesh.material + '"/>');
+      }
       b.line(6, "</technique_common>");
       b.line(5, "</bind_material>");
       b.line(4, "</instance_controller>");
@@ -476,7 +533,13 @@ export function exportDAE(model, options = {}) {
       b.line(4, '<instance_geometry url="#geometry-' + at + '">');
       b.line(5, "<bind_material>");
       b.line(6, "<technique_common>");
-      b.line(7, '<instance_material symbol="material-symbol-' + mesh.material + '" target="#material-' + mesh.material + '"/>');
+      if (mesh.uvs && texturesByMaterial.has(mesh.material)) {
+        b.line(7, '<instance_material symbol="material-symbol-' + mesh.material + '" target="#material-' + mesh.material + '">');
+        b.line(8, '<bind_vertex_input semantic="UVSET0" input_semantic="TEXCOORD" input_set="0"/>');
+        b.line(7, "</instance_material>");
+      } else {
+        b.line(7, '<instance_material symbol="material-symbol-' + mesh.material + '" target="#material-' + mesh.material + '"/>');
+      }
       b.line(6, "</technique_common>");
       b.line(5, "</bind_material>");
       b.line(4, "</instance_geometry>");

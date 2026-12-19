@@ -11,6 +11,9 @@ const START = 0x20;
 const RECORD_BYTES = 32;
 const MAX_BONES = 4096;
 const MAX_TRACK_KEYS = 4096;
+// Offsets may alias. Bound decoded work independently of the file's size.
+const MAX_DECODED_TRACKS = 32768;
+const MAX_DECODED_KEYS = 262144;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -68,7 +71,7 @@ export function parseMotion(input) {
   const tableCount = tableBytes >>> 2;
   if (tableCount > MAX_BONES) throw new Error("G2A bone table exceeds the viewer limit.");
   const bones = [];
-  let lastId = -1, wrap = 0;
+  let lastId = -1, wrap = 0, decodedTracks = 0, decodedKeys = 0;
   for (let i = 0; i < tableCount; i++) {
     const entry = u32(v, START + i * 4);
     const trackCount = entry & 0xF;
@@ -78,22 +81,43 @@ export function parseMotion(input) {
     if (boneId < lastId) wrap++;
     lastId = boneId;
     boneId += wrap * (wide ? 256 : 1024);
-    let cursor = align4(START + tableBytes + trackOffset);
+    // The format rounds the directory's timing offset down to a 4-byte boundary.
+    let cursor = Math.floor((START + tableBytes + trackOffset) / 4) * 4;
+    decodedTracks += trackCount;
+    if (decodedTracks > MAX_DECODED_TRACKS) throw new Error("G2A exceeds the viewer total track limit.");
     const tracks = [];
     for (let t = 0; t < trackCount; t++) {
       span(v, cursor, 8, dataStart);
       const channel = u16(v, cursor), keyCount = u16(v, cursor + 2), firstRecord = u32(v, cursor + 4);
       if (keyCount > MAX_TRACK_KEYS) throw new Error("G2A track exceeds the viewer key limit.");
+      decodedKeys += keyCount;
+      if (decodedKeys > MAX_DECODED_KEYS) throw new Error("G2A exceeds the viewer total key limit.");
       span(v, cursor + 8, keyCount * 2, dataStart);
       if (keyCount && firstRecord + keyCount > recordCount) throw new Error("G2A track references missing curve records.");
       const frames = new Uint16Array(keyCount);
-      for (let k = 0; k < keyCount; k++) frames[k] = u16(v, cursor + 8 + 2 * k);
-      const coefs = [];
-      for (let k = 0; k < keyCount; k++) coefs.push(unpackRecord(v, dataStart + RECORD_BYTES * (firstRecord + k)));
+      for (let k = 0; k < keyCount; k++) {
+        frames[k] = u16(v, cursor + 8 + 2 * k);
+        if (frames[k] > length || (k && frames[k] < frames[k - 1])) {
+          throw new Error("G2A key times are outside the clip or not ordered.");
+        }
+      }
       cursor = align4(cursor + 8 + keyCount * 2);
-      tracks.push({channel, frames, firstRecord, coefs});
+      // Repeated clip-end keys have no duration. The last positive span
+      // supplies the endpoint, even when several keys share the boundary.
+      let terminalSegment = null;
+      if (keyCount > 1 && frames[keyCount - 1] === length) {
+        terminalSegment = keyCount - 2;
+        while (terminalSegment >= 0 && frames[terminalSegment] === length) terminalSegment--;
+      }
+      tracks.push({channel, frames, firstRecord, coefs: [], terminalSegment});
     }
     bones.push({boneId, tracks});
+  }
+  // Validate all directory references and budgets before expanding records.
+  for (const bone of bones) for (const track of bone.tracks) {
+    for (let k = 0; k < track.frames.length; k++) {
+      track.coefs.push(unpackRecord(v, dataStart + RECORD_BYTES * (track.firstRecord + k)));
+    }
   }
   return {kind: "motion", format: "G2A", version, fps, length, bones, recordCount};
 }

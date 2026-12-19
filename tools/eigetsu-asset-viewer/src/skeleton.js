@@ -15,6 +15,17 @@ function trs(translation,rotation,scale) {
   m[12]=translation[0];m[13]=translation[1];m[14]=translation[2];
   return m;
 }
+// G1MS stores the inverse of the rotation used by column-major TRS.
+// Motion poses supplied to computeWorlds are already in TRS convention.
+export function bindRotation(rotation) {
+  const [x,y,z,w]=rotation,n=Math.hypot(x,y,z,w);
+  return [-x/n,-y/n,-z/n,w/n];
+}
+// Accept legacy rotation quaternions and partial TRS overrides.
+export function poseOverride(value) {
+  if(!value)return null;
+  return Array.isArray(value)||ArrayBuffer.isView(value)?{rotation:value}:value;
+}
 export function multiply(a,b) {
   const c=new Float32Array(16);
   for(let j=0;j<4;j++)for(let i=0;i<4;i++)for(let k=0;k<4;k++)c[j*4+i]+=a[k*4+i]*b[j*4+k];
@@ -38,12 +49,6 @@ function invertAffine(m) {
   ]);
   return inverse.every(Number.isFinite)?inverse:null;
 }
-// A pose value is either a rotation quaternion (legacy) or a partial
-// {rotation, translation, scale} override; missing parts keep the bind pose.
-export function poseOverride(value) {
-  if (!value) return null;
-  return Array.isArray(value) || ArrayBuffer.isView(value) ? {rotation: value} : value;
-}
 // Resolve parents without recursion so deep skeletons cannot overflow the stack.
 export function computeWorlds(joints,pose=new Map()) {
   const worlds=new Array(joints.length),active=new Uint8Array(joints.length);
@@ -56,7 +61,8 @@ export function computeWorlds(joints,pose=new Map()) {
     let parent=worlds[index]??IDENTITY;
     while(chain.length) {
       const j=chain.pop(),joint=joints[j],override=poseOverride(pose.get(j));
-      parent=worlds[j]=multiply(parent,trs(override?.translation??joint.translation,override?.rotation??joint.rotation,override?.scale??joint.scale));
+      parent=worlds[j]=multiply(parent,trs(override?.translation??joint.translation,
+        override?.rotation??bindRotation(joint.rotation),override?.scale??joint.scale));
       active[j]=0;
     }
   }
@@ -69,7 +75,7 @@ export function bindTransforms(joints) {
     const j=joints[i];
     if(![...j.scale,...j.rotation,...j.translation].every(Number.isFinite) ||
        (j.w!==undefined && !Number.isFinite(j.w)) ||
-       j.scale.some(x=>x===0) || Math.hypot(...j.rotation)===0 ||
+       j.scale.some(x=>x===0) || Math.abs(Math.hypot(...j.rotation)-1)>1e-3 ||
        !Number.isInteger(j.parent) || j.parent< -1 || j.parent>=joints.length)
       throw new Error("Invalid skeleton bind transform or parent; skinning is disabled.");
     let index=i;

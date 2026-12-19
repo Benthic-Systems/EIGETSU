@@ -121,7 +121,7 @@ test("G1A normalizes raw quaternions when sampling", () => {
   ]}));
   const skeleton = {joints: [{}], mapping: Uint16Array.of(0)};
   const pose = samplePose(m, skeleton, 0);
-  assert.deepEqual(pose.get(0).rotation.map(x => Math.round(x * 1e6) / 1e6), [0.707107, 0.707107, 0, 0]);
+  assert.deepEqual(pose.get(0).rotation.map(x => Math.round(x * 1e6) / 1e6), [-0.707107, -0.707107, 0, 0]);
   assert.deepEqual(normalizeQuaternion([0, 0, 0, 2]), [0, 0, 0, 1]);
   assert.deepEqual(normalizeQuaternion([0, 0, 0, 0]), [0, 0, 0, 1]);
   assert.throws(() => normalizeQuaternion([NaN, 0, 0, 1]), /finite/);
@@ -132,7 +132,7 @@ test("G1A converts seconds to frames and re-parameterizes merged components", ()
   // adds a key at 1 s, so the merged grid is [0, 60, 120] frames.
   const m = parseG1A(buildG1A({duration: 2, bones: [
     {boneId: 0, opcode: 4, channels: [
-      [curve([0, 2], [[0, 0, 1, 1], [0, 0, 0, 0]]),
+      [curve([0, 2], [[0, 0, 0, 1], [0, 0, 1, 1]]),
        curve([0, 1, 2], [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]),
        constant(0, [0, 2]),
        constant(1, [0, 2])],
@@ -157,4 +157,56 @@ test("G1A rejects non-finite coefficients and out-of-duration times", () => {
     {boneId: 0, opcode: 2, channels: [[constant(0, [0, 3]), constant(0), constant(0), constant(1)]]}
   ]});
   assert.throws(() => parseG1A(late), /outside the motion duration/);
+});
+
+test("G1A uses end-key cubics, handles a zero first time, and holds the endpoint", () => {
+  const moving = curve([0, 0.5], [[0, 0, 0, 99], [0, 0, 4, 2]]);
+  const zero = constant(0, [0, 1]), one = constant(1, [0, 1]);
+  const m = parseG1A(buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 4, channels: [[zero, zero, zero, one], [moving, zero, zero]]}
+  ]}));
+  const position = m.bones[0].tracks.find(t => t.channel === POSITION);
+  assert.equal(sampleTrack(position, m.length, 0)[0], 2);
+  assert.equal(sampleTrack(position, m.length, 15)[0], 4);
+  assert.equal(sampleTrack(position, m.length, 30)[0], 6);
+  assert.equal(sampleTrack(position, m.length, 45)[0], 6);
+  assert.equal(sampleTrack(position, m.length, 60)[0], 6);
+});
+
+test("G1A evaluates a first positive-time key over the interval from zero", () => {
+  const moving = curve([0.5], [[0, 0, 4, 2]]);
+  const zero = constant(0, [0, 1]), one = constant(1, [0, 1]);
+  const m = parseG1A(buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 4, channels: [[zero, zero, zero, one], [moving, zero, zero]]}
+  ]}));
+  const position = m.bones[0].tracks.find(t => t.channel === POSITION);
+  assert.equal(sampleTrack(position, m.length, 15)[0], 4);
+  assert.equal(sampleTrack(position, m.length, 45)[0], 6);
+});
+
+test("G1A preserves fractional frame boundaries and samples short intervals", () => {
+  const moving = curve([0, 0.02, 1], [[0, 0, 0, 0], [0, 0, 6, 0], [0, 0, 0, 6]]);
+  const zero = constant(0, [0, 1]), one = constant(1, [0, 1]);
+  const m = parseG1A(buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 4, channels: [[zero, zero, zero, one], [moving, zero, zero]]}
+  ]}));
+  const position = m.bones[0].tracks.find(t => t.channel === POSITION);
+  assert.ok(Math.abs(position.frames[1] - 1.2) < 1e-6);
+  assert.ok(Math.abs(sampleTrack(position, m.length, 0.6)[0] - 3) < 1e-6);
+  assert.ok(Math.abs(sampleTrack(position, m.length, 1)[0] - 5) < 1e-6);
+});
+
+test("G1A bounds total decoded keys when directory entries alias", () => {
+  const times = Array.from({length: 4096}, (_, i) => i / 4095);
+  const c = constant(0, times);
+  const original = buildG1A({bones: [{boneId: 0, opcode: 2, channels: [[c, c, c, c]]}]});
+  const count = 17, blockStart = align16(0x34 + count * 8);
+  const header = Buffer.alloc(blockStart);
+  original.copy(header, 0, 0, 0x34);
+  header.writeUInt16LE(count, 0x30);
+  for (let i = 0; i < count; i++) {
+    header.writeUInt32LE(i, 0x34 + 8 * i);
+    header.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
+  }
+  assert.throws(() => parseG1A(cat(header, original.subarray(0x40))), /total key limit/);
 });

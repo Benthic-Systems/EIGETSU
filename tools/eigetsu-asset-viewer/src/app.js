@@ -10,6 +10,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
+import {estimateMotionBytes} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets} from "./materials.js";
@@ -56,6 +57,7 @@ function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
 function setLibraryTab(tab){
+  if(tab!=="files")stopMotion();
   notice("");
   if(libraryTab==="folder")folderQuery=$("search").value;
   libraryTab=tab;
@@ -241,6 +243,9 @@ function renderAsset(){
 }
 const MAX_FILE=256*1024*1024;
 const MAX_SESSION=512*1024*1024,MAX_FILES=32;
+function sessionUsage(){
+  return library.filter(x=>!x.demo).reduce((n,x)=>n+x.cost,0)+motions.reduce((n,m)=>n+m.cost,0);
+}
 const fmt=n=>new Intl.NumberFormat().format(n);
 function size(n){return n<1024?fmt(n)+" B":n<1048576?(n/1024).toFixed(1)+" KiB":(n/1048576).toFixed(1)+" MiB";}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
@@ -593,7 +598,7 @@ function setSurface(itemId,index){
   $("surface").value=surface;surfaceEntryOptions();$("surface-entry").value=String(surfaceIndex);
   applySurface();return true;
 }
-let stageRows=[];
+let stageRows=[],stageModelId=null,autoSurfaces=[];
 const STAGE_LIST_LIMIT=200;
 // One row per material stage. Stage indices address the loaded G1T entries in
 // load order, and out-of-range entries stay unresolved.
@@ -608,8 +613,8 @@ function refreshStagePanel(message){
   if(!rows.length)note.textContent="This model has no texture-stage entries.";
   else if(!textures.length)note.textContent="Load one or more G1T files to resolve stage indices. Entries are concatenated in load order.";
   else note.textContent="Stage indices address the loaded G1T entries in load order: "+textures.map(x=>x.name).join(", ")+".";
-  if(item?.kind==="model"&&Number.isInteger(item.data.materialCount)&&rows.length&&item.data.materialCount!==rows.length)
-    note.textContent+=" Material count ("+item.data.materialCount+") differs from the stage count ("+rows.length+").";
+  if(item?.kind==="model"&&Number.isInteger(item.data.materialCount))
+    note.textContent+=" "+fmt(item.data.materialCount)+" materials · "+fmt(rows.length)+" stages.";
   if(message)note.textContent=message;
   for(const row of rows.slice(0,STAGE_LIST_LIMIT)){
     const li=node("li"),typeText="Type "+row.stage.type+" · "+row.label+" · "+row.confidence;
@@ -632,7 +637,7 @@ function refreshStagePanel(message){
     $("stage-list").append(li);
   }
   if(rows.length>STAGE_LIST_LIMIT)
-    $("stage-list").append(node("li","Showing the first "+STAGE_LIST_LIMIT+" of "+rows.length+" materials. Auto-assign still covers every stage.","field-note"));
+    $("stage-list").append(node("li","Showing the first "+STAGE_LIST_LIMIT+" of "+rows.length+" stages. Auto-assign considers every stage.","field-note"));
   markStageActive();
 }
 function markStageActive(){
@@ -643,12 +648,13 @@ function markStageActive(){
 }
 function autoAssignTextures(){
   if(!stageRows.length)return;
-  const total=stageRows.length,targets=assignableTargets(stageRows);let assigned=0;
-  for(const target of targets)if(setSurface(target.itemId,target.index))assigned++;
+  const targets=assignableTargets(stageRows);
+  autoSurfaces=targets;
   const last=targets.at(-1);
-  refreshStagePanel(assigned
-    ?"Assigned "+assigned+" of "+total+" material stages. The preview shows Material "+last.material+"'s texture; select a stage row to preview another."
-    :"No stage indices resolve against the loaded G1T files.");
+  if(last)setSurface(last.itemId,last.index);
+  refreshStagePanel(last
+    ?"Assigned diffuse textures for "+targets.length+" materials. The preview shows Material "+last.material+". Select a stage to preview it. Exports include the assigned textures."
+    :"No diffuse stage indices resolve against the loaded G1T files.");
 }
 // Joint panel: bind skeleton rows in parent-first order. The list is the one
 // focusable element; arrow keys move focus between its rows and the detail
@@ -755,7 +761,7 @@ function showModel(item){
   $("label-model").title=item.sha256?"":"SHA-256 requires a secure browser context.";
   $("kind-label").textContent="Model";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" 3D VIEW"));
   $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
-  $("grid-button").hidden=false;$("fit").hidden=false;
+  $("grid-button").hidden=false;$("cull-button").hidden=false;$("fit").hidden=false;
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
       ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"],
@@ -770,17 +776,20 @@ function showModel(item){
   const select=$("submesh");select.replaceChildren(option(-1,"All submeshes"));
   for(const m of meshes)select.append(option(m.index,"Submesh "+m.index));
   select.value="-1";$("wire").checked=false;surfaceOptions();
+  let invalidSkeleton=false;
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
+    $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     const hasSkin=!item.demo && !!model.skeleton && meshes.some(m=>m.skin?.joints && m.skin?.weights);
-    vp.setSkeleton(hasSkin?model.skeleton:null,hasSkin?model.palettes:null);
+    const validSkeleton=vp.setSkeleton(hasSkin?model.skeleton:null,hasSkin?model.palettes:null);
     vp.setModel(meshes,{demo:!!item.demo});vp.setTexture(null);applySurface();vp.request();
+    invalidSkeleton=hasSkin&&!validSkeleton;
   }catch(e){viewError(e.message);}
   if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
   if(!item.demo){
     const matches=matchCatalog(catalogEntries(),item.sha256);
     const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
-    notice((model.warnings?.length?model.warnings.slice(0,2).join(" ")+" ":"")+(meshes.some(m=>m.skin?.joints && m.skin?.weights) && model.skeleton ? "Bind-pose skinning preview. " : "Static raw geometry preview. ")+"Animation, cloth and automatic materials are not applied."+labels);
+    notice((model.warnings?.length?model.warnings.slice(0,2).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. ")+"Cloth and material effects are not applied."+labels);
   }
   refreshStagePanel();
   renderJoints(model.skeleton);
@@ -803,7 +812,7 @@ function showTexture(item){
   const ts=item.data.textures;
   $("kind-label").textContent="Texture";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" TEXTURE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=false;$("model-controls").hidden=true;$("texture-controls").hidden=false;
-  $("grid-button").hidden=true;$("fit").hidden=true;$("view-hint").replaceChildren(node("span","Local texture preview"));
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;$("view-hint").replaceChildren(node("span","Local texture preview"));
   const sel=$("texture-entry");sel.replaceChildren();
   ts.forEach((t,i)=>sel.append(option(i,"Texture "+i+" · "+t.width+" × "+t.height+" · "+t.formatName,!t.supported)));
   if(!ts[textureIndex]?.supported)textureIndex=ts.findIndex(t=>t.supported);
@@ -818,7 +827,7 @@ function showKTID(item){
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" BIND TABLE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=false;
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
-  $("grid-button").hidden=true;$("fit").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
   const slots=new Set(),objects=new Set();
   for(const record of records){slots.add(record.slot);objects.add(record.object);}
@@ -849,7 +858,7 @@ function showKidsobjdb(item){
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT RECORDS"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=false;
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
-  $("grid-button").hidden=true;$("fit").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record list"));
   const idok=records.filter(r=>r.kind==="IDOK").length,rdok=records.length-idok;
   const objects=new Set(records.map(r=>r.object));
@@ -897,7 +906,7 @@ function showOID(item){
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT TABLE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=false;
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
-  $("grid-button").hidden=true;$("fit").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the entry table"));
   const objects=new Set();
   for(const entry of entries)objects.add(entry.object);
@@ -923,19 +932,25 @@ function showOID(item){
 }
 function show(){
   const item=selected();if(!item)return;
+  if(stageModelId!==item.id){
+    stageModelId=item.id;autoSurfaces=[];
+    resetMotion();
+  }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
-  if(item.kind==="model")showModel(item);
+  if(item.kind==="model"){showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();}
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else if(item.kind==="oid")showOID(item);
   else showTexture(item);
+  syncMotionControls();
 }
 async function openFiles(files,folderKey=null){
   if(loading){notice("Wait for the current selection to finish, or clear the session.");return;}
-  const generation=++loadGeneration,errors=[];let opened=false;loading=true;list();
+  stopMotion();
+  const generation=++loadGeneration,errors=[];let opened=false,openedItem=null;loading=true;list();
   try {
   for(const file of files){
     if(generation!==loadGeneration)return;
@@ -944,8 +959,7 @@ async function openFiles(files,folderKey=null){
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
-    const used=local.reduce((n,x)=>n+x.cost,0);
-    if(used+file.size>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
+    if(sessionUsage()+file.size>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
@@ -953,12 +967,13 @@ async function openFiles(files,folderKey=null){
       const sha256=ext==="ktid"||ext==="kidsobjdb"||ext==="oid"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
-      if(used+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
+      if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
-      library.push(item);current=item.id;textureIndex=0;surface="";opened=true;
+      library.push(item);openedItem=item;opened=true;
     }catch(e){errors.push(file.name+": "+e.message);}
   }
   if(generation===loadGeneration){
+    if(openedItem){current=openedItem.id;textureIndex=0;surface="";}
     const target=requestedCatalogHash;requestedCatalogHash=null;
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);
     if(match){current=match.id;textureIndex=0;surface="";}
@@ -986,21 +1001,30 @@ function exportOBJ(){
   if(count>500000||triangles>500000){notice("OBJ export is limited to 500,000 vertices and triangles per download.");return;}
   saveBlob(new Blob([serializeOBJ(meshes)],{type:"text/plain"}),item.name.replace(/\.[^.]+$/,"")+".obj");
 }
-// The current surface assignment becomes a baseColorTexture for the materials
-// it resolves to; without any stage match the texture covers every material,
-// matching the single-texture preview.
+// Export automatic diffuse assignments together. A manually selected texture
+// applies to matching diffuse stages, or to all materials when it has no stage.
 function exportTextures(){
-  if(!surface||surfaceIndex<0)return [];
-  const item=library.find(x=>x.id===surface&&x.kind==="texture");
-  if(!item?.data.textures[surfaceIndex]?.supported)return [];
-  let texture;
-  try{texture=getTexture(item,surfaceIndex);}
-  catch(e){notice(e.message);return [];}
-  const materials=stageRows.filter(r=>r.status==="assigned"&&r.entry.itemId===surface&&r.entry.index===surfaceIndex).map(r=>r.material);
-  if(!materials.length){
-    for(const mesh of selected()?.data?.submeshes??[])if(!materials.includes(mesh.material))materials.push(mesh.material);
+  let targets=autoSurfaces;
+  if(!targets.length){
+    if(!surface||surfaceIndex<0)return [];
+    const matches=stageRows.filter(r=>r.status==="assigned"&&r.entry.itemId===surface&&r.entry.index===surfaceIndex);
+    const materials=matches.length?matches.filter(r=>r.stage.type===1).map(r=>r.material):
+      (selected()?.data?.submeshes??[]).map(m=>m.material);
+    targets=[...new Set(materials)].map(material=>({material,itemId:surface,index:surfaceIndex}));
   }
-  return [...new Set(materials)].map(material=>({material,texture}));
+  const images=new Map(),exports=[];let pixels=0;
+  for(const target of targets){
+    const item=library.find(x=>x.id===target.itemId&&x.kind==="texture"),entry=item?.data.textures[target.index];
+    if(!entry?.supported)continue;
+    const key=target.itemId+":"+target.index;
+    if(!images.has(key)){
+      pixels+=entry.width*entry.height;
+      if(pixels>32*1024*1024)throw new Error("Texture export exceeds the 32 Mi-pixel limit.");
+      images.set(key,getTexture(item,target.index));
+    }
+    exports.push({material:target.material,texture:images.get(key)});
+  }
+  return exports;
 }
 function exportGLTFModel(){
   const item=selected();if(item?.kind!=="model")return;
@@ -1237,6 +1261,7 @@ $("clear").addEventListener("click",()=>{
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
 $("surface").addEventListener("change",()=>{
+  autoSurfaces=[];
   const item=library.find(x=>x.id===$("surface").value&&x.kind==="texture");
   const index=item?.data.textures.findIndex(t=>t.supported)??-1;
   if(!item||index<0){
@@ -1245,6 +1270,7 @@ $("surface").addEventListener("change",()=>{
   setSurface(item.id,index);
 });
 $("surface-entry").addEventListener("change",()=>{
+  autoSurfaces=[];
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
 $("auto-assign").addEventListener("click",autoAssignTextures);
@@ -1265,37 +1291,56 @@ $("dae-export").addEventListener("click",exportDAEModel);
 const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.
-let motions=[],motionSelection=-1,motionPlaying=false,motionFrame=0,motionLast=0,motionRequest=0;
+let motions=[],motionSelection=-1,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
+let motionLoading=false,motionLoadGeneration=0;
 const currentMotion=()=>motions[motionSelection]??null;
-function motionStatus(message){$("motion-status").textContent=message||"";}
+function motionStatus(message){const el=$("motion-status");if(el.textContent!==(message||""))el.textContent=message||"";}
 function stopMotion(){
   motionPlaying=false;
   if(motionRequest)cancelAnimationFrame(motionRequest);
-  motionRequest=0;
+  motionRequest=0;motionLast=0;
   syncMotionControls();
 }
+function resetMotion(){
+  stopMotion();motionFrame=0;
+  if(motionApplied)viewport?.setPose(new Map());
+  motionApplied=false;motionMatched=false;syncMotionControls();
+}
 function syncMotionControls(){
-  const motion=currentMotion(),item=selected(),canPlay=!!motion&&!!item?.data?.skeleton;
-  $("motion-play").disabled=!canPlay;
+  const motion=currentMotion(),item=selected(),canPlay=!!motion&&item?.kind==="model"&&!!viewport?.skeleton&&motionMatched;
+  $("motion-play").disabled=!canPlay||motion.motion.length<=0;
   $("motion-play").textContent=motionPlaying?"Pause":"Play";
   $("motion-play").setAttribute("aria-pressed",String(motionPlaying));
-  $("motion-time").max=String(motion?motion.motion.length:0);
-  $("motion-time").value=String(Math.min(Math.floor(motionFrame),motion?motion.motion.length:0));
+  const length=motion?Math.ceil(motion.motion.length):0;
+  $("motion-time").max=String(length);
+  $("motion-time").value=String(motionFrame>=motion?.motion.length?length:Math.min(Math.floor(motionFrame),length));
   $("motion-time").disabled=!canPlay;
+  $("motion-load").disabled=motionLoading;
+  $("motion-clear").disabled=!motions.length&&!motionLoading;
 }
 function applyMotionFrame(){
   const motion=currentMotion()?.motion,item=selected();
-  if(!motion||!item?.data?.skeleton||!viewport)return;
-  viewport.setPose(samplePose(motion,item.data.skeleton,Math.floor(motionFrame)));
+  if(!motion||item?.kind!=="model"||!item.data.skeleton||!viewport?.skeleton){
+    motionMatched=false;
+    motionStatus(motion?"Select a model with a supported skeleton.":"No motion selected.");return;
+  }
+  try{
+    const pose=samplePose(motion,item.data.skeleton,motionFrame);
+    motionMatched=pose.size>0;
+    motionApplied=viewport.setPose(pose);
+    motionStatus(motionMatched?"Motion sampled on matching skeleton joints.":"No motion joints match this skeleton.");
+    if(!motionMatched&&motionPlaying)stopMotion();
+  }catch(error){stopMotion();motionStatus("Could not sample this motion: "+error.message);}
 }
 function tickMotion(now){
   if(!motionPlaying)return;
+  motionRequest=0;
   const motion=currentMotion()?.motion;
-  if(!motion||!selected()?.data?.skeleton){stopMotion();return;}
+  if(!motion||selected()?.kind!=="model"||!viewport?.skeleton){stopMotion();return;}
   if(!motionLast)motionLast=now;
   motionFrame+=(now-motionLast)/1000*motion.fps;
   motionLast=now;
-  if(motionFrame>motion.length){
+  if(motionFrame>=motion.length){
     if($("motion-loop").checked)motionFrame%=Math.max(1,motion.length);
     else{motionFrame=motion.length;motionPlaying=false;}
   }
@@ -1304,39 +1349,62 @@ function tickMotion(now){
   if(motionPlaying)motionRequest=requestAnimationFrame(tickMotion);
 }
 async function openMotions(files){
+  if(motionLoading)return;
+  stopMotion();motionLoading=true;const generation=++motionLoadGeneration;syncMotionControls();
   const errors=[];
+  let last=-1;
   for(const file of files){
+    if(generation!==motionLoadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
     if(!["g1a","g2a"].includes(ext)){errors.push(file.name+": unsupported motion type.");continue;}
+    if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
+    if(motions.length>=MAX_FILES){errors.push("Motion limit of 32 files reached.");break;}
+    if(sessionUsage()+file.size>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
     try{
       const bytes=await file.arrayBuffer();
+      if(generation!==motionLoadGeneration)return;
       const magic=String.fromCharCode(...new Uint8Array(bytes,0,Math.min(4,bytes.byteLength)));
       const motion=magic==="_A2G"?parseMotion(bytes):magic==="_A1G"?parseG1A(bytes):null;
       if(!motion)throw new Error("Unsupported motion container (expected G2A or G1A).");
-      motions.push({name:file.name,size:file.size,motion});
-      motionSelection=motions.length-1;
+      const cost=estimateMotionBytes(motion,file.size);
+      if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": decoded motion exceeds the session memory budget.");continue;}
+      motions.push({name:file.name,size:file.size,cost,motion});
+      last=motions.length-1;
     }catch(error){errors.push(file.name+": "+error.message);}
   }
+  if(generation!==motionLoadGeneration)return;
+  motionLoading=false;
+  motionStatus(last>=0?"Motion loaded. Select a model with a supported skeleton.":motions.length?"Motion selected.":"No motion loaded.");
+  if(last>=0){resetMotion();motionSelection=last;applyMotionFrame();}
   const select=$("motion-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
-  select.value=motions.length?String(motionSelection):"";
-  motionFrame=0;
+  select.value=motionSelection>=0?String(motionSelection):"";
   if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
-  motionStatus(motions.length?"Play samples the motion on the current model's skeleton.":"No motion loaded.");
   syncMotionControls();
 }
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
-$("motion-select").addEventListener("change",()=>{stopMotion();motionSelection=Number($("motion-select").value);motionFrame=0;syncMotionControls();});
+$("motion-clear").addEventListener("click",()=>{
+  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;
+  $("motion-select").replaceChildren(option("","None"));motionStatus("No motion loaded.");syncMotionControls();
+});
+$("motion-select").addEventListener("change",()=>{
+  const value=$("motion-select").value;resetMotion();motionSelection=value===""?-1:Number(value);
+  applyMotionFrame();syncMotionControls();
+});
 $("motion-play").addEventListener("click",()=>{
   if(motionPlaying){stopMotion();return;}
   const motion=currentMotion()?.motion,item=selected();
   if(!motion)return;
-  if(!item?.data?.skeleton){motionStatus("This model has no skeleton mapping to bind the motion to.");return;}
-  motionFrame=Math.min(motionFrame,motion.length);motionLast=0;motionPlaying=true;
+  if(item?.kind!=="model"||!viewport?.skeleton){motionStatus("This model has no supported skeleton to bind the motion to.");return;}
+  if(motionFrame>=motion.length)motionFrame=0;
+  motionLast=0;motionPlaying=true;
   syncMotionControls();motionRequest=requestAnimationFrame(tickMotion);
 });
-$("motion-time").addEventListener("input",()=>{motionFrame=Number($("motion-time").value);applyMotionFrame();syncMotionControls();});
+$("motion-time").addEventListener("input",()=>{
+  motionFrame=Math.min(Number($("motion-time").value),currentMotion()?.motion.length??0);
+  applyMotionFrame();syncMotionControls();
+});
 $("motion-loop").addEventListener("change",syncMotionControls);
 let dragDepth=0;
 window.addEventListener("dragenter",e=>{e.preventDefault();if(e.dataTransfer?.types.includes("Files")){$("drop-overlay").hidden=false;dragDepth++;}});

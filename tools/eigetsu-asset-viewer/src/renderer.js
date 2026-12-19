@@ -167,12 +167,15 @@ export class ModelViewport {
     this.skinMatrixCache.clear();
     this.request();return true;
   }
-  // Replace the whole pose (e.g. one sampled animation frame) in one call.
+  // Replace a sampled pose in one operation and discard cached skin matrices.
   setPose(pose) {
-    this.pose=pose instanceof Map?pose:new Map();
-    this.skinWorlds=this.skeleton?computeWorlds(this.skeleton.joints,this.pose):null;
+    if(!this.skeleton)return false;
+    const next=pose instanceof Map?pose:new Map(),worlds=computeWorlds(this.skeleton.joints,next);
+    if(worlds.some(matrix=>!matrix.every(Number.isFinite)))
+      throw new Error("Motion produces a non-finite skeleton transform.");
+    this.pose=next;this.skinWorlds=worlds;
     this.skinMatrixCache.clear();
-    this.request();
+    this.request();return true;
   }
   // The submesh selects a palette by index. Palette joints index local
   // G1MS joint records for the single supported skeleton.

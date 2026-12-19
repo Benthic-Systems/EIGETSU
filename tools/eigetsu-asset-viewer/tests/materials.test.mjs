@@ -2,7 +2,7 @@
 // Synthetic material-stage tests. No game data is involved.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets} from "../src/materials.js";
+import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets, materialStageMap} from "../src/materials.js";
 
 const texture = (supported = true) => ({supported, width: 4, height: 4, formatName: "BC1"});
 const g1t = (id, textures) => ({id, name: id + ".g1t", data: {textures}});
@@ -44,22 +44,27 @@ test("unsupported entries still occupy their slot in the concatenation", () => {
   assert.equal(resolveStage(stage(2), entries).entry.index, 2);
 });
 
-test("material stages carry labels and the auto-assign pass picks the right entry per material", () => {
+test("stages retain their material and only diffuse stages auto-assign", () => {
   const textureItems = [g1t("a", [texture(), texture()]), g1t("b", [texture(), texture(), texture()])];
-  const rows = stageAssignments({
-    textureStages: [stage(0, 3), stage(2, 8), stage(4, 1), stage(5, 13)],
-    materialCount: 4,
-    textureItems
-  });
-  assert.deepEqual(rows.map(r => r.material), [0, 1, 2, 3]);
-  assert.deepEqual(rows.map(r => r.label), ["Normal map", "Normal map", "Diffuse", "Specular or mask"]);
-  assert.deepEqual(rows.map(r => r.confidence), ["verified", "unverified", "unverified", "unverified"]);
-  assert.deepEqual(rows.map(r => r.status), ["assigned", "assigned", "assigned", "unresolved"]);
-  assert.deepEqual(assignableTargets(rows), [
-    {material: 0, itemId: "a", index: 0},
-    {material: 1, itemId: "b", index: 0},
-    {material: 2, itemId: "b", index: 2}
-  ]);
+  const stages = [
+    {...stage(0, 3), material: 0}, {...stage(2, 8), material: 0},
+    {...stage(4, 1), material: 2}, {...stage(1, 1), material: 2},
+    {...stage(5, 13), material: 3}
+  ];
+  const rows = stageAssignments({textureStages: stages, materialCount: 4, textureItems});
+  assert.deepEqual(rows.map(r => r.material), [0, 0, 2, 2, 3]);
+  assert.deepEqual(rows.map(r => r.label), ["Normal map", "Normal map", "Diffuse", "Diffuse", "Specular or mask"]);
+  assert.deepEqual(rows.map(r => r.status), ["assigned", "assigned", "assigned", "assigned", "unresolved"]);
+  assert.deepEqual(assignableTargets(rows), [{material: 2, itemId: "b", index: 2}]);
+  assert.equal(materialStageMap(stages).get(0).type, 3);
+  assert.equal(materialStageMap(stages).get(2).index, 4);
+});
+
+test("invalid material indices stay unresolved", () => {
+  const rows = stageAssignments({textureStages: [{...stage(0), material: -1}, null],
+    materialCount: 1, textureItems: [g1t("a", [texture()])]});
+  assert.deepEqual(rows.map(row => row.status), ["unresolved", "unresolved"]);
+  assert.equal(materialStageMap([{...stage(0), material: -1}]).size, 0);
 });
 
 test("a stage beyond the material count is unresolved", () => {

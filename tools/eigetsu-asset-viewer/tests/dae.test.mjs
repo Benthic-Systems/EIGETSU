@@ -18,7 +18,7 @@ function model() {
         normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
         uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
         indices: Uint32Array.of(0, 1, 2, 0, 2, 3), skin: null},
-      {index: 1, material: 1, hasUV: false,
+      {index: 1, material: 1, paletteIndex: 1, hasUV: false,
         positions: new Float32Array([0, 0, 1, 1, 0, 1, 0, 1, 1]),
         normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
         uvs: new Float32Array(0),
@@ -35,10 +35,10 @@ function model() {
       ],
       mapping: Uint16Array.of(0, 1)
     },
-    palettes: [{material: 1, physics: 0, joint: 0}, {material: 1, physics: 0, joint: 1}],
+    palettes: [[], [{physics: 0, joint: 0}, {physics: 0, joint: 1}]],
     textureStages: [
-      {index: 0, layer: 0, type: 3, other: 0, tileX: 0, tileY: 0},
-      {index: 1, layer: 0, type: 1, other: 0, tileX: 0, tileY: 0}
+      {material: 0, index: 0, layer: 0, type: 3, other: 0, tileX: 0, tileY: 0},
+      {material: 1, index: 1, layer: 0, type: 1, other: 0, tileX: 0, tileY: 0}
     ],
     materialCount: 2
   };
@@ -105,7 +105,7 @@ function rowMajor(values) {
 }
 
 test("DAE export writes COLLADA 1.4.1 geometry, controllers and an embedded texture", () => {
-  const xml = exportDAE(model(), {textures: [{material: 1, texture: {width: 2, height: 2, rgba: RGBA}}]});
+  const xml = exportDAE(model(), {textures: [{material: 0, texture: {width: 2, height: 2, rgba: RGBA}}]});
   assert.match(xml, /^<\?xml version="1\.0" encoding="utf-8"\?>\n<COLLADA /);
   assert.match(xml, /version="1\.4\.1"/);
   assert.match(xml, /<unit meter="1" name="meter"\/>/);
@@ -150,18 +150,18 @@ test("DAE export writes COLLADA 1.4.1 geometry, controllers and an embedded text
 
   // One bind pose matrix, checked against the independently built bind world.
   const inverseBind = rowMajor(bindposes.values.slice(0, 16));
-  const product = multiply(inverseBind, worldMatrix([1, 2, 3], [0, 0, half, half], [2, 2, 2]));
+  const product = multiply(inverseBind, worldMatrix([1, 2, 3], [0, 0, -half, half], [2, 2, 2]));
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 4; c++) {
       assert.ok(Math.abs(product[r][c] - (r === c ? 1 : 0)) < 1e-5, "IBM times bind world is identity");
     }
   }
-  assert.ok(Math.abs(inverseBind[0][3] + 1) < 1e-5 && Math.abs(inverseBind[1][3] - 0.5) < 1e-5 &&
+  assert.ok(Math.abs(inverseBind[0][3] - 1) < 1e-5 && Math.abs(inverseBind[1][3] + 0.5) < 1e-5 &&
     Math.abs(inverseBind[2][3] + 1.5) < 1e-5);
 
   // Materials keep the stage label and confidence.
-  assert.match(xml, /<material id="material-0" name="Material 0 - Normal map \(verified\)">/);
-  assert.match(xml, /<material id="material-1" name="Material 1 - Diffuse \(unverified\)">/);
+  assert.match(xml, /<material id="material-0" name="Material_0_-_Normal_map_verified">/);
+  assert.match(xml, /<material id="material-1" name="Material_1_-_Diffuse_unverified">/);
 
   // The assigned texture is embedded PNG data.
   const uri = xml.match(/<init_from>data:image\/png;base64,([^<]+)<\/init_from>/);
@@ -192,18 +192,19 @@ test("a pose Map is baked into joint nodes without touching bind poses", () => {
   assert.equal(occurrences(xml, /<library_animations>/g), 0);
 });
 
-test("names are XML-escaped", () => {
+test("names are valid COLLADA NCNames", () => {
   const hostile = model();
   hostile.skeleton.joints[0].name = `<&"`;
+  hostile.skeleton.joints[1].name = "左 手";
   const xml = exportDAE(hostile);
-  assert.ok(xml.includes('name="&lt;&amp;&quot;"'));
   assert.ok(!xml.includes('<&"'));
-  assert.match(xml, /<node id="joint-0" sid="joint-0" name="&lt;&amp;&quot;" type="JOINT">/);
+  assert.match(xml, /<node id="joint-0" sid="joint-0" name="Joint_0" type="JOINT">/);
+  assert.match(xml, /<node id="joint-1" sid="joint-1" name="左_手" type="JOINT">/);
 });
 
 test("a model without materials or skeleton still exports", () => {
   const xml = exportDAE({submeshes: [{positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: Uint32Array.of(0, 1, 2)}]});
-  assert.match(xml, /<material id="material-0" name="Material 0 - Unknown \(unknown\)">/);
+  assert.match(xml, /<material id="material-0" name="Material_0_-_Unknown_unknown">/);
   assert.equal(occurrences(xml, /<library_controllers>/g), 0);
   assert.equal(occurrences(xml, /<node id="joint-/g), 0);
   assertBalanced(xml, "triangles");

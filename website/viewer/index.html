@@ -92,11 +92,36 @@
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <div class="view-actions">
             <button id="grid-button" class="view-button" type="button" aria-pressed="true" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
+            <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
         <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit. Scroll or pinch to zoom. Shift-drag or use two fingers to pan. F resets the view."></canvas>
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
+        <div class="bind-wrap" id="bind-wrap" hidden>
+          <p id="bind-summary" class="bind-summary"></p>
+          <div id="bind-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTID bind records">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Slot</th><th scope="col">Object hash</th></tr></thead>
+              <tbody id="bind-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="objdb-wrap" hidden>
+          <p id="objdb-summary" class="bind-summary"></p>
+          <div id="objdb-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="kidsobjdb object records">
+            <ol id="objdb-records" class="objdb-records"></ol>
+          </div>
+        </div>
+        <div class="bind-wrap" id="oid-wrap" hidden>
+          <p id="oid-summary" class="bind-summary"></p>
+          <div id="oid-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="OID object entries">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Index</th><th scope="col">Object hash</th></tr></thead>
+              <tbody id="oid-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
@@ -104,6 +129,17 @@
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
         <div class="summary-grid" id="summary-grid"></div>
+        <div id="joints-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
+          <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
+          <p id="joints-detail" class="joints-detail" role="status"></p>
+        </div>
+        <details id="params-panel" class="params-panel" hidden>
+          <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
+          <p class="field-note">Read-only table from the model's material parameter section. Group order follows the material index, but that association is inferred and the parameter meanings are unknown.</p>
+          <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
+          <p id="params-note" class="field-note" role="status"></p>
+        </details>
       </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
@@ -194,7 +230,27 @@
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
+        <div class="stage-panel">
+          <div class="stage-panel-head">
+            <h4>Material stages</h4>
+            <button id="auto-assign" class="secondary" type="button" disabled>Auto-assign textures</button>
+          </div>
+          <p id="stage-note" class="field-note" role="status">Texture stages are matched to loaded G1T entries in load order.</p>
+          <ol id="stage-list" class="stage-list" aria-label="Material texture stages"></ol>
+        </div>
+        <label class="field">Motion<select id="motion-select"><option value="">None</option></select></label>
+        <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
+        <button id="motion-clear" class="secondary" type="button" disabled>Clear motions</button>
+        <input id="motion-input" type="file" accept=".g1a,.g2a" multiple hidden>
+        <div class="motion-actions">
+          <button id="motion-play" class="secondary" type="button" aria-pressed="false" disabled>Play</button>
+          <label class="check-row"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
+        </div>
+        <label class="field">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
+        <p id="motion-status" class="field-note" role="status"></p>
         <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
+        <button id="gltf-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export glTF</button>
+        <button id="dae-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export DAE</button>
         <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
       </div>
       <div class="inspector-section" id="texture-controls" hidden>
@@ -233,12 +289,12 @@
   <dialog id="help-dialog" aria-labelledby="help-title">
     <div class="dialog-head"><div><p class="eyebrow">Quick guide</p><h2 id="help-title">Using the viewer</h2></div><button id="close-help" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <ol><li>Select <b>Open game folder</b> and choose your Fate/Samurai Remnant installation folder.</li><li>Wait for the local index, then search the <b>Game folder</b> library by file ID, archive or catalog name.</li><li>Select a result to preview it. You can also use <b>Open files</b> for individual G1M or G1T files.</li><li>Drag to orbit. Scroll or pinch to zoom, and Shift-drag or use two fingers to pan. With the canvas focused, use arrow keys to orbit, + or − to zoom, and F to reset. Use the inspector to switch submeshes, label a model, or export a preview.</li></ol>
-    <p class="field-note">The viewer reads supported PC formats. Models display raw static geometry without skinning, animation, cloth, or automatic material linking. Surface transparency may differ from the game.</p>
+    <p class="field-note">The viewer reads supported PC formats. Supported models can use bind-pose skinning and locally loaded motions. Material stage matches depend on loaded G1T order. Cloth and material effects are not rendered. Surface transparency may differ from the game.</p>
     <p class="field-note">Files are processed locally in your browser. Game data is never uploaded to this site.</p>
     <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty.</p>
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m and .g1t only</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb and .oid</span></div></div>
 </body>
 </html>

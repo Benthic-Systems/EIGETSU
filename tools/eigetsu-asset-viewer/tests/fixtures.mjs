@@ -38,7 +38,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,submeshFlags=0,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],params=null,stageIndices=null,stageTypes=null}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0]}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   const vertex=b((start+4)*stride);
@@ -63,9 +63,9 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const groups=Array.isArray(materials)?materials:Array.from({length:materials||(textureStages?1:0)},(_,i)=>
     i===0?(Array.isArray(textureStages)?textureStages:Array.from({length:textureStages},(_,j)=>j)):[]);
   if(groups.length) {
-    let stageAt=0;
+    let stageOrdinal=0;
     const records=groups.map(ids=>{
-      const stages=ids.map(id=>{const x=b(12);x.writeUInt16LE(stageIndices?.[stageAt]??id,0);x.writeUInt16LE(stageTypes?.[stageAt]??0,4);stageAt++;return x;});
+      const stages=ids.map(id=>{const i=stageOrdinal++,x=b(12);x.writeUInt16LE(stageIndices?.[i]??id,0);x.writeUInt16LE(stageTypes?.[i]??1,4);return x;});
       return cat(u32(0x100),u32(ids.length),u32(0),u32(0),stages);
     });
     extra.push(section(0x10002,cat(u32(groups.length),records)));
