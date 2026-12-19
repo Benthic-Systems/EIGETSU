@@ -312,6 +312,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await waitFor(async()=>await evaluate('document.querySelector("#asset-title").textContent==="sample-textures.g1t"'),"synthetic textures");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
+  assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),"sample-model.g1m");
+  assert.equal(await evaluate('document.querySelector("#viewport").classList.contains("demo-preview")'),false);
+  assert.equal(await evaluate('document.querySelector("#view-hint").textContent.includes("F to reset")'),false);
   await evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="sample-textures.g1t").value;s.dispatchEvent(new Event("change"));})()');
   assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
