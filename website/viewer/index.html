@@ -137,8 +137,9 @@
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
         <p id="submesh-note" class="field-note">Selecting a submesh frames its geometry in the preview.</p>
         <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
-        <label class="field">Surface texture<select id="surface"><option value="">None</option></select></label>
-        <p class="field-note">Choose an opened G1T to apply its first texture to the raw geometry.</p>
+        <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
+        <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
+        <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
         <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
         <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
       </div>

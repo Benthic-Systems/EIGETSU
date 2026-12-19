@@ -13,7 +13,7 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", loading=false, loadGeneration=0;
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0;
 const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
@@ -409,22 +409,30 @@ function ensureViewport(){
   if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
   return viewport;
 }
+function surfaceEntryOptions(){
+  const sel=$("surface-entry"),item=library.find(x=>x.id===surface&&x.kind==="texture");
+  sel.replaceChildren();
+  $("surface-entry-label").hidden=!item;
+  if(!item){surfaceIndex=-1;return;}
+  const textures=item.data.textures;
+  if(!textures[surfaceIndex]?.supported)surfaceIndex=textures.findIndex(t=>t.supported);
+  textures.forEach((t,i)=>sel.append(option(i,"Texture "+i+" · "+t.width+" × "+t.height+" · "+t.formatName,!t.supported)));
+  sel.value=String(surfaceIndex);
+}
 function surfaceOptions(){
   const sel=$("surface");sel.replaceChildren(option("","None"));
   for(const t of library.filter(x=>x.kind==="texture")){
-    const first=t.data.textures.findIndex(x=>x.supported);
-    if(first>=0)sel.append(option(t.id,t.name+" · "+first));
+    if(t.data.textures.some(x=>x.supported))sel.append(option(t.id,t.name));
   }
-  if(![...sel.options].some(o=>o.value===surface))surface="";
-  sel.value=surface;
+  if(![...sel.options].some(o=>o.value===surface)){surface="";surfaceIndex=-1;}
+  sel.value=surface;surfaceEntryOptions();
 }
 function applySurface(){
   if(!viewport)return;
   if(!surface){viewport.setTexture(null);return;}
-  const item=library.find(x=>x.id===surface);
-  if(!item)return;
-  const index=item.data.textures.findIndex(t=>t.supported);
-  try{viewport.setTexture(getTexture(item,index));}
+  const item=library.find(x=>x.id===surface&&x.kind==="texture");
+  if(!item?.data.textures[surfaceIndex]?.supported){viewport.setTexture(null);return;}
+  try{viewport.setTexture(getTexture(item,surfaceIndex));}
   catch(e){viewport.setTexture(null);notice(e.message);}
 }
 function showModel(item){
@@ -678,7 +686,14 @@ $("clear").addEventListener("click",()=>{
 });
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
-$("surface").addEventListener("change",()=>{surface=$("surface").value;applySurface();});
+$("surface").addEventListener("change",()=>{
+  surface=$("surface").value;surfaceIndex=-1;surfaceEntryOptions();applySurface();
+});
+$("surface-entry").addEventListener("change",()=>{
+  const item=library.find(x=>x.id===surface&&x.kind==="texture"),index=Number($("surface-entry").value);
+  if(!item?.data.textures[index]?.supported){$("surface-entry").value=String(surfaceIndex);return;}
+  surfaceIndex=index;applySurface();
+});
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);viewError("");try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);$("png-export").disabled=true;}});

@@ -29,7 +29,8 @@ recorded size and SHA-256 must match the file. Record its source and any
 applicable license or permission alongside the change.
 
 Use **Sort by** to browse in collection order, by name, or by category.
-Previous and Next follow the current sort and filters.
+Previous and Next follow the current sort and filters. Use **Zoom to actual size**
+to inspect details and scroll the preview, and **Fit image** to restore the full view.
 
 Open an image and select **Copy image link** to share that preview. The link
 includes its collection and image identity and opens directly in the gallery.

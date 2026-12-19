@@ -8,6 +8,7 @@ import {access, mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
+import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
@@ -237,6 +238,42 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"));document.querySelector("#folder-tab").click()');
   assert.equal(await evaluate('document.querySelector("#type-filter").value'),"model");
   await evaluate('document.querySelector("#type-filter").value="all";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
+
+  // A G1T can contain several entries, including unsupported formats.
+  const red=Buffer.from(Array(16).fill([255,0,0,255]).flat());
+  const blue=Buffer.from(Array(16).fill([0,0,255,255]).flat());
+  const model=g1m().toString("base64");
+  const textures=g1tCollection(g1t({format:0,blocks:red}),g1t({format:254}),g1t({format:0,blocks:blue})).toString("base64");
+  if(graphics.supported)await evaluate(`(async()=>{
+    const {ModelViewport}=await import("./renderer.js"),original=ModelViewport.prototype.setTexture;
+    ModelViewport.prototype.setTexture=function(image){
+      window.testSurface=image?.rgba?[...image.rgba.slice(0,4)]:null;
+      return original.call(this,image);
+    };
+    window.restoreSurface=()=>{ModelViewport.prototype.setTexture=original;};
+  })()`);
+  await evaluate(`(()=>{
+    const file=(base64,name)=>new File([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],name);
+    const transfer=new DataTransfer();
+    transfer.items.add(file(`+JSON.stringify(model)+`,"sample-model.g1m"));
+    transfer.items.add(file(`+JSON.stringify(textures)+`,"sample-textures.g1t"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;
+    input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await waitFor(async()=>await evaluate('document.querySelector("#asset-title").textContent==="sample-textures.g1t"'),"synthetic textures");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
+  await evaluate('(()=>{const s=document.querySelector("#surface");s.value=[...s.options].find(o=>o.textContent==="sample-textures.g1t").value;s.dispatchEvent(new Event("change"));})()');
+  assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
+  assert.equal(await evaluate('document.querySelector("#surface-entry").options[1].disabled'),true);
+  await evaluate('document.querySelector("#surface-entry").value="2";document.querySelector("#surface-entry").dispatchEvent(new Event("change"))');
+  if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[0,0,255,255]);
+  await evaluate('document.querySelector("#surface-entry").value="1";document.querySelector("#surface-entry").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"2");
+  await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),true);
+  if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
+  await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});

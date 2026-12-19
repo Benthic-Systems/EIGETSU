@@ -2,7 +2,7 @@
 import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems} from "./archive-core.js";
 const $=id=>document.getElementById(id);
 let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
-let catalogPositions=new Map();
+let catalogPositions=new Map(),actualSize=false;
 
 function element(tag,text,cls){
   const e=document.createElement(tag);
@@ -17,8 +17,21 @@ function status(message){
   $("status").textContent=message;
   $("status").hidden=!message;
 }
+function setPreviewZoom(enabled,{focus=false}={}){
+  actualSize=enabled;
+  const viewport=$("preview-viewport"),button=$("zoom-preview");
+  viewport.classList.toggle("actual",enabled);viewport.tabIndex=enabled?0:-1;
+  button.textContent=enabled?"Fit image":"Zoom to actual size";
+  if(enabled){
+    viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;
+    viewport.scrollTop=(viewport.scrollHeight-viewport.clientHeight)/2;
+    if(focus)viewport.focus();
+  }else{viewport.scrollLeft=0;viewport.scrollTop=0;}
+}
 function clearPreviewImage(){
   previewRequest++;
+  setPreviewZoom(false);
+  $("zoom-preview").disabled=true;$("preview-viewport").hidden=true;
   const image=$("preview-image");
   image.hidden=true;
   image.removeAttribute("src");
@@ -55,7 +68,8 @@ function displayPreview(index,{retry=false}={}){
   $("preview-state").hidden=false;
   image.addEventListener("load",()=>{
     if(token!==previewRequest)return;
-    image.hidden=false;$("preview-state").hidden=true;
+    image.hidden=false;$("preview-viewport").hidden=false;
+    $("zoom-preview").disabled=false;$("preview-state").hidden=true;
   },{once:true});
   image.addEventListener("error",()=>{
     if(token!==previewRequest)return;
@@ -119,6 +133,7 @@ function syncPreviewFromURL(){
     displayPreview(index);$("preview").showModal();
   }else displayPreview(index);
 }
+$("zoom-preview").addEventListener("click",()=>setPreviewZoom(!actualSize,{focus:!actualSize}));
 $("previous").addEventListener("click",()=>stepPreview(-1));
 $("next").addEventListener("click",()=>stepPreview(1));
 $("close-preview").addEventListener("click",dismissPreview);
@@ -137,6 +152,8 @@ $("copy-preview").addEventListener("click",async()=>{
   }
 });
 $("preview").addEventListener("keydown",event=>{
+  if(event.target===$("preview-viewport")&&actualSize)return;
+  if(event.target.matches("input,textarea,select,[contenteditable]"))return;
   if(event.key==="ArrowLeft"||event.key==="ArrowRight"){
     event.preventDefault();stepPreview(event.key==="ArrowLeft"?-1:1);
   }
