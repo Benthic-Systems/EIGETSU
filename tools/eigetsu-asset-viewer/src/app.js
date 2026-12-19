@@ -15,6 +15,7 @@ import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets} from "./materials.js";
 import {jointRows} from "./joints.js";
+import {materialRampIndices} from "./ramp.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -24,6 +25,9 @@ const library=[
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
 let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0;
+// EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
+// rampIndex->row mapping is unverified (see ramp.js).
+let rampItemId="", rampTextureIndex=-1;
 const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
@@ -599,6 +603,15 @@ function applySurfaceTexture(){
   catch(e){viewport.setTexture(null);notice(e.message);}
 }
 function textureItems(){return library.filter(x=>x.kind==="texture"&&!x.demo);}
+// The toon ramp is experimental. Its row mapping is unverified, and the
+// rampIndex parameter only exists on some materials.
+function refreshToonStatus(){
+  const item=library.find(x=>x.id===rampItemId),status=$("toon-status");
+  if(!status)return;
+  status.textContent=rampItemId&&item
+    ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+" · "+fmt(viewport?.rampHeight||0)+" rows."
+    :"No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.";
+}
 // Manual and automatic assignment share this path, so the renderer always
 // receives the same texture state.
 function setSurface(itemId,index){
@@ -792,7 +805,7 @@ function showModel(item){
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     const hasSkin=!item.demo && !!model.skeleton && meshes.some(m=>m.skin?.joints && m.skin?.weights);
     const validSkeleton=vp.setSkeleton(hasSkin?model.skeleton:null,hasSkin?model.palettes:null);
-    vp.setModel(meshes,{demo:!!item.demo});vp.setTexture(null);applySurface();vp.request();
+    vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);applySurface();vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
   }catch(e){viewError(e.message);}
   if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
@@ -1266,6 +1279,9 @@ $("search").addEventListener("input",()=>{
 $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
+  rampItemId="";rampTextureIndex=-1;
+  if(viewport){viewport.setRampTexture(null);viewport.toon=false;}
+  $("toon-toggle").checked=false;refreshToonStatus();
   current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
 });
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
@@ -1294,6 +1310,22 @@ $("png-export").addEventListener("click",()=>{
   const item=selected();if(item?.kind!=="texture")return;
   const name=item.name.replace(/\.[^.]+$/,"")+"_"+textureIndex+".png";
   $("texture-canvas").toBlob(b=>{if(b)saveBlob(b,name);},"image/png");
+});
+$("toon-toggle").addEventListener("change",()=>{
+  if(!viewport){$("toon-toggle").checked=false;return;}
+  viewport.toon=$("toon-toggle").checked;
+  if(viewport.toon&&!viewport.rampTexture)
+    notice("The toon ramp is experimental and needs a ramp texture: preview a G1T texture and choose Use as toon ramp. The row mapping is unverified.");
+  else notice("");
+  viewport.request();
+});
+$("ramp-use").addEventListener("click",()=>{
+  const item=selected();if(item?.kind!=="texture"||!viewport)return;
+  try{
+    viewport.setRampTexture(getTexture(item,textureIndex));
+    rampItemId=item.id;rampTextureIndex=textureIndex;refreshToonStatus();
+    notice("Texture "+textureIndex+" of "+item.name+" is now the experimental toon ramp. The row mapping is unverified.");
+  }catch(e){notice(e.message);}
 });
 $("obj-export").addEventListener("click",exportOBJ);
 $("gltf-export").addEventListener("click",exportGLTFModel);

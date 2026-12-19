@@ -23,7 +23,7 @@ function motionFixture(){
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);

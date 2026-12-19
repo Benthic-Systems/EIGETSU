@@ -7,7 +7,7 @@ const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
 const viewer = new URL("viewer/", site);
 const files = ["index.html", "style.css", "app.js", "formats.js", "renderer.js", "skeleton.js",
-  "materials.js", "joints.js", "motion.js", "g2a.js", "g1a.js", "export-gltf.js", "export-dae.js", "png.js",
+  "materials.js", "ramp.js", "joints.js", "motion.js", "g2a.js", "g1a.js", "export-gltf.js", "export-dae.js", "png.js",
   "demo.js", "obj.js", "catalog.js", "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js",
   "FData-GPL-3.0.txt", "third-party-notices.txt"];
 
