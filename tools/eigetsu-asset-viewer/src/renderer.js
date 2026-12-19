@@ -29,8 +29,17 @@ const FRAG = [
   "vec4 base=uTextured?texture(uMap,vUV)*uColor:uColor;",
   "if(uTextured && base.a<0.1)discard;",
   "vec3 n=normalize(vNormal); if(!gl_FrontFacing)n=-n;",
-  "float l=0.34+0.49*max(dot(n,normalize(vec3(0.5,0.85,0.6))),0.0)+0.17*max(dot(n,normalize(vec3(-0.8,0.3,-0.6))),0.0);",
-  "color=vec4(base.rgb*l,base.a);}"
+  // Shade in linear space: the albedo is sRGB, the result is tonemapped back.
+  "vec3 albedo=pow(base.rgb,vec3(2.2));",
+  "vec3 keyDir=normalize(vec3(0.45,0.82,0.55)), fillDir=normalize(vec3(-0.65,0.3,-0.55)), viewDir=vec3(0.0,0.0,1.0);",
+  "float key=max(dot(n,keyDir),0.0);",
+  "float fill=max(dot(n,fillDir),0.0);",
+  "float rim=pow(1.0-max(dot(n,viewDir),0.0),3.0);",
+  "vec3 ambient=mix(vec3(0.03,0.035,0.045),vec3(0.12,0.13,0.16),0.5+0.5*n.y);",
+  "vec3 light=ambient+vec3(1.0,0.97,0.92)*key*1.25+vec3(0.55,0.66,0.85)*fill*0.38+vec3(0.55,0.65,0.8)*rim*0.25;",
+  "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25;",
+  "vec3 mapped=(albedo*light+spec)*1.15; mapped=mapped/(mapped+vec3(1.0)); mapped=pow(mapped,vec3(1.0/2.2));",
+  "color=vec4(mapped,base.a);}"
 ].join("\n");
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
