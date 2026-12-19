@@ -111,12 +111,14 @@
           <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
           <div class="folder-actions">
             <button id="folder-choose" class="primary" type="button">Choose game folder</button>
+            <button id="try-sample" class="secondary" type="button" aria-describedby="sample-note">Try sample model</button>
             <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
             <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
             <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
             <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
             <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
           </div>
+          <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
           <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status"></label>
           <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
         </div>

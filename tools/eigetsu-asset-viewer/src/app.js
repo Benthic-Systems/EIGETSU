@@ -808,6 +808,12 @@ $("catalog-folder").addEventListener("click",()=>{
   folderQuery=entry.fileId||entry.name;typeFilters.folder="model";folderLimit=100;setLibraryTab("folder");
   if(!folder.name)void pickFolder();
 });
+$("try-sample").addEventListener("click",()=>{
+  current=library.find(item=>item.id==="demo-model").id;
+  textureIndex=0;surface="";surfaceIndex=-1;
+  revealCurrent();setLibraryTab("files");
+  $("asset-title").focus();
+});
 $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
 $("catalog-open").addEventListener("click",()=>{
