@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore} from "../src/folder-store.js";
+import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore,matchesFolderSnapshot} from "../src/folder-store.js";
 
 const entry={key:"archive-1",name:"0x12345678.g1m",ext:"g1m",path:"Game/data.fdata",fileId:"12345678"};
 test("saved snapshots contain only bounded index metadata",()=>{
@@ -45,8 +45,19 @@ test("directory traversal retains relative paths and ignores unrelated files",as
 test("unavailable storage and inaccessible files fail without inventing a saved index",async()=>{
   const store=createFolderStore(null);
   await assert.rejects(store.load(),/unavailable/);
-  await assert.rejects(store.save(folderSnapshot("Game",[entry],true)),/unavailable/);
+  await assert.rejects(store.save(folderSnapshot("Game",[entry],true),null,0),/unavailable/);
   await assert.rejects(store.clear(),/unavailable/);
   const root=directory("Game",[["a.g1m",{kind:"file",async getFile(){throw Error("revoked");}}]]);
   await assert.rejects(collectFolderFiles(root),/revoked/);
+});
+
+test("unchanged indexes ignore session keys and order, preserving duplicate counts",()=>{
+  const second={...entry,key:"second",name:"other.g1m"};
+  const snapshot=folderSnapshot("Game",[entry,second,entry],true);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[
+    {...second,key:"new-1"},{...entry,key:"new-2"},{...entry,key:"new-3"}
+  ],true),true);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[entry,second,second],true),false);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[entry,second,entry],false),false);
+  assert.equal(matchesFolderSnapshot(snapshot,"Other",[entry,second,entry],true),false);
 });

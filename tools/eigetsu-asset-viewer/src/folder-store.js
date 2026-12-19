@@ -31,6 +31,26 @@ export function readFolderSnapshot(value) {
   return {version:1, name:value.name, complete:value.complete, entries};
 }
 
+// Compare index metadata without relying on per-session result keys or traversal order.
+export function matchesFolderSnapshot(snapshot, name, entries, complete) {
+  if (!snapshot || snapshot.name !== name || snapshot.complete !== complete ||
+      !Array.isArray(entries) || snapshot.entries.length !== entries.length) return false;
+  const same = (a, b) => a.name === b.name && a.ext === b.ext && a.path === b.path &&
+    (a.fileId ?? null) === (b.fileId ?? null);
+  if (entries.every((entry, index) => same(entry, snapshot.entries[index]))) return true;
+  const key = e => JSON.stringify([e.name, e.ext, e.path, e.fileId ?? null]);
+  const counts = new Map();
+  for (const entry of snapshot.entries) {
+    const id = key(entry); counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  for (const entry of entries) {
+    const id = key(entry), count = counts.get(id) ?? 0;
+    if (!count) return false;
+    counts.set(id, count - 1);
+  }
+  return true;
+}
+
 // Permission is queried on startup. Requests must only be made from a user gesture.
 export async function folderPermission(handle, request = false) {
   try {
@@ -71,25 +91,119 @@ export function createFolderStore(factory) {
   function open() {
     return new Promise((resolve, reject) => {
       if (!factory) { reject(new Error("Browser storage is unavailable.")); return; }
-      let request;
+      let request, blocked = false;
       try { request = factory.open("eigetsu-folder-v1", 1); }
       catch (error) { reject(error); return; }
       request.onupgradeneeded = () => request.result.createObjectStore("folder");
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        if (blocked) request.result.close();
+        else resolve(request.result);
+      };
       request.onerror = () => reject(request.error || new Error("Unable to open browser storage."));
-      request.onblocked = () => reject(new Error("Browser storage is blocked."));
+      request.onblocked = () => { blocked = true; reject(new Error("Browser storage is blocked.")); };
     });
   }
-  async function transact(mode, operation) {
+  function revisionOf(record) {
+    // Older records predate the revision field. A tombstone retains the revision
+    // after deletion so a suspended tab cannot write a forgotten index back.
+    if (record == null || record.revision === undefined) return 0;
+    if (!Number.isSafeInteger(record.revision) || record.revision < 0) {
+      throw new Error("Invalid saved folder revision.");
+    }
+    return record.revision;
+  }
+  async function state() {
     const db = await open();
     return new Promise((resolve, reject) => {
-      let tx, result;
+      let tx, value, failure;
       try {
-        tx = db.transaction("folder", mode);
-        const request = operation(tx.objectStore("folder"));
-        request.onsuccess = () => { result = request.result; };
+        tx = db.transaction("folder", "readonly");
+        const request = tx.objectStore("folder").get("remembered");
+        request.onsuccess = () => { value = request.result; };
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => {
+          db.close();
+          try {
+            const revision = revisionOf(value), snapshot = readFolderSnapshot(value?.snapshot);
+            resolve({revision, record:snapshot ? {snapshot, handle:value.handle ?? null} : null});
+          } catch (error) { reject(error); }
+        };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage read failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  async function currentRevision() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, value, failure;
+      try {
+        tx = db.transaction("folder", "readonly");
+        const store = tx.objectStore("folder"), request = store.get("revision");
+        request.onerror = () => { failure = request.error; };
+        request.onsuccess = () => {
+          if (request.result !== undefined) { value = request.result; return; }
+          // Older installations have the revision only in the remembered record.
+          const legacy = store.get("remembered");
+          legacy.onerror = () => { failure = legacy.error; };
+          legacy.onsuccess = () => {
+            try { value = revisionOf(legacy.result); }
+            catch (error) { failure = error; try { tx.abort(); } catch {} }
+          };
+        };
+        tx.oncomplete = () => {
+          db.close();
+          if (!Number.isSafeInteger(value) || value < 0) reject(new Error("Invalid saved folder revision."));
+          else resolve(value);
+        };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage read failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  async function change(expected, snapshot, handle, clear) {
+    if (!clear && (!Number.isSafeInteger(expected) || expected < 0)) {
+      throw new Error("A folder revision is required.");
+    }
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, result, failure;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const store = tx.objectStore("folder"), read = store.get("remembered");
+        read.onerror = () => { failure = read.error; };
+        read.onsuccess = () => {
+          try {
+            const revision = revisionOf(read.result);
+            if (!clear && revision !== expected) {
+              result = {saved:false, revision};
+              return;
+            }
+            if (revision === Number.MAX_SAFE_INTEGER) throw new Error("Folder revision limit reached.");
+            const next = revision + 1;
+            const revisionWrite = store.put(next, "revision");
+            revisionWrite.onerror = () => { failure = revisionWrite.error; };
+            let handleSaved = !!handle, write;
+            try {
+              write = store.put({revision:next, snapshot:clear ? null : snapshot, handle:clear ? null : handle}, "remembered");
+            } catch (error) {
+              if (!handle || error?.name !== "DataCloneError") throw error;
+              handleSaved = false;
+              write = store.put({revision:next, snapshot, handle:null}, "remembered");
+            }
+            write.onerror = () => { failure = write.error; };
+            result = {saved:true, revision:next, handleSaved};
+          } catch (error) {
+            failure = error;
+            try { tx.abort(); } catch {}
+          }
+        };
         tx.oncomplete = () => { db.close(); resolve(result); };
-        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || request.error || new Error("Storage transaction failed.")); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
       } catch (error) {
         try { tx?.abort(); } catch {}
         db.close(); reject(error);
@@ -97,24 +211,14 @@ export function createFolderStore(factory) {
     });
   }
   return {
-    async load() {
-      const record = await transact("readonly", store => store.get("remembered"));
-      const snapshot = readFolderSnapshot(record?.snapshot);
-      return snapshot ? {snapshot, handle:record.handle ?? null} : null;
-    },
-    async save(snapshot, handle = null) {
+    state,
+    revision:currentRevision,
+    async load() { return (await state()).record; },
+    async save(snapshot, handle, expectedRevision) {
       const clean = readFolderSnapshot(snapshot);
       if (!clean) throw new Error("Invalid folder index.");
-      try {
-        await transact("readwrite", store => store.put({snapshot:clean, handle}, "remembered"));
-        return {handleSaved:!!handle};
-      } catch (error) {
-        // Some browsers cannot structured-clone directory handles into IndexedDB.
-        if (!handle || error?.name !== "DataCloneError") throw error;
-        await transact("readwrite", store => store.put({snapshot:clean, handle:null}, "remembered"));
-        return {handleSaved:false};
-      }
+      return change(expectedRevision, clean, handle ?? null, false);
     },
-    async clear() { await transact("readwrite", store => store.delete("remembered")); }
+    async clear() { return (await change(null, null, null, true)).revision; }
   };
 }

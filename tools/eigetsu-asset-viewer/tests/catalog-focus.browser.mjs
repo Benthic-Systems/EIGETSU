@@ -226,9 +226,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Exercise real IndexedDB, a metadata-only restore, reconnect and removal.
   await evaluate(`(async () => {
     const m=await import("./folder-store.js");
-    await m.createFolderStore().save(m.folderSnapshot("Game",[
+    const store=m.createFolderStore(),state=await store.state();
+    await store.save(m.folderSnapshot("Game",[
       {key:"saved-1",name:"0x12345678.g1m",ext:"g1m",path:"Game/data.fdata",fileId:"12345678"}
-    ],false));
+    ],false),null,state.revision);
     return true;
   })()`);
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?restore=1"});
@@ -250,8 +251,24 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }); document.querySelector("#folder-reconnect").click(); true`);
   await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("Select the folder again")'),"metadata-only save");
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Found 1 loose/);
-  await evaluate('document.querySelector("#folder-forget").click()');
+  // A canceled replacement leaves the previously saved folder intact and
+  // explicitly identifies it in the status.
+  await evaluate(`window.Worker=class {
+    constructor(){window.replacementIndexer=this;} postMessage(){} terminate(){}
+  };
+  window.showDirectoryPicker=async()=>({name:"Replacement",async *entries(){
+    yield ["data.fdata",{kind:"file",async getFile(){return new File([],"data.fdata");}}];
+  }});document.querySelector("#folder-choose").click();true`);
+  await waitFor(async()=>await evaluate('!!window.replacementIndexer'),"replacement indexer");
+  await evaluate('document.querySelector("#folder-cancel").click();true');
+  const canceled=await evaluate('document.querySelector("#folder-storage-status").textContent');
+  assert.match(canceled,/Replacement has not been saved/);
+  assert.match(canceled,/saved folder remains Game/);
+  // Clearing the live folder before the asynchronous deletion completes must
+  // never restore its forgotten cached index in the current page.
+  await evaluate('document.querySelector("#folder-forget").click();document.querySelector("#folder-clear").click();true');
   await waitFor(async()=>await evaluate('!document.querySelector("#folder-remember").checked && document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget saved folder");
+  assert.equal(await evaluate('document.querySelector("#folder-reconnect").hidden'),true);
   assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().load()===null;})()`),true);
 
   // Origin-private synthetic directory handles can be cloned by supported browsers.
@@ -263,12 +280,13 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const file=await dir.getFileHandle("sample.g1m",{create:true});
     const writer=await file.createWritable();await writer.write("fixture");await writer.close();
     const m=await import("./folder-store.js");
-    const result=await m.createFolderStore().save(m.folderSnapshot("Synthetic game",[
+    const store=m.createFolderStore(),state=await store.state();
+    const result=await store.save(m.folderSnapshot("Synthetic game",[
       {key:"saved-2",name:"sample.g1m",ext:"g1m",path:"Synthetic game/sample.g1m",fileId:null}
-    ],true),dir);
-    const record=await m.createFolderStore().load();
+    ],true),dir,state.revision);
+    const record=await store.load();
     return {supported:true,handleSaved:result.handleSaved,kind:record.handle?.kind,
-      permission:await m.folderPermission(record.handle)};
+      revision:(await store.state()).revision,permission:await m.folderPermission(record.handle)};
   })()`);
   if(handleSupport.supported){
     assert.equal(handleSupport.handleSaved,true);
@@ -277,7 +295,83 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?handle=1"});
     await waitFor(async()=>{try{return await evaluate('location.search==="?handle=1" && document.querySelector("#folder-status")?.textContent.includes("Found 1 loose")');}catch{return false;}},"automatic handle reconnection");
     assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+    const unchangedRevision=await evaluate(`(async()=>{const m=await import("./folder-store.js");return (await m.createFolderStore().state()).revision;})()`);
+    assert.equal(unchangedRevision,handleSupport.revision,"An unchanged reconnect must not rewrite the index");
     await evaluate('document.querySelector("#folder-forget").click()');
     await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"remove synthetic handle");
+
+    // Both tabs begin indexing the same saved handle. The second tab has no
+    // BroadcastChannel, so only the IndexedDB revision check can stop its
+    // delayed write after the first tab forgets the folder.
+    await evaluate(`(async()=>{
+      const m=await import("./folder-store.js"),store=m.createFolderStore();
+      const root=await navigator.storage.getDirectory();
+      const dir=await root.getDirectoryHandle("Synthetic game");
+      await dir.getFileHandle("pending.fdata",{create:true});
+      const state=await store.state();
+      const result=await store.save(m.folderSnapshot("Synthetic game",[
+        {key:"saved-3",name:"sample.g1m",ext:"g1m",path:"Synthetic game/sample.g1m",fileId:null}
+      ],false),dir,state.revision);
+      if(!result.saved)throw Error("Seed conflict");return true;
+    })()`);
+    const delayWorker=`window.Worker=class {
+      constructor(){window.pendingIndexer=this;}
+      postMessage(){} terminate(){}
+    };`;
+    await send("Page.addScriptToEvaluateOnNewDocument",{source:delayWorker});
+    await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?race=first"});
+    await waitFor(async()=>{try{return await evaluate('location.search==="?race=first" && !!window.pendingIndexer');}catch{return false;}},"first delayed indexer");
+    const second=await cdp.call("Target.createTarget",{url:"about:blank"});
+    const attached=await cdp.call("Target.attachToTarget",{targetId:second.targetId,flatten:true});
+    const secondSend=(method,params)=>cdp.call(method,params,attached.sessionId);
+    const secondEval=async expression=>{
+      const response=await secondSend("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
+      if(response.exceptionDetails)throw Error(response.exceptionDetails.text);
+      return response.result.value;
+    };
+    try{
+      await secondSend("Page.enable");
+      await secondSend("Page.addScriptToEvaluateOnNewDocument",{source:"window.BroadcastChannel=undefined;"+delayWorker});
+      await secondSend("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?race=second"});
+      await waitFor(async()=>{try{return await secondEval('location.search==="?race=second" && !!window.pendingIndexer');}catch{return false;}},"second delayed indexer");
+      await evaluate('document.querySelector("#folder-forget").click();true');
+      await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget in first tab");
+      await secondEval('window.pendingIndexer.onmessage({data:{type:"done",done:1,errors:0,truncated:false,failures:[]}});true');
+      await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("changed in another tab")'),"reject stale write");
+      assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().load()===null;})()`),true);
+      assert.equal(await secondEval('document.querySelector("#folder-remember").checked'),false);
+
+      // A suspended tab can miss a Forget notification even when its index
+      // is unchanged. Delay its directory read until after the first tab forgets.
+      await evaluate(`(async()=>{
+        const m=await import("./folder-store.js"),store=m.createFolderStore();
+        const root=await navigator.storage.getDirectory();
+        const dir=await root.getDirectoryHandle("Unchanged game",{create:true});
+        const file=await dir.getFileHandle("sample.g1m",{create:true});
+        const writer=await file.createWritable();await writer.write("fixture");await writer.close();
+        const state=await store.state();
+        const result=await store.save(m.folderSnapshot("Unchanged game",[
+          {key:"saved-4",name:"sample.g1m",ext:"g1m",path:"Unchanged game/sample.g1m",fileId:null}
+        ],true),dir,state.revision);
+        if(!result.saved)throw Error("Seed conflict");return true;
+      })()`);
+      await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?noop=first"});
+      await waitFor(async()=>{try{return await evaluate('location.search==="?noop=first" && document.querySelector("#folder-status")?.textContent.includes("Found 1 loose")');}catch{return false;}},"first unchanged reconnect");
+      await secondSend("Page.addScriptToEvaluateOnNewDocument",{source:`{
+        const getFile=FileSystemFileHandle.prototype.getFile;
+        FileSystemFileHandle.prototype.getFile=async function(...args){
+          await new Promise(resolve=>{window.releaseFile=resolve;});
+          return getFile.apply(this,args);
+        };
+      }`});
+      await secondSend("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?noop=second"});
+      await waitFor(async()=>{try{return await secondEval('location.search==="?noop=second" && typeof window.releaseFile==="function"');}catch{return false;}},"suspended unchanged reconnect");
+      await evaluate('document.querySelector("#folder-forget").click();true');
+      await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget unchanged folder");
+      await secondEval('window.releaseFile();true');
+      await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("changed in another tab")'),"detect stale unchanged index");
+      assert.equal(await secondEval('document.querySelector("#folder-remember").checked'),false);
+      assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");const store=m.createFolderStore();return await store.load()===null;})()`),true);
+    }finally{await cdp.call("Target.closeTarget",{targetId:second.targetId});}
   }
 });
