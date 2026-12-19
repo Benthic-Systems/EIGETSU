@@ -36,3 +36,27 @@ export function checkCatalog(catalog){
   }
   return catalog;
 }
+
+// Collection catalogs live under the archive root. The first catalog may use
+// the legacy root path; additional catalogs use collections/<id>/catalog.json.
+export function collectionCatalogPath(value){
+  if(typeof value!=="string"||!/^(?:catalog\.json|collections\/[a-z0-9]+(?:-[a-z0-9]+)*\/catalog\.json)$/.test(value))
+    throw new Error("Invalid collection catalog path.");
+  return value;
+}
+export function checkCollections(registry){
+  if(!registry||registry.version!==1||!Array.isArray(registry.collections)||!registry.collections.length)
+    throw new Error("Invalid collection registry.");
+  const ids=new Set(),paths=new Set();
+  for(const entry of registry.collections){
+    if(!entry||typeof entry.id!=="string"||entry.id.length>64||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.id)||
+       typeof entry.title!=="string"||!entry.title.trim()||entry.title.length>160)
+      throw new Error("Invalid collection entry.");
+    const path=collectionCatalogPath(entry.catalog);
+    if(path!=="catalog.json"&&path!=="collections/"+entry.id+"/catalog.json")
+      throw new Error("Collection catalog must match its ID.");
+    if(ids.has(entry.id)||paths.has(path))throw new Error("Duplicate collection.");
+    ids.add(entry.id);paths.add(path);
+  }
+  return registry;
+}

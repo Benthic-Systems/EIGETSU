@@ -1,66 +1,210 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {checkCatalog,hostedImagePath,publicURL} from "./archive-core.js";
+import {checkCatalog,checkCollections,hostedImagePath,publicURL} from "./archive-core.js";
 const $=id=>document.getElementById(id);
-let catalog=null;
+let registry=null,catalog=null,activeId=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
+
 function element(tag,text,cls){
   const e=document.createElement(tag);
   if(text!==undefined)e.textContent=text;
   if(cls)e.className=cls;
   return e;
 }
-function openPreview(item){
-  $("preview-title").textContent=item.name;
-  $("preview-image").alt=item.name;
-  $("preview-image").src="./"+hostedImagePath(item.hostedPath);
-  $("preview-meta").textContent=item.filename+" · SHA-256 "+item.sha256;
+function displayName(item){
+  if(item.category==="Other"&&item.name===item.filename.replace(/\.[^.]+$/,""))
+    return "Collection image "+(catalog.items.indexOf(item)+1);
+  return item.name;
+}
+function status(message){
+  $("status").textContent=message;
+  $("status").hidden=!message;
+}
+function clearPreviewImage(){
+  previewRequest++;
+  const image=$("preview-image");
+  image.hidden=true;
+  image.removeAttribute("src");
+  $("preview-state").hidden=true;
+}
+function displayPreview(index,{retry=false}={}){
+  const item=visibleImages[index];
+  if(!item)return;
+  clearPreviewImage();
+  const token=previewRequest;
+  previewIndex=index;
+  const name=displayName(item),position="Image "+(index+1)+" of "+visibleImages.length;
+  $("preview-title").textContent=name;
+  $("preview-position").textContent=position;
+  $("preview-announcement").textContent=name+", "+position;
+  $("preview-filename").textContent=item.filename;
+  $("preview-category").textContent=item.category;
+  $("preview-character").textContent=item.character||"Not recorded";
+  $("preview-size").textContent=item.size.toLocaleString()+" bytes";
+  $("preview-hash").textContent=item.sha256;
+  $("preview-source").href=publicURL(catalog.sourcePage);
+  $("preview-details").open=false;
+  $("previous").disabled=$("next").disabled=visibleImages.length<2;
+
+  // Each request owns its image element. Late events cannot reveal an older image.
+  const image=element("img");
+  image.id="preview-image";image.alt=name;image.hidden=true;
+  $("preview-image").replaceWith(image);
+  $("preview-image-status").textContent="Loading image…";
+  $("retry-preview").hidden=true;
+  $("preview-state").hidden=false;
+  image.addEventListener("load",()=>{
+    if(token!==previewRequest)return;
+    image.hidden=false;$("preview-state").hidden=true;
+  },{once:true});
+  image.addEventListener("error",()=>{
+    if(token!==previewRequest)return;
+    $("preview-image-status").textContent="Image could not be loaded.";
+    $("retry-preview").hidden=false;
+  },{once:true});
+  image.src="./"+hostedImagePath(item.hostedPath)+(retry?"?retry="+Date.now():"");
+}
+$("retry-preview").addEventListener("click",()=>{
+  if(previewIndex>=0)displayPreview(previewIndex,{retry:true});
+  $("close-preview").focus();
+});
+function openPreview(item,button){
+  const index=visibleImages.findIndex(x=>x.sha256===item.sha256);
+  if(index<0)return;
+  opener=button;
+  displayPreview(index);
   $("preview").showModal();
 }
+function stepPreview(step){
+  if(!visibleImages.length)return;
+  displayPreview((previewIndex+step+visibleImages.length)%visibleImages.length);
+}
+$("previous").addEventListener("click",()=>stepPreview(-1));
+$("next").addEventListener("click",()=>stepPreview(1));
 $("close-preview").addEventListener("click",()=>$("preview").close());
-$("preview").addEventListener("close",()=>$("preview-image").removeAttribute("src"));
+$("preview").addEventListener("keydown",event=>{
+  if(event.key==="ArrowLeft"||event.key==="ArrowRight"){
+    event.preventDefault();stepPreview(event.key==="ArrowLeft"?-1:1);
+  }
+});
+$("preview").addEventListener("close",()=>{
+  if($("preview").open)return;
+  clearPreviewImage();
+  $("preview-announcement").textContent="";
+  $("preview-details").open=false;
+  previewIndex=-1;
+  if(opener?.isConnected)opener.focus();
+  opener=null;
+});
+
+function updateFilterState(){
+  const count=Number(Boolean($("search").value.trim()))+Number(Boolean($("category").value))+
+    Number($("hosted-only").checked);
+  $("filter-badge").textContent=count+" active";
+  $("filter-badge").hidden=!count;
+  $("clear-filters").hidden=!count;
+}
+$("clear-filters").addEventListener("click",()=>{
+  $("search").value="";$("category").value="";$("hosted-only").checked=false;
+  render();$("search").focus();
+});
 function render(){
+  updateFilterState();
   if(!catalog)return;
   const query=$("search").value.trim().toLowerCase(),category=$("category").value;
   const matches=catalog.items.filter(item=>(!category||item.category===category)&&
     (!$("hosted-only").checked||item.hostedPath)&&
     [item.name,item.filename,item.category,item.character].join(" ").toLowerCase().includes(query));
-  const gallery=$("gallery");gallery.replaceChildren();
+  visibleImages=matches.filter(item=>item.hostedPath);
+  const gallery=$("gallery"),fragment=document.createDocumentFragment();
   for(const item of matches){
-    const card=element("article",undefined,"card"),visual=element("div",undefined,"visual");
-    if(item.hostedPath){
-      const image=element("img");image.src="./"+hostedImagePath(item.hostedPath);
-      image.alt=item.name;image.loading="lazy";
-      image.addEventListener("error",()=>{visual.replaceChildren(element("span","Image unavailable","placeholder"));});
-      visual.append(image);
-    }else visual.append(element("span","Image not hosted","placeholder"));
-    const body=element("div",undefined,"card-body");
-    body.append(element("h3",item.name),element("p",item.filename,"filename"),
-      element("p",item.category,"filename"));
-    if(item.hostedPath){
-      const button=element("button","Preview","secondary");
-      button.type="button";button.addEventListener("click",()=>openPreview(item));body.append(button);
+    if(!item.hostedPath){
+      fragment.append(element("div",item.name+" · Image not hosted","placeholder"));
+      continue;
     }
-    card.append(visual,body);gallery.append(card);
+    const button=element("button",undefined,"tile");
+    button.type="button";
+    button.setAttribute("aria-label","Open preview for "+displayName(item));
+    const image=element("img");
+    image.src="./"+hostedImagePath(item.hostedPath);
+    image.alt="";image.loading=fragment.childElementCount<3?"eager":"lazy";
+    image.decoding="async";
+    const caption=element("span",displayName(item),"tile-caption");
+    caption.setAttribute("aria-hidden","true");
+    image.addEventListener("error",()=>{
+      image.remove();caption.remove();
+      button.append(element("span","Image unavailable","placeholder"));
+    },{once:true});
+    button.append(image,caption);
+    button.addEventListener("click",()=>openPreview(item,button));
+    fragment.append(button);
   }
-  const hosted=catalog.items.filter(x=>x.hostedPath).length;
-  $("count").textContent=matches.length+" of "+catalog.items.length+" records · "+hosted+" hosted images";
+  gallery.replaceChildren(fragment);
+  $("count").textContent=matches.length+" of "+catalog.items.length+" images";
   $("empty").hidden=matches.length>0;
 }
 $("search").addEventListener("input",render);
 $("category").addEventListener("change",render);
 $("hosted-only").addEventListener("change",render);
-async function initialize(){
+
+async function readJSON(path,signal){
+  const response=await fetch("./"+path,{credentials:"same-origin",signal});
+  if(!response.ok)throw new Error("The archive could not be loaded.");
+  return response.json();
+}
+function selectedFromURL(){
+  const url=new URL(location.href),id=url.searchParams.get("collection");
+  const match=registry.collections.find(x=>x.id===id);
+  if(id&&!match){url.searchParams.delete("collection");history.replaceState(null,"",url);}
+  return match||registry.collections[0];
+}
+async function loadCollection(entry){
+  request?.abort();
+  const controller=new AbortController();request=controller;
+  activeId=entry.id;catalog=null;visibleImages=[];
+  if($("preview").open)$("preview").close();
+  $("collection").value=entry.id;
+  $("gallery").replaceChildren();$("count").textContent="";
+  $("catalog-title").textContent=entry.title;
+  $("collection-info").hidden=true;$("collection-info").open=false;
+  $("empty").hidden=true;status("Loading collection…");
+  $("search").value="";$("category").replaceChildren(new Option("All categories",""));
+  $("hosted-only").checked=false;updateFilterState();
   try{
-    const response=await fetch("./catalog.json",{credentials:"same-origin"});
-    if(!response.ok)throw new Error("The image catalog could not be loaded.");
-    catalog=checkCatalog(await response.json());
+    const result=checkCatalog(await readJSON(entry.catalog,controller.signal));
+    if(controller.signal.aborted)return;
+    catalog=result;
     $("catalog-title").textContent=catalog.title;
     const categories=[...new Set(catalog.items.map(x=>x.category))].sort();
-    for(const name of categories){const o=element("option",name);o.value=name;$("category").append(o);}
-    const a=$("source-page");a.href=publicURL(catalog.sourcePage);
-    a.textContent="Collection source";
-    $("status").textContent=catalog.items.some(x=>x.hostedPath)?"Images are served from the EIGETSU archive.":
-      "No images are hosted in this collection yet.";
-    render();
-  }catch(error){$("status").textContent=error.message||"The image catalog could not be loaded.";}
+    for(const name of categories)$("category").append(new Option(name,name));
+    $("source-page").href=publicURL(catalog.sourcePage);
+    $("hosted-filter").hidden=catalog.items.every(x=>x.hostedPath);
+    $("collection-info").hidden=false;
+    status("");render();
+  }catch(error){
+    if(!controller.signal.aborted)status(error.message||"The collection could not be loaded.");
+  }
+}
+$("collection").addEventListener("change",()=>{
+  if(!registry||$("collection").value===activeId)return;
+  const entry=registry.collections.find(x=>x.id===$("collection").value);
+  if(!entry)return;
+  const url=new URL(location.href);
+  url.searchParams.set("collection",entry.id);
+  history.pushState(null,"",url);
+  void loadCollection(entry);
+});
+window.addEventListener("popstate",()=>{
+  if(registry){
+    const entry=selectedFromURL();
+    if(entry.id!==activeId)void loadCollection(entry);
+  }
+});
+async function initialize(){
+  try{
+    registry=checkCollections(await readJSON("collections.json"));
+    const select=$("collection");select.replaceChildren();
+    for(const entry of registry.collections)select.append(new Option(entry.title,entry.id));
+    select.disabled=false;
+    await loadCollection(selectedFromURL());
+  }catch(error){status(error.message||"The collection list could not be loaded.");}
 }
 void initialize();

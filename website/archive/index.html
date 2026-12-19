@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#14182b">
-  <meta name="description" content="EIGETSU image catalog and hosted visual references.">
+  <meta name="description" content="Browse EIGETSU's visual collections.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Image archive · EIGETSU</title>
   <link rel="stylesheet" href="./archive.css">
@@ -23,28 +23,71 @@
   <main id="main">
     <p class="eyebrow">Visual references</p>
     <h1>Image archive</h1>
-    <p class="lead">Browse the collection and preview images hosted by EIGETSU.</p>
     <section aria-labelledby="catalog-title">
+      <div class="collection-bar">
+        <label class="collection-picker">Collection
+          <select id="collection" disabled><option>Loading collections…</option></select>
+        </label>
+        <details class="filter-details">
+          <summary>Search &amp; filters <span id="filter-badge" class="filter-badge" hidden></span></summary>
+          <div class="filter-fields">
+            <label>Search
+              <input id="search" type="search" placeholder="Name, character or filename">
+            </label>
+            <label>Category
+              <select id="category"><option value="">All categories</option></select>
+            </label>
+          </div>
+          <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
+          <button id="clear-filters" type="button" class="secondary clear-filters" hidden>Clear filters</button>
+        </details>
+      </div>
       <div class="section-heading">
-        <div><p class="eyebrow">Collection</p><h2 id="catalog-title">Image catalog</h2></div>
-        <p id="count" class="count"></p>
+        <h2 id="catalog-title">Collection</h2>
+        <p id="count" class="count" aria-live="polite"></p>
       </div>
-      <p class="hint"><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
-      <p id="status" class="status" role="status" aria-live="polite">Loading catalog…</p>
-      <div class="filters">
-        <label>Search <input id="search" type="search" placeholder="Name, character or filename"></label>
-        <label>Category <select id="category"><option value="">All categories</option></select></label>
-        <label class="check"><input id="hosted-only" type="checkbox"> Hosted images only</label>
-      </div>
-      <div id="gallery" class="gallery"></div>
+      <details id="collection-info" class="collection-info" hidden>
+        <summary>Collection details</summary>
+        <p><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
+      </details>
+      <p id="status" class="status" role="status" aria-live="polite">Loading collections…</p>
+      <div id="gallery" class="gallery" aria-label="Image previews"></div>
       <p id="empty" hidden>No matching images.</p>
     </section>
   </main>
   <footer>Independent fan project. Artwork and trademarks belong to their respective rights holders.</footer>
   <dialog id="preview" aria-labelledby="preview-title">
-    <div class="dialog-head"><h2 id="preview-title"></h2><button id="close-preview" class="secondary" type="button">Close</button></div>
-    <img id="preview-image" alt="">
-    <p id="preview-meta" class="hint"></p>
+    <div class="preview-layout">
+      <div class="preview-stage">
+        <img id="preview-image" alt="" hidden>
+        <div id="preview-state" class="preview-state" hidden>
+          <p id="preview-image-status" role="status"></p>
+          <button id="retry-preview" type="button" class="secondary" hidden>Retry image</button>
+        </div>
+      </div>
+      <div class="preview-panel">
+        <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
+        <p class="eyebrow">Image preview</p>
+        <h2 id="preview-title"></h2>
+        <p id="preview-position" class="count"></p>
+        <p id="preview-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="preview-nav" aria-label="Browse images">
+          <button id="previous" type="button" class="secondary">← Previous</button>
+          <button id="next" type="button" class="secondary">Next →</button>
+        </div>
+        <details id="preview-details">
+          <summary>Image details</summary>
+          <dl>
+            <dt>Filename</dt><dd id="preview-filename"></dd>
+            <dt>Category</dt><dd id="preview-category"></dd>
+            <dt>Character</dt><dd id="preview-character"></dd>
+            <dt>Size</dt><dd id="preview-size"></dd>
+            <dt>SHA-256</dt><dd id="preview-hash"></dd>
+          </dl>
+          <a id="preview-source" target="_blank" rel="noopener noreferrer">Collection source</a>
+        </details>
+      </div>
+    </div>
   </dialog>
 </body>
 </html>
