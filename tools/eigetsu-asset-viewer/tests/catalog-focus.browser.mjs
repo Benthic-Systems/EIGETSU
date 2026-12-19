@@ -12,7 +12,7 @@ import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js", "formats.js", "materials.js", "motion.js", "g1a.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
+  ...["app.js", "formats.js", "materials.js", "motion.js", "g1a.js", "renderer.js", "demo.js", "obj.js", "export-gltf.js", "png.js", "catalog.js",
     "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js", "g2a.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
@@ -292,6 +292,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[255,0,0,255]);
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
   assert.equal(await evaluate('document.querySelector("#stage-list button").getAttribute("aria-current")'),"true");
+  // The glTF export button shares the inspector's keyboard-reachable style.
+  assert.equal(await evaluate('document.querySelector("#gltf-export").disabled'),false);
+  await evaluate('document.querySelector("#gltf-export").focus()');
+  assert.equal(await evaluate('document.activeElement.id'),"gltf-export");
   if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
   await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 

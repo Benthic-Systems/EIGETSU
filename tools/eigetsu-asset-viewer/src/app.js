@@ -3,6 +3,7 @@ import {parseG1T,parseG1M,decodeTexture} from "./formats.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
+import {exportGLTF} from "./export-gltf.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
@@ -728,6 +729,29 @@ function exportOBJ(){
   if(count>500000||triangles>500000){notice("OBJ export is limited to 500,000 vertices and triangles per download.");return;}
   saveBlob(new Blob([serializeOBJ(meshes)],{type:"text/plain"}),item.name.replace(/\.[^.]+$/,"")+".obj");
 }
+// The current surface assignment becomes a baseColorTexture for the materials
+// it resolves to; without any stage match the texture covers every material,
+// matching the single-texture preview.
+function exportTextures(){
+  if(!surface||surfaceIndex<0)return [];
+  const item=library.find(x=>x.id===surface&&x.kind==="texture");
+  if(!item?.data.textures[surfaceIndex]?.supported)return [];
+  let texture;
+  try{texture=getTexture(item,surfaceIndex);}
+  catch(e){notice(e.message);return [];}
+  const materials=stageRows.filter(r=>r.status==="assigned"&&r.entry.itemId===surface&&r.entry.index===surfaceIndex).map(r=>r.material);
+  if(!materials.length){
+    for(const mesh of selected()?.data?.submeshes??[])if(!materials.includes(mesh.material))materials.push(mesh.material);
+  }
+  return [...new Set(materials)].map(material=>({material,texture}));
+}
+function exportGLTFModel(){
+  const item=selected();if(item?.kind!=="model")return;
+  try{
+    const gltf=exportGLTF(item.data,{textures:exportTextures(),pose:viewport?.pose??null});
+    saveBlob(new Blob([JSON.stringify(gltf)],{type:"model/gltf+json"}),item.name.replace(/\.[^.]+$/,"")+".gltf");
+  }catch(e){notice(e.message);}
+}
 $("open").addEventListener("click",()=>{requestedCatalogHash=null;$("file-input").click();});
 function standardFolderPicker(){
   $("folder-input").value="";$("folder-input").click();
@@ -964,6 +988,7 @@ $("png-export").addEventListener("click",()=>{
   $("texture-canvas").toBlob(b=>{if(b)saveBlob(b,name);},"image/png");
 });
 $("obj-export").addEventListener("click",exportOBJ);
+$("gltf-export").addEventListener("click",exportGLTFModel);
 const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.

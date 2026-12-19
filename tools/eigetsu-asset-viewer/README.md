@@ -17,7 +17,7 @@ only the explicitly listed project files and no game assets.
 
 ## Use
 
-Select **Open game folder** and choose the Fate/Samurai Remnant installation directory. The browser indexes supported `.fdata` archives and loose `.g1m`/`.g1t` files locally. Indexing may take a minute for a large installation. Search **Game folder** by file ID, archive or an available catalog name, then select a result to decode and preview it. Only the chosen archive entry is decompressed. You can also select individual files with **Open files**, or drop individual files onto the page. Drag to orbit a model, scroll to zoom and use Shift-drag to pan. The inspector can frame a selected submesh, toggle wireframe, apply a selected entry from an opened G1T, or export a local OBJ or PNG.
+Select **Open game folder** and choose the Fate/Samurai Remnant installation directory. The browser indexes supported `.fdata` archives and loose `.g1m`/`.g1t` files locally. Indexing may take a minute for a large installation. Search **Game folder** by file ID, archive or an available catalog name, then select a result to decode and preview it. Only the chosen archive entry is decompressed. You can also select individual files with **Open files**, or drop individual files onto the page. Drag to orbit a model, scroll to zoom and use Shift-drag to pan. The inspector can frame a selected submesh, toggle wireframe, apply a selected entry from an opened G1T, or export a local OBJ, glTF or PNG.
 
 Use the **Asset type** filter in Session files or Game folder to show models or textures. Each view remembers its current type filter while the page is open. Catalog searches show models.
 
