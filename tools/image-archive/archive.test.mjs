@@ -29,6 +29,7 @@ test("catalog validates source records and rejects duplicate hashes",async()=>{
   const actual=JSON.parse(await readFile(new URL("../../website/archive/catalog.json",import.meta.url),"utf8"));
   checkCatalog(actual);
   assert.equal(actual.items.length,41);
+  assert.ok(actual.items.every(item=>item.hostedPath?.startsWith("media/")));
   assert.equal(actual.sourcePage,"https://vivionblue.com/en/pages/fate2612");
   assert.equal(actual.items.reduce((n,x)=>n+x.size,0),31662817);
 });

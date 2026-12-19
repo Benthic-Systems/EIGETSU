@@ -58,7 +58,7 @@ async function initialize(){
     for(const name of categories){const o=element("option",name);o.value=name;$("category").append(o);}
     const a=$("source-page");a.href=publicURL(catalog.sourcePage);
     a.textContent="Collection source";
-    $("status").textContent=catalog.items.some(x=>x.hostedPath)?"Catalog loaded.":
+    $("status").textContent=catalog.items.some(x=>x.hostedPath)?"Images are served from the EIGETSU archive.":
       "No images are hosted in this collection yet.";
     render();
   }catch(error){$("status").textContent=error.message||"The image catalog could not be loaded.";}

@@ -16,18 +16,17 @@ corresponding GPL source archive and copies only allowlisted files.
 
 ## Image archive
 
-The archive page displays cataloged, site-hosted raster images when a record
-has a `hostedPath`. Source-only records remain visible with an unavailable
-placeholder. The current anniversary catalog contains 41 source records and
-no hosted artwork. Its hashes and source links were derived from the supplied
-local files. The page has no browser storage, backup, upload, or remote image
-fetching workflow.
+The archive page serves cataloged raster images from `archive/media/` on the
+same site. The 41 anniversary files were recovered from the recorded viviON
+BLUE URLs and matched against the original local inventory by size and SHA-256.
+Source URLs remain in the catalog for attribution. The images retain their
+respective owners' rights. No independent redistribution license has been verified.
+The page has no browser storage, backup, upload, or remote image-fetching workflow.
 
-To publish an image with the necessary rights, place the file under
-`website/archive/media/` and set its catalog record's `hostedPath` to a
-relative path such as `media/example.png`. The recorded size and SHA-256 must
-match the file. Keep the source attribution and document the applicable
-license or permission alongside the change.
+To add an image, place it under `website/archive/media/` and set its catalog
+record's `hostedPath` to a relative path such as `media/example.png`. The
+recorded size and SHA-256 must match the file. Record its source and any
+applicable license or permission alongside the change.
 
 Run `node tools/image-archive/verify-hosted.mjs` to check the catalog and
 hosted files. Run `node --test tools/image-archive/*.test.mjs` for unit tests
