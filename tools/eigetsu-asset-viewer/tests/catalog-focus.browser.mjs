@@ -397,6 +397,24 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.activeElement.id'),"asset-title");
   assert.equal(await evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")'),"true");
   await evaluate('document.querySelector("#folder-tab").click()');
+  // Tablet controls keep their full accessible names and provide a round trip
+  // to the inspector without pushing the preview below the library.
+  await send("Emulation.setDeviceMetricsOverride",{width:768,height:1024,deviceScaleFactor:1,mobile:false});
+  await evaluate('document.querySelector("#files-tab").click()');
+  const tablet=await evaluate(`(()=>{const q=s=>document.querySelector(s),r=e=>e.getBoundingClientRect();
+    return {page:document.documentElement.scrollWidth,width:document.documentElement.clientWidth,
+      privacy:getComputedStyle(q(".topbar .privacy")).display,
+      short:getComputedStyle(q("#files-tab .tab-short")).display,
+      label:q("#files-tab").getAttribute("aria-label"),jump:r(q("#tablet-inspector-jump")).height,
+      canvas:r(q("#model-canvas")).width};})()`);
+  assert.equal(tablet.page,tablet.width,"Tablet layout has no horizontal overflow");
+  assert.equal(tablet.privacy,"none");assert.equal(tablet.short,"inline");
+  assert.equal(tablet.label,"Session files");assert.ok(tablet.jump>0&&tablet.canvas>400);
+  await evaluate('document.querySelector("#tablet-inspector-jump").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"preview-inspector");
+  await evaluate('document.querySelector("#tablet-inspector-back").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
+  await evaluate('document.querySelector("#folder-tab").click()');
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
     const layout = await evaluate(`(() => {

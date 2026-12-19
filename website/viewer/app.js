@@ -97,6 +97,16 @@ $("preview-back").addEventListener("click",()=>{
   $("files-tab").focus({preventScroll:true});
   document.querySelector(".library").scrollIntoView({block:"start",behavior:"auto"});
 });
+$("tablet-inspector-jump").addEventListener("click",()=>{
+  const inspector=$("preview-inspector");
+  inspector.focus({preventScroll:true});
+  inspector.scrollIntoView({block:"start",behavior:"auto"});
+});
+$("tablet-inspector-back").addEventListener("click",()=>{
+  const title=$("asset-title");
+  title.focus({preventScroll:true});
+  title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
+});
 function renderCatalog(){
   const entry=catalogEntries().find(e=>e.id===catalogSelection);
   $("catalog-content").hidden=!entry;
