@@ -114,7 +114,7 @@ input::placeholder{color:var(--dim);opacity:1}
 .brand{min-height:44px}
 .catalog-filters{margin:0 0 10px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0e141e}
 .motion-actions{display:flex;align-items:center;gap:10px;margin:8px 0}
-#gltf-export{margin-top:8px}
+#gltf-export,#dae-export{margin-top:8px}
 .catalog-filters .field{margin:6px 0;font-size:12px}
 .catalog-filters .check-row{font-size:13px}
 .catalog-filters select{font-size:13px}

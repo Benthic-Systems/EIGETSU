@@ -12,7 +12,7 @@ import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js", "formats.js", "materials.js", "joints.js", "motion.js", "g1a.js", "renderer.js", "demo.js", "obj.js", "export-gltf.js", "png.js", "catalog.js",
+  ...["app.js", "formats.js", "materials.js", "joints.js", "motion.js", "g1a.js", "renderer.js", "demo.js", "obj.js", "export-gltf.js", "export-dae.js", "png.js", "catalog.js",
     "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js", "g2a.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
@@ -296,6 +296,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#gltf-export").disabled'),false);
   await evaluate('document.querySelector("#gltf-export").focus()');
   assert.equal(await evaluate('document.activeElement.id'),"gltf-export");
+  // The COLLADA export button sits next to it and is just as reachable.
+  assert.equal(await evaluate('document.querySelector("#dae-export").disabled'),false);
+  await evaluate('document.querySelector("#dae-export").focus()');
+  assert.equal(await evaluate('document.activeElement.id'),"dae-export");
   if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
   await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 
