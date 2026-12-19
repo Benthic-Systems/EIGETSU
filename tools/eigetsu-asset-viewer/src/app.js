@@ -48,8 +48,13 @@ function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
 function setLibraryTab(tab){
+  notice("");
   if(libraryTab==="folder")folderQuery=$("search").value;
   libraryTab=tab;
+  const workspace=document.querySelector(".workspace");
+  workspace.dataset.libraryView=tab;
+  workspace.dataset.mobilePanel="library";
+  setMobileInspector(false);
   const catalog=tab==="catalog",folderView=tab==="folder";
   $("type-filter-label").hidden=catalog;
   $("type-filter").value=typeFilters[tab]||"all";
@@ -70,20 +75,42 @@ function setLibraryTab(tab){
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m or .g1t files. Your session clears when you close this page.";
-  if(catalog||folderView)list();else show();
+  if(catalog||folderView)list();else {show();focusPreview();}
 }
-// On narrow screens the library precedes the stage. Move focus only after
-// an explicit preview action, so keyboard and screen-reader users arrive there too.
+// Narrow screens show one workspace panel at a time. Move focus after an
+// explicit preview action so keyboard and screen-reader users arrive there too.
 function focusPreview(){
   if(!window.matchMedia("(max-width: 600px)").matches||$("preview-panel").hidden)return;
+  notice("");
+  document.querySelector(".workspace").dataset.mobilePanel="preview";
   const title=$("asset-title");
   title.focus({preventScroll:true});
   title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
 }
+function setMobileInspector(open){
+  document.querySelector(".workspace").dataset.mobileInspector=open?"open":"closed";
+  $("mobile-inspector-toggle").setAttribute("aria-expanded",String(open));
+  $("mobile-inspector-toggle").textContent=open?"Hide inspector":"Show inspector";
+}
+$("mobile-inspector-toggle").addEventListener("click",()=>setMobileInspector(
+  $("mobile-inspector-toggle").getAttribute("aria-expanded")!=="true"));
 $("preview-shortcut").addEventListener("click",focusPreview);
 $("preview-back").addEventListener("click",()=>{
+  notice("");
+  document.querySelector(".workspace").dataset.mobilePanel="library";
+  setMobileInspector(false);
   $("files-tab").focus({preventScroll:true});
   document.querySelector(".library").scrollIntoView({block:"start",behavior:"auto"});
+});
+$("tablet-inspector-jump").addEventListener("click",()=>{
+  const inspector=$("preview-inspector");
+  inspector.focus({preventScroll:true});
+  inspector.scrollIntoView({block:"start",behavior:"auto"});
+});
+$("tablet-inspector-back").addEventListener("click",()=>{
+  const title=$("asset-title");
+  title.focus({preventScroll:true});
+  title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
 });
 function renderCatalog(){
   $("catalog-asset").hidden=true;
@@ -219,7 +246,14 @@ function revealCurrent(){
   if(libraryTab==="files")$("type-filter").value=typeFilters.files;
   if(libraryTab==="files"&&!filterSessionAssets([item],$("search").value).length)$("search").value="";
 }
-function notice(message){$("notice").textContent=message||"";$("notice").hidden=!message;}
+function notice(message){
+  const inPreview=window.matchMedia("(max-width: 600px)").matches&&
+    document.querySelector(".workspace").dataset.mobilePanel==="preview";
+  for(const id of ["notice","preview-notice"]){
+    const show=!!message&&id===(inPreview?"preview-notice":"notice");
+    $(id).textContent=show?message:"";$(id).hidden=!show;
+  }
+}
 function viewError(message){$("view-error").textContent=message||"";$("view-error").hidden=!message;}
 function list(){
   if(libraryTab==="catalog"){listCatalog();return;}
@@ -547,7 +581,8 @@ function showModel(item){
   $("grid-button").hidden=false;$("fit").hidden=false;
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
-      ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"]]){
+      ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"],
+      ["Pinch or scroll to zoom · Two fingers or Shift-drag to pan","compact-hint"]]){
     const s=node("span",undefined,cls);if(label==="Drag to orbit")s.append(icon("orbit"));
     s.append(document.createTextNode(label));$("view-hint").append(s);
   }
@@ -807,6 +842,12 @@ $("catalog-folder").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   folderQuery=entry.fileId||entry.name;typeFilters.folder="model";folderLimit=100;setLibraryTab("folder");
   if(!folder.name)void pickFolder();
+});
+$("try-sample").addEventListener("click",()=>{
+  current=library.find(item=>item.id==="demo-model").id;
+  textureIndex=0;surface="";surfaceIndex=-1;
+  revealCurrent();setLibraryTab("files");
+  $("asset-title").focus();
 });
 $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});

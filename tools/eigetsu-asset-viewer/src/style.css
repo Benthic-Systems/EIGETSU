@@ -94,6 +94,8 @@ h1,h2,h3,.brand-title{font-family:"Cormorant Garamond",Georgia,serif;font-weight
 }
 
 .view-bottom .touch-hint{display:none}
+.view-bottom .compact-hint{display:none}
+.tablet-only,.tab-short{display:none}
 @media(pointer:coarse),(hover:none){
   .view-bottom .desktop-hint{display:none}
   .view-bottom .touch-hint{display:flex}
@@ -112,6 +114,55 @@ input::placeholder{color:var(--dim);opacity:1}
 /* The landing-page crescent identifies the home link. */
 .brand .site-mark{width:34px;height:34px;flex:none;color:var(--paper)}
 .brand{min-height:44px}
+#notice{margin:10px clamp(12px,2.5vw,40px)}
+#preview-notice{margin:0 0 12px}
+
+/* On phones, give the selected preview its own panel and keep the library
+   and inspector one action away. Desktop retains the full workspace. */
+@media(max-width:600px){
+  .workspace[data-mobile-panel="library"] #preview-panel,
+  .workspace[data-mobile-panel="library"] #preview-inspector,
+  .workspace[data-mobile-panel="library"][data-library-view="files"] .inspector,
+  .workspace[data-mobile-panel="preview"] .library,
+  .workspace[data-mobile-panel="preview"][data-mobile-inspector="closed"] .inspector{display:none}
+  .workspace[data-mobile-panel="preview"] #mobile-inspector-toggle{
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    margin-top:12px;padding:8px 12px;font-weight:650;background:var(--panel-raised);
+    border:1px solid var(--control-line);border-radius:8px
+  }
+}
+
+/* Keep the tablet header and library compact while retaining the wide canvas. */
+@media(min-width:601px) and (max-width:850px){
+  .topbar{padding-inline:16px;gap:8px}
+  .header-actions{gap:8px;flex-wrap:nowrap}
+  .topbar .privacy{display:none}
+  .library-tabs .tab-full{display:none}
+  .library-tabs .tab-short{display:inline}
+  .library-tabs button{min-height:40px;padding:6px 2px}
+  .tablet-only{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+  .stage-heading{gap:10px}
+  .stage-heading>div{min-width:0}
+  #tablet-inspector-jump{flex:none;width:auto}
+  #tablet-inspector-back{margin-bottom:12px}
+  #preview-inspector{scroll-margin-top:12px}
+  #preview-inspector:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+}
+
+/* Keep the two sample types readable on phones, without a horizontal rail. */
+@media(max-width:600px){
+  .workspace[data-library-view="files"] .library-list{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;gap:6px
+  }
+  .workspace:not([data-library-view="files"]) .library-list{flex-direction:column;overflow:visible}
+  .workspace .library-list .asset-row{width:100%;min-width:0;gap:6px;padding:7px 5px}
+  .workspace .library-list .asset-icon{width:27px;height:27px}
+  .workspace .library-list .asset-name,.workspace .library-list .asset-kind{
+    white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere
+  }
+  .view-bottom .desktop-hint,.view-bottom .touch-hint{display:none}
+  .view-bottom .compact-hint{display:flex}
+}
 .catalog-filters{margin:0 0 10px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0e141e}
 .catalog-filters .field{margin:6px 0;font-size:12px}
 .catalog-filters .check-row{font-size:13px}
