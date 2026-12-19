@@ -57,6 +57,45 @@ test("selecting a submesh frames its own bounds and restores the full model",()=
   assert.equal(viewport.selected,-1);
 });
 
+test("demo framing resets independently of local models",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  view.clearMeshes=()=>{view.meshes=[];};view.upload=()=>({});view.request=()=>{};
+  const meshes=[{index:0,positions:Float32Array.of(-1,0,0,1,1,0)}];
+  view.setModel(meshes,{demo:true});
+  assert.equal(view.distance,4.25/1.2);
+  view.selectSubmesh(0);assert.equal(view.distance,4.25);
+  view.selectSubmesh(-1);assert.equal(view.distance,4.25/1.2);
+  view.distance=10;view.reset();assert.equal(view.distance,4.25/1.2);
+  view.setModel(meshes);assert.equal(view.distance,4.25);assert.equal(view.demoFrame,false);
+  view.selectSubmesh(-1);assert.equal(view.distance,4.25);
+});
+
+test("portrait demo framing and lighting do not alter imported model rendering",()=>{
+  const view=Object.create(ModelViewport.prototype),matrices=[],demoUniforms=[];
+  const noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:(_,__,m)=>matrices.push([...m]),uniform1i:(loc,v)=>{if(loc==="uDemo")demoUniforms.push(v);},uniform3fv:noop,
+    uniform1f:noop,bindVertexArray:noop};
+  view.canvas={clientWidth:100,clientHeight:200,width:100,height:200};
+  Object.assign(view,{grid:false,wire:false,selected:-1,meshes:[],loc:{uDemo:"uDemo"},box:{center:[0,0,0],scale:1},
+    pan:[0,0,0],yaw:.65,pitch:.32,distance:4.25});
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.demoFrame=false;view.draw();view.draw();
+    view.demoFrame=true;view.draw();
+    view.demoFrame=false;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(matrices[0],matrices[1]);
+  assert.notDeepEqual(matrices[0],matrices[2]);
+  assert.deepEqual(matrices[0],matrices[3]);
+  assert.deepEqual(demoUniforms,[0,0,1,0]);
+});
+
 test("draw submits the full wireframe edge count and switches back to triangles",()=>{
   const viewport=Object.create(ModelViewport.prototype),draws=[];
   const noop=()=>{};
@@ -203,6 +242,43 @@ test("skinning selects the submesh palette and uses local joint indices",()=>{
 test("bone texture sampler uses high precision",async()=>{
   const source=await readFile(new URL("../src/renderer.js",import.meta.url),"utf8");
   assert.match(source,/uniform highp sampler2D uBones/);
+});
+test("specular and rim lighting use the current camera in the same space as the vertices",async()=>{
+  const source=await readFile(new URL("../src/renderer.js",import.meta.url),"utf8");
+  assert.match(source,/vPosition=\(position\.xyz-uCenter\)\*uScale/);
+  assert.match(source,/viewDir=normalize\(uEye-vPosition\)/);
+  assert.match(source,/dot\(n,viewDir\)/);
+  assert.match(source,/keyDir\+viewDir/);
+  const view=Object.create(ModelViewport.prototype),eyes=[],noop=()=>{};
+  view.gl={viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,bindVertexArray:noop,
+    uniformMatrix4fv:noop,uniform1i:noop,uniform1f:noop,uniform3fv:(loc,value)=>{if(loc==="eye")eyes.push([...value]);},
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2};
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  Object.assign(view,{loc:{uEye:"eye"},grid:false,meshes:[],box:{center:[0,0,0],scale:1},pan:[1,2,3],yaw:0,pitch:0,distance:4});
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();view.yaw=Math.PI/2;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(eyes[0],[1,2,7]);
+  assert.ok(eyes[1].every((x,i)=>Math.abs(x-[5,2,3][i])<1e-6));
+});
+test("the viewport clears a previously valid skeleton when a bind pose is invalid",()=>{
+  const view=Object.create(ModelViewport.prototype);view.request=()=>{};
+  const joint={scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0]};
+  assert.equal(view.setSkeleton({joints:[joint]},[[{joint:0}]]),true);
+  assert.equal(view.setSkeleton({joints:[{...joint,scale:[1,0,1]}]},[[{joint:0}]]),false);
+  assert.equal(view.skeleton,null);assert.equal(view.invBind,null);assert.equal(view.skinWorlds,null);
+});
+test("joint traversal handles the maximum supported skeleton depth",()=>{
+  const joints=Array.from({length:4096},(_,i)=>({
+    scale:[1,1,1],parent:i?i-1:-1,rotation:[0,0,0,1],translation:[1,0,0]
+  })).reverse();
+  // Reverse the storage order while keeping parent indices consistent.
+  joints.forEach((j,i)=>{j.parent=i===4095?-1:i+1;});
+  assert.equal(computeWorlds(joints)[0][12],4096);
 });
 
 test("parsed submesh palette survives GPU upload",()=>{

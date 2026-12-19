@@ -16,7 +16,8 @@ function box(index,center,size,color,angle=0) {
   return {index,positions,indices,normals:computeNormals(positions,indices),uvs:Float32Array.from(uv),hasUV:true,color};
 }
 export function demoModel() {
-  const red=[.78,.20,.12,1],dark=[.19,.22,.27,1],gold=[.89,.66,.31,1],m=[];
+  // A lighter roof retains its silhouette against the preview's slate background.
+  const red=[.82,.24,.15,1],dark=[.35,.40,.48,1],gold=[.89,.66,.31,1],m=[];
   const add=(p,s,c,a=0)=>m.push(box(m.length,p,s,c,a));
   for(const x of [-1.25,1.25]){
     add([x,0,0],[.24,2.65,.28],red);

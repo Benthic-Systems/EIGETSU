@@ -13,7 +13,7 @@ export function g1t({format=0x59,blocks,system=0,version="0600",widthExp=2,heigh
 }
 function section(id,data){return cat(u32(id),u32(data.length+8),data);}
 // G1MS stores local joint indices in a table indexed by global ID.
-function skeletonSection(joints,mapping,version) {
+function skeletonSection(joints,mapping,version,overrides) {
   const ids=version>=32?(mapping??Array.from({length:joints},(_,i)=>i)):[];
   const tableCount=ids.length, headerLength=(28+tableCount*2+3)&~3, total=headerLength+joints*48;
   const chunk=b(total);
@@ -26,11 +26,19 @@ function skeletonSection(joints,mapping,version) {
     chunk.writeFloatLE(1,at);chunk.writeFloatLE(1,at+4);chunk.writeFloatLE(1,at+8);
     chunk.writeInt32LE(i?i-1:-1,at+12);
     chunk.writeFloatLE(1,at+28);
+    const joint=overrides[i];
+    if(joint) {
+      joint.scale?.forEach((v,k)=>chunk.writeFloatLE(v,at+k*4));
+      if(joint.parent!==undefined)chunk.writeInt32LE(joint.parent,at+12);
+      joint.rotation?.forEach((v,k)=>chunk.writeFloatLE(v,at+16+k*4));
+      joint.translation?.forEach((v,k)=>chunk.writeFloatLE(v,at+32+k*4));
+      if(joint.w!==undefined)chunk.writeFloatLE(joint.w,at+44);
+    }
   }
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,blend=false,jointValue=0,weightValues=[1,0,0,0]}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,blend=false,jointValue=0,jointLayer=0,extraBlend=false,weightValues=[1,0,0,0]}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   const vertex=b((start+4)*stride);
@@ -47,7 +55,8 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const vb=section(0x10004,cat(u32(blend?2:1),vbRecord));
   const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
   const layout=section(0x10005,blend
-    ?cat(u32(1),u32(2),u32(0),u32(1),u32(5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,3,1),attr(0,5,2,1,1))
+    ?cat(u32(1),u32(2),u32(0),u32(1),u32(extraBlend?7:5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,3,1),attr(0,5,2,jointLayer,1),
+      extraBlend?[attr(32,3,1,1),attr(0,5,2,1,1)]:[])
     :cat(u32(1),u32(1),u32(0),u32(3),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5)));
   const extra=[];
   if(sockets)extra.push(section(0x10001,cat(u32(sockets),b(sockets*64))));
@@ -75,7 +84,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const sections=cat(vb,layout,ib,subs,extra),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);
   geo.writeUInt32LE(4+extra.length,44);
   const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);header.writeUInt32LE(skeleton?2:1,20);
-  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion):b(0),geo,sections);out.writeUInt32LE(out.length,8);return out;
+  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion,jointOverrides):b(0),geo,sections);out.writeUInt32LE(out.length,8);return out;
 }
 
 

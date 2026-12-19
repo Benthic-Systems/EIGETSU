@@ -120,6 +120,85 @@ test("G1M reads blend weights and verified blend indices",()=>{
   assert.deepEqual([...skin.weights.slice(0,4)],[1,0,0,0]);
   assert.deepEqual([...skin.joints.slice(0,4)],[0,0,0,0]);
 });
+test("G1M pairs only the first blend layer and disables unsupported additional layers",()=>{
+  const first=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3}));
+  assert.deepEqual([...first.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+  assert.deepEqual(first.warnings,[]);
+  for(const options of [{jointLayer:1},{extraBlend:true}]) {
+    const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],...options}));
+    assert.equal(m.submeshes[0].skin,null);
+    assert.ok(m.warnings.some(w=>/additional blend layers/.test(w)));
+  }
+});
+test("G1M rejects invalid composed skeleton bind transforms without losing geometry",()=>{
+  for(const jointOverrides of [
+    {0:{scale:[0,1,1]}},
+    {0:{translation:[NaN,0,0]}},
+    {0:{rotation:[0,0,0,0]}},
+    {0:{rotation:[0.5,0.5,0,0]}},
+    {0:{scale:[1e30,1,1]},1:{scale:[1e30,1,1]}},
+    {0:{parent:1},1:{parent:0}},
+    {0:{parent:9}}
+  ]) {
+    const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointOverrides}));
+    assert.equal(m.submeshes.length,1);
+    assert.equal(m.skeleton,null);
+    assert.equal(m.submeshes[0].skin.joints,null);
+    assert.ok(m.warnings.some(w=>/G1MS:.*skinning is disabled/.test(w)));
+  }
+});
+test("G1M checks invalid layouts before allocating skin buffers",()=>{
+  const file=g1m({blend:true});
+  const geometry=file.indexOf("GM1G"),section=geometry+48;
+  let sub=section;
+  while(file.readUInt32LE(sub)!==0x10008)sub+=file.readUInt32LE(sub+4);
+  file.writeUInt32LE(1_500_000,sub+12+11*4);
+  const originalFloat=globalThis.Float32Array,originalByte=globalThis.Uint8Array;
+  let large=0;
+  const guarded=type=>new Proxy(type,{construct(target,args) {
+    if(typeof args[0]==="number" && args[0]>1_000) {large++;throw new Error("Premature allocation");}
+    return Reflect.construct(target,args);
+  }});
+  try {
+    globalThis.Float32Array=guarded(originalFloat);globalThis.Uint8Array=guarded(originalByte);
+    assert.throws(()=>parseG1M(file),/No supported static geometry/);
+    assert.equal(large,0);
+  } finally {globalThis.Float32Array=originalFloat;globalThis.Uint8Array=originalByte;}
+});
+test("G1M checks the cumulative preview budget before allocating the next skin",()=>{
+  const file=g1m({blend:true}),geometry=file.indexOf("GM1G"),count=1_000_001;
+  const sections=[];let at=geometry+48;
+  while(at<file.length) {
+    const id=file.readUInt32LE(at),size=file.readUInt32LE(at+4);
+    let part=Buffer.from(file.subarray(at,at+size));
+    if(id===0x10004) {
+      part=Buffer.alloc(28+count*16);
+      part.writeUInt32LE(id,0);part.writeUInt32LE(part.length,4);
+      part.writeUInt32LE(1,8);part.writeUInt32LE(16,16);part.writeUInt32LE(count,20);
+      part.writeFloatLE(NaN,28);
+    } else if(id===0x10005) {
+      // Share the compact buffer between both references and place weights at offset zero.
+      part.writeUInt32LE(0,20);part.writeUInt16LE(0,54);
+    } else if(id===0x10008) {
+      const record=part.subarray(12,68);
+      part=Buffer.concat([part.subarray(0,12),record,record]);
+      part.writeUInt32LE(part.length,4);part.writeUInt32LE(2,8);
+      for(const p of [12,68]) {part.writeUInt32LE(0,p+10*4);part.writeUInt32LE(count,p+11*4);}
+    }
+    sections.push(part);at+=size;
+  }
+  const input=Buffer.concat([file.subarray(0,geometry+48),...sections]);
+  input.writeUInt32LE(input.length,8);input.writeUInt32LE(input.length-geometry,geometry+8);
+  const originalFloat=globalThis.Float32Array;let allocations=0;
+  try {
+    globalThis.Float32Array=new Proxy(originalFloat,{construct(target,args) {
+      if(args[0]===count*4 && ++allocations>1)throw new Error("Skin allocation exceeded budget");
+      return Reflect.construct(target,args);
+    }});
+    assert.throws(()=>parseG1M(input),/Preview vertex count/);
+    assert.equal(allocations,1);
+  } finally {globalThis.Float32Array=originalFloat;}
+});
 test("G1M rejects unverified blend indices and uses the selected palette",()=>{
   for(const options of [
     {jointValue:1,palettes:[[0,1]]},

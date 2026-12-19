@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded, read-only parsers for the little-endian PC G1 formats.
+import {bindTransforms} from "./skeleton.js";
 const MAX_PIXELS = 16 * 1024 * 1024;
 const MAX_VERTICES = 2_000_000;
 const MAX_INDICES = 6_000_000;
@@ -197,6 +198,8 @@ function parseG1MSkeleton(v, chunk) {
       w:v.getFloat32(at+44,true)
     });
   }
+  // Validate the composed bind pose before exposing any skinning data.
+  bindTransforms(joints);
   return {joints,mapping};
 }
 // A G1MG palette section contains a list of variable-length palettes. Each
@@ -336,15 +339,13 @@ export function parseG1M(input) {
     const pos=attrs?.find(a=>a.sem===0 && a.layer===0);
     const normal=attrs?.find(a=>a.sem===3 && a.layer===0);
     const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
-    // Skinning attributes: 4x f32 weights (semantic 1) and packed 4x u8 blend
-    // indices (semantic 2, layer 1). Indices are accepted only when every value
-    // is a multiple of three and in palette/mapping range.
+    // Each blend layer pairs its own weights and indices. Additional layers
+    // require more influences than this renderer supports.
     const weightAttr=attrs?.find(a=>a.sem===1 && a.layer===0);
-    const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===1);
+    const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===0);
+    const extraBlend=attrs?.some(a=>(a.sem===1 || a.sem===2) && a.layer!==0);
     const weightBuffer=weightAttr && buffers[weightAttr.buffer];
     const jointBuffer=jointAttr && buffers[jointAttr.buffer];
-    let weights=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride ? new Float32Array(vc*4) : null;
-    let joints=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride ? new Uint8Array(vc*4) : null;
     const vb=pos && buffers[pos.buffer];
     const posLayout=pos && vectorLayout(pos.type,3);
     if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
@@ -354,6 +355,13 @@ export function parseG1M(input) {
     const maxFaces=primitive===3?ic:Math.max(0,ic-2)*3;
     renderedV+=vc;renderedI+=maxFaces;
     limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
+    if(extraBlend)warnings.push("Submesh " + i + " has unsupported additional blend layers; skinning is disabled.");
+    const validWeightLayout=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride;
+    const validJointLayout=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride;
+    if(!extraBlend && (weightAttr || jointAttr) && (!validWeightLayout || !validJointLayout))
+      warnings.push("Submesh " + i + " has an incomplete or unsupported blend layout; skinning is disabled.");
+    let weights=!extraBlend && validWeightLayout && validJointLayout ? new Float32Array(vc*4) : null;
+    let joints=weights ? new Uint8Array(vc*4) : null;
     const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
     let ok=true, hasNormals=true, hasUV=true, validWeights=true;
     for(let j=0;j<vc;j++) {

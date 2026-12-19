@@ -1,8 +1,12 @@
-# Fate/Samurai Remnant Ecosystem
+# EIGETSU
 
 A community-driven collection of research, tools, enhancements, and creative projects for **Fate/Samurai Remnant**.
 
 This repository is the central home for the initiative: its vision, roadmap, project registry, technical research, and shared development standards.
+
+## Status
+
+Research and tooling initiative. The [master roadmap](roadmap/MASTER-ROADMAP.md) tracks planned work and milestones.
 
 ## Focus areas
 
@@ -48,6 +52,14 @@ No particular technique or implementation is assumed in advance.
 - Browse the [project registry](roadmap/PROJECT-REGISTRY.md).
 - See the [research standards](research/README.md) before adding technical findings.
 - Use the [experiment template](templates/EXPERIMENT-TEMPLATE.md) when recording tests.
+
+## Documentation
+
+- [Vision](VISION.md)
+- [Master roadmap](roadmap/MASTER-ROADMAP.md)
+- [Project registry](roadmap/PROJECT-REGISTRY.md)
+- [Research standards](research/README.md)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Scope
 
