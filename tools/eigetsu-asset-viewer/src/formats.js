@@ -4,6 +4,9 @@ const MAX_PIXELS = 16 * 1024 * 1024;
 const MAX_VERTICES = 2_000_000;
 const MAX_INDICES = 6_000_000;
 const MAX_KTID_RECORDS = 65536;
+const MAX_KIDSOBJDB_RECORDS = 4096;
+const MAX_KIDSOBJDB_PROPERTIES = 4096;
+const KIDSOBJDB_VALUE_HEX = 64;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -172,6 +175,52 @@ export function parseKTID(input) {
     records.push({slot: u32(v, at), object: u32(v, at + 4)});
   }
   return {kind:"ktid", records, view:v};
+}
+
+// kidsobjdb is a sequence of tagged object records: IDOK describes an object
+// instance and RDOK a related/inherited object. Each record declares its own
+// size, so the next record starts at align4(record start + record size).
+// Descriptor value sizes are not documented per type, so values are exposed as
+// an opaque, bounded hex region instead of being decoded into properties.
+function fourCC(v, at) {
+  const text = tag(v, at);
+  return /^[\x20-\x7e]{4}$/.test(text) ? text : "0x" + u32(v, at).toString(16).padStart(8, "0");
+}
+function hexBytes(v, at, length) {
+  return Array.from(new Uint8Array(v.buffer, v.byteOffset + at, length),
+    b => b.toString(16).padStart(2, "0")).join(" ");
+}
+export function parseKidsobjdb(input) {
+  const v = viewOf(input);
+  const records = [];
+  let at = 0;
+  while (at < v.byteLength) {
+    limited(records.length + 1, MAX_KIDSOBJDB_RECORDS, "kidsobjdb record count");
+    span(v, at, 8);
+    const kind = tag(v, at);
+    if (kind !== "IDOK" && kind !== "RDOK") throw new Error("Unknown kidsobjdb record tag " + JSON.stringify(kind) + ".");
+    const version = fourCC(v, at + 4), size = u32(v, at + 8);
+    const head = kind === "IDOK" ? 24 : 28;
+    if (size < head) throw new Error("Invalid kidsobjdb record size.");
+    span(v, at, size);
+    const object = u32(v, at + 12), typeInfo = u32(v, at + 16);
+    const parent = kind === "RDOK" ? u32(v, at + 20) : null;
+    const count = limited(u32(v, at + head - 4), MAX_KIDSOBJDB_PROPERTIES, "kidsobjdb property count");
+    const descriptors = at + head;
+    span(v, descriptors, count * 12, at + size);
+    const properties = [];
+    for (let i = 0; i < count; i++) {
+      const p = descriptors + i * 12;
+      properties.push({type: u32(v, p, at + size), count: u32(v, p + 4, at + size), name: u32(v, p + 8, at + size)});
+    }
+    const valuesAt = descriptors + count * 12, valuesLength = at + size - valuesAt;
+    const shown = Math.min(valuesLength, KIDSOBJDB_VALUE_HEX);
+    records.push({kind, version, object, typeInfo, parent, properties,
+      values: {offset: valuesAt, length: valuesLength, layout: "UNKNOWN",
+        hex: hexBytes(v, valuesAt, shown), truncated: valuesLength > shown}});
+    at += size + (4 - size % 4) % 4;
+  }
+  return {kind:"kidsobjdb", records, view:v};
 }
 function half(x) {
   const sign=(x&0x8000)?-1:1, exp=(x>>10)&31, mant=x&1023;

@@ -169,3 +169,19 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .bind-table tbody tr:last-child td{border-bottom:0}
 .bind-more{color:var(--muted);font-style:italic}
 @media(max-width:600px){.bind-wrap{padding:52px 10px 42px}.bind-table th,.bind-table td{padding:6px 8px}}
+
+/* kidsobjdb object-record preview */
+.objdb-records{list-style:none;margin:0;padding:0}
+.objdb-record{padding:10px 12px;border-bottom:1px solid var(--line)}
+.objdb-record:last-child{border-bottom:0}
+.objdb-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;font-size:12px;color:var(--muted)}
+.objdb-kind{background:#293958;border:1px solid var(--accent);border-radius:999px;padding:2px 8px;color:var(--paper);font-weight:750;letter-spacing:.06em}
+.objdb-id{font-family:ui-monospace,Consolas,monospace;color:var(--paper)}
+.objdb-count{margin-left:auto;color:var(--dim)}
+.objdb-props{width:100%;border-collapse:collapse;margin-top:7px;font-size:12px}
+.objdb-props th,.objdb-props td{text-align:left;padding:3px 10px 3px 0;border-bottom:1px dotted var(--line)}
+.objdb-props th{color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.08em;text-transform:uppercase}
+.objdb-props td{font-family:ui-monospace,Consolas,monospace;color:var(--paper)}
+.objdb-props td:nth-child(2){color:var(--muted);font-variant-numeric:tabular-nums}
+.objdb-values{margin:7px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--dim);overflow-wrap:anywhere}
+.objdb-records>.bind-more{padding:10px 12px}

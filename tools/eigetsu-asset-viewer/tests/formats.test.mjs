@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,parseKTID,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseKTID,parseKidsobjdb,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
@@ -147,4 +147,74 @@ test("KTID accepts an empty bind table",()=>{
   const k=parseKTID(Buffer.alloc(0));
   assert.equal(k.kind,"ktid");
   assert.deepEqual(k.records,[]);
+});
+
+// kidsobjdb records: tag, 4-byte version, u32 record size, per-kind fields,
+// u32 property count, 12-byte descriptors and opaque values. Records are
+// padded to a 4-byte boundary but the declared size excludes the padding.
+function kidsobjdbRecord(kind,{version="0100",object=0x11111111,typeInfo=0x22222222,parent=0x33333333,props=[],values=Buffer.alloc(0)}={}){
+  const head=kind==="IDOK"?24:28,size=head+props.length*12+values.length;
+  const record=Buffer.alloc(size);
+  record.write(kind,0,"ascii");record.write(version,4,"ascii");record.writeUInt32LE(size,8);
+  record.writeUInt32LE(object,12);record.writeUInt32LE(typeInfo,16);
+  let at=20;
+  if(kind==="RDOK"){record.writeUInt32LE(parent,20);at=24;}
+  record.writeUInt32LE(props.length,at);at+=4;
+  for(const p of props){record.writeUInt32LE(p.type,at);record.writeUInt32LE(p.count,at+4);record.writeUInt32LE(p.name,at+8);at+=12;}
+  values.copy(record,at);
+  return record;
+}
+function kidsobjdb(...records){
+  return Buffer.concat(records.flatMap(r=>[r,Buffer.alloc((4-r.length%4)%4)]));
+}
+test("kidsobjdb parses an IDOK and RDOK sequence",()=>{
+  const bytes=kidsobjdb(
+    kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}],values:Buffer.from([0xde,0xad,0xbe,0xef,0x01])}),
+    kidsobjdbRecord("RDOK",{object:0x44444444,parent:0x11111111,props:[{type:4,count:3,name:0xcccc}]})
+  );
+  const db=parseKidsobjdb(bytes);
+  assert.equal(db.kind,"kidsobjdb");assert.equal(db.records.length,2);
+  const [idok,rdok]=db.records;
+  assert.equal(idok.kind,"IDOK");assert.equal(idok.version,"0100");
+  assert.equal(idok.object,0x11111111);assert.equal(idok.typeInfo,0x22222222);assert.equal(idok.parent,null);
+  assert.deepEqual(idok.properties,[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}]);
+  assert.equal(idok.values.length,5);assert.equal(idok.values.layout,"UNKNOWN");
+  assert.equal(idok.values.hex,"de ad be ef 01");assert.equal(idok.values.truncated,false);
+  assert.equal(rdok.kind,"RDOK");assert.equal(rdok.object,0x44444444);assert.equal(rdok.parent,0x11111111);
+  assert.equal(rdok.values.length,0);
+});
+test("kidsobjdb rejects unknown record tags",()=>{
+  assert.throws(()=>parseKidsobjdb(Buffer.from("XXXX0000")),/Unknown kidsobjdb record tag/);
+});
+test("kidsobjdb rejects truncated records",()=>{
+  const full=kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:1}],values:Buffer.alloc(4)});
+  assert.throws(()=>parseKidsobjdb(full.subarray(0,full.length-4)),/Truncated or invalid binary range/);
+  assert.throws(()=>parseKidsobjdb(full.subarray(0,10)),/Truncated or invalid binary range/);
+});
+test("kidsobjdb rejects a record size beyond the payload",()=>{
+  const record=kidsobjdbRecord("IDOK");
+  record.writeUInt32LE(record.length+8,8);
+  assert.throws(()=>parseKidsobjdb(record),/Truncated or invalid binary range/);
+  const short=kidsobjdbRecord("IDOK");short.writeUInt32LE(20,8);
+  assert.throws(()=>parseKidsobjdb(short),/Invalid kidsobjdb record size/);
+});
+test("kidsobjdb caps the record count",()=>{
+  const record=kidsobjdbRecord("IDOK");
+  assert.equal(parseKidsobjdb(Buffer.concat(Array(4096).fill(record))).records.length,4096);
+  assert.throws(()=>parseKidsobjdb(Buffer.concat(Array(4097).fill(record))),/limit/);
+});
+test("kidsobjdb caps the property count",()=>{
+  const record=Buffer.alloc(24);
+  record.write("IDOK",0,"ascii");record.writeUInt32LE(24,8);record.writeUInt32LE(4097,20);
+  assert.throws(()=>parseKidsobjdb(record),/limit/);
+});
+test("kidsobjdb bounds the value hex prefix",()=>{
+  const values=parseKidsobjdb(kidsobjdbRecord("IDOK",{values:Buffer.alloc(80,0xab)})).records[0].values;
+  assert.equal(values.length,80);assert.equal(values.truncated,true);
+  assert.equal(values.hex.split(" ").length,64);
+});
+test("kidsobjdb accepts an empty file",()=>{
+  const db=parseKidsobjdb(Buffer.alloc(0));
+  assert.equal(db.kind,"kidsobjdb");
+  assert.deepEqual(db.records,[]);
 });

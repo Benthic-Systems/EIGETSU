@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {parseG1T,parseG1M,parseKTID,decodeTexture} from "./formats.js";
+import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,decodeTexture} from "./formats.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
@@ -198,14 +198,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid"||asset.ext==="kidsobjdb";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T or KTID file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, KTID or kidsobjdb file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -234,7 +234,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="ktid"?"KTID bind table":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -699,14 +699,64 @@ function showKTID(item){
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
 }
+const OBJDB_LIST_LIMIT=500;
+const hash8=n=>"0x"+n.toString(16).padStart(8,"0");
+function showKidsobjdb(item){
+  const records=item.data.records;
+  $("kind-label").textContent="Object database";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT RECORDS"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the record list"));
+  const idok=records.filter(r=>r.kind==="IDOK").length,rdok=records.length-idok;
+  const objects=new Set(records.map(r=>r.object));
+  details([["Format","kidsobjdb object database"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(records.length)],["IDOK / RDOK",fmt(idok)+" / "+fmt(rdok)],["Object hashes",fmt(objects.size)]]);
+  $("objdb-summary").textContent=fmt(records.length)+" record"+(records.length===1?"":"s")+
+    " · "+fmt(idok)+" IDOK · "+fmt(rdok)+" RDOK · "+fmt(objects.size)+" unique object hash"+(objects.size===1?"":"es")+
+    " · property values are not decoded";
+  const list=$("objdb-records");list.replaceChildren();
+  for(const record of records.slice(0,OBJDB_LIST_LIMIT)){
+    const card=node("li",undefined,"objdb-record");
+    const head=node("div",undefined,"objdb-head");
+    head.append(node("span",record.kind,"objdb-kind"),
+      node("span","Object "+hash8(record.object),"objdb-id"),
+      node("span","Type "+hash8(record.typeInfo),"objdb-id"));
+    if(record.parent!==null)head.append(node("span","Parent "+hash8(record.parent),"objdb-id"));
+    head.append(node("span",fmt(record.properties.length)+" propert"+(record.properties.length===1?"y":"ies"),"objdb-count"));
+    card.append(head);
+    if(record.properties.length){
+      const table=node("table",undefined,"objdb-props"),thead=node("thead"),headRow=node("tr");
+      for(const label of ["Type","Count","Name hash"]){const th=node("th",label);th.scope="col";headRow.append(th);}
+      thead.append(headRow);
+      const tbody=node("tbody");
+      for(const p of record.properties){
+        const row=node("tr");
+        row.append(node("td",hash8(p.type)),node("td",fmt(p.count)),node("td",hash8(p.name)));
+        tbody.append(row);
+      }
+      table.append(thead,tbody);card.append(table);
+    }
+    const values=record.values;
+    card.append(node("p","Values · UNKNOWN layout · "+fmt(values.length)+" byte"+(values.length===1?"":"s")+
+      " at 0x"+values.offset.toString(16)+" · "+(values.hex||"(empty)")+(values.truncated?" …":""),"objdb-values"));
+    list.append(card);
+  }
+  if(!records.length)list.append(node("li","This object database has no records.","bind-more"));
+  else if(records.length>OBJDB_LIST_LIMIT){
+    list.append(node("li","Showing the first "+fmt(OBJDB_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more"));
+  }
+}
 function show(){
   const item=selected();if(!item)return;
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":"Texture preview");
-  $("bind-wrap").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;
   if(item.kind==="model")showModel(item);
   else if(item.kind==="ktid")showKTID(item);
+  else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else showTexture(item);
 }
 async function openFiles(files,folderKey=null){
@@ -716,7 +766,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","ktid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","ktid","kidsobjdb"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -725,8 +775,8 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):parseKTID(bytes);
-      const sha256=ext==="ktid"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="ktid"?parseKTID(bytes):parseKidsobjdb(bytes);
+      const sha256=ext==="ktid"||ext==="kidsobjdb"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(used+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -1107,7 +1157,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T or KTID files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, KTID or kidsobjdb files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
