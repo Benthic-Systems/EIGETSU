@@ -86,8 +86,13 @@
           <div class="folder-actions">
             <button id="folder-choose" class="primary" type="button">Choose game folder</button>
             <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
-            <button id="folder-clear" class="secondary" type="button" hidden>Clear folder</button>
+            <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
+            <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
+            <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
+            <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
           </div>
+          <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status"></label>
+          <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
         <div class="catalog-card">
           <h2>Find an asset</h2>

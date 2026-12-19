@@ -25,7 +25,11 @@ After inspecting a local model, choose **Label this model** to save a personal n
 
 The DLC candidates were selected by comparing the [Saber costume listing](https://store.steampowered.com/app/2473120/) and [SteamDB depot](https://steamdb.info/depot/2473120/subs/) with local archive metadata and CharacterEditor model references. An independent visual or character-slot check is still needed to identify the actual character mesh.
 
-Files are parsed in browser memory. The application has no upload endpoint or network-request API for selected files. Reloading removes the folder and loaded files from the viewer. Clear the folder and session separately to release their references. The site host can still receive ordinary requests for the website itself. Folder selection requires a browser supporting directory input, Web Workers and, for compressed entries, `DecompressionStream`.
+Files are parsed in browser memory. The application has no upload endpoint or network-request API for selected files. The site host can still receive ordinary requests for the website itself.
+
+To keep the folder index across visits, enable **Remember folder and index on this device**. The browser stores only names, relative paths, IDs and index metadata, plus a read-only directory handle when supported. It never stores game file contents. A saved index can be searched after reload. Browsers that support directory handles may reconnect automatically or ask you to select **Reconnect folder** to restore read access. Other browsers, including configurations where the handle API is unavailable, ask you to select the folder again before opening an asset. Browser storage may be cleared or unavailable in private windows. **Forget saved folder** removes the saved record. Changes made in another tab invalidate this tab's saved-folder state. A delayed indexer cannot restore a forgotten record. You can opt in again to save the current session. **Clear session folder** releases the current folder without deleting the saved record. Opened previews remain in the session until cleared separately.
+
+Index limits and unreadable archives can produce a partial saved index. The viewer marks partial indexes. Reconnecting rebuilds the index from the selected files. Folder selection requires directory input or a directory picker, Web Workers and, for compressed entries, `DecompressionStream`.
 
 ## Supported formats and limits
 

@@ -5,6 +5,7 @@ import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection} from "./catalog.js";
 import {readFDataEntry} from "./fdata.js";
+import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 
 const $=id=>document.getElementById(id);
 const library=[
@@ -19,6 +20,23 @@ let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
 let folder={name:"",files:[],archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
 let folderRenderTimer=null,folderOpening=false;
+const folderStore=createFolderStore();
+let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=false;
+let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false;
+let storageMessage="Optional. Save the index and, when supported, a read-only folder handle in this browser.";
+let folderChannel=null,initialRecord=null;
+try { if(typeof BroadcastChannel==="function")folderChannel=new BroadcastChannel("eigetsu-folder-changes-v1"); } catch {}
+const initialFolderState=folderStore.state().then(state=>{
+  storageVersion=Math.max(storageVersion??0,state.revision);
+  storageReady=true;initialRecord=state.record;
+  // Keep only the revision in the settled promise. The record is consumed
+  // during startup so Forget can release the handle and index from memory.
+  return state.revision;
+},()=>{
+  storageMessage="Browser storage is unavailable. Folder persistence is disabled.";
+  return null;
+});
+let storageQueue=initialFolderState.then(()=>{});
 const catalogEntries=()=>[...referenceEntries,...personal];
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
@@ -121,7 +139,7 @@ function metrics(rows){
 // Folder results retain file handles and small descriptors. Payloads are read
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
-const localPath=file=>file.webkitRelativePath||file.name;
+const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
 const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.g1[mt]$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
@@ -137,8 +155,14 @@ function addFolderEntry(entry){
 function folderStatus(){
   $("folder-status").textContent=folder.status;
   $("folder-cancel").hidden=!folder.indexing;
-  $("folder-clear").hidden=!folder.name;
+  $("folder-clear").hidden=!folder.connected;
   $("folder-choose").textContent=folder.name?"Choose another folder":"Choose game folder";
+  $("folder-remember").checked=rememberEnabled;
+  $("folder-remember").disabled=!storageReady;
+  $("folder-storage-status").textContent=storageMessage;
+  $("folder-reconnect").hidden=!savedRecord||!!folder.connected;
+  $("folder-forget").hidden=!savedRecord&&!rememberEnabled&&!forgetFailed;
+  $("folder-standard").hidden=typeof window.showDirectoryPicker!=="function";
 }
 function scheduleFolderList(){
   if(libraryTab!=="folder"||folderRenderTimer!==null)return;
@@ -169,29 +193,137 @@ function stopFolderWorker(){
 }
 function resetFolder(){
   folderGeneration++;stopFolderWorker();
-  folder={name:"",archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+  folderPaths=new WeakMap();currentHandle=null;
+  folder={name:"",archives:[],entries:[],indexing:false,connected:false,finished:false,complete:false,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
 }
-async function chooseFolder(files){
-  if(!files.length)return;
+function queueStorage(operation){
+  const next=storageQueue.then(operation);
+  storageQueue=next.catch(()=>{});
+  return next;
+}
+function announceFolderChange(revision){
+  try { folderChannel?.postMessage({revision}); } catch {}
+}
+function invalidateSavedFolder(revision,conflict=false){
+  if(!Number.isSafeInteger(revision)||revision<0||(!conflict&&revision<=(storageVersion??-1)))return;
+  storageVersion=revision;storageAuthority++;persistenceRevision++;
+  savedRecord=null;rememberEnabled=false;forgetFailed=false;
+  storageMessage="The saved folder changed in another tab. Reload to see it, or select Remember to save this session.";
+  if(!folder.connected)resetFolder();
+  if(libraryTab==="folder")listFolder();else folderStatus();
+}
+if(folderChannel)folderChannel.onmessage=event=>invalidateSavedFolder(event.data?.revision);
+function pendingFolderMessage(name,reason="Indexing is in progress."){
+  if(!rememberEnabled)return;
+  storageMessage=name+" has not been saved. "+reason+
+    (savedRecord?" The saved folder remains "+savedRecord.snapshot.name+".":"");
+}
+async function saveCurrentFolder(){
+  if(!rememberEnabled||!folder.connected||!folder.finished||!folder.entries.length)return;
+  const revision=++persistenceRevision,authority=storageAuthority,selection=folder,handle=currentHandle;
+  try{
+    await queueStorage(async()=>{
+      if(authority!==storageAuthority)return;
+      if(storageVersion===null)throw new Error("Browser storage is unavailable.");
+      // An unchanged reconnect needs no write, but a suspended tab may have
+      // missed a Forget notification. Check the stored revision before claiming
+      // the index is still remembered.
+      if(handle&&handle===savedRecord?.handle&&
+          matchesFolderSnapshot(savedRecord.snapshot,selection.name,selection.entries,selection.complete)){
+        const actual=await folderStore.revision();
+        if(authority!==storageAuthority)return;
+        if(actual!==storageVersion){invalidateSavedFolder(actual,true);return;}
+        if(revision!==persistenceRevision)return;
+        storageMessage=selection.name+" and its index are remembered on this device.";
+        if(!selection.complete)storageMessage+=" The saved index is partial.";
+        return;
+      }
+      const snapshot=folderSnapshot(selection.name,selection.entries,selection.complete);
+      const result=await folderStore.save(snapshot,handle,storageVersion);
+      if(!result.saved){
+        if(authority===storageAuthority)invalidateSavedFolder(result.revision,true);
+        return;
+      }
+      storageVersion=Math.max(storageVersion??0,result.revision);
+      announceFolderChange(result.revision);
+      if(authority!==storageAuthority)return;
+      savedRecord={snapshot,handle:result.handleSaved?handle:null};
+      if(revision!==persistenceRevision){
+        if(rememberEnabled&&folder.connected)pendingFolderMessage(folder.name,folder.indexing?"Indexing is in progress.":"The current index is not yet saved.");
+        return;
+      }
+      storageMessage=result.handleSaved?snapshot.name+" and its index are remembered on this device. Access may need confirmation after reload.":
+        snapshot.name+" index remembered on this device. Select the folder again to open assets.";
+      if(!snapshot.complete)storageMessage+=" The saved index is partial.";
+    });
+  }catch(error){
+    if(revision!==persistenceRevision||authority!==storageAuthority)return;
+    storageMessage="Could not save the index in browser storage. The current session still works."+
+      (savedRecord?" The saved folder remains "+savedRecord.snapshot.name+".":"");
+  }
+  folderStatus();
+}
+function restoreCachedFolder(record){
+  if(!record)return;
+  resetFolder();
+  folder.name=record.snapshot.name;
+  folder.complete=record.snapshot.complete;
+  for(const entry of record.snapshot.entries)addFolderEntry({...entry});
+  folder.status="Showing "+fmt(folder.entries.length)+" saved index entries"+(folder.complete?"":" (partial index)")+
+    ". Reconnect the folder to open assets.";
+  if(libraryTab==="folder")listFolder();else folderStatus();
+}
+async function forgetFolder(){
+  ++persistenceRevision;
+  const authority=++storageAuthority;
+  rememberEnabled=false;savedRecord=null;forgetFailed=false;
+  storageMessage="Removing saved folder information from this browser.";
+  if(!folder.connected)resetFolder();
+  folderStatus();if(libraryTab==="folder")listFolder();
+  try{
+    await queueStorage(async()=>{
+      const next=await folderStore.clear();
+      storageVersion=Math.max(storageVersion??0,next);
+      announceFolderChange(next);
+    });
+    if(authority!==storageAuthority||rememberEnabled)return;
+    storageMessage="Saved folder information was removed from this browser.";
+  }catch{
+    if(authority!==storageAuthority)return;
+    forgetFailed=true;
+    storageMessage="Could not remove saved browser data. Retry Forget or clear this site's storage in browser settings.";
+  }
+  folderStatus();if(libraryTab==="folder")listFolder();
+}
+async function chooseFolder(files,{name,paths=[],handle=null}={}){
+  if(!files.length){folder.status="No supported files were selected.";folderStatus();return;}
+  ++persistenceRevision;
   resetFolder();const generation=folderGeneration;
-  folder.name=localPath(files[0]).split("/")[0]||"Selected folder";
+  currentHandle=handle;
+  for(let i=0;i<files.length;i++)if(paths[i])folderPaths.set(files[i],paths[i]);
+  folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
+  folder.connected=true;
+  pendingFolderMessage(folder.name);
   const relevant=files.filter(f=>/\.(fdata|g1m|g1t)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
   const allLoose=relevant.filter(f=>/\.g1[mt]$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
-    addFolderEntry({key:"loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)});
+    addFolderEntry({key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)});
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
     folder.status=loose.length?"Found "+fmt(loose.length)+" loose models and textures. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m or .g1t files found. Choose the game installation folder.";
-    folderStatus();return;
+    folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
+    if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
+    folderStatus();if(folder.finished)await saveCurrentFolder();return;
   }
   if(typeof Worker!=="function"||total>30000){
     folder.status=total>30000?"This folder exceeds the 30,000-archive limit.":"This browser cannot run the local indexer. Try a current Chrome, Edge or Firefox.";
+    pendingFolderMessage(folder.name,"Indexing could not start.");
     folderStatus();return;
   }
   folder.indexing=true;folder.status="Indexing "+fmt(total)+" local archives…";folderStatus();
@@ -204,7 +336,7 @@ async function chooseFolder(files){
         const file=folder.archives[m.fileIndex];if(!file)return;
         for(const descriptor of m.entries){
           const fileId=hexId(descriptor.id),name="0x"+fileId+"."+descriptor.ext;
-          addFolderEntry({key:"archive-"+m.fileIndex+"-"+descriptor.offset,fileIndex:m.fileIndex,descriptor,
+          addFolderEntry({key:"folder-"+generation+"-archive-"+m.fileIndex+"-"+descriptor.offset,fileIndex:m.fileIndex,descriptor,
             fileId,name,ext:descriptor.ext,path:localPath(file)});
         }
         scheduleFolderList();
@@ -216,19 +348,28 @@ async function chooseFolder(files){
         folder.status="Found "+fmt(folder.entries.length)+" models and textures across "+fmt(m.done)+" archives."+
           (m.errors?" "+fmt(m.errors)+" archives could not be read. "+(m.failures[0]?.message||""):"")+
           (m.truncated||allLoose.length>loose.length?" Results reached the index limit. Select a smaller folder for the rest.":"");
-        folderStatus();scheduleFolderList();
+        folder.finished=folder.entries.length>0;
+        folder.complete=!m.errors&&!m.truncated&&allLoose.length===loose.length;
+        folderStatus();scheduleFolderList();if(folder.finished)void saveCurrentFolder();
       }else if(m.type==="error"){
-        folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;folderStatus();scheduleFolderList();
+        folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
+        pendingFolderMessage(folder.name,"Indexing stopped.");folderStatus();scheduleFolderList();
       }
     };
     worker.onerror=()=>{
       if(generation!==folderGeneration)return;
-      folder.indexing=false;stopFolderWorker();folder.status="The archive indexer failed. Try a current browser or open individual files.";folderStatus();scheduleFolderList();
+      folder.indexing=false;stopFolderWorker();folder.status="The archive indexer failed. Try a current browser or open individual files.";
+      pendingFolderMessage(folder.name,"Indexing failed.");folderStatus();scheduleFolderList();
     };
     worker.postMessage({type:"index",files:folder.archives});
-  }catch(error){folder.indexing=false;stopFolderWorker();folder.status="Unable to start the indexer: "+error.message;folderStatus();}
+  }catch(error){folder.indexing=false;stopFolderWorker();folder.status="Unable to start the indexer: "+error.message;
+    pendingFolderMessage(folder.name,"Indexing could not start.");folderStatus();}
 }
 async function openFolderEntry(entry){
+  if(!folder.connected){
+    folder.status="Reconnect the saved folder before opening an asset.";
+    folderStatus();$("folder-reconnect").focus();return;
+  }
   if(folderOpening||loading)return;
   const existing=library.find(x=>x.folderKey===entry.key);
   if(existing){current=existing.id;textureIndex=0;surface="";setLibraryTab("files");return;}
@@ -386,23 +527,94 @@ function exportOBJ(){
   saveBlob(new Blob([serializeOBJ(meshes)],{type:"text/plain"}),item.name.replace(/\.[^.]+$/,"")+".obj");
 }
 $("open").addEventListener("click",()=>{requestedCatalogHash=null;$("file-input").click();});
-function pickFolder(){
-  if(libraryTab!=="folder")setLibraryTab("folder");
+function standardFolderPicker(){
   $("folder-input").value="";$("folder-input").click();
 }
-$("open-folder").addEventListener("click",pickFolder);
-$("folder-choose").addEventListener("click",pickFolder);
+async function connectFolderHandle(handle,attempt){
+  folder.status="Reading the selected folder locally…";folderStatus();
+  try{
+    const result=await collectFolderFiles(handle,{shouldContinue:()=>attempt===connectAttempt});
+    if(attempt!==connectAttempt)return;
+    await chooseFolder(result.files,{name:result.name,paths:result.paths,handle});
+  }catch(error){
+    if(attempt!==connectAttempt)return;
+    folder.status="Could not read the folder: "+error.message+" Try the standard folder picker.";
+    folderStatus();
+  }
+}
+async function pickFolder(){
+  if(libraryTab!=="folder")setLibraryTab("folder");
+  const attempt=++connectAttempt;
+  if(typeof window.showDirectoryPicker!=="function"){standardFolderPicker();return;}
+  try{
+    const handle=await window.showDirectoryPicker({mode:"read",id:"eigetsu-game"});
+    if(attempt===connectAttempt)await connectFolderHandle(handle,attempt);
+  }catch(error){
+    if(attempt!==connectAttempt||error.name==="AbortError")return;
+    folder.status="The browser could not open its directory picker. Use the standard folder picker.";
+    folderStatus();
+    standardFolderPicker();
+  }
+}
+async function reconnectFolder(){
+  if(!savedRecord)return;
+  const handle=savedRecord.handle;
+  if(!handle){await pickFolder();return;}
+  const attempt=++connectAttempt;
+  const permission=await folderPermission(handle,true);
+  if(attempt!==connectAttempt)return;
+  if(permission==="granted")await connectFolderHandle(handle,attempt);
+  else{
+    folder.status="Folder access was not granted. Choose the folder again to reconnect.";
+    folderStatus();
+  }
+}
+async function restoreRememberedFolder(){
+  const revision=persistenceRevision,attempt=connectAttempt;
+  try{
+    const initialRevision=await initialFolderState,record=initialRecord;
+    initialRecord=null;
+    if(revision!==persistenceRevision||attempt!==connectAttempt||!record||initialRevision!==storageVersion)return;
+    savedRecord=record;rememberEnabled=true;
+    storageMessage=record.handle?"Saved folder found. Access may need confirmation.":
+      "Saved index found. Select the folder again to open assets.";
+    restoreCachedFolder(record);
+    if(record.handle&&await folderPermission(record.handle)==="granted"&&
+        revision===persistenceRevision&&attempt===connectAttempt){
+      await connectFolderHandle(record.handle,++connectAttempt);
+    }
+  }catch{ /* Storage is optional and may be disabled. */ }
+  folderStatus();
+}
+$("open-folder").addEventListener("click",()=>void pickFolder());
+$("folder-choose").addEventListener("click",()=>void pickFolder());
+$("folder-standard").addEventListener("click",()=>{++connectAttempt;standardFolderPicker();});
+$("folder-reconnect").addEventListener("click",()=>void reconnectFolder());
+$("folder-forget").addEventListener("click",()=>{++connectAttempt;void forgetFolder();});
+$("folder-remember").addEventListener("change",()=>{
+  ++persistenceRevision;rememberEnabled=$("folder-remember").checked;
+  if(!rememberEnabled){++connectAttempt;void forgetFolder();return;}
+  storageMessage=folder.connected&&!folder.finished?"The index will be saved when indexing finishes.":
+    "The index will be saved after a folder is indexed.";
+  if(savedRecord)storageMessage+=" The saved folder is "+savedRecord.snapshot.name+".";
+  folderStatus();void saveCurrentFolder();
+});
 $("folder-tab").addEventListener("click",()=>{if(libraryTab!=="folder")setLibraryTab("folder");});
 $("folder-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await chooseFolder(files);});
 $("folder-cancel").addEventListener("click",()=>{
-  stopFolderWorker();folder.indexing=false;folder.status="Indexing canceled. The partial list contains "+fmt(folder.entries.length)+" assets.";folderStatus();listFolder();
+  stopFolderWorker();folder.indexing=false;folder.status="Indexing canceled. The partial list contains "+fmt(folder.entries.length)+" assets.";
+  pendingFolderMessage(folder.name,"Indexing was canceled.");folderStatus();listFolder();
 });
-$("folder-clear").addEventListener("click",()=>{resetFolder();folderQuery="";$("search").value="";listFolder();});
+$("folder-clear").addEventListener("click",()=>{
+  ++connectAttempt;++persistenceRevision;resetFolder();folderQuery="";$("search").value="";
+  if(savedRecord)restoreCachedFolder(savedRecord);
+  listFolder();
+});
 $("folder-more").addEventListener("click",()=>{folderLimit+=100;listFolder();});
 $("catalog-folder").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   folderQuery=entry.fileId||entry.name;setLibraryTab("folder");folderLimit=100;listFolder();
-  if(!folder.name)pickFolder();
+  if(!folder.name)void pickFolder();
 });
 $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
@@ -477,3 +689,6 @@ window.addEventListener("drop",async e=>{
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
 setLibraryTab("folder");
+folderStatus();
+void initialFolderState.then(()=>folderStatus());
+void restoreRememberedFolder();
