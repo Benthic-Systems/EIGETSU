@@ -26,8 +26,12 @@
     <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="2"/></symbol>
   </svg>
   <header class="topbar">
-    <a class="brand" href="../" aria-label="EIGETSU home">
-      <div><div class="brand-kicker">EIGETSU</div><div class="brand-title">Asset Viewer</div></div>
+    <a class="brand" href="../" aria-label="Asset Viewer, EIGETSU home">
+      <svg class="site-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <defs><mask id="viewer-moon-cutout"><rect width="32" height="32" fill="white"/><circle cx="20" cy="10" r="10" fill="black"/></mask></defs>
+        <circle cx="14" cy="16" r="11" fill="currentColor" mask="url(#viewer-moon-cutout)"/>
+      </svg>
+      <span class="brand-title">Asset Viewer</span>
     </a>
     <div class="header-actions">
       <span class="privacy"><span class="status-dot"></span> Local processing</span>
@@ -46,6 +50,7 @@
         <button id="folder-tab" type="button" aria-pressed="false">Game folder</button>
         <button id="catalog-tab" type="button" aria-pressed="false">Catalog</button>
       </div>
+      <button id="preview-shortcut" class="mobile-jump" type="button" hidden>View current preview</button>
       <label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="Filter assets" placeholder="Filter assets" autocomplete="off"></label>
       <label id="type-filter-label" class="library-filter">Asset type
         <select id="type-filter">
@@ -63,16 +68,17 @@
       <div id="preview-panel">
       <div class="stage-heading">
         <div><p class="eyebrow">Asset workspace <span class="slash">/</span> <span id="kind-label">Model</span></p>
-          <h1 id="asset-title">Procedural gate</h1><p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p></div>
+          <h1 id="asset-title" tabindex="-1">Procedural gate</h1><p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p></div>
       </div>
+      <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
       <section class="viewport" id="viewport" aria-label="Asset preview">
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <div class="view-actions">
-            <button id="grid-button" class="view-button" type="button" aria-pressed="true" aria-label="Toggle grid" title="Toggle grid"><svg class="icon"><use href="#i-grid"/></svg></button>
-            <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon"><use href="#i-fit"/></svg></button>
+            <button id="grid-button" class="view-button" type="button" aria-pressed="true" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
+            <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
-        <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit, scroll to zoom, F to reset."></canvas>
+        <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit. Scroll or pinch to zoom. Shift-drag or use two fingers to pan. F resets the view."></canvas>
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>

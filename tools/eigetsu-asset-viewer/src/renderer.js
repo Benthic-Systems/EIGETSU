@@ -150,7 +150,7 @@ export class ModelViewport {
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);
     if(this.grid) {
       gl.uniform3f(l.uCenter,0,0,0);gl.uniform1f(l.uScale,1);gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);
-      gl.uniform4f(l.uColor,.29,.29,.43,1);gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
+      gl.uniform4f(l.uColor,.29,.35,.46,1);gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
     }
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
     for(const m of this.meshes) {
@@ -166,20 +166,40 @@ export class ModelViewport {
     gl.bindVertexArray(null);
   }
   bind() {
-    const c=this.canvas;let pointer=null;
+    const c=this.canvas,pointers=new Map();
+    const panBy=(dx,dy)=>{
+      const right=[Math.cos(this.yaw),0,-Math.sin(this.yaw)],scale=this.distance*.0015;
+      for(let i=0;i<3;i++)this.pan[i]-=right[i]*dx*scale;
+      this.pan[1]+=dy*scale;
+    };
+    const touchPair=()=>{
+      const [a,b]=pointers.values();
+      return {distance:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    };
     c.addEventListener("contextmenu",e=>e.preventDefault());
-    c.addEventListener("pointerdown",e=>{pointer={id:e.pointerId,x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey};c.setPointerCapture(e.pointerId);});
+    c.addEventListener("pointerdown",e=>{
+      const type=e.pointerType||"mouse";
+      if(pointers.size&&(type!=="touch"||pointers.size>=2||[...pointers.values()].some(p=>p.type!=="touch")))return;
+      pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,type,pan:e.button===2||e.shiftKey});
+      c.setPointerCapture(e.pointerId);
+    });
     c.addEventListener("pointermove",e=>{
-      if(!pointer||pointer.id!==e.pointerId)return;
-      const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;pointer.x=e.clientX;pointer.y=e.clientY;
-      if(pointer.pan||e.shiftKey) {
-        const right=[Math.cos(this.yaw),0,-Math.sin(this.yaw)],s=this.distance*.0015;
-        for(let i=0;i<3;i++)this.pan[i]-=right[i]*dx*s;
-        this.pan[1]+=dy*s;
-      } else {this.yaw-=dx*.009;this.pitch=Math.max(-1.5,Math.min(1.5,this.pitch+dy*.009));}
+      const p=pointers.get(e.pointerId);if(!p)return;
+      if(pointers.size===2&&p.type==="touch"){
+        const before=touchPair();p.x=e.clientX;p.y=e.clientY;
+        const after=touchPair();
+        if(before.distance>0&&after.distance>0)
+          this.distance=Math.max(.35,Math.min(35,this.distance*before.distance/after.distance));
+        panBy(after.x-before.x,after.y-before.y);
+      }else{
+        const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+        if(p.pan||e.shiftKey)panBy(dx,dy);
+        else{this.yaw-=dx*.009;this.pitch=Math.max(-1.5,Math.min(1.5,this.pitch+dy*.009));}
+      }
       this.request();
     });
-    for(const name of ["pointerup","pointercancel","lostpointercapture"])c.addEventListener(name,()=>{pointer=null;});
+    for(const name of ["pointerup","pointercancel","lostpointercapture"])
+      c.addEventListener(name,e=>{pointers.delete(e.pointerId);});
     c.addEventListener("wheel",e=>{e.preventDefault();this.distance=Math.max(.35,Math.min(35,this.distance*Math.exp(e.deltaY*.001)));this.request();},{passive:false});
     c.addEventListener("dblclick",()=>this.reset());
     c.addEventListener("keydown",e=>{

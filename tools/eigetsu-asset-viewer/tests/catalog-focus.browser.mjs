@@ -275,6 +275,54 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
   await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 
+  // Selecting a model on a narrow screen lands at the preview, with a route back.
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await evaluate('document.querySelector("#files-tab").click();document.querySelector(".asset-row").click()');
+  const mobilePreview=await evaluate(`({focus:document.activeElement.id,
+    titleTop:document.querySelector("#asset-title").getBoundingClientRect().top,
+    shortcut:getComputedStyle(document.querySelector("#preview-shortcut")).display,
+    back:getComputedStyle(document.querySelector("#preview-back")).display,
+    grid:document.querySelector("#grid-button").textContent.trim(),
+    reset:document.querySelector("#fit").textContent.trim()})`);
+  assert.equal(mobilePreview.focus,"asset-title");
+  assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<40,"Preview heading should be in view");
+  assert.equal(mobilePreview.shortcut,"inline-flex");assert.equal(mobilePreview.back,"inline-flex");
+  assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
+  await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
+  await waitFor(()=>evaluate('matchMedia("(pointer: coarse), (hover: none)").matches'),"touch hints");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".touch-hint")).display'),"flex");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".desktop-hint")).display'),"none");
+  if(graphics.supported){
+    await evaluate(`(async()=>{
+      const {ModelViewport}=await import("./renderer.js"),original=ModelViewport.prototype.request;
+      ModelViewport.prototype.request=function(...args){window.testViewport=this;return original.apply(this,args)};
+      window.restoreViewport=()=>{ModelViewport.prototype.request=original;};
+      document.querySelector("#fit").click();
+    })()`);
+    const point=await evaluate('(()=>{const r=document.querySelector("#model-canvas").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()');
+    const before=await evaluate('window.testViewport.distance');
+    const points=(spread)=>[{id:1,x:point.x-30,y:point.y},{id:2,x:point.x+spread,y:point.y}];
+    await send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:points(30)});
+    await send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:points(55)});
+    await send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    assert.ok(await evaluate('window.testViewport.distance')<before,"Pinching should zoom in");
+    await evaluate('document.querySelector("#fit").click();window.restoreViewport();delete window.restoreViewport;delete window.testViewport');
+  }
+  await send("Emulation.setTouchEmulationEnabled",{enabled:false});
+  await evaluate('document.querySelector("#preview-back").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"files-tab");
+  await evaluate('document.querySelector("#preview-shortcut").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
+  await evaluate('document.querySelector("#folder-tab").click()');
+  // Opening an already-loaded folder asset should return to the preview too.
+  await evaluate('(()=>{const transfer=new DataTransfer();transfer.items.add(new File([Uint8Array.from(atob('+JSON.stringify(model)+'),c=>c.charCodeAt(0))],"folder-model.g1m"));const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()');
+  await waitFor(()=>evaluate('document.querySelector(".asset-row")?.textContent.includes("folder-model.g1m")'),"folder fixture");
+  await evaluate('document.querySelector(".asset-row").click()');
+  await waitFor(()=>evaluate('document.activeElement.id==="asset-title" && document.querySelector("#asset-title").textContent==="folder-model.g1m"'),"first folder preview");
+  await evaluate('document.querySelector("#folder-tab").click();document.querySelector(".asset-row").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
+  assert.equal(await evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")'),"true");
+  await evaluate('document.querySelector("#folder-tab").click()');
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
     const layout = await evaluate(`(() => {

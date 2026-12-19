@@ -6,6 +6,12 @@ To preview locally, run `python -m http.server 8000` from this directory and ope
 
 The fonts are bundled in `fonts/` under the SIL Open Font License; see the included license files. The page has no analytics or tracking code.
 
+The viewer and archive use a flat dark ink and slate palette and reuse the
+landing page's crescent in their home links. The viewer offers mobile shortcuts
+between the library and preview, with pinch zoom and two-finger pan. Archive
+tiles preserve the full image, and touch layouts show compact titles.
+Run `node --test tools/website-visual.test.mjs` to check palette contrast.
+
 ## Asset viewer
 
 The viewer is served at `viewer/`. Its source and tests live in
