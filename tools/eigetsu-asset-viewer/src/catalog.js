@@ -252,7 +252,7 @@ function collectMatches(asset, {bySha, byFileId}) {
 // Build the unified browsing model once per import: extension and archive
 // counts, duplicate SHA-256 groups, file-ID collision groups and identity
 // resolution indexes.
-export function buildCatalogModel({entries = [], meta = null, references = [], personal = [], identities = []} = {}) {
+export function buildCatalogModel({entries = [], references = [], personal = [], identities = []} = {}) {
   const extensions = new Map(), allFileIds = new Map(), shaGroups = new Map();
   const archiveNames = new Set();
   let totalBytes = 0;
@@ -290,7 +290,7 @@ export function buildCatalogModel({entries = [], meta = null, references = [], p
       identityRank[b.kind] - identityRank[a.kind] || a.name.localeCompare(b.name));
   };
   return {
-    entries, meta, extensions, extensionList, totalBytes,
+    entries, extensions, extensionList, totalBytes,
     duplicateGroups, duplicateRows, fileIdGroups, fileIdCollisions, identityFor, namesFor,
     stats: {
       entries: entries.length, extensions: extensions.size, archives: archiveNames.size,
@@ -323,7 +323,10 @@ export function filterAssets(assets, {ext = "", identity = "", duplicatesOnly = 
   return assets.filter(asset => {
     if (ext && asset.ext !== ext) return false;
     if (duplicatesOnly && !((duplicateGroups?.get(asset.sha256)?.count ?? 1) > 1)) return false;
-    if (identity && (identityFor ? identityFor(asset).kind : "unknown") !== identity) return false;
+    if (identity) {
+      const resolved = identityFor ? identityFor(asset) : {kind: "unknown", hint: false};
+      if (identity === "hint" ? !resolved.hint : resolved.kind !== identity) return false;
+    }
     return true;
   });
 }
