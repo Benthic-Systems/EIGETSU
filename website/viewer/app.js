@@ -575,6 +575,7 @@ function applySurface(){
 }
 function showModel(item){
   const model=item.data,meshes=model.submeshes;
+  $("viewport").classList.toggle("demo-preview",!!item.demo);
   $("label-model").hidden=!!item.demo;
   $("label-model").disabled=!item.sha256;
   $("label-model").title=item.sha256?"":"SHA-256 requires a secure browser context.";
@@ -588,6 +589,7 @@ function showModel(item){
     const s=node("span",undefined,cls);if(label==="Drag to orbit")s.append(icon("orbit"));
     s.append(document.createTextNode(label));$("view-hint").append(s);
   }
+  if(item.demo)$("view-hint").append(node("span","F to reset","desktop-hint"));
   const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
   details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
   metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)]]);
@@ -596,7 +598,7 @@ function showModel(item){
   select.value="-1";$("wire").checked=false;surfaceOptions();
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
-    vp.setModel(meshes);vp.setTexture(null);applySurface();vp.request();
+    vp.setModel(meshes,{demo:!!item.demo});vp.setTexture(null);applySurface();vp.request();
   }catch(e){viewError(e.message);}
   if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
   if(!item.demo){
@@ -618,6 +620,7 @@ function drawTexture(item,index){
   metrics([["Dimensions",t.width+" × "+t.height],["Entries",fmt(item.data.textures.length)],["Mip levels",fmt(t.mips||1)]]);
 }
 function showTexture(item){
+  $("viewport").classList.remove("demo-preview");
   const ts=item.data.textures;
   $("kind-label").textContent="Texture";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" TEXTURE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=false;$("model-controls").hidden=true;$("texture-controls").hidden=false;
