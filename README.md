@@ -30,6 +30,7 @@ No particular technique or implementation is assumed in advance.
 | `decisions/` | Architecture decision records |
 | `specifications/` | Project and feature specifications |
 | `templates/` | Reusable formats for reports and experiments |
+| `website/` | Static project landing page |
 
 ## Working principles
 
