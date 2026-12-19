@@ -9,6 +9,8 @@ import {readFDataEntry} from "./fdata.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 
 const $=id=>document.getElementById(id);
+// Standalone previews have no sibling archive. The hosted viewer does.
+if(/\/viewer\/(?:index\.html)?$/.test(location.pathname))$("archive-link").hidden=false;
 const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}

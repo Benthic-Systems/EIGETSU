@@ -114,6 +114,9 @@ input::placeholder{color:var(--dim);opacity:1}
 /* The landing-page crescent identifies the home link. */
 .brand .site-mark{width:34px;height:34px;flex:none;color:var(--paper)}
 .brand{min-height:44px}
+.tool-link{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;color:var(--muted);font-size:13px;text-decoration:none;white-space:nowrap;border-radius:7px}
+.tool-link:hover{color:var(--paper);text-decoration:underline}
+.tool-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 #notice{margin:10px clamp(12px,2.5vw,40px)}
 #preview-notice{margin:0 0 12px}
 
