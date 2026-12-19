@@ -17,6 +17,10 @@ test("landing page links to the viewer and the viewer links home", async () => {
   assert.match(html, /<a class="brand" href="\.\.\/" aria-label="EIGETSU home">/);
   for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
     if (href.startsWith("#") || href === "../") continue;
+    if (href.startsWith("../fonts/")) {
+      await readFile(new URL(href.slice(3), site));
+      continue;
+    }
     assert.ok(href.startsWith("./"), "Unexpected viewer URL: " + href);
     assert.ok([...files, "LICENSE.txt", "eigetsu-source.zip"].includes(href.slice(2)),
       "Missing viewer resource: " + href);
@@ -43,5 +47,14 @@ test("published files match the viewer source and include matching GPL source", 
   assert.equal(zip.readUInt32LE(offset), 0x02014b50);
   for (const name of files) assert.deepEqual(entries.get("src/" + name), await readFile(new URL(name, source)), name);
   assert.deepEqual(entries.get("build.mjs"), await readFile(new URL("../build.mjs", import.meta.url)));
+  const fonts = ["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf",
+    "Inter-Regular.ttf", "Inter-Bold.ttf", "OFL-Cormorant-Garamond.txt", "OFL-Inter.txt"];
+  for (const name of fonts) {
+    assert.deepEqual(entries.get("fonts/" + name), await readFile(new URL("fonts/" + name, site)), name);
+  }
+  const css = await readFile(new URL("style.css", viewer), "utf8");
+  for (const name of fonts.filter(n => n.endsWith(".ttf"))) {
+    assert.ok(css.includes('url("../fonts/' + name + '")'), name);
+  }
   assert.deepEqual(await readFile(new URL("LICENSE.txt", viewer)), await readFile(new URL("../LICENSE", import.meta.url)));
 });

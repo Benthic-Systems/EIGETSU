@@ -60,3 +60,8 @@ From this directory, run `npm run build:website` to build the viewer and
 copy its allowlisted static files and corresponding source archive into
 `website/viewer/`. Commit the generated files alongside the source changes.
 The regular `npm run build` still produces a standalone `dist/` build.
+
+The viewer uses the landing page's Inter and Cormorant Garamond fonts.
+Website builds share `website/fonts/`. Standalone builds include the fonts
+and their SIL Open Font License texts in `dist/fonts/`; the source archive
+includes the same files for reproducible builds.
