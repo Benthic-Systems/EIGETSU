@@ -121,10 +121,11 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   ]};
   const allowed=new Set(["index.html","archive.css","archive.js","archive-core.js"]);
   const requests=[];
+  let singleCollection=false;
   let holdSecond=false,failSecond=false,pendingSecond=false,retryRequests=0,releaseSecond=()=>{};
   const server=createServer(async(req,res)=>{
     const name=new URL(req.url,"http://127.0.0.1").pathname;requests.push(name);
-    if(name==="/archive/collections.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(registry));return;}
+    if(name==="/archive/collections.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(singleCollection?{...registry,collections:registry.collections.slice(0,1)}:registry));return;}
     if(name==="/archive/collections/second/catalog.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({...catalog,title:"Second collection",items:[]}));return;}
     if(name==="/archive/media/second.png"){
       if(new URL(req.url,"http://127.0.0.1").searchParams.has("retry"))retryRequests++;
@@ -155,7 +156,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     await rm(actual,{recursive:true,force:true,maxRetries:6,retryDelay:200});
   });
   await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
-  browser=spawn(executable,["--headless=new","--no-first-run","--no-default-browser-check",
+  browser=spawn(executable,["--headless=new","--disable-gpu","--no-first-run","--no-default-browser-check",
     "--disable-extensions","--disable-background-networking","--disable-component-update",
     "--remote-debugging-address=127.0.0.1","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],
     {stdio:["ignore","ignore","pipe"],windowsHide:true});
@@ -164,7 +165,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   exited=new Promise(resolve=>{browser.once("exit",resolve);browser.once("error",resolve);});
   const endpoint=await waitFor(async()=>{
     if(spawnError)throw spawnError;
-    if(browser.exitCode!==null||browser.signalCode!==null)throw new Error("Browser exited: "+stderr);
+    if((browser.exitCode!==null&&browser.exitCode!==0)||browser.signalCode!==null)throw new Error("Browser exited: "+stderr);
     try{
       const [port,route]=(await readFile(path.join(profile,"DevToolsActivePort"),"utf8")).trim().split(/\r?\n/);
       return /^\d+$/.test(port)&&route?.startsWith("/devtools/browser/")?"ws://127.0.0.1:"+port+route:false;
@@ -186,6 +187,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await send("Emulation.setFocusEmulationEnabled",{enabled:true});
   await send("Network.enable");await send("Network.setCacheDisabled",{cacheDisabled:true});
   assert.equal(await evaluate('document.querySelector("#collection").options.length'),2);
+  assert.equal(await evaluate('document.querySelector("#collection-picker").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#collection-info").open'),false);
   assert.equal(await evaluate('document.querySelector(".filter-details").open'),false);
   await evaluate('document.querySelector(".tile").focus()');
@@ -301,6 +303,25 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   const touchTile=await evaluate('(()=>{const c=getComputedStyle(document.querySelector(".tile-caption")),m=document.querySelector(".tile-media").getBoundingClientRect();return {opacity:c.opacity,position:c.position,width:m.width,height:m.height};})()');
   assert.equal(touchTile.opacity,"1");assert.equal(touchTile.position,"static");
   assert.ok(Math.abs(touchTile.width-touchTile.height)<2,"Thumbnail frame remains square");
+  // A single collection needs no selector, while sorting and filters stay available.
+  singleCollection=true;
+  await send("Emulation.setTouchEmulationEnabled",{enabled:false});
+  await send("Page.navigate",{url:base});
+  await waitFor(async()=>{try{return await evaluate('document.querySelector("#collection-picker")?.hidden && document.querySelectorAll(".tile").length===2');}catch{return false;}},"single collection");
+  for(const width of [390,768,1440]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:false});
+    const layout=await evaluate(`(()=>{const picker=document.querySelector("#collection-picker"),
+      tile=document.querySelector(".tile"),sort=document.querySelector("#sort"),filter=document.querySelector(".filter-details summary");
+      return {pickerHidden:picker.hidden,pickerDisplay:getComputedStyle(picker).display,
+        tileTop:tile.getBoundingClientRect().top,sortVisible:sort.getBoundingClientRect().height>0,
+        filterVisible:filter.getBoundingClientRect().height>0,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+    assert.equal(layout.pickerHidden,true);assert.equal(layout.pickerDisplay,"none");
+    assert.equal(layout.sortVisible,true);assert.equal(layout.filterVisible,true);assert.equal(layout.overflow,false);
+    if(width===390){
+      t.diagnostic("First thumbnail top at 390px: "+layout.tileTop+"px");
+      assert.ok(layout.tileTop<360,"First thumbnail should appear early on mobile: "+layout.tileTop);
+    }
+  }
   assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url==="/favicon.ico"),
     "Only same-site resources are requested.");
 });
