@@ -584,8 +584,18 @@ function applySurfaceTexture(){
   if(!viewport)return;
   if(!surface){viewport.setTexture(null);return;}
   const item=library.find(x=>x.id===surface&&x.kind==="texture");
-  if(!item?.data.textures[surfaceIndex]?.supported){viewport.setTexture(null);return;}
-  try{viewport.setTexture(getTexture(item,surfaceIndex));}
+  const texture=item?.data.textures[surfaceIndex];
+  if(!texture?.supported){
+    viewport.setTexture(null);
+    notice(item?"Texture "+surfaceIndex+" is in an unsupported format and cannot be shown. Pick another entry.":null);
+    return;
+  }
+  try{
+    viewport.setTexture(getTexture(item,surfaceIndex));
+    const model=selected();
+    const submeshes=model?.kind==="model"?model.data.submeshes:null;
+    if(submeshes&&!submeshes.some(s=>s.hasUV))notice("This model has no texture coordinates (UVs), so the texture cannot be displayed on it.");
+  }
   catch(e){viewport.setTexture(null);notice(e.message);}
 }
 function textureItems(){return library.filter(x=>x.kind==="texture"&&!x.demo);}
