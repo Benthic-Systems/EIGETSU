@@ -129,7 +129,7 @@ export class ModelViewport {
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
-    this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();this.jointLookup=new Map();
+    this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
     this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;
     this.gridMesh=this.makeGrid();this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
@@ -189,11 +189,6 @@ export class ModelViewport {
   // from the bind pose, so an unposed skeleton produces identity skin matrices.
   setSkeleton(skeleton,palettes) {
     this.skeleton=skeleton??null;this.palettes=palettes??null;this.pose=new Map();
-    this.jointLookup=new Map();
-    if(this.skeleton)for(let i=0;i<Math.min(this.skeleton.mapping.length,this.skeleton.joints.length);i++) {
-      const id=this.skeleton.mapping[i];
-      if(id!==0xffff && !this.jointLookup.has(id))this.jointLookup.set(id,i);
-    }
     this.bindWorlds=this.skeleton?computeWorlds(this.skeleton.joints):null;
     this.invBind=this.bindWorlds?this.bindWorlds.map(invertAffine):null;
     this.skinWorlds=this.bindWorlds;this.request();
@@ -204,8 +199,8 @@ export class ModelViewport {
     this.skinWorlds=computeWorlds(this.skeleton.joints,this.pose);
     this.request();return true;
   }
-  // The submesh selects a palette by index. Palette joints use G1MS global
-  // IDs, while world transforms are indexed by local joint position.
+  // The submesh selects a palette by index. Palette joints index local
+  // G1MS joint records for the single supported skeleton.
   paletteEntries(mesh) {
     return this.palettes?.[mesh.paletteIndex]??[];
   }
@@ -214,7 +209,7 @@ export class ModelViewport {
     const worlds=this.skinWorlds??this.bindWorlds, entries=this.paletteEntries(mesh);
     const data=new Float32Array(entries.length*16);
     entries.forEach((entry,slot)=>{
-      const local=this.jointLookup?.get(entry.joint);
+      const local=entry.joint;
       data.set(multiply(worlds?.[local]??IDENTITY,this.invBind?.[local]??IDENTITY),slot*16);
     });
     return data;
@@ -261,6 +256,7 @@ export class ModelViewport {
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);
     if(this.grid) {
       gl.uniform3f(l.uCenter,0,0,0);gl.uniform1f(l.uScale,1);gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);
+      gl.uniform1i(l.uSkinned,0);
       gl.uniform4f(l.uColor,.29,.35,.46,1);gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
     }
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);

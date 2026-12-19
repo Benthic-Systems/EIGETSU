@@ -137,3 +137,37 @@ test("G1M without skinning data exposes no skeleton",()=>{
   const m=parseG1M(g1m());
   assert.equal(m.skeleton,null);assert.equal(m.palettes,null);assert.equal(m.submeshes[0].skin,null);
 });
+
+test("G1M uses local palette indices with sparse global mappings and legacy skeletons",()=>{
+  for(const options of [
+    {mapping:[0xffff,2,0,0xffff,1]},
+    {skeletonVersion:31}
+  ]) {
+    const m=parseG1M(g1m({blend:true,skeleton:3,palettes:[[2,1]],jointValue:3,...options}));
+    assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+    assert.deepEqual(m.warnings,[]);
+    if(options.skeletonVersion===31)assert.deepEqual([...m.skeleton.mapping],[0,1,2]);
+  }
+});
+test("multiple G1MS chunks leave geometry available with a warning",()=>{
+  const file=g1m({blend:true,skeleton:2,palettes:[[0,1]]});
+  const skeleton=file.subarray(24,24+file.readUInt32LE(32));
+  const doubled=Buffer.concat([file.subarray(0,24),skeleton,file.subarray(24)]);
+  doubled.writeUInt32LE(doubled.length,8);doubled.writeUInt32LE(3,20);
+  const m=parseG1M(doubled);
+  assert.equal(m.submeshes.length,1);
+  assert.equal(m.skeleton,null);
+  assert.equal(m.submeshes[0].skin?.joints,null);
+  assert.ok(m.warnings.some(w=>/Multiple G1MS/.test(w)));
+});
+test("G1M rejects invalid weights and normalizes positive weights",()=>{
+  for(const weightValues of [[0,0,0,0],[NaN,0,0,0],[Infinity,0,0,0],[-1,2,0,0]]) {
+    const m=parseG1M(g1m({blend:true,skeleton:1,palettes:[[0]],weightValues}));
+    assert.equal(m.submeshes.length,1);
+    assert.equal(m.submeshes[0].skin,null);
+    assert.ok(m.warnings.some(w=>/invalid blend weights/.test(w)));
+  }
+  const m=parseG1M(g1m({blend:true,skeleton:1,palettes:[[0]],weightValues:[2,2,0,0]}));
+  assert.deepEqual([...m.submeshes[0].skin.weights.slice(0,4)],[.5,.5,0,0]);
+  assert.deepEqual(m.warnings,[]);
+});

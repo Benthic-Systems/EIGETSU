@@ -12,12 +12,13 @@ export function g1t({format=0x59,blocks,system=0,version="0600",widthExp=2,heigh
   const out=cat(hdr,u32(4),tex,ext,blocks);out.writeUInt32LE(out.length,8);return out;
 }
 function section(id,data){return cat(u32(id),u32(data.length+8),data);}
-// G1MS chunk: `mapping` lists global IDs in local-joint order.
-function skeletonSection(joints,mapping) {
-  const ids=mapping??Array.from({length:joints},(_,i)=>i);
+// G1MS stores local joint indices in a table indexed by global ID.
+function skeletonSection(joints,mapping,version) {
+  const ids=version>=32?(mapping??Array.from({length:joints},(_,i)=>i)):[];
   const tableCount=ids.length, headerLength=(28+tableCount*2+3)&~3, total=headerLength+joints*48;
   const chunk=b(total);
-  chunk.write("SM1G0032",0);chunk.writeUInt32LE(total,8);chunk.writeUInt32LE(headerLength,12);
+  const versionTag=String(version).padStart(4,"0").split("").reverse().join("");
+  chunk.write("SM1G"+versionTag,0);chunk.writeUInt32LE(total,8);chunk.writeUInt32LE(headerLength,12);
   chunk.writeUInt16LE(joints,20);chunk.writeUInt16LE(tableCount,22);
   for(let i=0;i<tableCount;i++)chunk.writeUInt16LE(ids[i],28+i*2);
   for(let i=0;i<joints;i++){
@@ -29,7 +30,7 @@ function skeletonSection(joints,mapping) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,mapping=null,palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,blend=false,jointValue=0}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,blend=false,jointValue=0,weightValues=[1,0,0,0]}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   const vertex=b((start+4)*stride);
@@ -37,7 +38,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     p.forEach((v,j)=>{if(positionType===11)vertex.writeUInt16LE(v?0x3c00:0,at+2*j);else vertex.writeFloatLE(v,at+4*j);});
     if(normalOffset+12<=stride)vertex.writeFloatLE(1,at+normalOffset+8);
     if(uvOffset+8<=stride){vertex.writeFloatLE(p[0],at+uvOffset);vertex.writeFloatLE(p[1],at+uvOffset+4);}
-    if(blend)vertex.writeFloatLE(1,at+32);
+    if(blend)for(let k=0;k<4;k++)vertex.writeFloatLE(weightValues[k],at+32+k*4);
   });
   const jointData=blend?Buffer.from(Array.from({length:(start+4)*4},(_,i)=>i%4===0?jointValue:0)):null;
   const vbRecord=blend
@@ -74,7 +75,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const sections=cat(vb,layout,ib,subs,extra),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);
   geo.writeUInt32LE(4+extra.length,44);
   const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);header.writeUInt32LE(skeleton?2:1,20);
-  const out=cat(header,skeleton?skeletonSection(skeleton,mapping):b(0),geo,sections);out.writeUInt32LE(out.length,8);return out;
+  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion):b(0),geo,sections);out.writeUInt32LE(out.length,8);return out;
 }
 
 

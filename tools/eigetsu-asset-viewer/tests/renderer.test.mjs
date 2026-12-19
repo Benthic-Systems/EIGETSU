@@ -187,11 +187,11 @@ test("joint traversal is parent-first and survives parent cycles",()=>{
   assert.equal(computeWorlds(cyclic).length,2);
 });
 
-test("skinning selects the submesh palette and resolves global joint IDs",()=>{
+test("skinning selects the submesh palette and uses local joint indices",()=>{
   const view=Object.create(ModelViewport.prototype);view.request=()=>{};
   const joints=Array.from({length:3},()=>({scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0]}));
-  view.setSkeleton({joints,mapping:Uint16Array.of(2,0,1)},[[{joint:0}],[{joint:2},{joint:1}]]);
-  view.poseJoint(0,[0,0,Math.SQRT1_2,Math.SQRT1_2]);
+  view.setSkeleton({joints,mapping:Uint16Array.of(0xffff,2,0,0xffff,1)},[[{joint:0}],[{joint:2},{joint:1}]]);
+  view.poseJoint(2,[0,0,Math.SQRT1_2,Math.SQRT1_2]);
   const other=view.skinMatrixFor({paletteIndex:0});
   assert.ok(Math.abs(other[0]-1)<1e-6 && Math.abs(other[1])<1e-6);
   const selected=view.skinMatrixFor({paletteIndex:1});
@@ -219,4 +219,39 @@ test("parsed submesh palette survives GPU upload",()=>{
   assert.equal(mesh.skinned,true);
   assert.equal(mesh.paletteIndex,1);
   assert.equal(view.skinMatrixFor(mesh).length,32);
+});
+
+test("grid drawing clears skinning state left by a previous frame",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{},gridStates=[];
+  let skinned=0;
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,LINES:5,
+    TRIANGLES:6,UNSIGNED_INT:7,ELEMENT_ARRAY_BUFFER:8,TEXTURE1:9,TEXTURE0:10,
+    TEXTURE_2D:11,RGBA32F:12,RGBA:13,FLOAT:14,TEXTURE_MIN_FILTER:15,
+    TEXTURE_MAG_FILTER:16,NEAREST:17,MAX_TEXTURE_SIZE:18,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform3fv:noop,uniform3f:noop,uniform1f:noop,
+    uniform4f:noop,uniform4fv:noop,bindVertexArray:noop,bindBuffer:noop,
+    uniform1i:(loc,value)=>{if(loc==="uSkinned")skinned=value;},
+    drawArrays:()=>gridStates.push(skinned),drawElements:noop,
+    getParameter:()=>4096,createTexture:()=>({}),activeTexture:noop,bindTexture:noop,
+    texImage2D:noop,texParameteri:noop
+  };
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.loc={uSkinned:"uSkinned"};view.grid=true;view.gridMesh={vao:{},count:4};
+  view.wire=false;view.selected=-1;view.skeleton={};view.skinMatrixFor=()=>new Float32Array(16);
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];
+  view.yaw=0;view.pitch=0;view.distance=4;
+  view.meshes=[{index:0,skinned:true,vao:{},ib:{},color:[1,1,1,1]}];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.draw();assert.equal(skinned,1);
+    view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(gridStates,[0,0]);
 });

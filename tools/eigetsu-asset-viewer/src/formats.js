@@ -180,9 +180,11 @@ function parseG1MSkeleton(v, chunk) {
   span(v,start,12,end);
   const jointDataOffset=u32(v,start+12,end);
   const jointCount=limited(u16(v,start+20,end),4096,"Joint count");
-  const tableCount=limited(u16(v,start+22,end),4096,"Joint table count");
+  // Before G1MS 0032, joint IDs are implicit and no global table is stored.
+  const version=Number(tag(v,start+4).split("").reverse().join(""));
+  const tableCount=version>=32?limited(u16(v,start+22,end),4096,"Joint table count"):jointCount;
   const mapping=new Uint16Array(tableCount);
-  for(let i=0;i<tableCount;i++)mapping[i]=u16(v,start+28+i*2,end);
+  for(let i=0;i<tableCount;i++)mapping[i]=version>=32?u16(v,start+28+i*2,end):i;
   const joints=[];
   for(let i=0;i<jointCount;i++) {
     const at=start+jointDataOffset+i*48;
@@ -241,7 +243,7 @@ export function parseG1M(input) {
   if(tag(v,0)!=="_M1G") throw new Error("Expected a little-endian PC G1M file.");
   const end=u32(v,8), first=u32(v,12), count=limited(u32(v,20),4096,"Chunk count");
   if(end>v.byteLength || first<24 || first>=end) throw new Error("Invalid G1M header.");
-  let p=first, geometry=null, skeletonChunk=null, chunkNames=[];
+  let p=first, geometry=null, skeletonChunk=null, multipleSkeletons=false, chunkNames=[];
   for(let i=0;i<count;i++) {
     span(v,p,12,end);
     const name=tag(v,p), size=u32(v,p+8,end);
@@ -252,8 +254,8 @@ export function parseG1M(input) {
       if(geometry) throw new Error("Multiple geometry chunks are unsupported.");
       geometry={start:p,end:p+size,version:tag(v,p+4).split("").reverse().join("")};
     } else if(name==="SM1G") {
-      if(skeletonChunk) throw new Error("Multiple skeleton chunks are unsupported.");
-      skeletonChunk={start:p,end:p+size};
+      if(skeletonChunk) multipleSkeletons=true;
+      else skeletonChunk={start:p,end:p+size};
     }
     p+=size;
   }
@@ -291,17 +293,12 @@ export function parseG1M(input) {
     const s=sections.get(type);
     return s?optional(hex(type),()=>fn(s)):null;
   };
-  const skeleton=skeletonChunk?optional("G1MS",()=>parseG1MSkeleton(v,skeletonChunk)):null;
+  if(multipleSkeletons)warnings.push("Multiple G1MS chunks are unsupported; skinning is disabled.");
+  const skeleton=!multipleSkeletons && skeletonChunk?optional("G1MS",()=>parseG1MSkeleton(v,skeletonChunk)):null;
   const palettes=sectionOptional(0x10006,s=>parseG1MPalettes(v,s));
   const materials=sectionOptional(0x10002,s=>parseG1MMaterials(v,s));
   const materialCount=materials?.length??null;
   const textureStages=materials?.flatMap((m,material)=>m.textures.map(t=>({...t,material})))??null;
-  // G1MS stores global joint IDs in local-joint order.
-  const jointLookup=new Map();
-  if(skeleton)for(let i=0;i<Math.min(skeleton.mapping.length,skeleton.joints.length);i++) {
-    const id=skeleton.mapping[i];
-    if(id!==0xffff && !jointLookup.has(id))jointLookup.set(id,i);
-  }
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -346,7 +343,7 @@ export function parseG1M(input) {
     const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===1);
     const weightBuffer=weightAttr && buffers[weightAttr.buffer];
     const jointBuffer=jointAttr && buffers[jointAttr.buffer];
-    const weights=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride ? new Float32Array(vc*4) : null;
+    let weights=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride ? new Float32Array(vc*4) : null;
     let joints=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride ? new Uint8Array(vc*4) : null;
     const vb=pos && buffers[pos.buffer];
     const posLayout=pos && vectorLayout(pos.type,3);
@@ -358,7 +355,7 @@ export function parseG1M(input) {
     renderedV+=vc;renderedI+=maxFaces;
     limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
     const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
-    let ok=true, hasNormals=true, hasUV=true;
+    let ok=true, hasNormals=true, hasUV=true, validWeights=true;
     for(let j=0;j<vc;j++) {
       const at=vb.at+(vs+j)*vb.stride+pos.offset;
       const xyz=readVector(v,at,posLayout,3);
@@ -375,17 +372,31 @@ export function parseG1M(input) {
         if(!vec || vec.some(x=>!Number.isFinite(x))) {if(dim===3)hasNormals=false;else hasUV=false;}
         else out.set(vec,j*dim);
       }
-      if(weights)for(let k=0;k<4;k++)weights[j*4+k]=v.getFloat32(weightBuffer.at+(vs+j)*weightBuffer.stride+weightAttr.offset+k*4,true);
+      if(weights && validWeights) {
+        let sum=0;
+        for(let k=0;k<4;k++) {
+          const w=v.getFloat32(weightBuffer.at+(vs+j)*weightBuffer.stride+weightAttr.offset+k*4,true);
+          if(!Number.isFinite(w) || w<0)validWeights=false;
+          weights[j*4+k]=w;sum+=w;
+        }
+        if(!Number.isFinite(sum) || sum<=0)validWeights=false;
+        if(validWeights)for(let k=0;k<4;k++)weights[j*4+k]/=sum;
+      }
       if(joints)for(let k=0;k<4;k++)joints[j*4+k]=v.getUint8(jointBuffer.at+(vs+j)*jointBuffer.stride+jointAttr.offset+k);
     }
     if(!ok) {warnings.push("Skipped submesh " + i + " with unsupported positions.");continue;}
+    if(!validWeights) {
+      warnings.push("Submesh " + i + " has invalid blend weights; skinning is disabled.");
+      weights=null;joints=null;
+    }
     if(joints) {
       const palette=palettes?.[a[2]];
       let valid=!!skeleton && !!palette;
       for(let k=0;k<joints.length && valid;k++) {
         const x=joints[k], entry=palette[x/3];
         // External skeletons are not available to this viewer.
-        valid=x%3===0 && !!entry && entry.joint<0x80000000 && jointLookup.has(entry.joint);
+        // Palette joint indices address the local G1MS joint records.
+        valid=x%3===0 && !!entry && entry.joint<skeleton.joints.length;
       }
       if(!valid) {warnings.push("Submesh " + i + " has unverified blend indices or an unavailable palette.");joints=null;}
     }
