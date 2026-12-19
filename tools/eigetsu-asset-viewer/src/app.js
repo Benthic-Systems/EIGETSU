@@ -735,7 +735,6 @@ $("folder-clear").addEventListener("click",()=>{
   if(savedRecord)restoreCachedFolder(savedRecord);
   listFolder();
 });
-$("folder-clear").addEventListener("click",()=>{resetFolder();folderQuery="";$("search").value="";listFolder();});
 $("folder-more").addEventListener("click",()=>{
   if(libraryTab==="catalog"&&inventory){catalogLimit+=CATALOG_PAGE_SIZE;listInventory();}
   else{folderLimit+=100;listFolder();}
@@ -848,6 +847,12 @@ $("catalog-remove").addEventListener("click",()=>{
 });
 $("file-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openFiles(files);});
 $("file-input").addEventListener("cancel",()=>{requestedCatalogHash=null;});
+$("type-filter").addEventListener("change",()=>{
+  if(libraryTab==="catalog")return;
+  typeFilters[libraryTab]=$("type-filter").value;
+  if(libraryTab==="folder")folderLimit=100;
+  list();
+});
 $("search").addEventListener("input",()=>{
   if(libraryTab==="folder"){folderQuery=$("search").value;folderLimit=100;}
   else if(libraryTab==="catalog")catalogLimit=CATALOG_PAGE_SIZE;
