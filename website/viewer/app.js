@@ -76,6 +76,7 @@ function setLibraryTab(tab){
 // explicit preview action so keyboard and screen-reader users arrive there too.
 function focusPreview(){
   if(!window.matchMedia("(max-width: 600px)").matches||$("preview-panel").hidden)return;
+  notice("");
   document.querySelector(".workspace").dataset.mobilePanel="preview";
   const title=$("asset-title");
   title.focus({preventScroll:true});
@@ -90,6 +91,7 @@ $("mobile-inspector-toggle").addEventListener("click",()=>setMobileInspector(
   $("mobile-inspector-toggle").getAttribute("aria-expanded")!=="true"));
 $("preview-shortcut").addEventListener("click",focusPreview);
 $("preview-back").addEventListener("click",()=>{
+  notice("");
   document.querySelector(".workspace").dataset.mobilePanel="library";
   setMobileInspector(false);
   $("files-tab").focus({preventScroll:true});
@@ -150,7 +152,14 @@ function revealCurrent(){
   if(libraryTab==="files")$("type-filter").value=typeFilters.files;
   if(libraryTab==="files"&&!filterSessionAssets([item],$("search").value).length)$("search").value="";
 }
-function notice(message){$("notice").textContent=message||"";$("notice").hidden=!message;}
+function notice(message){
+  const inPreview=window.matchMedia("(max-width: 600px)").matches&&
+    document.querySelector(".workspace").dataset.mobilePanel==="preview";
+  for(const id of ["notice","preview-notice"]){
+    const show=!!message&&id===(inPreview?"preview-notice":"notice");
+    $(id).textContent=show?message:"";$(id).hidden=!show;
+  }
+}
 function viewError(message){$("view-error").textContent=message||"";$("view-error").hidden=!message;}
 function list(){
   if(libraryTab==="catalog"){listCatalog();return;}

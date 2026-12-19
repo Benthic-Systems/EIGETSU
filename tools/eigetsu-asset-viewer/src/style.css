@@ -113,6 +113,7 @@ input::placeholder{color:var(--dim);opacity:1}
 .brand .site-mark{width:34px;height:34px;flex:none;color:var(--paper)}
 .brand{min-height:44px}
 #notice{margin:10px clamp(12px,2.5vw,40px)}
+#preview-notice{margin:0 0 12px}
 
 /* On phones, give the selected preview its own panel and keep the library
    and inspector one action away. Desktop retains the full workspace. */

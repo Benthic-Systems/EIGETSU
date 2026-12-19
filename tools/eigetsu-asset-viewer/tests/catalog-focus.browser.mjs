@@ -335,6 +335,13 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"Changing tabs clears stale errors");
   await evaluate('document.querySelector("#files-tab").click();document.querySelector("#preview-back").click()');
   await evaluate('document.querySelector(".asset-row").click()');
+  await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob(`+JSON.stringify(model)+`),c=>c.charCodeAt(0))],"mixed.g1m"));
+    files.items.add(new File(["invalid"],"mixed.txt"));input.files=files.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#preview-notice").textContent.includes("unsupported file type")'),"partial import notice");
+  assert.ok(await evaluate(`(()=>{const r=document.querySelector("#preview-notice").getBoundingClientRect();
+    return r.height>0&&r.top>=0&&r.top<innerHeight;})()`),"Partial import feedback stays in view");
   const mobilePreview=await evaluate(`({focus:document.activeElement.id,
     titleTop:document.querySelector("#asset-title").getBoundingClientRect().top,
     shortcut:getComputedStyle(document.querySelector("#preview-shortcut")).display,
