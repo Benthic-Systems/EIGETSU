@@ -17,6 +17,15 @@ CATEGORIES = (
 )
 
 
+# Descriptive labels for images whose source filenames are opaque IDs.
+# These describe the visible lottery graphics without identifying characters.
+DISPLAY_NAMES = {
+    'Fate_4ee7e0bd-88b2-49ac-99a5-6574342c5b0f.webp': '3rd anniversary lottery · Merchandise overview',
+    'Fate_de04eff2-5b82-4630-b9f9-92ab3702e35e.webp': '3rd anniversary lottery · Prize lineup',
+    '1_f1e8e379-47fd-4e83-b6c6-460d7a9bdfce.webp': '3rd anniversary lottery · Set bonuses',
+}
+
+
 def public_url(value):
     u = urlsplit(value)
     if u.scheme != "https" or not u.hostname or u.username or u.password:
@@ -52,6 +61,8 @@ def build(folder, page, title):
         category = next((label for token, label in CATEGORIES if token in lower), "Other")
         character = next((c.title() for c in CHARACTERS if re.search(r"[_-]" + c + r"(?:\.|[_-])", lower)), None)
         label = Path(name).stem if category == "Other" else category + (" · " + character if character else "")
+        if category == "Other":
+            label = DISPLAY_NAMES.get(name, label)
         items.append({"name": label, "filename": name, "category": category,
                       "character": character, "size": len(data),
                       "sha256": hashlib.sha256(data).hexdigest(), "imageUrl": url})

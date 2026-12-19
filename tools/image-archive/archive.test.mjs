@@ -121,3 +121,21 @@ test("gallery sorting is stable, numeric and keeps original labels and input ord
   assert.deepEqual(sortArchiveItems(entries,"unknown"),entries);
   assert.equal(entries[0].name,"z");
 });
+
+test("opaque source filenames have descriptive labels without changing image identity",async()=>{
+  const actual=JSON.parse(await readFile(new URL("../../website/archive/catalog.json",import.meta.url),"utf8"));
+  const expected=[
+    ["Fate_4ee7e0bd-88b2-49ac-99a5-6574342c5b0f.webp","3rd anniversary lottery · Merchandise overview","4313724522501a85aa4dc5d5542984c757022c9e6f2dd64099f52670b0c3d5c8"],
+    ["Fate_de04eff2-5b82-4630-b9f9-92ab3702e35e.webp","3rd anniversary lottery · Prize lineup","cc436a65fc593feb51e0b930d15b2980dac857b94c33d4100df0047e18cd6735"],
+    ["1_f1e8e379-47fd-4e83-b6c6-460d7a9bdfce.webp","3rd anniversary lottery · Set bonuses","d66cf322025da0084390ccdb5d6e4f30f6f34afb16d2f99b1bc4f1b49e9d1a9d"]
+  ];
+  for(const [filename,name,sha256] of expected){
+    const entry=actual.items.find(x=>x.filename===filename);
+    assert.ok(entry,filename);
+    assert.equal(entry.name,name);
+    assert.equal(archiveDisplayName(entry,actual.items.indexOf(entry)),name);
+    assert.equal(entry.sha256,sha256);
+    assert.equal(entry.hostedPath,"media/"+filename.replace(/\.webp$/,".jpg"));
+    assert.equal(entry.character,null);
+  }
+});
