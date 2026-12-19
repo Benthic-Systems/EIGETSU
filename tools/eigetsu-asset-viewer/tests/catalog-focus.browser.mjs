@@ -313,7 +313,28 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
 
   // Selecting a model on a narrow screen lands at the preview, with a route back.
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
-  await evaluate('document.querySelector("#files-tab").click();document.querySelector(".asset-row").click()');
+  await evaluate('document.querySelector("#files-tab").click()');
+  const phonePanel=()=>evaluate(`({panel:document.querySelector(".workspace").dataset.mobilePanel,
+    library:document.querySelector(".library").getBoundingClientRect().height,
+    canvas:document.querySelector("#model-canvas").getBoundingClientRect().height,
+    inspector:document.querySelector("#preview-inspector").getBoundingClientRect().height})`);
+  let phone=await phonePanel();
+  assert.equal(phone.panel,"preview");assert.equal(phone.library,0);
+  assert.ok(phone.canvas>=300,"Preview should have a usable height");assert.equal(phone.inspector,0);
+  await evaluate('document.querySelector("#mobile-inspector-toggle").click()');
+  assert.equal(await evaluate('document.querySelector("#mobile-inspector-toggle").getAttribute("aria-expanded")'),"true");
+  assert.ok((await phonePanel()).inspector>0,"Inspector opens on request");
+  await evaluate('document.querySelector("#mobile-inspector-toggle").click();document.querySelector("#preview-back").click()');
+  phone=await phonePanel();assert.equal(phone.panel,"library");assert.ok(phone.library>0);assert.equal(phone.canvas,0);
+  await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
+    files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#notice").textContent.includes("unsupported file type")'),"invalid file notice");
+  assert.ok(await evaluate('document.querySelector("#notice").getBoundingClientRect().height>0'),"Errors remain visible from the library");
+  await evaluate('document.querySelector("#folder-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"Changing tabs clears stale errors");
+  await evaluate('document.querySelector("#files-tab").click();document.querySelector("#preview-back").click()');
+  await evaluate('document.querySelector(".asset-row").click()');
   const mobilePreview=await evaluate(`({focus:document.activeElement.id,
     titleTop:document.querySelector("#asset-title").getBoundingClientRect().top,
     shortcut:getComputedStyle(document.querySelector("#preview-shortcut")).display,
