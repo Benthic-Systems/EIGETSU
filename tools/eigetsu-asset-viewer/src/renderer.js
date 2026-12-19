@@ -14,7 +14,7 @@ function program(gl,vs,fs) {
 }
 const VERT = [
   "#version 300 es","in vec3 aPosition; in vec3 aNormal; in vec2 aUV; in vec4 aJoints; in vec4 aWeights;",
-  "uniform mat4 uVP; uniform vec3 uCenter; uniform float uScale; uniform sampler2D uBones; uniform bool uSkinned;",
+  "uniform mat4 uVP; uniform vec3 uCenter; uniform float uScale; uniform highp sampler2D uBones; uniform bool uSkinned;",
   "out vec3 vNormal; out vec2 vUV;",
   "mat4 bone(float slot){int i=int(slot+0.5);return mat4(texelFetch(uBones,ivec2(0,i),0),texelFetch(uBones,ivec2(1,i),0),texelFetch(uBones,ivec2(2,i),0),texelFetch(uBones,ivec2(3,i),0));}",
   "void main(){vec4 position=vec4(aPosition,1.0);vec3 normal=aNormal;",
@@ -129,7 +129,7 @@ export class ModelViewport {
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
-    this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
+    this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();this.jointLookup=new Map();
     this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;
     this.gridMesh=this.makeGrid();this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
@@ -154,7 +154,7 @@ export class ModelViewport {
       skinned=true;
     }
     gl.bindVertexArray(null);
-    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material};
+    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex};
   }
   wireBuffer(m) {
     if(m.lb)return;
@@ -189,6 +189,11 @@ export class ModelViewport {
   // from the bind pose, so an unposed skeleton produces identity skin matrices.
   setSkeleton(skeleton,palettes) {
     this.skeleton=skeleton??null;this.palettes=palettes??null;this.pose=new Map();
+    this.jointLookup=new Map();
+    if(this.skeleton)for(let i=0;i<Math.min(this.skeleton.mapping.length,this.skeleton.joints.length);i++) {
+      const id=this.skeleton.mapping[i];
+      if(id!==0xffff && !this.jointLookup.has(id))this.jointLookup.set(id,i);
+    }
     this.bindWorlds=this.skeleton?computeWorlds(this.skeleton.joints):null;
     this.invBind=this.bindWorlds?this.bindWorlds.map(invertAffine):null;
     this.skinWorlds=this.bindWorlds;this.request();
@@ -199,19 +204,18 @@ export class ModelViewport {
     this.skinWorlds=computeWorlds(this.skeleton.joints,this.pose);
     this.request();return true;
   }
-  // Palette entries for a mesh: material-specific when the palette records a
-  // material, otherwise every entry. Palette->joint mapping stays unverified.
+  // The submesh selects a palette by index. Palette joints use G1MS global
+  // IDs, while world transforms are indexed by local joint position.
   paletteEntries(mesh) {
-    if(!this.palettes?.length)return [];
-    const own=this.palettes.filter(entry=>entry.material===mesh.material);
-    return own.length?own:this.palettes;
+    return this.palettes?.[mesh.paletteIndex]??[];
   }
   // One mat4 per palette slot: animated world * inverse bind.
   skinMatrixFor(mesh) {
     const worlds=this.skinWorlds??this.bindWorlds, entries=this.paletteEntries(mesh);
     const data=new Float32Array(entries.length*16);
     entries.forEach((entry,slot)=>{
-      data.set(multiply(worlds?.[entry.joint]??IDENTITY,this.invBind?.[entry.joint]??IDENTITY),slot*16);
+      const local=this.jointLookup?.get(entry.joint);
+      data.set(multiply(worlds?.[local]??IDENTITY,this.invBind?.[local]??IDENTITY),slot*16);
     });
     return data;
   }

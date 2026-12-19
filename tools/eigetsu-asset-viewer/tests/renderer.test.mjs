@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {ModelViewport,computeWorlds} from "../src/renderer.js";
+import {parseG1M} from "../src/formats.js";
+import {g1m} from "./fixtures.mjs";
 
 test("wireframe uploads all triangle edges and retains their draw count",()=>{
   const viewport=Object.create(ModelViewport.prototype);
@@ -155,12 +157,12 @@ test("bind pose skin matrices are identity and posed joints rotate around their 
     {scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0],w:0},
     {scale:[1,1,1],parent:0,rotation:[0,0,0,1],translation:[1,0,0],w:0},
   ];
-  view.setSkeleton({joints,mapping:Uint16Array.of(0,1)},[{material:0,physics:0,joint:0},{material:0,physics:0,joint:1}]);
-  const bind=view.skinMatrixFor({material:0});
+  view.setSkeleton({joints,mapping:Uint16Array.of(0,1)},[[{joint:0},{joint:1}]]);
+  const bind=view.skinMatrixFor({paletteIndex:0});
   for(let m=0;m<2;m++)for(let k=0;k<16;k++)assert.ok(Math.abs(bind[m*16+k]-(k%5?0:1))<1e-6,"bind matrix is identity");
   const half=Math.SQRT1_2;
   view.poseJoint(1,[0,0,half,half]);
-  const posed=view.skinMatrixFor({material:0}), m1=posed.subarray(16,32);
+  const posed=view.skinMatrixFor({paletteIndex:0}), m1=posed.subarray(16,32);
   const x=m1[0]*2+m1[12], y=m1[1]*2+m1[13];
   assert.ok(Math.abs(x-1)<1e-6 && Math.abs(y-1)<1e-6,"(2,0,0) rotates to (1,1,0)");
   const px=m1[0]+m1[12], py=m1[1]+m1[13];
@@ -170,8 +172,8 @@ test("inverse bind matrices invert rotated bind poses",()=>{
   const half=Math.SQRT1_2;
   const joints=[{scale:[1,1,1],parent:-1,rotation:[0,0,half,half],translation:[0,0,0],w:0}];
   const view=Object.create(ModelViewport.prototype);view.request=()=>{};
-  view.setSkeleton({joints,mapping:Uint16Array.of(0)},[{material:0,physics:0,joint:0}]);
-  const m=view.skinMatrixFor({material:0});
+  view.setSkeleton({joints,mapping:Uint16Array.of(0)},[[{joint:0}]]);
+  const m=view.skinMatrixFor({paletteIndex:0});
   for(let k=0;k<16;k++)assert.ok(Math.abs(m[k]-(k%5?0:1))<1e-5,"rotated bind pose must yield identity skin");
 });
 test("joint traversal is parent-first and survives parent cycles",()=>{
@@ -183,4 +185,38 @@ test("joint traversal is parent-first and survives parent cycles",()=>{
   assert.equal(worlds[1][12],2);assert.equal(worlds[0][12],2);
   const cyclic=[{...joints[0],parent:1},{...joints[1],parent:0}];
   assert.equal(computeWorlds(cyclic).length,2);
+});
+
+test("skinning selects the submesh palette and resolves global joint IDs",()=>{
+  const view=Object.create(ModelViewport.prototype);view.request=()=>{};
+  const joints=Array.from({length:3},()=>({scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0]}));
+  view.setSkeleton({joints,mapping:Uint16Array.of(2,0,1)},[[{joint:0}],[{joint:2},{joint:1}]]);
+  view.poseJoint(0,[0,0,Math.SQRT1_2,Math.SQRT1_2]);
+  const other=view.skinMatrixFor({paletteIndex:0});
+  assert.ok(Math.abs(other[0]-1)<1e-6 && Math.abs(other[1])<1e-6);
+  const selected=view.skinMatrixFor({paletteIndex:1});
+  assert.equal(selected.length,32);
+  assert.ok(Math.abs(selected[0])<1e-6 && Math.abs(selected[1]-1)<1e-6);
+  assert.ok(Math.abs(selected[16]-1)<1e-6 && Math.abs(selected[17])<1e-6);
+  assert.equal(view.skinMatrixFor({paletteIndex:9}).length,0);
+});
+test("bone texture sampler uses high precision",async()=>{
+  const source=await readFile(new URL("../src/renderer.js",import.meta.url),"utf8");
+  assert.match(source,/uniform highp sampler2D uBones/);
+});
+
+test("parsed submesh palette survives GPU upload",()=>{
+  const model=parseG1M(g1m({skeleton:3,mapping:[2,0,1],palettes:[[0],[2,1]],
+    paletteIndex:1,materialIndex:7,blend:true,jointValue:3}));
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{};
+  view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,UNSIGNED_BYTE:4,
+    createVertexArray:()=>({}),bindVertexArray:noop,bindBuffer:noop,
+    enableVertexAttribArray:noop,vertexAttribPointer:noop};
+  view.attrs=[0,1,2];view.skinAttrs=[3,4];view.buffer=()=>({});view.request=noop;
+  view.setSkeleton(model.skeleton,model.palettes);
+  const mesh=view.upload(model.submeshes[0]);
+  assert.equal(mesh.skinned,true);
+  assert.equal(mesh.paletteIndex,1);
+  assert.equal(view.skinMatrixFor(mesh).length,32);
 });

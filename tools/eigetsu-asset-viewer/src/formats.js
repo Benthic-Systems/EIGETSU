@@ -197,26 +197,42 @@ function parseG1MSkeleton(v, chunk) {
   }
   return {joints,mapping};
 }
+// A G1MG palette section contains a list of variable-length palettes. Each
+// submesh selects one palette, and its vertex indices address slots in that list.
 function parseG1MPalettes(v, s) {
-  const n=limited(u32(v,s.start,s.end),65536,"Palette entry count");
-  span(v,s.start,4+n*12,s.end);
-  return Array.from({length:n},(_,i)=>{
-    const at=s.start+4+i*12;
-    return {material:v.getUint32(at,true),physics:v.getUint32(at+4,true),joint:v.getUint32(at+8,true)};
-  });
+  const n=limited(u32(v,s.start,s.end),65536,"Palette count");
+  const palettes=[];let at=s.start+4,total=0;
+  for(let i=0;i<n;i++) {
+    const count=limited(u32(v,at,s.end),65536,"Palette joint count");at+=4;
+    total=limited(total+count,65536,"Total palette joints");
+    span(v,at,count*12,s.end);
+    const joints=[];
+    for(let j=0;j<count;j++,at+=12) {
+      joints.push({mappingId:v.getUint32(at,true),physics:v.getUint32(at+4,true),joint:v.getUint32(at+8,true)});
+    }
+    palettes.push(joints);
+  }
+  return palettes;
 }
-function parseG1MTextureStages(v, s) {
-  const n=limited(u32(v,s.start,s.end),65536,"Texture stage count");
-  span(v,s.start,8+n*12,s.end);
-  return Array.from({length:n},(_,i)=>{
-    const at=s.start+8+i*12;
-    return {index:u16(v,at),layer:u16(v,at+2),type:u16(v,at+4),other:u16(v,at+6),tileX:u16(v,at+8),tileY:u16(v,at+10)};
-  });
-}
-function parseG1MMaterialCount(v, s) {
+// Section 0x10002 contains one variable-length record per material.
+// The first two words in each record include the flags and texture count.
+function parseG1MMaterials(v, s) {
   const n=limited(u32(v,s.start,s.end),65536,"Material count");
-  span(v,s.start,8+n*64,s.end);
-  return n;
+  const materials=[];let at=s.start+4,total=0;
+  for(let i=0;i<n;i++) {
+    span(v,at,16,s.end);
+    const flags=u32(v,at,s.end),count=u32(v,at+4,s.end);
+    const unknown2=u32(v,at+8,s.end),unknown3=u32(v,at+12,s.end);at+=16;
+    total=limited(total+count,65536,"Texture stage count");
+    span(v,at,count*12,s.end);
+    const textures=[];
+    for(let j=0;j<count;j++,at+=12) {
+      textures.push({index:u16(v,at,s.end),layer:u16(v,at+2,s.end),type:u16(v,at+4,s.end),
+        other:u16(v,at+6,s.end),tileX:u16(v,at+8,s.end),tileY:u16(v,at+10,s.end)});
+    }
+    materials.push({flags,unknown2,unknown3,textures});
+  }
+  return materials;
 }
 
 export function parseG1M(input) {
@@ -277,8 +293,15 @@ export function parseG1M(input) {
   };
   const skeleton=skeletonChunk?optional("G1MS",()=>parseG1MSkeleton(v,skeletonChunk)):null;
   const palettes=sectionOptional(0x10006,s=>parseG1MPalettes(v,s));
-  const textureStages=sectionOptional(0x10002,s=>parseG1MTextureStages(v,s));
-  const materialCount=sectionOptional(0x10001,s=>parseG1MMaterialCount(v,s));
+  const materials=sectionOptional(0x10002,s=>parseG1MMaterials(v,s));
+  const materialCount=materials?.length??null;
+  const textureStages=materials?.flatMap((m,material)=>m.textures.map(t=>({...t,material})))??null;
+  // G1MS stores global joint IDs in local-joint order.
+  const jointLookup=new Map();
+  if(skeleton)for(let i=0;i<Math.min(skeleton.mapping.length,skeleton.joints.length);i++) {
+    const id=skeleton.mapping[i];
+    if(id!==0xffff && !jointLookup.has(id))jointLookup.set(id,i);
+  }
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -357,12 +380,14 @@ export function parseG1M(input) {
     }
     if(!ok) {warnings.push("Skipped submesh " + i + " with unsupported positions.");continue;}
     if(joints) {
-      let valid=true;
+      const palette=palettes?.[a[2]];
+      let valid=!!skeleton && !!palette;
       for(let k=0;k<joints.length && valid;k++) {
-        const x=joints[k];
-        valid=x%3===0 && (!palettes?.length || x/3<palettes.length) && (!skeleton?.mapping.length || x<skeleton.mapping.length);
+        const x=joints[k], entry=palette[x/3];
+        // External skeletons are not available to this viewer.
+        valid=x%3===0 && !!entry && entry.joint<0x80000000 && jointLookup.has(entry.joint);
       }
-      if(!valid) {warnings.push("Submesh " + i + " has unverified blend indices.");joints=null;}
+      if(!valid) {warnings.push("Submesh " + i + " has unverified blend indices or an unavailable palette.");joints=null;}
     }
     const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
     for(let j=0;j<ic;j++) {
@@ -384,10 +409,10 @@ export function parseG1M(input) {
     }
     const faces=triangles.subarray(0,written);
     if(!hasNormals) computeNormals(positions,faces,normals);
-    if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],skin:weights||joints?{weights,joints}:null});
+    if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
   }
   if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,textureStages,materialCount};
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {

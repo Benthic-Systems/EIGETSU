@@ -100,26 +100,38 @@ test("multi-entry G1T preserves indices and decodes each supported entry",()=>{
   assert.deepEqual([...decodeTexture(parsed,2).rgba.slice(0,4)],[0,0,255,255]);
 });
 
-test("G1M parses skeleton, palettes, texture stages and material count",()=>{
-  const m=parseG1M(g1m({skeleton:2,palettes:2,textureStages:2,materials:1}));
-  assert.equal(m.skeleton.joints.length,2);
-  assert.equal(m.skeleton.joints[0].parent,-1);
-  assert.equal(m.skeleton.joints[1].parent,0);
-  assert.deepEqual([...m.skeleton.mapping],[0,1]);
-  assert.equal(m.palettes.length,2);assert.equal(m.palettes[1].joint,1);
-  assert.equal(m.textureStages.length,2);assert.equal(m.textureStages[1].index,1);
-  assert.equal(m.materialCount,1);
+test("G1M parses nested palettes and material texture stages",()=>{
+  const m=parseG1M(g1m({skeleton:3,mapping:[2,0,1],palettes:[[0],[2,1]],paletteIndex:1,materialIndex:5,
+    blend:true,jointValue:3,sockets:1,materials:[[4,7],[],[9]]}));
+  assert.equal(m.skeleton.joints.length,3);
+  assert.deepEqual([...m.skeleton.mapping],[2,0,1]);
+  assert.deepEqual(m.palettes.map(p=>p.map(e=>e.joint)),[[0],[2,1]]);
+  assert.equal(m.submeshes[0].paletteIndex,1);
+  assert.equal(m.submeshes[0].material,5);
+  assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[3,0,0,0]);
+  assert.equal(m.materialCount,3);
+  assert.deepEqual(m.materials.map(x=>x.textures.length),[2,0,1]);
+  assert.deepEqual(m.textureStages.map(x=>[x.material,x.index]),[[0,4],[0,7],[2,9]]);
+  assert.deepEqual(m.warnings,[]);
 });
 test("G1M reads blend weights and verified blend indices",()=>{
-  const m=parseG1M(g1m({blend:true,skeleton:2,palettes:2}));
+  const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]]}));
   const skin=m.submeshes[0].skin;
   assert.deepEqual([...skin.weights.slice(0,4)],[1,0,0,0]);
   assert.deepEqual([...skin.joints.slice(0,4)],[0,0,0,0]);
 });
-test("G1M rejects unverified blend indices",()=>{
-  const m=parseG1M(g1m({blend:true,jointValue:1,skeleton:2,palettes:2}));
-  assert.equal(m.submeshes[0].skin.joints,null);
-  assert.ok(m.warnings.some(w=>/blend indices/.test(w)));
+test("G1M rejects unverified blend indices and uses the selected palette",()=>{
+  for(const options of [
+    {jointValue:1,palettes:[[0,1]]},
+    {jointValue:3,palettes:[[0],[0,1]],paletteIndex:0},
+    {jointValue:0,palettes:[[0x80000001]]},
+    {jointValue:0,palettes:[[7]]},
+    {jointValue:0,palettes:[[0]],paletteIndex:8}
+  ]) {
+    const m=parseG1M(g1m({blend:true,skeleton:2,...options}));
+    assert.equal(m.submeshes[0].skin.joints,null);
+    assert.ok(m.warnings.some(w=>/blend indices/.test(w)));
+  }
 });
 test("G1M without skinning data exposes no skeleton",()=>{
   const m=parseG1M(g1m());
