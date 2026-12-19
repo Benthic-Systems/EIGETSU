@@ -30,14 +30,13 @@
     html { scroll-behavior: auto; }
     body {
       margin: 0;
-      min-width: 320px;
       background: var(--ink);
       color: var(--paper);
       font-size: 1rem;
       line-height: 1.65;
     }
     a { color: inherit; }
-    a:focus-visible { outline: 2px solid var(--paper); outline-offset: 5px; }
+    a:focus-visible, #page-title:focus-visible { outline: 2px solid var(--paper); outline-offset: 5px; }
     .skip-link {
       position: absolute;
       top: 0.75rem;
@@ -245,10 +244,13 @@
       .nav a { font-size: 0.875rem; }
       .hero-inner { padding: 3.8rem 0 2rem; }
     }
+    @media (max-width: 360px) {
+      h1 { font-size: clamp(2rem, 15vw, 3.4rem); }
+    }
   </style>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#page-title">Skip to content</a>
   <main id="main">
     <section class="hero" id="home" aria-labelledby="page-title">
       <header class="header">
@@ -272,7 +274,7 @@
         </nav>
       </header>
       <div class="hero-inner">
-        <h1 id="page-title">EIGETSU</h1>
+        <h1 id="page-title" tabindex="-1">EIGETSU</h1>
         <a class="hero-link" href="#project">Explore the project</a>
       </div>
       <a class="scroll-cue" href="#project" aria-label="Continue to project overview">⌄</a>
