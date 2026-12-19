@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14182b">
+  <meta name="description" content="EIGETSU image archive and source catalog.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Image archive · EIGETSU</title>
+  <link rel="stylesheet" href="./archive.css">
+  <script type="module" src="./archive.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header">
+    <a class="brand" href="../">EIGETSU</a>
+    <nav aria-label="Main navigation">
+      <a href="../">Home</a>
+      <a href="../viewer/">Asset viewer</a>
+      <a href="./" aria-current="page">Image archive</a>
+    </nav>
+  </header>
+  <main id="main">
+    <p class="eyebrow">Visual references</p>
+    <h1>Image archive</h1>
+    <p class="lead">Browse source records and keep private copies of images on this device.</p>
+    <section class="panel" aria-labelledby="local-title">
+      <h2 id="local-title">Local collection</h2>
+      <p>The anniversary catalog contains source links and file hashes. Import your matching files to see previews here. Images stay in this browser. Categories and character labels come from filenames.</p>
+      <div class="actions">
+        <button id="pick-folder" type="button">Import matching folder</button>
+        <button id="pick-files" type="button" class="secondary">Import matching files</button>
+        <button id="export" type="button" class="secondary">Export backup</button>
+        <button id="restore" type="button" class="secondary">Restore backup</button>
+      </div>
+      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+      <input id="files-input" type="file" accept=".png,.jpg,.jpeg,.gif,.webp" multiple hidden>
+      <input id="backup-input" type="file" accept=".json,application/json" hidden>
+      <p id="status" class="status" role="status" aria-live="polite">Loading source catalog…</p>
+      <details>
+        <summary>Archive another image</summary>
+        <form id="add-form">
+          <label>Title <input id="title" maxlength="160" required></label>
+          <label>Source page URL <input id="source" type="url" placeholder="https://example.com/page" required></label>
+          <label>Direct image URL <input id="image-url" type="url" placeholder="https://example.com/image.png"></label>
+          <label>Or select a local image <input id="image-file" type="file" accept=".png,.jpg,.jpeg,.gif,.webp"></label>
+          <p class="hint">Choose a file or a direct URL. URL imports require the source to allow cross-origin requests. Only import images you are permitted to use.</p>
+          <button type="submit">Add to local archive</button>
+        </form>
+      </details>
+    </section>
+    <section aria-labelledby="catalog-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">Source catalog</p><h2 id="catalog-title">Anniversary collection</h2></div>
+        <p id="count" class="count"></p>
+      </div>
+      <div class="filters">
+        <label>Search <input id="search" type="search" placeholder="Name, character or filename"></label>
+        <label>Category <select id="category"><option value="">All categories</option></select></label>
+      </div>
+      <div id="gallery" class="gallery"></div>
+      <p id="empty" hidden>No matching images.</p>
+    </section>
+  </main>
+  <footer>Independent fan project. Artwork and trademarks belong to their respective rights holders.</footer>
+  <dialog id="preview" aria-labelledby="preview-title">
+    <div class="dialog-head"><h2 id="preview-title"></h2><button id="close-preview" class="secondary" type="button">Close</button></div>
+    <img id="preview-image" alt="">
+    <p id="preview-meta" class="hint"></p>
+  </dialog>
+</body>
+</html>
