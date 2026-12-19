@@ -7,6 +7,7 @@ const MAX_KTID_RECORDS = 65536;
 const MAX_KIDSOBJDB_RECORDS = 4096;
 const MAX_KIDSOBJDB_PROPERTIES = 4096;
 const KIDSOBJDB_VALUE_HEX = 64;
+const MAX_OID_ENTRIES = 65536;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -221,6 +222,35 @@ export function parseKidsobjdb(input) {
     at += size + (4 - size % 4) % 4;
   }
   return {kind:"kidsobjdb", records, view:v};
+}
+
+// oid object tables open with a 16-byte header {u32 declared max index, u32 0,
+// u32 schema hash, u32 0} followed by 12-byte {u32 index, u32 object hash,
+// u32 0} entries. Indices are unique but sparse; the declared max index equals
+// the largest entry index in every verified file, so a mismatch is a warning
+// rather than a rejection.
+export function parseOID(input) {
+  const v = viewOf(input);
+  if (v.byteLength < 16) throw new Error("OID file is shorter than its 16-byte header.");
+  if ((v.byteLength - 16) % 12) throw new Error("OID entry section must be a multiple of 12 bytes.");
+  const count = limited((v.byteLength - 16) / 12, MAX_OID_ENTRIES, "OID entry count");
+  span(v, 0, 16 + count * 12);
+  const maxIndex = u32(v, 0), schema = u32(v, 8);
+  const entries = [];
+  let actualMaxIndex = null;
+  for (let i = 0; i < count; i++) {
+    const at = 16 + i * 12;
+    const entry = {index: u32(v, at), object: u32(v, at + 4)};
+    if (actualMaxIndex === null || entry.index > actualMaxIndex) actualMaxIndex = entry.index;
+    entries.push(entry);
+  }
+  const warnings = [];
+  if (count ? maxIndex !== actualMaxIndex : maxIndex !== 0) {
+    warnings.push(count
+      ? "Declared max index " + maxIndex + " does not match the largest entry index " + actualMaxIndex + "."
+      : "Declared max index " + maxIndex + " but the entry list is empty.");
+  }
+  return {kind:"oid", maxIndex, actualMaxIndex, schema, entries, warnings, view:v};
 }
 function half(x) {
   const sign=(x&0x8000)?-1:1, exp=(x>>10)&31, mant=x&1023;

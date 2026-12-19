@@ -108,6 +108,15 @@
             <ol id="objdb-records" class="objdb-records"></ol>
           </div>
         </div>
+        <div class="bind-wrap" id="oid-wrap" hidden>
+          <p id="oid-summary" class="bind-summary"></p>
+          <div id="oid-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="OID object entries">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Index</th><th scope="col">Object hash</th></tr></thead>
+              <tbody id="oid-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
@@ -265,6 +274,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid and .kidsobjdb</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb and .oid</span></div></div>
 </body>
 </html>

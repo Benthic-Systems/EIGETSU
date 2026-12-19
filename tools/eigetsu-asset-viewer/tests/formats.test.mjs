@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,parseKTID,parseKidsobjdb,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
@@ -217,4 +217,50 @@ test("kidsobjdb accepts an empty file",()=>{
   const db=parseKidsobjdb(Buffer.alloc(0));
   assert.equal(db.kind,"kidsobjdb");
   assert.deepEqual(db.records,[]);
+});
+
+// oid object tables: 16-byte header {u32 max index, u32 0, u32 0x0696ca22,
+// u32 0} followed by 12-byte {u32 index, u32 object hash, u32 0} entries.
+function oid(entries=[],{maxIndex}={}){
+  const bytes=Buffer.alloc(16+entries.length*12);
+  bytes.writeUInt32LE(maxIndex ?? (entries.length?Math.max(...entries.map(e=>e.index)):0),0);
+  bytes.writeUInt32LE(0x0696CA22,8);
+  entries.forEach((e,i)=>{bytes.writeUInt32LE(e.index,16+i*12);bytes.writeUInt32LE(e.object,20+i*12);});
+  return bytes;
+}
+test("OID parses 12-byte object entries",()=>{
+  const o=parseOID(oid([{index:3,object:0xdeadbeef},{index:7,object:0x12345678}]));
+  assert.equal(o.kind,"oid");
+  assert.equal(o.maxIndex,7);assert.equal(o.actualMaxIndex,7);
+  assert.equal(o.schema,0x0696CA22);
+  assert.deepEqual(o.entries,[{index:3,object:0xdeadbeef},{index:7,object:0x12345678}]);
+  assert.deepEqual(o.warnings,[]);
+  assert.equal(o.view.byteLength,40);
+});
+test("OID rejects payloads shorter than the header",()=>{
+  assert.throws(()=>parseOID(Buffer.alloc(0)),/16-byte header/);
+  assert.throws(()=>parseOID(Buffer.alloc(15)),/16-byte header/);
+});
+test("OID rejects a misaligned entry section",()=>{
+  assert.doesNotThrow(()=>parseOID(Buffer.alloc(16)));
+  assert.throws(()=>parseOID(Buffer.alloc(20)),/multiple of 12/);
+  assert.throws(()=>parseOID(Buffer.alloc(22)),/multiple of 12/);
+});
+test("OID caps the entry count",()=>{
+  assert.equal(parseOID(Buffer.alloc(16+65536*12)).entries.length,65536);
+  assert.throws(()=>parseOID(Buffer.alloc(16+65537*12)),/limit/);
+});
+test("OID warns when the declared max index does not match",()=>{
+  const o=parseOID(oid([{index:1,object:1},{index:9,object:2}],{maxIndex:5}));
+  assert.equal(o.maxIndex,5);assert.equal(o.actualMaxIndex,9);
+  assert.equal(o.entries.length,2);
+  assert.equal(o.warnings.length,1);
+  assert.match(o.warnings[0],/does not match the largest entry index 9/);
+});
+test("OID accepts an empty entry list",()=>{
+  const o=parseOID(oid([]));
+  assert.equal(o.kind,"oid");
+  assert.deepEqual(o.entries,[]);
+  assert.equal(o.maxIndex,0);assert.equal(o.actualMaxIndex,null);
+  assert.deepEqual(o.warnings,[]);
 });

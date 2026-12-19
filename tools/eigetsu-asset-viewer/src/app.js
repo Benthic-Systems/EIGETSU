@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,decodeTexture} from "./formats.js";
+import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
@@ -198,14 +198,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid"||asset.ext==="kidsobjdb";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, KTID or kidsobjdb file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, KTID, kidsobjdb or OID file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -234,7 +234,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -748,15 +748,47 @@ function showKidsobjdb(item){
     list.append(node("li","Showing the first "+fmt(OBJDB_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more"));
   }
 }
+const OID_LIST_LIMIT=2000;
+function showOID(item){
+  const entries=item.data.entries;
+  $("kind-label").textContent="Object table";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT TABLE"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the entry table"));
+  const objects=new Set();
+  for(const entry of entries)objects.add(entry.object);
+  details([["Format","OID object table"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)],["Schema hash",hash8(item.data.schema)]]);
+  metrics([["Entries",fmt(entries.length)],["Declared max index",fmt(item.data.maxIndex)],["Object hashes",fmt(objects.size)]]);
+  $("oid-summary").textContent=fmt(entries.length)+" entr"+(entries.length===1?"y":"ies")+
+    " · declared max index "+fmt(item.data.maxIndex)+
+    " · "+fmt(objects.size)+" unique object hash"+(objects.size===1?"":"es");
+  if(item.data.warnings.length)notice(item.data.warnings.join(" "));
+  const rows=$("oid-rows");rows.replaceChildren();
+  for(const entry of entries.slice(0,OID_LIST_LIMIT)){
+    const row=node("tr");
+    row.append(node("td",fmt(entry.index)),node("td",hash8(entry.object)));
+    rows.append(row);
+  }
+  if(!entries.length){
+    const row=node("tr"),cell=node("td","This object table has no entries.","bind-more");
+    cell.colSpan=2;row.append(cell);rows.append(row);
+  }else if(entries.length>OID_LIST_LIMIT){
+    const row=node("tr"),cell=node("td","Showing the first "+fmt(OID_LIST_LIMIT)+" of "+fmt(entries.length)+" entries.","bind-more");
+    cell.colSpan=2;row.append(cell);rows.append(row);
+  }
+}
 function show(){
   const item=selected();if(!item)return;
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;
   if(item.kind==="model")showModel(item);
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
+  else if(item.kind==="oid")showOID(item);
   else showTexture(item);
 }
 async function openFiles(files,folderKey=null){
@@ -766,7 +798,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","ktid","kidsobjdb"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","ktid","kidsobjdb","oid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -775,8 +807,8 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="ktid"?parseKTID(bytes):parseKidsobjdb(bytes);
-      const sha256=ext==="ktid"||ext==="kidsobjdb"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
+      const sha256=ext==="ktid"||ext==="kidsobjdb"||ext==="oid"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(used+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -1157,7 +1189,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, KTID or kidsobjdb files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, KTID, kidsobjdb or OID files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
