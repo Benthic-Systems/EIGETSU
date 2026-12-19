@@ -402,8 +402,29 @@ test("G1M material parameters reject a totalBytes mismatch",()=>{
   const record=paramRecord("nMtrID",1,le32(0));
   record.writeUInt32LE(12,0);
   assert.throws(()=>parseParams(paramPayload([[record]])),/Invalid material parameter record size/);
-  const padding=paramRecord("nMtrID",1,le32(0));padding.writeUInt32LE(1,8);
-  assert.throws(()=>parseParams(paramPayload([[padding]])),/Invalid material parameter record padding/);
+  const unknown08=paramRecord("nMtrID",1,le32(0));unknown08.writeUInt32LE(0xdeadbeef,8);
+  assert.equal(parseParams(paramPayload([[unknown08]]))[0].params[0].unknown08,0xdeadbeef);
+});
+test("G1M material parameters keep unknown08 and raw bytes for unknown type kinds",()=>{
+  const raw=Buffer.from([1,2,3,4,5]);
+  const unknown=paramRecord("mystery",0x00010007,raw);unknown.writeUInt32LE(0xdeadbeef,8);
+  const params=parseParams(paramPayload([[unknown,paramRecord("nMtrID",0x00010001,le32(0)),paramRecord("nInt",0x00010005,le32(1))]])).flatMap(g=>g.params);
+  assert.equal(params[0].unknown08,0xdeadbeef);
+  assert.equal(params[0].kind,7);
+  assert.equal(params[0].known,false);
+  assert.equal(params[0].values.length,raw.length);
+  assert.deepEqual([...params[0].values],[...raw]);
+  assert.equal(params[1].unknown08,0);
+  assert.equal(params[1].kind,1);
+  assert.equal(params[1].known,true);
+  assert.equal(params[2].kind,5);
+  assert.equal(params[2].known,true);
+});
+test("G1M material parameters reject nonzero name padding",()=>{
+  assert.equal(parseParams(paramPayload([[paramRecord("abcd",1,le32(0))]])).length,1);
+  const record=paramRecord("abcd",1,le32(0));
+  record[16+5]=0x41;
+  assert.throws(()=>parseParams(paramPayload([[record]])),/Invalid material parameter name padding/);
 });
 test("G1M material parameters cap groups and records",()=>{
   assert.equal(parseParams(paramPayload(Array.from({length:4096},()=>[]))).length,4096);

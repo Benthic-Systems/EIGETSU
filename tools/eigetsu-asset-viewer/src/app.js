@@ -706,8 +706,9 @@ function moveJointFocus(event){
 const PARAM_GROUP_LIMIT=64,PARAM_ROW_LIMIT=200;
 const f32Text=x=>Number.isFinite(x)?String(Number(x.toPrecision(6))):String(x);
 const hexText=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(" ");
-function paramValueText(values){
+function paramValueText(values,unknown08){
   const parts=[];
+  if(unknown08)parts.push("unknown08 0x"+unknown08.toString(16).padStart(8,"0"));
   if(values.length&&values.length%4===0){
     const view=new DataView(values.buffer,values.byteOffset,values.byteLength),floats=[];
     for(let i=0;i<values.length;i+=4)floats.push(f32Text(view.getFloat32(i,true)));
@@ -735,7 +736,7 @@ function renderMaterialParams(groups){
       const row=node("div",undefined,"param-row");
       row.append(node("span",param.name,"param-name"),
         node("span","0x"+param.typeTag.toString(16).padStart(8,"0"),"param-type"),
-        node("span",paramValueText(param.values),"param-values"));
+        node("span",paramValueText(param.values,param.unknown08),"param-values"));
       card.append(row);shown++;
     }
     if(!group.params.length)card.append(node("p","No parameters in this group.","field-note"));

@@ -342,9 +342,11 @@ function parseG1MMaterials(v, s) {
 }
 // 0x10003 material parameter table: u32 groupCount, then per group u32
 // recordCount and that many records of [u32 totalBytes][u32 nameFieldBytes]
-// [u32 zero][u32 typeTag][padded NUL-terminated name][raw value bytes]. Group
-// order follows the material list but the association is INFERRED, and the
-// type tags and value meanings are UNKNOWN, so values stay raw bytes.
+// [u32 unknown08][u32 typeTag][padded NUL-terminated name][raw value bytes].
+// Group order follows the material list but the association is INFERRED. The
+// low 16 bits of typeTag are treated as the value KIND (1-4 = f32 component
+// count, 5 = int32; public-implementation notes, not verified), and any other
+// kind is kept as raw bytes. unknown08 and the value meanings are UNKNOWN.
 export function parseG1MParams(v, s) {
   const groupCount=limited(u32(v,s.start,s.end),MAX_PARAM_GROUPS,"Material parameter group count");
   let at=s.start+4, records=0;
@@ -356,17 +358,18 @@ export function parseG1MParams(v, s) {
     for(let r=0;r<recordCount;r++) {
       limited(++records,MAX_PARAM_RECORDS_TOTAL,"Material parameter record count");
       const totalBytes=u32(v,at,s.end), nameFieldBytes=u32(v,at+4,s.end);
-      const zero=u32(v,at+8,s.end), typeTag=u32(v,at+12,s.end);
+      const unknown08=u32(v,at+8,s.end), typeTag=u32(v,at+12,s.end);
       if(totalBytes<16 || nameFieldBytes>totalBytes-16)
         throw new Error("Invalid material parameter record size.");
       span(v,at,totalBytes,s.end);
-      if(zero!==0) throw new Error("Invalid material parameter record padding.");
       limited(nameFieldBytes,MAX_PARAM_NAME,"Material parameter name length");
       const nameAt=at+16;
       let nameLength=0;
       while(nameLength<nameFieldBytes && v.getUint8(nameAt+nameLength)!==0) nameLength++;
       if(nameLength===nameFieldBytes) throw new Error("Unterminated material parameter name.");
       if(!nameLength) throw new Error("Empty material parameter name.");
+      for(let i=nameLength+1;i<nameFieldBytes;i++)
+        if(v.getUint8(nameAt+i)!==0) throw new Error("Invalid material parameter name padding.");
       let name="";
       for(let i=0;i<nameLength;i++) {
         const code=v.getUint8(nameAt+i);
@@ -375,7 +378,8 @@ export function parseG1MParams(v, s) {
       }
       const valueBytes=totalBytes-16-nameFieldBytes;
       limited(valueBytes,MAX_PARAM_VALUE,"Material parameter value length");
-      params.push({name,typeTag,values:new Uint8Array(v.buffer,v.byteOffset+nameAt+nameFieldBytes,valueBytes)});
+      const kind=typeTag&0xffff, known=kind>=1&&kind<=5;
+      params.push({name,typeTag,kind,known,unknown08,values:new Uint8Array(v.buffer,v.byteOffset+nameAt+nameFieldBytes,valueBytes)});
       at+=totalBytes;
     }
     groups.push({params});
