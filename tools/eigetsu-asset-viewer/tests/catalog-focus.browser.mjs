@@ -451,6 +451,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<40,"Preview heading should be in view");
   assert.equal(mobilePreview.shortcut,"inline-flex");assert.equal(mobilePreview.back,"inline-flex");
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
+  assert.equal(await evaluate('document.querySelector("#cull-button").getAttribute("aria-pressed")'),"false");
+  await evaluate('document.querySelector("#cull-button").click()');
+  assert.equal(await evaluate('document.querySelector("#cull-button").getAttribute("aria-pressed")'),"true");
+  await evaluate('document.querySelector("#cull-button").click()');
+  assert.equal(await evaluate('document.querySelector("#cull-button").getAttribute("aria-pressed")'),"false");
   await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
   await waitFor(()=>evaluate('matchMedia("(pointer: coarse), (hover: none)").matches'),"touch hints");
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".compact-hint")).display'),"flex");

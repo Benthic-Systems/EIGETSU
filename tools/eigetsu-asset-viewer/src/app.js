@@ -1249,6 +1249,7 @@ $("surface-entry").addEventListener("change",()=>{
 $("auto-assign").addEventListener("click",autoAssignTextures);
 $("joints-list").addEventListener("keydown",moveJointFocus);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
+$("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);viewError("");try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-zoom").addEventListener("change",()=>{try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);}});

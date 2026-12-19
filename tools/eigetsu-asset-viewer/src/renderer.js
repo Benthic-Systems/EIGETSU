@@ -84,7 +84,7 @@ export class ModelViewport {
   constructor(canvas) {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
-    const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;
+    const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
     this.selected=-1;this.texture=null;this.box={center:[0,0,0],scale:1};this.frame=0;
     this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
@@ -228,7 +228,7 @@ export class ModelViewport {
     const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.useProgram(this.prog);
+    gl.enable(gl.DEPTH_TEST);if(this.cull)gl.enable(gl.CULL_FACE);else gl.disable(gl.CULL_FACE);gl.useProgram(this.prog);
     // Keep the demo in frame on portrait canvases, including after a resize.
     const distance=this.distance/(this.demoFrame?Math.min(1,w/h):1);
     const cp=Math.cos(this.pitch),eye=[this.pan[0]+distance*Math.sin(this.yaw)*cp,
