@@ -10,7 +10,8 @@
       "character": null,
       "size": 359677,
       "sha256": "4313724522501a85aa4dc5d5542984c757022c9e6f2dd64099f52670b0c3d5c8",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/Fate_4ee7e0bd-88b2-49ac-99a5-6574342c5b0f.webp?v=1796870776&width=1600"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/Fate_4ee7e0bd-88b2-49ac-99a5-6574342c5b0f.webp?v=1796870776&width=1600",
+      "hostedPath": "media/Fate_4ee7e0bd-88b2-49ac-99a5-6574342c5b0f.jpg"
     },
     {
       "name": "Fate_de04eff2-5b82-4630-b9f9-92ab3702e35e",
@@ -19,7 +20,8 @@
       "character": null,
       "size": 263740,
       "sha256": "cc436a65fc593feb51e0b930d15b2980dac857b94c33d4100df0047e18cd6735",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/Fate_de04eff2-5b82-4630-b9f9-92ab3702e35e.webp?v=1796870776&width=1200"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/Fate_de04eff2-5b82-4630-b9f9-92ab3702e35e.webp?v=1796870776&width=1200",
+      "hostedPath": "media/Fate_de04eff2-5b82-4630-b9f9-92ab3702e35e.jpg"
     },
     {
       "name": "Special panel · Saber",
@@ -28,7 +30,8 @@
       "character": "Saber",
       "size": 577368,
       "sha256": "5f25c185a173ddfaff8cbc8c425fce5319c8d47d15484108bfd57650c1b89d70",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_01_saber.png?v=1796871242&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_01_saber.png?v=1796871242&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_01_saber.png"
     },
     {
       "name": "Special panel · Archer",
@@ -37,7 +40,8 @@
       "character": "Archer",
       "size": 666248,
       "sha256": "c901ced6384764992d05ee34cd08fca7d2d6a3e9fd5bf6e5bac6513c7e41e028",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_02_archer.png?v=1796871242&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_02_archer.png?v=1796871242&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_02_archer.png"
     },
     {
       "name": "Special panel · Lancer",
@@ -46,7 +50,8 @@
       "character": "Lancer",
       "size": 585643,
       "sha256": "b943eeac9590366c68497fb0c38a73e31243f6380e526cee7ca78d9bfb6795eb",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_03_lancer.png?v=1796871242&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_03_lancer.png?v=1796871242&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_03_lancer.png"
     },
     {
       "name": "Special panel · Rider",
@@ -55,7 +60,8 @@
       "character": "Rider",
       "size": 665754,
       "sha256": "844e34e6d2dd78daed46481dc40a4024ca64cebe2ebae438285d7fb524df2ac7",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_04_rider.png?v=1796871242&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_04_rider.png?v=1796871242&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_04_rider.png"
     },
     {
       "name": "Special panel · Caster",
@@ -64,7 +70,8 @@
       "character": "Caster",
       "size": 526794,
       "sha256": "27933b36c70b6bc330d5b93d482debfc1b0e901f6e9087a25c3215ff21f27816",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_05_caster.png?v=1796871241&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_05_caster.png?v=1796871241&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_05_caster.png"
     },
     {
       "name": "Special panel · Assassin",
@@ -73,7 +80,8 @@
       "character": "Assassin",
       "size": 644871,
       "sha256": "e9a06be8e05dea5e3b372e8928b4b0d6ce6d6aba08e95c1b09ee93c643bfd8a2",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_06_assassin.png?v=1796871242&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_06_assassin.png?v=1796871242&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_06_assassin.png"
     },
     {
       "name": "Special panel · Berserker",
@@ -82,7 +90,8 @@
       "character": "Berserker",
       "size": 707295,
       "sha256": "ded9b8bbe957ead9f39f3e69c53adaa18cb8885535b3536a85f03eed843f118a",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_07_berserker.png?v=1796871242&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fateSR3rdkuji_tokudaipanel_07_berserker.png?v=1796871242&width=800",
+      "hostedPath": "media/fateSR3rdkuji_tokudaipanel_07_berserker.png"
     },
     {
       "name": "Illustration · Saber",
@@ -91,7 +100,8 @@
       "character": "Saber",
       "size": 650485,
       "sha256": "ee21511b375b869dff2f4d95e3a4da3bd64311aea3a0b4b76b53ddb88593e07c",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0001_saber.png?v=1796871736&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0001_saber.png?v=1796871736&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0001_saber.png"
     },
     {
       "name": "Illustration · Archer",
@@ -100,7 +110,8 @@
       "character": "Archer",
       "size": 712740,
       "sha256": "78bdef0f366dc12acec81fab9a0ac314c45688d737858927f2819d5c3d48d6dc",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0002_archer.png?v=1796871735&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0002_archer.png?v=1796871735&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0002_archer.png"
     },
     {
       "name": "Illustration · Lancer",
@@ -109,7 +120,8 @@
       "character": "Lancer",
       "size": 635565,
       "sha256": "099888b93b7dea3cf5ea647d29646e1c69954fb15b8965a0793045a60227c33a",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0003_lancer.png?v=1796871735&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0003_lancer.png?v=1796871735&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0003_lancer.png"
     },
     {
       "name": "Illustration · Rider",
@@ -118,7 +130,8 @@
       "character": "Rider",
       "size": 702612,
       "sha256": "009f1d59286b27e5a2c7da688eb80019d0612307e241e093dcdef30a27831ec0",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0004_rider.png?v=1796871735&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0004_rider.png?v=1796871735&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0004_rider.png"
     },
     {
       "name": "Illustration · Caster",
@@ -127,7 +140,8 @@
       "character": "Caster",
       "size": 613025,
       "sha256": "d1331da03c77ef668862c486f9467c8f739d42ed00e8247cefdbde7f1f436e1b",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0005_caster.png?v=1796871735&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0005_caster.png?v=1796871735&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0005_caster.png"
     },
     {
       "name": "Illustration · Assassin",
@@ -136,7 +150,8 @@
       "character": "Assassin",
       "size": 691397,
       "sha256": "f2ac23954df21807b854bf57c4dd20f9ed26c9ccb8123aac5adf69c035d2b94f",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0006_assassin.png?v=1796871736&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0006_assassin.png?v=1796871736&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0006_assassin.png"
     },
     {
       "name": "Illustration · Berserker",
@@ -145,7 +160,8 @@
       "character": "Berserker",
       "size": 745332,
       "sha256": "34408b58f41fc6ac6917028d2afeb20665767aff3dba95355e78f1b78ec2532b",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0007_berserker.png?v=1796871736&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_art_0007_berserker.png?v=1796871736&width=800",
+      "hostedPath": "media/FateSR3rdkuji_art_0007_berserker.png"
     },
     {
       "name": "fatesr3rdkuji_kougyokunosyo_00_ryoumen",
@@ -154,7 +170,8 @@
       "character": null,
       "size": 1057972,
       "sha256": "46a54ddbf02c445827c1d9f531c3171224da6b5925faa5c77a6368e481995222",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_kougyokunosyo_00_ryoumen.png?v=1796871895&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_kougyokunosyo_00_ryoumen.png?v=1796871895&width=800",
+      "hostedPath": "media/fatesr3rdkuji_kougyokunosyo_00_ryoumen.png"
     },
     {
       "name": "fatesr3rdkuji_chawan",
@@ -163,7 +180,8 @@
       "character": null,
       "size": 204741,
       "sha256": "5e59621677140390eefce914a4b77f3131c70861b56c7d3dbc32b7adf4a22413",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_chawan.png?v=1796871960&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_chawan.png?v=1796871960&width=800",
+      "hostedPath": "media/fatesr3rdkuji_chawan.png"
     },
     {
       "name": "Poster",
@@ -172,7 +190,8 @@
       "character": null,
       "size": 839463,
       "sha256": "afe050f611bd47fd2264ff42aa364244fc992e5a46d4213c9e50489779c9322b",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_B3poster_00_all.png?v=1796872448&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/FateSR3rdkuji_B3poster_00_all.png?v=1796872448&width=800",
+      "hostedPath": "media/FateSR3rdkuji_B3poster_00_all.png"
     },
     {
       "name": "Acrylic stand · Saber",
@@ -181,7 +200,8 @@
       "character": "Saber",
       "size": 679046,
       "sha256": "d66b11138c69f331c6e5f2bef35f9c26c0eed3575d0de48617c4ef9a4bb053a4",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_01_saber.png?v=1796872582&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_01_saber.png?v=1796872582&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_01_saber.png"
     },
     {
       "name": "Acrylic stand · Archer",
@@ -190,7 +210,8 @@
       "character": "Archer",
       "size": 710695,
       "sha256": "0a9cd9a31319d8a5b4770c6f808f5f502443a223043c974ebeb54b02e91d5e56",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_02_archer.png?v=1796872582&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_02_archer.png?v=1796872582&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_02_archer.png"
     },
     {
       "name": "Acrylic stand · Lancer",
@@ -199,7 +220,8 @@
       "character": "Lancer",
       "size": 705050,
       "sha256": "8411c342e3eef083578053f2d19a1adc346331ec59100b1bcde7963acf381c99",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_03_lancer.png?v=1796872583&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_03_lancer.png?v=1796872583&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_03_lancer.png"
     },
     {
       "name": "Acrylic stand · Rider",
@@ -208,7 +230,8 @@
       "character": "Rider",
       "size": 715700,
       "sha256": "9c357d350cea85943c1d76d2cd067280e8784713f32fbfcd28d8701d23a0a4b6",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_04_rider.png?v=1796872582&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_04_rider.png?v=1796872582&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_04_rider.png"
     },
     {
       "name": "Acrylic stand · Caster",
@@ -217,7 +240,8 @@
       "character": "Caster",
       "size": 649474,
       "sha256": "8c260d29b7392f261a2a1058d87773ea5de4292ba7c2504ecb22ee66d80fbbde",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_05_caster.png?v=1796872583&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_05_caster.png?v=1796872583&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_05_caster.png"
     },
     {
       "name": "Acrylic stand · Assassin",
@@ -226,7 +250,8 @@
       "character": "Assassin",
       "size": 709059,
       "sha256": "829de604bb53582c673be103ecfa92593f3b92632e8da00de0469f31d6065cef",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_06_assassin.png?v=1796872582&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_06_assassin.png?v=1796872582&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_06_assassin.png"
     },
     {
       "name": "Acrylic stand · Berserker",
@@ -235,7 +260,8 @@
       "character": "Berserker",
       "size": 771818,
       "sha256": "1994b2b6b3f49601384bba84baedf267622e6e102d6a238b2eab15507b8ea068",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_07_berserker.png?v=1796872582&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_acrylicstand_07_berserker.png?v=1796872582&width=800",
+      "hostedPath": "media/fatesr3rdkuji_acrylicstand_07_berserker.png"
     },
     {
       "name": "Shikishi · Saber",
@@ -244,7 +270,8 @@
       "character": "Saber",
       "size": 966913,
       "sha256": "8bbdff17c2e06cf3579e29470c28fc1ce57d70d2083150a0d3035aeef0695b5e",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_01_saber.png?v=1796872738&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_01_saber.png?v=1796872738&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_01_saber.png"
     },
     {
       "name": "Shikishi · Archer",
@@ -253,7 +280,8 @@
       "character": "Archer",
       "size": 1210204,
       "sha256": "cf0caef44551e3bae91999f1f66ec2bec239f8febac76746283c8c77a1f56586",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_02_archer.png?v=1796872739&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_02_archer.png?v=1796872739&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_02_archer.png"
     },
     {
       "name": "Shikishi · Lancer",
@@ -262,7 +290,8 @@
       "character": "Lancer",
       "size": 1089184,
       "sha256": "645fecc4c126af782c4ebd5ceb1af88a8c4b1ba783d28349e033d1bf6a7a5d50",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_03_lancer.png?v=1796872738&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_03_lancer.png?v=1796872738&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_03_lancer.png"
     },
     {
       "name": "Shikishi · Rider",
@@ -271,7 +300,8 @@
       "character": "Rider",
       "size": 1228002,
       "sha256": "e472217be510a8c2c355a3afcc38ae9f0691ddee8c500f70e5badcc847f4dff7",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_04_rider.png?v=1796872739&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_04_rider.png?v=1796872739&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_04_rider.png"
     },
     {
       "name": "Shikishi · Caster",
@@ -280,7 +310,8 @@
       "character": "Caster",
       "size": 989213,
       "sha256": "876b029a9b31e44c9018c35b297d3b8572783681d489d2df9dbb0cb1b48751e8",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_05_caster.png?v=1796872738&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_05_caster.png?v=1796872738&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_05_caster.png"
     },
     {
       "name": "Shikishi · Assassin",
@@ -289,7 +320,8 @@
       "character": "Assassin",
       "size": 1175322,
       "sha256": "72c3b0e2549488063ce801df1a8a980bd84a0708d34390293a8fc270e699758d",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_06_assassin.png?v=1796872738&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_06_assassin.png?v=1796872738&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_06_assassin.png"
     },
     {
       "name": "Shikishi · Berserker",
@@ -298,7 +330,8 @@
       "character": "Berserker",
       "size": 1312483,
       "sha256": "3f27e60de272b73bdaec5e060a927948ba48b69c092427cd0da8e96db6fa8994",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_07_berserker.png?v=1796872739&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_shikishi_07_berserker.png?v=1796872739&width=800",
+      "hostedPath": "media/fatesr3rdkuji_shikishi_07_berserker.png"
     },
     {
       "name": "Can badge · Saber",
@@ -307,7 +340,8 @@
       "character": "Saber",
       "size": 864342,
       "sha256": "c8c64d9767cfaeb9c4cb5a0c5f1fe897d1379ffb1ce87c006e47951a32ff5c9d",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_01_saber.png?v=1796872883&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_01_saber.png?v=1796872883&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_01_saber.png"
     },
     {
       "name": "Can badge · Archer",
@@ -316,7 +350,8 @@
       "character": "Archer",
       "size": 972735,
       "sha256": "dc9f0e11e6fc5b8d29220e1f4095735be59d76b3ee9db39c102ffeac9195f8b2",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_02_archer.png?v=1796872884&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_02_archer.png?v=1796872884&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_02_archer.png"
     },
     {
       "name": "Can badge · Lancer",
@@ -325,7 +360,8 @@
       "character": "Lancer",
       "size": 933483,
       "sha256": "add32cd1a5b156fe410f0abb0d0b29b9dc952f60d64e8d432726e2588c72e386",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_03_lancer.png?v=1796872883&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_03_lancer.png?v=1796872883&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_03_lancer.png"
     },
     {
       "name": "Can badge · Rider",
@@ -334,7 +370,8 @@
       "character": "Rider",
       "size": 1017489,
       "sha256": "d3f2ce096414444b038a926cded36489f2e919e37f9cd3a3b8b59acb0ef28839",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_04_rider.png?v=1796872883&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_04_rider.png?v=1796872883&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_04_rider.png"
     },
     {
       "name": "Can badge · Caster",
@@ -343,7 +380,8 @@
       "character": "Caster",
       "size": 832129,
       "sha256": "279ac345b07075e452dc9d856662d0113a3f251a93c07d199ed39b1995147763",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_05_caster.png?v=1796872883&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_05_caster.png?v=1796872883&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_05_caster.png"
     },
     {
       "name": "Can badge · Assassin",
@@ -352,7 +390,8 @@
       "character": "Assassin",
       "size": 958167,
       "sha256": "d1e51879e8c6ba17a41e277557fc0c452e0b77d17d454f580649492f695c2a47",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_06_assassin.png?v=1796872883&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_06_assassin.png?v=1796872883&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_06_assassin.png"
     },
     {
       "name": "Can badge · Berserker",
@@ -361,7 +400,8 @@
       "character": "Berserker",
       "size": 1033675,
       "sha256": "fbd54d1d4956e1abb1ea17a3b26def300d8b8fad64e53e38957ca71c940cfb40",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_07_berserker.png?v=1796872883&width=800"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/fatesr3rdkuji_canbadge_07_berserker.png?v=1796872883&width=800",
+      "hostedPath": "media/fatesr3rdkuji_canbadge_07_berserker.png"
     },
     {
       "name": "1_f1e8e379-47fd-4e83-b6c6-460d7a9bdfce",
@@ -370,7 +410,8 @@
       "character": null,
       "size": 287912,
       "sha256": "d66cf322025da0084390ccdb5d6e4f30f6f34afb16d2f99b1bc4f1b49e9d1a9d",
-      "imageUrl": "https://vivionblue.com/cdn/shop/files/1_f1e8e379-47fd-4e83-b6c6-460d7a9bdfce.webp?v=1797582585&width=1200"
+      "imageUrl": "https://vivionblue.com/cdn/shop/files/1_f1e8e379-47fd-4e83-b6c6-460d7a9bdfce.webp?v=1797582585&width=1200",
+      "hostedPath": "media/1_f1e8e379-47fd-4e83-b6c6-460d7a9bdfce.jpg"
     }
   ]
 }

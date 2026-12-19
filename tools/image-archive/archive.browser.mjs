@@ -83,19 +83,24 @@ async function connectCDP(url) {
 }
 
 
-test("archive imports matching images, restores local previews and removes copies", {timeout:60000}, async t=>{
+
+test("hosted gallery displays local site assets and filters source-only records", {timeout:60000},async t=>{
   const executable=await findChromium();
   const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-archive-test-"));
   const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
-  const fixture=path.join(profile,"fixture.png");await writeFile(fixture,png);
   const sha256=createHash("sha256").update(png).digest("hex");
-  const catalog={version:1,title:"Fixture collection",sourcePage:"https://example.com/page",
-    items:[{sha256,filename:"fixture.png",name:"Fixture",category:"Illustration",character:"",
-      size:png.length,imageUrl:"https://example.com/fixture.png"}]};
+  const catalog={version:1,title:"Fixture collection",sourcePage:"https://example.com/page",items:[
+    {sha256,filename:"fixture.png",name:"Fixture",category:"Illustration",character:"",
+      size:png.length,hostedPath:"media/fixture.png"},
+    {sha256:"0".repeat(64),filename:"other.png",name:"Other",category:"Illustration",character:"",
+      size:100}
+  ]};
   const allowed=new Set(["index.html","archive.css","archive.js","archive-core.js"]);
+  const requests=[];
   const server=createServer(async(req,res)=>{
-    const name=new URL(req.url,"http://127.0.0.1").pathname;
+    const name=new URL(req.url,"http://127.0.0.1").pathname;requests.push(name);
     if(name==="/archive/catalog.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(catalog));return;}
+    if(name==="/archive/media/fixture.png"){res.writeHead(200,{"Content-Type":"image/png"}).end(png);return;}
     const file=name==="/archive/"?"index.html":name.replace(/^\/archive\//,"");
     if(!allowed.has(file)){res.writeHead(404).end();return;}
     try{
@@ -139,30 +144,18 @@ test("archive imports matching images, restores local previews and removes copie
     const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
     if(r.exceptionDetails)throw new Error(r.exceptionDetails.text);return r.result.value;
   };
-  await send("Page.enable");await send("Runtime.enable");await send("DOM.enable");
-  const url="http://127.0.0.1:"+server.address().port+"/archive/";
-  await send("Page.navigate",{url});
-  await waitFor(async()=>{try{return await evaluate('document.querySelector("#status")?.textContent.includes("Source catalog loaded")');}catch{return false;}},"catalog load");
-  assert.equal(await evaluate('document.querySelectorAll(".card").length'),1);
-  const {root}=await send("DOM.getDocument");
-  const {nodeId}=await send("DOM.querySelector",{nodeId:root.nodeId,selector:"#files-input"});
-  await send("DOM.setFileInputFiles",{nodeId,files:[fixture]});
-  await waitFor(async()=>await evaluate('document.querySelector("#status").textContent.includes("Added 1 matching")'),"local import");
-  await waitFor(async()=>await evaluate('document.querySelector(".card img")?.naturalWidth===1'),"image decode");
+  await send("Page.enable");await send("Runtime.enable");
+  await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/archive/"});
+  await waitFor(async()=>{try{return await evaluate('document.querySelectorAll(".card").length===2');}catch{return false;}},"catalog");
+  await waitFor(async()=>await evaluate('document.querySelector(".card img")?.naturalWidth===1'),"hosted image");
+  assert.equal(await evaluate('document.querySelectorAll(".card img").length'),1);
+  assert.match(await evaluate('document.querySelector("#count").textContent'),/1 hosted images/);
   await evaluate('document.querySelector(".card button").click()');
   assert.equal(await evaluate('document.querySelector("#preview").open'),true);
-  await evaluate('document.querySelector("#close-preview").click()');
-  await send("Page.navigate",{url:url+"?reload=1"});
-  await waitFor(async()=>{try{return await evaluate('location.search==="?reload=1" && !!document.querySelector(".card img")');}catch{return false;}},"persistent preview");
-  const backup=await evaluate('(async()=>{const m=await import("./archive-core.js");const rows=await m.createArchiveStore().list();const b=await m.exportBackup(rows);return (await m.importBackup(b)).length;})()');
-  assert.equal(backup,1);
-  await evaluate('window.confirm=()=>true;document.querySelectorAll(".card button")[1].click();true');
-  await waitFor(async()=>await evaluate('document.querySelector("#status").textContent.includes("Local copy removed")'),"remove local image");
-  assert.equal(await evaluate('document.querySelectorAll(".card img").length'),0);
-  const doc=await send("DOM.getDocument");
-  const input=await send("DOM.querySelector",{nodeId:doc.root.nodeId,selector:"#image-file"});
-  await send("DOM.setFileInputFiles",{nodeId:input.nodeId,files:[fixture]});
-  await evaluate('document.querySelector("#title").value="Private reference";document.querySelector("#source").value="https://example.com/other";document.querySelector("#add-form").requestSubmit();true');
-  await waitFor(async()=>await evaluate('document.querySelector("#status").textContent.includes("Image saved")'),"custom local image");
-  assert.equal(await evaluate('(async()=>{const m=await import("./archive-core.js");return (await m.createArchiveStore().list())[0].sourcePage;})()'),"https://example.com/other");
+  await evaluate('document.querySelector("#close-preview").click();document.querySelector("#hosted-only").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".card").length'),1);
+  await evaluate('document.querySelector("#search").value="missing";document.querySelector("#search").dispatchEvent(new Event("input"))');
+  assert.equal(await evaluate('document.querySelector("#empty").hidden'),false);
+  assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url==="/favicon.ico"),
+    "Only same-site resources are requested.");
 });
