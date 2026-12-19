@@ -112,6 +112,41 @@ input::placeholder{color:var(--dim);opacity:1}
 /* The landing-page crescent identifies the home link. */
 .brand .site-mark{width:34px;height:34px;flex:none;color:var(--paper)}
 .brand{min-height:44px}
+#notice{margin:10px clamp(12px,2.5vw,40px)}
+#preview-notice{margin:0 0 12px}
+
+/* On phones, give the selected preview its own panel and keep the library
+   and inspector one action away. Desktop retains the full workspace. */
+@media(max-width:600px){
+  .workspace[data-mobile-panel="library"] #preview-panel,
+  .workspace[data-mobile-panel="library"] #preview-inspector,
+  .workspace[data-mobile-panel="library"][data-library-view="files"] .inspector,
+  .workspace[data-mobile-panel="preview"] .library,
+  .workspace[data-mobile-panel="preview"][data-mobile-inspector="closed"] .inspector{display:none}
+  .workspace[data-mobile-panel="preview"] #mobile-inspector-toggle{
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+    margin-top:12px;padding:8px 12px;font-weight:650;background:var(--panel-raised);
+    border:1px solid var(--control-line);border-radius:8px
+  }
+}
+
+.catalog-filters{margin:0 0 10px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0e141e}
+.catalog-filters .field{margin:6px 0;font-size:12px}
+.catalog-filters .check-row{font-size:13px}
+.catalog-filters select{font-size:13px}
+.catalog-status[data-status="verified"]{background:#193034;border-color:#315658;color:var(--teal)}
+.catalog-status[data-status="unknown"]{background:#1b2431;border-color:#3a4656;color:var(--muted)}
+#catalog-import-status{overflow-wrap:anywhere}
+#catalog-import-status[data-status="error"]{color:#ffb4a8}
+#catalog-import-status[data-status="ok"]{color:var(--teal)}
+.catalog-import .folder-actions{margin-top:10px}
+#asset-info dd{max-width:70%}
+#asset-preview-note{color:var(--gold)}
+.name-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.name-list li{display:flex;justify-content:space-between;gap:10px;align-items:start;border-bottom:1px solid #1f2937;padding-bottom:8px}
+.name-list li:last-child{border-bottom:0;padding-bottom:0}
+.name-value{overflow-wrap:anywhere;font-weight:600;font-size:13px}
+.name-source{color:var(--muted);font-size:12px;text-align:right;flex:none}
 
 /* Keep the keyboard focus ring inside the clipped preview frame. */
 #model-canvas:focus-visible{outline:3px solid var(--focus);outline-offset:-5px}
