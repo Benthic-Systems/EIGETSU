@@ -131,6 +131,7 @@ input::placeholder{color:var(--dim);opacity:1}
 .name-source{color:var(--muted);font-size:12px;text-align:right;flex:none}
 
 #notice{margin:10px clamp(12px,2.5vw,40px)}
+#preview-notice{margin:0 0 12px}
 
 /* On phones, give the selected preview its own panel and keep the library
    and inspector one action away. Desktop retains the full workspace. */
