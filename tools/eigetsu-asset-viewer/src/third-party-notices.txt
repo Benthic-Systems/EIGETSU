@@ -13,4 +13,9 @@ complete source archive. Upstream notices remain applicable.
 Upstream: https://github.com/DeathChaos25/fdata_dump
 License: FData-GPL-3.0.txt
 
+Typography
+Cormorant Garamond and Inter are distributed under the SIL Open Font License
+1.1. Their license texts accompany the fonts and are included in the source
+archive under fonts/.
+
 No game assets are included. Game names and assets belong to their owners.

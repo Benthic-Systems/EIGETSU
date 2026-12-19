@@ -136,7 +136,7 @@ export class ModelViewport {
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);
     if(this.grid) {
       gl.uniform3f(l.uCenter,0,0,0);gl.uniform1f(l.uScale,1);gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);
-      gl.uniform4f(l.uColor,.19,.26,.32,1);gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
+      gl.uniform4f(l.uColor,.29,.29,.43,1);gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
     }
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
     for(const m of this.meshes) {
@@ -144,7 +144,7 @@ export class ModelViewport {
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       const textured=!this.wire&&!!this.texture&&!!m.hasUV;
       gl.uniform1i(l.uTextured,textured?1:0);
-      gl.uniform4fv(l.uColor,this.wire?[.45,.87,.84,1]:textured?[1,1,1,1]:m.color);
+      gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
       if(this.wire)this.wireBuffer(m);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wire?m.lb:m.ib);
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);

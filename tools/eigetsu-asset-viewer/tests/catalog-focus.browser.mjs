@@ -12,7 +12,9 @@ import {setTimeout as delay} from "node:timers/promises";
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
   ...["app.js", "formats.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
-    "fdata.js", "fdata-worker.js"].map(name => [name, "text/javascript; charset=utf-8"])
+    "fdata.js", "fdata-worker.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
+    .map(name => ["fonts/" + name, "font/ttf"])
 ]);
 
 async function findChromium() {
@@ -89,14 +91,21 @@ async function connectCDP(url) {
   };
 }
 
-test("Catalog keeps keyboard focus when an entry is selected", {timeout:60000}, async t => {
+test("Catalog accepts pointer and keyboard input across viewport sizes", {timeout:60000}, async t => {
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-browser-test-"));
   const server = createServer(async (req, res) => {
     const name = new URL(req.url, "http://127.0.0.1").pathname.slice(1) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
-      const bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      let bytes;
+      if (name.startsWith("fonts/")) {
+        try { bytes = await readFile(new URL("../" + name, import.meta.url)); }
+        catch (e) {
+          if (e.code !== "ENOENT") throw e;
+          bytes = await readFile(new URL("../../../website/" + name, import.meta.url));
+        }
+      } else bytes = await readFile(new URL("../src/" + name, import.meta.url));
       res.writeHead(200, {"Content-Type":assets.get(name), "Cache-Control":"no-store"}).end(bytes);
     } catch { res.writeHead(500).end(); }
   });
@@ -146,7 +155,7 @@ test("Catalog keeps keyboard focus when an entry is selected", {timeout:60000}, 
   const {sessionId} = await cdp.call("Target.attachToTarget", {targetId, flatten:true});
   const send = (method, params) => cdp.call(method, params, sessionId);
   const evaluate = async expression => {
-    const response = await send("Runtime.evaluate", {expression, returnByValue:true});
+    const response = await send("Runtime.evaluate", {expression, returnByValue:true, awaitPromise:true});
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
     return response.result.value;
   };
@@ -164,6 +173,39 @@ test("Catalog keeps keyboard focus when an entry is selected", {timeout:60000}, 
     try { return await evaluate('document.querySelector("#folder-tab")?.getAttribute("aria-pressed") === "true"'); }
     catch { return false; }
   }, "viewer initialization");
+
+  const fonts = await evaluate(`Promise.all([
+    '400 20px "Cormorant Garamond"', '700 20px "Cormorant Garamond"',
+    '400 15px Inter', '700 15px Inter'
+  ].map(font => document.fonts.load(font).then(faces => faces.map(face => face.status))))`);
+  assert.deepEqual(fonts, [["loaded"], ["loaded"], ["loaded"], ["loaded"]]);
+
+  for (const width of [320, 375, 800, 1024, 1440]) {
+    await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
+    const layout = await evaluate(`(() => {
+      const tabs = document.querySelector(".library-tabs").getBoundingClientRect();
+      return {page:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth,
+        tabsFit:[...document.querySelectorAll(".library-tabs button")].every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.left >= tabs.left && rect.right <= tabs.right;
+        })};
+    })()`);
+    assert.equal(layout.page, layout.viewport, "Horizontal overflow at " + width);
+    assert.equal(layout.tabsFit, true, "Library tabs overflow at " + width);
+    const point = await evaluate(`(() => {
+      const button = document.querySelector("#catalog-tab");
+      button.scrollIntoView({block:"nearest"});
+      const rect = button.getBoundingClientRect(), x = (rect.left+rect.right)/2, y = (rect.top+rect.bottom)/2;
+      return {x, y, hit:document.elementFromPoint(x,y)?.closest("button")?.id};
+    })()`);
+    assert.equal(point.hit, "catalog-tab", "Catalog is covered at " + width);
+    await send("Input.dispatchMouseEvent", {type:"mousePressed",x:point.x,y:point.y,button:"left",clickCount:1});
+    await send("Input.dispatchMouseEvent", {type:"mouseReleased",x:point.x,y:point.y,button:"left",clickCount:1});
+    assert.equal(await evaluate('document.querySelector("#catalog-tab").getAttribute("aria-pressed")'),
+      "true", "Catalog did not open at " + width);
+    await evaluate('document.querySelector("#folder-tab").click()');
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
 
   await evaluate('document.querySelector("#catalog-tab").focus()');
   await key("Enter", "Enter", 13);

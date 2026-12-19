@@ -2,3 +2,5 @@
 tools/eigetsu-asset-viewer/** text eol=lf
 website/viewer/** text eol=lf
 website/viewer/*.zip binary
+website/fonts/*.txt text eol=lf
+website/fonts/*.ttf binary
