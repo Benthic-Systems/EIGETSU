@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseKTID,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
@@ -124,4 +124,27 @@ test("G1M rejects unverified blend indices",()=>{
 test("G1M without skinning data exposes no skeleton",()=>{
   const m=parseG1M(g1m());
   assert.equal(m.skeleton,null);assert.equal(m.palettes,null);assert.equal(m.submeshes[0].skin,null);
+});
+
+test("KTID parses 8-byte bind records",()=>{
+  const bytes=Buffer.alloc(16);
+  bytes.writeUInt32LE(0,0);bytes.writeUInt32LE(0xdeadbeef,4);
+  bytes.writeUInt32LE(3,8);bytes.writeUInt32LE(0x12345678,12);
+  const k=parseKTID(bytes);
+  assert.equal(k.kind,"ktid");
+  assert.deepEqual(k.records,[{slot:0,object:0xdeadbeef},{slot:3,object:0x12345678}]);
+  assert.equal(k.view.byteLength,16);
+});
+test("KTID rejects a size that is not a multiple of 8",()=>{
+  assert.throws(()=>parseKTID(Buffer.alloc(12)),/multiple of 8/);
+  assert.throws(()=>parseKTID(Buffer.alloc(1)),/multiple of 8/);
+});
+test("KTID caps the record count",()=>{
+  assert.equal(parseKTID(Buffer.alloc(65536*8)).records.length,65536);
+  assert.throws(()=>parseKTID(Buffer.alloc(65537*8)),/limit/);
+});
+test("KTID accepts an empty bind table",()=>{
+  const k=parseKTID(Buffer.alloc(0));
+  assert.equal(k.kind,"ktid");
+  assert.deepEqual(k.records,[]);
 });

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {parseG1T,parseG1M,decodeTexture} from "./formats.js";
+import {parseG1T,parseG1M,parseKTID,decodeTexture} from "./formats.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
@@ -146,7 +146,7 @@ function listInventory(){
   for(const asset of page.items){
     const identity=model.identityFor(asset),name=identity.entry?.name??"0x"+asset.fileId+"."+asset.ext;
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
-    const ico=node("span",undefined,"asset-icon");ico.append(icon(asset.ext==="g1m"?"cube":asset.ext==="g1t"?"image":"folder"));
+    const ico=node("span",undefined,"asset-icon");ico.append(icon(asset.ext==="g1m"?"cube":asset.ext==="g1t"||asset.ext==="ktid"?"image":"folder"));
     const text=node("span",undefined,"asset-text");
     text.append(node("span",name,"asset-name"),node("span",asset.ext.toUpperCase()+" · "+asset.archive,"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
@@ -198,14 +198,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M or G1T file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T or KTID file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -234,7 +234,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="ktid"?"KTID bind table":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -669,12 +669,45 @@ function showTexture(item){
   if(textureIndex<0){viewError("No supported planar textures in this file.");return;}
   try{drawTexture(item,textureIndex);}catch(e){viewError(e.message);}
 }
+const BIND_LIST_LIMIT=2000;
+function showKTID(item){
+  const records=item.data.records;
+  $("kind-label").textContent="Bind table";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" BIND TABLE"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
+  const slots=new Set(),objects=new Set();
+  for(const record of records){slots.add(record.slot);objects.add(record.object);}
+  details([["Format","KTID bind table"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(records.length)],["Slots",fmt(slots.size)],["Object hashes",fmt(objects.size)]]);
+  $("bind-summary").textContent=fmt(records.length)+" bind record"+(records.length===1?"":"s")+
+    " · "+fmt(slots.size)+" unique slot"+(slots.size===1?"":"s")+
+    " · "+fmt(objects.size)+" unique object hash"+(objects.size===1?"":"es");
+  const rows=$("bind-rows");rows.replaceChildren();
+  for(const record of records.slice(0,BIND_LIST_LIMIT)){
+    const row=node("tr");
+    row.append(node("td","0x"+record.slot.toString(16).padStart(8,"0")),node("td","0x"+record.object.toString(16).padStart(8,"0")));
+    rows.append(row);
+  }
+  if(!records.length){
+    const row=node("tr"),cell=node("td","This bind table has no records.","bind-more");
+    cell.colSpan=2;row.append(cell);rows.append(row);
+  }else if(records.length>BIND_LIST_LIMIT){
+    const row=node("tr"),cell=node("td","Showing the first "+fmt(BIND_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more");
+    cell.colSpan=2;row.append(cell);rows.append(row);
+  }
+}
 function show(){
   const item=selected();if(!item)return;
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":"Texture preview");
-  if(item.kind==="model")showModel(item);else showTexture(item);
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":"Texture preview");
+  $("bind-wrap").hidden=true;
+  if(item.kind==="model")showModel(item);
+  else if(item.kind==="ktid")showKTID(item);
+  else showTexture(item);
 }
 async function openFiles(files,folderKey=null){
   if(loading){notice("Wait for the current selection to finish, or clear the session.");return;}
@@ -683,7 +716,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","ktid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -692,8 +725,8 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):parseG1T(bytes);
-      const sha256=await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):parseKTID(bytes);
+      const sha256=ext==="ktid"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(used+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -1074,7 +1107,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M or G1T files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T or KTID files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });

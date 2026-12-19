@@ -3,6 +3,7 @@
 const MAX_PIXELS = 16 * 1024 * 1024;
 const MAX_VERTICES = 2_000_000;
 const MAX_INDICES = 6_000_000;
+const MAX_KTID_RECORDS = 65536;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -155,6 +156,22 @@ export function decodeTexture(parsed, index = 0) {
     }
   }
   return {width:w,height:h,format:formatName,rgba};
+}
+
+// ktid bind tables carry no magic or header: just repeating 8-byte
+// little-endian records of {u32 slot index, u32 texture object hash}. The
+// object hashes are kidsobjdb object IDs, not G1T file IDs.
+export function parseKTID(input) {
+  const v = viewOf(input);
+  if (v.byteLength % 8) throw new Error("KTID bind table size must be a multiple of 8 bytes.");
+  const count = limited(v.byteLength / 8, MAX_KTID_RECORDS, "KTID record count");
+  span(v, 0, count * 8);
+  const records = [];
+  for (let i = 0; i < count; i++) {
+    const at = i * 8;
+    records.push({slot: u32(v, at), object: u32(v, at + 4)});
+  }
+  return {kind:"ktid", records, view:v};
 }
 function half(x) {
   const sign=(x&0x8000)?-1:1, exp=(x>>10)&31, mant=x&1023;

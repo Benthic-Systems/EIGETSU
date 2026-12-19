@@ -93,6 +93,15 @@
         </div>
         <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit. Scroll or pinch to zoom. Shift-drag or use two fingers to pan. F resets the view."></canvas>
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
+        <div class="bind-wrap" id="bind-wrap" hidden>
+          <p id="bind-summary" class="bind-summary"></p>
+          <div id="bind-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTID bind records">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Slot</th><th scope="col">Object hash</th></tr></thead>
+              <tbody id="bind-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
@@ -250,6 +259,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m and .g1t only</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t and .ktid</span></div></div>
 </body>
 </html>
