@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Synthetic material-stage tests. No game data is involved.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets} from "../src/materials.js";
+
+const texture = (supported = true) => ({supported, width: 4, height: 4, formatName: "BC1"});
+const g1t = (id, textures) => ({id, name: id + ".g1t", data: {textures}});
+const stage = (index, type = 3) => ({index, layer: 0, type, other: 0, tileX: 0, tileY: 0});
+
+test("stage types map to labels with their evidence level", () => {
+  assert.deepEqual(stageTypeInfo(3), {label: "Normal map", confidence: "verified"});
+  for (const type of [8, 12]) assert.deepEqual(stageTypeInfo(type), {label: "Normal map", confidence: "unverified"});
+  assert.deepEqual(stageTypeInfo(1), {label: "Diffuse", confidence: "unverified"});
+  for (const type of [13, 14, 15, 19]) assert.deepEqual(stageTypeInfo(type), {label: "Specular or mask", confidence: "unverified"});
+  for (const type of [0, 2, 7, 99]) assert.deepEqual(stageTypeInfo(type), {label: "Unknown", confidence: "unknown"});
+});
+
+test("stage indices resolve across two G1T files in load order", () => {
+  const entries = textureEntries([g1t("a", [texture(), texture()]), g1t("b", [texture(), texture(), texture()])]);
+  assert.deepEqual(entries.map(e => e.itemId + ":" + e.index), ["a:0", "a:1", "b:0", "b:1", "b:2"]);
+  assert.equal(resolveStage(stage(0), entries).entry.itemId, "a");
+  assert.equal(resolveStage(stage(2), entries).entry.itemId, "b");
+  assert.equal(resolveStage(stage(2), entries).entry.index, 0);
+  assert.equal(resolveStage(stage(4), entries).entry.itemId, "b");
+  assert.equal(resolveStage(stage(4), entries).entry.index, 2);
+});
+
+test("out-of-range, negative and unsupported stages stay unresolved", () => {
+  const entries = textureEntries([g1t("a", [texture(), texture(false)])]);
+  const past = resolveStage(stage(2), entries);
+  assert.equal(past.status, "unresolved");
+  assert.match(past.reason, /outside 2 loaded texture entries/);
+  assert.equal(resolveStage(stage(-1), entries).status, "unresolved");
+  const unsupported = resolveStage(stage(1), entries);
+  assert.equal(unsupported.status, "unresolved");
+  assert.match(unsupported.reason, /unsupported/);
+  assert.equal(resolveStage(stage(0), []).status, "unresolved");
+});
+
+test("unsupported entries still occupy their slot in the concatenation", () => {
+  const entries = textureEntries([g1t("a", [texture(), texture(false), texture()])]);
+  assert.equal(entries.length, 3);
+  assert.equal(resolveStage(stage(2), entries).entry.index, 2);
+});
+
+test("material stages carry labels and the auto-assign pass picks the right entry per material", () => {
+  const textureItems = [g1t("a", [texture(), texture()]), g1t("b", [texture(), texture(), texture()])];
+  const rows = stageAssignments({
+    textureStages: [stage(0, 3), stage(2, 8), stage(4, 1), stage(5, 13)],
+    materialCount: 4,
+    textureItems
+  });
+  assert.deepEqual(rows.map(r => r.material), [0, 1, 2, 3]);
+  assert.deepEqual(rows.map(r => r.label), ["Normal map", "Normal map", "Diffuse", "Specular or mask"]);
+  assert.deepEqual(rows.map(r => r.confidence), ["verified", "unverified", "unverified", "unverified"]);
+  assert.deepEqual(rows.map(r => r.status), ["assigned", "assigned", "assigned", "unresolved"]);
+  assert.deepEqual(assignableTargets(rows), [
+    {material: 0, itemId: "a", index: 0},
+    {material: 1, itemId: "b", index: 0},
+    {material: 2, itemId: "b", index: 2}
+  ]);
+});
+
+test("a stage beyond the material count is unresolved", () => {
+  const rows = stageAssignments({textureStages: [stage(0)], materialCount: 0, textureItems: [g1t("a", [texture()])]});
+  assert.equal(rows[0].status, "unresolved");
+  assert.match(rows[0].reason, /No material/);
+  assert.deepEqual(assignableTargets(rows), []);
+});
+
+test("no stages or no textures yields an empty assignment list", () => {
+  assert.deepEqual(stageAssignments({textureStages: null, textureItems: [g1t("a", [texture()])]}), []);
+  assert.deepEqual(assignableTargets(stageAssignments({textureStages: [stage(0)], textureItems: []})), []);
+});

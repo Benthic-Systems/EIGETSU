@@ -12,7 +12,7 @@ import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js", "formats.js", "motion.js", "g1a.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
+  ...["app.js", "formats.js", "materials.js", "motion.js", "g1a.js", "renderer.js", "demo.js", "obj.js", "catalog.js",
     "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js", "g2a.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
@@ -242,7 +242,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // A G1T can contain several entries, including unsupported formats.
   const red=Buffer.from(Array(16).fill([255,0,0,255]).flat());
   const blue=Buffer.from(Array(16).fill([0,0,255,255]).flat());
-  const model=g1m().toString("base64");
+  const model=g1m({textureStages:3,materials:3,stageTypes:[3,8,13]}).toString("base64");
   const textures=g1tCollection(g1t({format:0,blocks:red}),g1t({format:254}),g1t({format:0,blocks:blue})).toString("base64");
   if(graphics.supported)await evaluate(`(async()=>{
     const {ModelViewport}=await import("./renderer.js"),original=ModelViewport.prototype.setTexture;
@@ -272,6 +272,26 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"2");
   await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.querySelector("#surface-entry-label").hidden'),true);
+  // Material stages resolve against the loaded G1T entries in load order, and
+  // auto-assign goes through the same surface path as manual assignment.
+  assert.equal(await evaluate('document.querySelectorAll("#stage-list li").length'),3);
+  assert.match(await evaluate('document.querySelector("#stage-list").textContent'),/Material 0/);
+  assert.equal(await evaluate('document.querySelector("#auto-assign").disabled'),false);
+  await evaluate('document.querySelector("#auto-assign").click()');
+  assert.equal(await evaluate('[...document.querySelector("#surface").options].find(o=>o.textContent==="sample-textures.g1t").value'),
+    await evaluate('document.querySelector("#surface").value'));
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"2");
+  if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[0,0,255,255]);
+  // Material 1 points at the unsupported G1T entry, so it stays unresolved.
+  assert.match(await evaluate('document.querySelectorAll("#stage-list li")[1].textContent'),/Unresolved/);
+  // Stage rows are keyboard-focusable buttons that preview that material.
+  await evaluate('document.querySelector("#stage-list button").focus()');
+  assert.equal(await evaluate('document.activeElement.className'),"stage-row");
+  assert.match(await evaluate('document.activeElement.textContent'),/Normal map · verified/);
+  await evaluate('document.activeElement.click()');
+  if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[255,0,0,255]);
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
+  assert.equal(await evaluate('document.querySelector("#stage-list button").getAttribute("aria-current")'),"true");
   if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
   await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 

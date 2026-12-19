@@ -188,6 +188,14 @@
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
+        <div class="stage-panel">
+          <div class="stage-panel-head">
+            <h4>Material stages</h4>
+            <button id="auto-assign" class="secondary" type="button" disabled>Auto-assign textures</button>
+          </div>
+          <p id="stage-note" class="field-note" role="status">Texture stages are matched to loaded G1T entries in load order.</p>
+          <ol id="stage-list" class="stage-list" aria-label="Material texture stages"></ol>
+        </div>
         <label class="field">Motion<select id="motion-select"><option value="">None</option></select></label>
         <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
         <input id="motion-input" type="file" accept=".g1a,.g2a" multiple hidden>

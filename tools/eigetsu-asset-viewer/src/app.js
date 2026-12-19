@@ -10,6 +10,7 @@ import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
 import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
+import {stageAssignments,assignableTargets} from "./materials.js";
 
 const $=id=>document.getElementById(id);
 const library=[
@@ -532,12 +533,83 @@ function surfaceOptions(){
   sel.value=surface;surfaceEntryOptions();
 }
 function applySurface(){
+  applySurfaceTexture();
+  markStageActive();
+}
+function applySurfaceTexture(){
   if(!viewport)return;
   if(!surface){viewport.setTexture(null);return;}
   const item=library.find(x=>x.id===surface&&x.kind==="texture");
   if(!item?.data.textures[surfaceIndex]?.supported){viewport.setTexture(null);return;}
   try{viewport.setTexture(getTexture(item,surfaceIndex));}
   catch(e){viewport.setTexture(null);notice(e.message);}
+}
+function textureItems(){return library.filter(x=>x.kind==="texture"&&!x.demo);}
+// Manual and automatic assignment share this path, so the renderer always
+// receives the same texture state.
+function setSurface(itemId,index){
+  const item=library.find(x=>x.id===itemId&&x.kind==="texture");
+  if(!item?.data.textures[index]?.supported)return false;
+  surface=itemId;surfaceIndex=index;
+  $("surface").value=surface;surfaceEntryOptions();$("surface-entry").value=String(surfaceIndex);
+  applySurface();return true;
+}
+let stageRows=[];
+const STAGE_LIST_LIMIT=200;
+// One row per material stage. Stage indices address the loaded G1T entries in
+// load order, and out-of-range entries stay unresolved.
+function refreshStagePanel(message){
+  const item=selected(),rows=item?.kind==="model"
+    ? stageAssignments({textureStages:item.data.textureStages,materialCount:item.data.materialCount,textureItems:textureItems()})
+    : [];
+  stageRows=rows;
+  const textures=textureItems(),note=$("stage-note");
+  $("auto-assign").disabled=!rows.length||!textures.length;
+  $("stage-list").replaceChildren();
+  if(!rows.length)note.textContent="This model has no texture-stage entries.";
+  else if(!textures.length)note.textContent="Load one or more G1T files to resolve stage indices. Entries are concatenated in load order.";
+  else note.textContent="Stage indices address the loaded G1T entries in load order: "+textures.map(x=>x.name).join(", ")+".";
+  if(item?.kind==="model"&&Number.isInteger(item.data.materialCount)&&rows.length&&item.data.materialCount!==rows.length)
+    note.textContent+=" Material count ("+item.data.materialCount+") differs from the stage count ("+rows.length+").";
+  if(message)note.textContent=message;
+  for(const row of rows.slice(0,STAGE_LIST_LIMIT)){
+    const li=node("li"),typeText="Type "+row.stage.type+" · "+row.label+" · "+row.confidence;
+    if(row.status==="assigned"){
+      const b=node("button",undefined,"stage-row");b.type="button";
+      b.append(node("span","Material "+row.material,"stage-material"),
+        node("span",typeText,"stage-type"),
+        node("span",row.entry.itemName+" · Texture "+row.entry.index,"stage-texture"));
+      b.setAttribute("aria-label","Material "+row.material+", "+typeText+", "+row.entry.itemName+" texture "+row.entry.index+". Preview this texture.");
+      b.dataset.itemId=row.entry.itemId;b.dataset.index=String(row.entry.index);
+      b.addEventListener("click",()=>setSurface(row.entry.itemId,row.entry.index));
+      li.append(b);
+    }else{
+      const div=node("div",undefined,"stage-row stage-unresolved");
+      div.append(node("span","Material "+row.material,"stage-material"),
+        node("span",typeText,"stage-type"),
+        node("span","Unresolved · "+row.reason,"stage-texture"));
+      li.append(div);
+    }
+    $("stage-list").append(li);
+  }
+  if(rows.length>STAGE_LIST_LIMIT)
+    $("stage-list").append(node("li","Showing the first "+STAGE_LIST_LIMIT+" of "+rows.length+" materials. Auto-assign still covers every stage.","field-note"));
+  markStageActive();
+}
+function markStageActive(){
+  for(const button of $("stage-list").querySelectorAll("button.stage-row")){
+    const active=button.dataset.itemId===surface&&Number(button.dataset.index)===surfaceIndex;
+    button.setAttribute("aria-current",String(active));
+  }
+}
+function autoAssignTextures(){
+  if(!stageRows.length)return;
+  const total=stageRows.length,targets=assignableTargets(stageRows);let assigned=0;
+  for(const target of targets)if(setSurface(target.itemId,target.index))assigned++;
+  const last=targets.at(-1);
+  refreshStagePanel(assigned
+    ?"Assigned "+assigned+" of "+total+" material stages. The preview shows Material "+last.material+"'s texture; select a stage row to preview another."
+    :"No stage indices resolve against the loaded G1T files.");
 }
 function showModel(item){
   const model=item.data,meshes=model.submeshes;
@@ -570,6 +642,7 @@ function showModel(item){
     const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
     notice((model.warnings?.length?model.warnings.slice(0,2).join(" ")+" ":"")+"Static raw geometry preview. Skinning, animation, cloth and automatic materials are not applied."+labels);
   }
+  refreshStagePanel();
 }
 function drawTexture(item,index){
   const canvas=$("texture-canvas"),image=getTexture(item,index);
@@ -870,13 +943,17 @@ $("clear").addEventListener("click",()=>{
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
 $("surface").addEventListener("change",()=>{
-  surface=$("surface").value;surfaceIndex=-1;surfaceEntryOptions();applySurface();
+  const item=library.find(x=>x.id===$("surface").value&&x.kind==="texture");
+  const index=item?.data.textures.findIndex(t=>t.supported)??-1;
+  if(!item||index<0){
+    surface=item?.id??"";surfaceIndex=-1;surfaceEntryOptions();applySurface();return;
+  }
+  setSurface(item.id,index);
 });
 $("surface-entry").addEventListener("change",()=>{
-  const item=library.find(x=>x.id===surface&&x.kind==="texture"),index=Number($("surface-entry").value);
-  if(!item?.data.textures[index]?.supported){$("surface-entry").value=String(surfaceIndex);return;}
-  surfaceIndex=index;applySurface();
+  if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
+$("auto-assign").addEventListener("click",autoAssignTextures);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);viewError("");try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
