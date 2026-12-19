@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Bounded, read-only parsers for the little-endian PC G1 formats.
+const MAX_PIXELS = 16 * 1024 * 1024;
+const MAX_VERTICES = 2_000_000;
+const MAX_INDICES = 6_000_000;
+
+function viewOf(input) {
+  if (input instanceof ArrayBuffer) return new DataView(input);
+  if (ArrayBuffer.isView(input)) return new DataView(input.buffer, input.byteOffset, input.byteLength);
+  throw new Error("Expected a binary buffer.");
+}
+function span(v, at, size, end = v.byteLength) {
+  if (!Number.isSafeInteger(at) || !Number.isSafeInteger(size) || at < 0 ||
+      size < 0 || at + size > end || end > v.byteLength) {
+    throw new Error("Truncated or invalid binary range.");
+  }
+}
+function tag(v, at) {
+  span(v, at, 4);
+  return String.fromCharCode(...new Uint8Array(v.buffer, v.byteOffset + at, 4));
+}
+function u32(v, p, end) { span(v, p, 4, end); return v.getUint32(p, true); }
+function limited(n, limit, label) {
+  if (n > limit) throw new Error(label + " exceeds the viewer limit.");
+  return n;
+}
+const hex = n => "0x" + n.toString(16).padStart(2, "0");
+const FORMATS = new Map([
+  [0x00, ["RGBA8", 4]], [0x01, ["BGRA8", 4]],
+  [0x06, ["BC1", 8]], [0x59, ["BC1", 8]],
+  [0x07, ["BC2", 16]], [0x08, ["BC3", 16]], [0x5b, ["BC3", 16]],
+  [0x5c, ["BC4", 8]], [0x5d, ["BC5", 16]], [0x5f, ["BC7", 16]]
+]);
+
+export function parseG1T(input) {
+  const v = viewOf(input);
+  span(v, 0, 28);
+  if (tag(v, 0) !== "GT1G") throw new Error("Expected a little-endian PC G1T file.");
+  const version = tag(v, 4);
+  if (!["0600", "1600", "2600"].includes(version)) throw new Error("Unsupported G1T version " + version + ".");
+  const end = u32(v, 8), table = u32(v, 12), count = limited(u32(v, 16), 4096, "Texture count");
+  const platform = u32(v, 20);
+  if (end > v.byteLength || end < 28 || table < 28 + count * 4) throw new Error("Invalid G1T header.");
+  span(v, table, count * 4, end);
+  const starts = Array.from({length: count}, (_, i) => table + u32(v, table + i * 4, end));
+  for (let i = 0; i < count; i++) {
+    if (starts[i] < table + count * 4 || starts[i] >= end || (i && starts[i] <= starts[i-1])) {
+      throw new Error("Invalid G1T texture offsets.");
+    }
+  }
+  const textures = starts.map((start, i) => {
+    const stop = starts[i+1] ?? end;
+    span(v, start, 8, stop);
+    const mipSystem = v.getUint8(start), format = v.getUint8(start+1), dimensions = v.getUint8(start+2);
+    let width = 2 ** (dimensions & 15), height = 2 ** (dimensions >> 4), data = start + 8;
+    if (v.getUint8(start+7)) {
+      const extra = u32(v, data, stop);
+      if (extra < 12 || extra > 64) throw new Error("Invalid G1T extra header.");
+      span(v, data, extra, stop);
+      if (extra >= 16) width = u32(v, data+12, stop);
+      if (extra >= 20) height = u32(v, data+16, stop);
+      data += extra;
+    }
+    if (!width || !height || width > 16384 || height > 16384 || width * height > MAX_PIXELS) {
+      throw new Error("G1T dimensions exceed the viewer limit.");
+    }
+    const desc = FORMATS.get(format), system = mipSystem & 15;
+    const blocked = desc && desc[1] >= 8;
+    const length = desc ? (blocked ? Math.ceil(width/4) * Math.ceil(height/4) * desc[1] : width * height * 4) : 0;
+    const reason = system !== 0 ? "Only planar textures are supported." :
+      !desc ? "Unsupported format " + hex(format) + "." :
+      ![0, 1, 10, 16].includes(platform) ? "Unsupported platform " + platform + "." :
+      data + length > stop ? "Texture data is truncated." : "";
+    return {index:i, width, height, format, formatName:desc?.[0] ?? hex(format),
+      mips:mipSystem >> 4, system, data, length, supported:!reason, reason};
+  });
+  return {kind:"texture", version, platform, textures, view:v};
+}
+
+function rgb565(n) {
+  const r = (n >> 11) & 31, g = (n >> 5) & 63, b = n & 31;
+  return [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)];
+}
+function alphaPalette(a, b) {
+  const p = [a,b];
+  if (a > b) for (let i=1;i<=6;i++) p.push(Math.floor(((7-i)*a+i*b)/7));
+  else {
+    for (let i=1;i<=4;i++) p.push(Math.floor(((5-i)*a+i*b)/5));
+    p.push(0,255);
+  }
+  return p;
+}
+function alphaBlock(v, at) {
+  const p = alphaPalette(v.getUint8(at),v.getUint8(at+1)), out = [];
+  for (let k=0;k<16;k++) {
+    const bit = k*3, pos = at+2+(bit >> 3), shift = bit & 7;
+    const bits = v.getUint8(pos) | (pos+1 < at+8 ? v.getUint8(pos+1) << 8 : 0);
+    out.push(p[(bits >> shift) & 7]);
+  }
+  return out;
+}
+function colorBlock(v, at, forceFour) {
+  const a=v.getUint16(at,true), b=v.getUint16(at+2,true), p=[rgb565(a),rgb565(b)];
+  if (a>b || forceFour) {
+    p.push(p[0].map((x,i)=>Math.floor((2*x+p[1][i])/3)),
+           p[0].map((x,i)=>Math.floor((x+2*p[1][i])/3)));
+  } else p.push(p[0].map((x,i)=>Math.floor((x+p[1][i])/2)),[0,0,0]);
+  const bits=v.getUint32(at+4,true), result=[];
+  for (let i=0;i<16;i++) {
+    const j=(bits >>> (2*i)) & 3;
+    result.push([...p[j], (!forceFour && a<=b && j===3) ? 0 : 255]);
+  }
+  return result;
+}
+
+// BC7 is decoded by the browser's optional GPU extension in renderer.js.
+export function decodeTexture(parsed, index = 0) {
+  const t=parsed.textures[index], v=parsed.view;
+  if (!t) throw new Error("Texture index is out of range.");
+  if (!t.supported) throw new Error(t.reason);
+  const {width:w,height:h,data:at,format,length,formatName}=t;
+  span(v,at,length);
+  if (formatName==="BC7") {
+    return {width:w,height:h,format:formatName, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
+  }
+  const rgba=new Uint8ClampedArray(w*h*4);
+  if (formatName==="RGBA8" || formatName==="BGRA8") {
+    for (let i=0;i<w*h;i++) {
+      const p=at+i*4, q=i*4;
+      rgba[q]=v.getUint8(p+(format===1?2:0)); rgba[q+1]=v.getUint8(p+1);
+      rgba[q+2]=v.getUint8(p+(format===1?0:2)); rgba[q+3]=v.getUint8(p+3);
+    }
+  } else {
+    const blockBytes=(formatName==="BC1" || formatName==="BC4")?8:16;
+    const bx=Math.ceil(w/4), by=Math.ceil(h/4);
+    for (let y=0;y<by;y++) for (let x=0;x<bx;x++) {
+      const p=at+(y*bx+x)*blockBytes;
+      let colors, alpha;
+      if (formatName==="BC4" || formatName==="BC5") {
+        const red=alphaBlock(v,p), green=formatName==="BC5"?alphaBlock(v,p+8):null;
+        colors=red.map((r,i)=>[r,green?green[i]:r,green?0:r,255]);
+      } else {
+        colors=colorBlock(v,p+(formatName==="BC1"?0:8),formatName!=="BC1");
+        if (formatName==="BC3") alpha=alphaBlock(v,p);
+        if (formatName==="BC2") {
+          alpha=Array.from({length:16},(_,i)=>((v.getUint8(p+(i>>1)) >> ((i&1)*4))&15)*17);
+        }
+      }
+      for (let j=0;j<16;j++) {
+        const px=x*4+(j&3), py=y*4+(j>>2);
+        if (px>=w || py>=h) continue;
+        const q=(py*w+px)*4; rgba.set(colors[j],q); if(alpha) rgba[q+3]=alpha[j];
+      }
+    }
+  }
+  return {width:w,height:h,format:formatName,rgba};
+}
+function half(x) {
+  const sign=(x&0x8000)?-1:1, exp=(x>>10)&31, mant=x&1023;
+  return exp===0 ? sign * 2**(-14) * (mant/1024) :
+    exp===31 ? NaN : sign * 2**(exp-15) * (1+mant/1024);
+}
+function vectorLayout(type, components) {
+  const t=type>255 && !(type&255)?type>>8:type;
+  const shape={1:[4,2],2:[4,3],3:[4,4],10:[2,2],11:[2,4]}[t];
+  if(!shape || shape[1]<components || (components===3 && ![2,3,11].includes(t)))return null;
+  return {bytes:shape[0],width:shape[0]*shape[1]};
+}
+function readVector(v, at, layout, components) {
+  return Array.from({length:components},(_,i)=>layout.bytes===4?
+    v.getFloat32(at+i*4,true):half(v.getUint16(at+i*2,true)));
+}
+function semantic(x) { return x>255 ? x>>8 : x; }
+
+export function parseG1M(input) {
+  const v=viewOf(input);
+  span(v,0,24);
+  if(tag(v,0)!=="_M1G") throw new Error("Expected a little-endian PC G1M file.");
+  const end=u32(v,8), first=u32(v,12), count=limited(u32(v,20),4096,"Chunk count");
+  if(end>v.byteLength || first<24 || first>=end) throw new Error("Invalid G1M header.");
+  let p=first, geometry=null, chunkNames=[];
+  for(let i=0;i<count;i++) {
+    span(v,p,12,end);
+    const name=tag(v,p), size=u32(v,p+8,end);
+    if(size<12) throw new Error("Invalid G1M chunk size.");
+    span(v,p,size,end);
+    chunkNames.push(name);
+    if(name==="GM1G") {
+      if(geometry) throw new Error("Multiple geometry chunks are unsupported.");
+      geometry={start:p,end:p+size,version:tag(v,p+4).split("").reverse().join("")};
+    }
+    p+=size;
+  }
+  if(!geometry) throw new Error("No G1MG geometry chunk found.");
+  const g=geometry, newer=Number(g.version)>40;
+  span(v,g.start,48,g.end);
+  const n=limited(u32(v,g.start+44,g.end),4096,"Geometry sections");
+  const sections=new Map();
+  p=g.start+48;
+  for(let i=0;i<n;i++) {
+    const type=u32(v,p,g.end), size=u32(v,p+4,g.end);
+    if(size<12) throw new Error("Invalid G1MG section size.");
+    span(v,p,size,g.end);
+    if(sections.has(type)) throw new Error("Duplicate G1MG section.");
+    sections.set(type,{start:p+8,end:p+size});
+    p+=size;
+  }
+  function cursor(type) {
+    const s=sections.get(type);
+    if(!s) throw new Error("Required geometry section " + hex(type) + " is missing.");
+    let at=s.start;
+    return {end:s.end, pos:()=>at,
+      u32:()=>{const x=u32(v,at,s.end);at+=4;return x;},
+      u16:()=>{span(v,at,2,s.end);const x=v.getUint16(at,true);at+=2;return x;},
+      byte:()=>{span(v,at,1,s.end);return v.getUint8(at++);},
+      skip:(n)=>{span(v,at,n,s.end);at+=n;},
+      align:()=>{const q=(at+3)&~3;span(v,at,q-at,s.end);at=q;}
+    };
+  }
+  const buffers=[], layouts=[], indices=[], submeshes=[];
+  let c=cursor(0x10004), totalV=0, totalI=0;
+  let num=limited(c.u32(),65536,"Vertex buffer count");
+  for(let i=0;i<num;i++) {
+    c.u32(); const stride=c.u32(), count=c.u32(); if(newer)c.u32();
+    if(!stride || stride>4096) throw new Error("Invalid vertex stride.");
+    totalV+=count; limited(totalV,MAX_VERTICES,"Vertex count");
+    const at=c.pos();c.skip(stride*count);buffers.push({at,stride,count});
+  }
+  c=cursor(0x10005); num=limited(c.u32(),65536,"Layout count");
+  for(let i=0;i<num;i++) {
+    const nb=limited(c.u32(),256,"Layout buffer count"), refs=[];
+    for(let j=0;j<nb;j++)refs.push(c.u32());
+    const na=limited(c.u32(),256,"Attribute count"), attrs=[];
+    for(let j=0;j<na;j++) {
+      const ref=c.u16(), offset=c.u16(), type=c.u16(), sem=semantic(c.byte()), layer=c.byte();
+      attrs.push({buffer:refs[ref],offset,type,sem,layer});
+    }
+    layouts.push(attrs);
+  }
+  c=cursor(0x10007);num=limited(c.u32(),65536,"Index buffer count");
+  for(let i=0;i<num;i++) {
+    const count=c.u32(), bits=c.u32();if(newer)c.u32();
+    if(![8,16,32].includes(bits)) throw new Error("Unsupported index width.");
+    totalI+=count;limited(totalI,MAX_INDICES,"Index count");
+    const bytes=bits/8, at=c.pos();c.skip(count*bytes);c.align();indices.push({at,count,bytes});
+  }
+  c=cursor(0x10008);num=limited(c.u32(),65536,"Submesh count");
+  let renderedV=0, renderedI=0; const warnings=[];
+  for(let i=0;i<num;i++) {
+    const a=Array.from({length:14},()=>c.u32());
+    const [layoutId,ibId,primitive,vs,vc,is,ic]=[a[1],a[7],a[9],a[10],a[11],a[12],a[13]];
+    if(!vc || !ic) continue;
+    const attrs=layouts[layoutId], ib=indices[ibId];
+    const pos=attrs?.find(a=>a.sem===0 && a.layer===0);
+    const normal=attrs?.find(a=>a.sem===3 && a.layer===0);
+    const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
+    const vb=pos && buffers[pos.buffer];
+    const posLayout=pos && vectorLayout(pos.type,3);
+    if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
+       vs+vc>vb.count || is+ic>ib.count || pos.offset+posLayout.width>vb.stride) {
+      warnings.push("Skipped submesh " + i + " with an unsupported layout.");continue;
+    }
+    const maxFaces=primitive===3?ic:Math.max(0,ic-2)*3;
+    renderedV+=vc;renderedI+=maxFaces;
+    limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
+    const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
+    let ok=true, hasNormals=true, hasUV=true;
+    for(let j=0;j<vc;j++) {
+      const at=vb.at+(vs+j)*vb.stride+pos.offset;
+      const xyz=readVector(v,at,posLayout,3);
+      if(!xyz || xyz.some(x=>!Number.isFinite(x) || Math.abs(x)>1e12)) {ok=false;break;}
+      positions.set(xyz,j*3);
+      for(const [attr,out,dim] of [[normal,normals,3],[uv,uvs,2]]) {
+        if(!attr) {if(dim===3)hasNormals=false;else hasUV=false;continue;}
+        const b=buffers[attr.buffer];
+        const layout=vectorLayout(attr.type,dim);
+        if(!b || !layout || vs+j>=b.count || attr.offset+layout.width>b.stride) {
+          if(dim===3)hasNormals=false;else hasUV=false;continue;
+        }
+        const vec=readVector(v,b.at+(vs+j)*b.stride+attr.offset,layout,dim);
+        if(!vec || vec.some(x=>!Number.isFinite(x))) {if(dim===3)hasNormals=false;else hasUV=false;}
+        else out.set(vec,j*dim);
+      }
+    }
+    if(!ok) {warnings.push("Skipped submesh " + i + " with unsupported positions.");continue;}
+    const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
+    for(let j=0;j<ic;j++) {
+      const at=ib.at+(is+j)*ib.bytes;
+      const x=ib.bytes===1?v.getUint8(at):ib.bytes===2?v.getUint16(at,true):v.getUint32(at,true);
+      raw[j]=x;min=Math.min(min,x);max=Math.max(max,x);
+    }
+    // G1M submesh indices normally address the sliced vertex buffer.
+    const base=max<vc?0:min>=vs && max<vs+vc?vs:-1;
+    if(base<0) {warnings.push("Skipped submesh " + i + " with out-of-range indices.");continue;}
+    if(base)warnings.push("Submesh " + i + " used the absolute-index fallback.");
+    const triangles=new Uint32Array(maxFaces);let written=0;
+    const add=(a,b,d)=>{a-=base;b-=base;d-=base;if(a!==b && b!==d && a!==d){triangles[written++]=a;triangles[written++]=b;triangles[written++]=d;}};
+    if(primitive===3) {
+      if(ic%3) {warnings.push("Skipped incomplete triangle list " + i + ".");continue;}
+      for(let j=0;j<ic;j+=3)add(raw[j],raw[j+1],raw[j+2]);
+    } else for(let j=2;j<ic;j++) {
+      if(j&1)add(raw[j-1],raw[j-2],raw[j]);else add(raw[j-2],raw[j-1],raw[j]);
+    }
+    const faces=triangles.subarray(0,written);
+    if(!hasNormals) computeNormals(positions,faces,normals);
+    if(faces.length)submeshes.push({index:i,positions,normals,uvs,indices:faces,hasUV,material:a[6]});
+  }
+  if(!submeshes.length) throw new Error("No supported static geometry found.");
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings};
+}
+
+export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {
+  normals.fill(0);
+  for(let i=0;i<indices.length;i+=3) {
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+    const ux=positions[b]-positions[a],uy=positions[b+1]-positions[a+1],uz=positions[b+2]-positions[a+2];
+    const vx=positions[c]-positions[a],vy=positions[c+1]-positions[a+1],vz=positions[c+2]-positions[a+2];
+    const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
+    for(const p of [a,b,c]) {normals[p]+=x;normals[p+1]+=y;normals[p+2]+=z;}
+  }
+  for(let i=0;i<normals.length;i+=3) {
+    const l=Math.hypot(normals[i],normals[i+1],normals[i+2])||1;
+    normals[i]/=l;normals[i+1]/=l;normals[i+2]/=l;
+  }
+  return normals;
+}
+

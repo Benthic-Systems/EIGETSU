@@ -1,0 +1,175 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="EIGETSU Asset Viewer previews G1 models and textures locally in your browser.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>EIGETSU Asset Viewer</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.6"/><path d="m4 17 5-5 3 3 3.5-4 5.5 6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5h7l2 3h9v11H3z"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-1.2 1-1.7 1.5-1.7 3M12 17h.01"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="2"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="brand">
+      <div><div class="brand-kicker">EIGETSU</div><div class="brand-title">Asset Viewer</div></div>
+    </div>
+    <div class="header-actions">
+      <span class="privacy"><span class="status-dot"></span> Local processing</span>
+      <button id="help" class="icon-button" type="button" aria-label="How to use"><svg class="icon"><use href="#i-help"/></svg></button>
+      <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
+      <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
+      <input id="file-input" type="file" accept=".g1m,.g1t" multiple hidden>
+      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside class="library" aria-label="Asset library">
+      <div class="section-heading"><div><p class="eyebrow">Workspace</p><h2>Asset library</h2></div><span id="library-count" class="count">2</span></div>
+      <div class="library-tabs" aria-label="Library view">
+        <button id="files-tab" type="button" aria-pressed="true">Session files</button>
+        <button id="folder-tab" type="button" aria-pressed="false">Game folder</button>
+        <button id="catalog-tab" type="button" aria-pressed="false">Catalog</button>
+      </div>
+      <label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="Filter assets" placeholder="Filter assets" autocomplete="off"></label>
+      <div class="rail-heading"><span id="rail-title">SESSION FILES</span><button id="clear" class="text-button" type="button" disabled>Clear</button></div>
+      <div id="library-list" class="library-list"></div>
+      <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
+      <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b> or <b>.g1t</b> files. Your session clears when you close this page.</p></div>
+    </aside>
+    <main class="stage">
+      <div id="preview-panel">
+      <div class="stage-heading">
+        <div><p class="eyebrow">Asset workspace <span class="slash">/</span> <span id="kind-label">Model</span></p>
+          <h1 id="asset-title">Procedural gate</h1><p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p></div>
+      </div>
+      <section class="viewport" id="viewport" aria-label="Asset preview">
+        <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
+          <div class="view-actions">
+            <button id="grid-button" class="view-button" type="button" aria-pressed="true" aria-label="Toggle grid" title="Toggle grid"><svg class="icon"><use href="#i-grid"/></svg></button>
+            <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon"><use href="#i-fit"/></svg></button>
+          </div>
+        </div>
+        <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit, scroll to zoom, F to reset."></canvas>
+        <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
+        <div id="view-error" class="view-error" hidden></div>
+        <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
+      </section>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section class="summary">
+        <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
+        <div class="summary-grid" id="summary-grid"></div>
+      </section>
+      </div>
+      <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
+        <p class="eyebrow">Local library</p>
+        <h1>Game folder</h1>
+        <p class="subtitle">Browse models and textures directly from your Fate/Samurai Remnant installation.</p>
+        <div class="catalog-card">
+          <h2>Folder browser</h2>
+          <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
+          <div class="folder-actions">
+            <button id="folder-choose" class="primary" type="button">Choose game folder</button>
+            <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
+            <button id="folder-clear" class="secondary" type="button" hidden>Clear folder</button>
+          </div>
+        </div>
+        <div class="catalog-card">
+          <h2>Find an asset</h2>
+          <p>Search the library by file ID, archive name or a catalog name such as Saber. Select a result to decode and preview that one file.</p>
+          <p class="field-note">Archive IDs are hints until the decoded file’s hash matches a catalog entry. Character identities may still need visual confirmation.</p>
+        </div>
+      </section>
+      <section id="catalog-panel" class="catalog-panel" aria-label="Catalog entry" hidden>
+        <p class="eyebrow">Asset catalog</p>
+        <h1 id="catalog-title">Character catalog</h1>
+        <p id="catalog-subtitle" class="subtitle"></p>
+        <div id="catalog-content" hidden>
+          <div class="catalog-card">
+            <span id="catalog-status" class="catalog-status"></span>
+            <p id="catalog-evidence"></p>
+            <dl id="catalog-info" class="info-list"></dl>
+          </div>
+          <div class="catalog-card">
+            <h2>Open the model locally</h2>
+            <p id="catalog-instructions"></p>
+            <button id="catalog-open" class="primary" type="button">Open files</button>
+            <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
+            <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
+            <p id="catalog-message" class="field-note" role="status"></p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <aside class="inspector" aria-label="Asset inspector">
+      <div id="preview-inspector">
+      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div></div>
+      <div class="inspector-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
+      <div class="inspector-section" id="model-controls">
+        <h3>Model display</h3>
+        <label class="field">Submesh<select id="submesh"><option value="-1">All submeshes</option></select></label>
+        <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
+        <label class="field">Surface texture<select id="surface"><option value="">None</option></select></label>
+        <p class="field-note">Choose an opened G1T to apply its first texture to the raw geometry.</p>
+        <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
+        <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
+      </div>
+      <div class="inspector-section" id="texture-controls" hidden>
+        <h3>Texture display</h3>
+        <label class="field">Texture entry<select id="texture-entry"></select></label>
+        <label class="field">Zoom<select id="texture-zoom"><option value="fit">Fit to view</option><option value="1">100%</option><option value="2">200%</option></select></label>
+        <button id="png-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export PNG</button>
+      </div>
+      <div class="inspector-section privacy-card"><span class="shield">◇</span><div><h3>Private by design</h3><p>Files are read in your browser. No game files are uploaded or stored on this site.</p></div></div>
+      </div>
+      <div id="catalog-inspector" hidden>
+        <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
+        <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M with the catalog. Files remain on your device.</p></div>
+        <div class="inspector-section"><h3>Personal labels</h3><p class="field-note">Open a model and choose Label this model to save your own name and identification note in this browser.</p></div>
+        <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
+      </div>
+      <div id="folder-inspector" hidden>
+        <div class="section-heading"><div><p class="eyebrow">Local processing</p><h2>Folder notes</h2></div></div>
+        <div class="inspector-section"><h3>Private by design</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. Only supported PC G1M and G1T entries are listed.</p></div>
+        <div class="inspector-section"><h3>Archive support</h3><p class="field-note">FData entries are decoded when opened. Unsupported or damaged archives are reported during indexing. The game folder is never modified.</p></div>
+      </div>
+    </aside>
+  </div>
+  <dialog id="label-dialog" aria-labelledby="label-title">
+    <div class="dialog-head"><div><p class="eyebrow">Local catalog</p><h2 id="label-title">Label this model</h2></div><button id="label-close" class="icon-button" type="button" aria-label="Close">×</button></div>
+    <form id="label-form">
+      <label class="field">Character or asset name<input id="label-name" required maxlength="80" placeholder="e.g. Saber"></label>
+      <label class="field">Other names, comma-separated<input id="label-aliases" maxlength="240" placeholder="e.g. Yamato Takeru"></label>
+      <label class="field">Costume or variant<input id="label-variant" maxlength="80" placeholder="e.g. Default"></label>
+      <label class="field">How did you identify it?<input id="label-evidence" required maxlength="240" placeholder="e.g. Compared with official character art"></label>
+      <p class="field-note">Only the label and file hash are saved in this browser.</p>
+      <button class="primary" type="submit">Save personal label</button>
+    </form>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-head"><div><p class="eyebrow">Quick guide</p><h2 id="help-title">Using the viewer</h2></div><button id="close-help" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <ol><li>Select <b>Open game folder</b> and choose your Fate/Samurai Remnant installation folder.</li><li>Wait for the local index, then search the <b>Game folder</b> library by file ID, archive or catalog name.</li><li>Select a result to preview it. You can also use <b>Open files</b> for individual G1M or G1T files.</li><li>Drag to orbit a model and scroll to zoom. Use the inspector to switch submeshes, label a model, or export a preview.</li></ol>
+    <p class="field-note">The viewer reads supported PC formats. Models display raw static geometry without skinning, animation, cloth, or automatic material linking. Surface transparency may differ from the game.</p>
+    <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty.</p>
+    <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a></p>
+    <button id="done-help" class="primary" type="button">Got it</button>
+  </dialog>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m and .g1t only</span></div></div>
+</body>
+</html>
+
