@@ -188,6 +188,15 @@
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
+        <label class="field">Motion<select id="motion-select"><option value="">None</option></select></label>
+        <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
+        <input id="motion-input" type="file" accept=".g1a,.g2a" multiple hidden>
+        <div class="motion-actions">
+          <button id="motion-play" class="secondary" type="button" aria-pressed="false" disabled>Play</button>
+          <label class="check-row"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
+        </div>
+        <label class="field">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
+        <p id="motion-status" class="field-note" role="status"></p>
         <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
         <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
       </div>

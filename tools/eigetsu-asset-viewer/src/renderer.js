@@ -206,6 +206,12 @@ export class ModelViewport {
     this.skinWorlds=computeWorlds(this.skeleton.joints,this.pose);
     this.request();return true;
   }
+  // Replace the whole pose (e.g. one sampled animation frame) in one call.
+  setPose(pose) {
+    this.pose=pose instanceof Map?pose:new Map();
+    this.skinWorlds=this.skeleton?computeWorlds(this.skeleton.joints,this.pose):null;
+    this.request();
+  }
   // Palette entries for a mesh: material-specific when the palette records a
   // material, otherwise every entry. Palette->joint mapping stays unverified.
   paletteEntries(mesh) {

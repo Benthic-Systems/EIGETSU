@@ -7,6 +7,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
+import {parseMotion,samplePose} from "./g2a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 
 const $=id=>document.getElementById(id);
@@ -887,6 +888,77 @@ $("png-export").addEventListener("click",()=>{
 $("obj-export").addEventListener("click",exportOBJ);
 const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
+// Motion playback: G2A/G1A motions attach to the current model's skeleton.
+let motions=[],motionSelection=-1,motionPlaying=false,motionFrame=0,motionLast=0,motionRequest=0;
+const currentMotion=()=>motions[motionSelection]??null;
+function motionStatus(message){$("motion-status").textContent=message||"";}
+function stopMotion(){
+  motionPlaying=false;
+  if(motionRequest)cancelAnimationFrame(motionRequest);
+  motionRequest=0;
+  syncMotionControls();
+}
+function syncMotionControls(){
+  const motion=currentMotion(),item=selected(),canPlay=!!motion&&!!item?.data?.skeleton;
+  $("motion-play").disabled=!canPlay;
+  $("motion-play").textContent=motionPlaying?"Pause":"Play";
+  $("motion-play").setAttribute("aria-pressed",String(motionPlaying));
+  $("motion-time").max=String(motion?motion.motion.length:0);
+  $("motion-time").value=String(Math.min(Math.floor(motionFrame),motion?motion.motion.length:0));
+  $("motion-time").disabled=!canPlay;
+}
+function applyMotionFrame(){
+  const motion=currentMotion()?.motion,item=selected();
+  if(!motion||!item?.data?.skeleton||!viewport)return;
+  viewport.setPose(samplePose(motion,item.data.skeleton,Math.floor(motionFrame)));
+}
+function tickMotion(now){
+  if(!motionPlaying)return;
+  const motion=currentMotion()?.motion;
+  if(!motion||!selected()?.data?.skeleton){stopMotion();return;}
+  if(!motionLast)motionLast=now;
+  motionFrame+=(now-motionLast)/1000*motion.fps;
+  motionLast=now;
+  if(motionFrame>motion.length){
+    if($("motion-loop").checked)motionFrame%=Math.max(1,motion.length);
+    else{motionFrame=motion.length;motionPlaying=false;}
+  }
+  applyMotionFrame();
+  syncMotionControls();
+  if(motionPlaying)motionRequest=requestAnimationFrame(tickMotion);
+}
+async function openMotions(files){
+  const errors=[];
+  for(const file of files){
+    const ext=file.name.toLowerCase().split(".").pop();
+    if(!["g1a","g2a"].includes(ext)){errors.push(file.name+": unsupported motion type.");continue;}
+    try{
+      const motion=parseMotion(await file.arrayBuffer());
+      motions.push({name:file.name,size:file.size,motion});
+      motionSelection=motions.length-1;
+    }catch(error){errors.push(file.name+": "+error.message);}
+  }
+  const select=$("motion-select");
+  select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
+  select.value=motions.length?String(motionSelection):"";
+  motionFrame=0;
+  if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
+  motionStatus(motions.length?"Play samples the motion on the current model's skeleton.":"No motion loaded.");
+  syncMotionControls();
+}
+$("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
+$("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
+$("motion-select").addEventListener("change",()=>{stopMotion();motionSelection=Number($("motion-select").value);motionFrame=0;syncMotionControls();});
+$("motion-play").addEventListener("click",()=>{
+  if(motionPlaying){stopMotion();return;}
+  const motion=currentMotion()?.motion,item=selected();
+  if(!motion)return;
+  if(!item?.data?.skeleton){motionStatus("This model has no skeleton mapping to bind the motion to.");return;}
+  motionFrame=Math.min(motionFrame,motion.length);motionLast=0;motionPlaying=true;
+  syncMotionControls();motionRequest=requestAnimationFrame(tickMotion);
+});
+$("motion-time").addEventListener("input",()=>{motionFrame=Number($("motion-time").value);applyMotionFrame();syncMotionControls();});
+$("motion-loop").addEventListener("change",syncMotionControls);
 let dragDepth=0;
 window.addEventListener("dragenter",e=>{e.preventDefault();if(e.dataTransfer?.types.includes("Files")){$("drop-overlay").hidden=false;dragDepth++;}});
 window.addEventListener("dragover",e=>e.preventDefault());
