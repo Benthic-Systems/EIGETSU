@@ -21,9 +21,45 @@ Select **Open game folder** and choose the Fate/Samurai Remnant installation dir
 
 Use the **Asset type** filter in Session files or Game folder to show models or textures. Each view remembers its current type filter while the page is open. Catalog searches show models.
 
-Use **Catalog** to search names, variants, and file IDs. A result shows its evidence level, file ID and SHA-256. **Find in game folder** searches the indexed folder for that ID. An ID is a hint until the decoded model matches the catalog SHA-256. You can also open a corresponding G1M directly to match it by content, even if renamed. The Saber entries are DLC candidates and a scene reference; character identity and costume slots are still unverified. The catalog contains metadata only.
+Use **Catalog** to search names, variants, and file IDs. A result shows its evidence level, file ID and SHA-256. **Find in game folder** searches the indexed folder for that ID. An ID is a hint until the decoded model matches the catalog SHA-256. You can also open a corresponding G1M directly to match it by content, even if renamed. The Saber entries are DLC candidates and a scene reference; character identity and costume slots are still unverified. The reference catalog contains metadata only.
 
 After inspecting a local model, choose **Label this model** to save a personal name, variant and identification note in browser storage. These labels remain in that browser and are never uploaded. A personal label records your assessment and does not establish a verified identity.
+
+## Inventory catalog
+
+The Catalog tab can also browse a full inventory catalog: a local JSONL file listing every entry in an FData extraction, optionally with embedded names found inside the files. Choose **Load catalog** and select a `.jsonl` file, then filter by extension, identity or duplicate SHA-256 and page through the results 100 rows at a time. The imported inventory stays in browser memory for the current tab only. It is never saved to browser storage, bundled with the site or uploaded, and **Clear catalog** releases it. Names come from the built-in reference entries, your personal labels and optional embedded-name records. Matching is quality-first: an exact SHA-256 match always outranks a file-ID-only hint, and a hint is never shown as verified or exact.
+
+### Catalog format `eigetsu-catalog/2`
+
+The first line is a meta record. Schema `eigetsu-catalog/1` documents still load (assets only); v2 adds identity records.
+
+```json
+{"kind":"meta","schema":"eigetsu-catalog/2","generated":"<ISO timestamp>","source":{"entries":N,"archives":N,"extensions":N,"bytes":N,"duplicateGroups":N,"duplicateRows":N,"identities":N},"archives":{"<archive path>":{"bytes":N,"sha256":"<64 hex>"}}}
+```
+
+Each following line is either an inventory entry:
+
+```json
+{"kind":"asset","fileId":"<8 hex>","typeId":"<8 hex>","ext":"<lowercase>","size":N,"sha256":"<64 hex>","archive":"<archive path>","offset":N}
+```
+
+or an optional embedded-name identity:
+
+```json
+{"kind":"identity","sha256":"<64 hex>","fileId":"<8 hex>"|null,"name":"<trimmed name>","source":"embedded:<format>","confidence":"high"|"medium"|"low"}
+```
+
+Identity names are extracted strings, not verified character identities; the viewer shows their source format and confidence. Exact matches are ordered verified reference, personal label, embedded name, then reference candidate. A catalog is capped at 200,000 entries and 50,000 identities; malformed lines are skipped and counted.
+
+### Building a catalog
+
+`tools/build-catalog.mjs` converts an extracted inventory (`entries.jsonl` and `archives.jsonl`) using Node built-ins only, and can merge a name survey with `--names`:
+
+```sh
+node tools/build-catalog.mjs --entries entries.jsonl --archives archives.jsonl --names names.jsonl --out catalog.jsonl
+```
+
+Survey lines are mapped to identity records (`file_id` to `fileId`, `source_format` to `embedded:<format>`), deduplicated and written in input order. The extension is derived from each output path suffix, falling back to `bin`. The tool prints a summary with entry, extension, archive, byte, duplicate and identity counts. Private inventory data stays on your machine; do not commit generated catalogs or extracted names.
 
 The DLC candidates were selected by comparing the [Saber costume listing](https://store.steampowered.com/app/2473120/) and [SteamDB depot](https://steamdb.info/depot/2473120/subs/) with local archive metadata and CharacterEditor model references. An independent visual or character-slot check is still needed to identify the actual character mesh.
 

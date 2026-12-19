@@ -171,4 +171,19 @@ dialog[open].is-zoomed{display:flex;flex-direction:column;overflow:hidden}
 }
 @media(hover:hover){
   .portrait-previews .portrait-candidate:hover .tile-media img{transform:translateX(-50%)}
+/* Keep the frequent browsing actions equally sized and easy to reach. */
+.preview-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.preview-controls .secondary,.preview-controls .close{min-height:44px}
+.preview-controls .close{width:44px;height:44px}
+.preview-controls :is(button:focus-visible){outline-offset:-3px}
+.preview-actions{display:grid;gap:.5rem;margin-top:.75rem}
+.preview-actions #zoom-preview,.preview-actions .share-status{margin:0}
+@media(max-width:700px){
+  .preview-controls{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #close-preview{grid-column:2;grid-row:1}
+  #fit-preview{grid-column:1;grid-row:2;justify-self:start;margin:0}
+  .preview-nav .secondary{padding:.4rem .5rem;font-size:.9rem}
+}
+@media(max-width:360px){
+  .preview-nav [aria-hidden="true"]{display:none}
 }

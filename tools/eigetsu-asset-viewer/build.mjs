@@ -6,7 +6,7 @@ import {makeSourceZip} from "./source-archive.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
 const files=["index.html","style.css","app.js","formats.js","renderer.js","demo.js","obj.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js","FData-GPL-3.0.txt","third-party-notices.txt"];
-const tests=["catalog.test.mjs","catalog-focus.browser.mjs","fdata-worker.test.mjs","fdata.test.mjs","folder-store.test.mjs","library-query.test.mjs","fixtures.mjs","formats.test.mjs","obj.test.mjs","privacy.test.mjs","renderer.test.mjs","source-archive.test.mjs","website.integration.mjs"];
+const tests=["catalog.test.mjs","catalog-focus.browser.mjs","demo-discovery.test.mjs","fdata-worker.test.mjs","fdata.test.mjs","folder-store.test.mjs","library-query.test.mjs","fixtures.mjs","formats.test.mjs","obj.test.mjs","privacy.test.mjs","renderer.test.mjs","source-archive.test.mjs","website.integration.mjs"];
 const fonts=["CormorantGaramond-Regular.ttf","CormorantGaramond-Bold.ttf","Inter-Regular.ttf","Inter-Bold.ttf","OFL-Cormorant-Garamond.txt","OFL-Inter.txt"];
 const outputs=[...files,"LICENSE.txt","eigetsu-source.zip"];
 
@@ -50,7 +50,7 @@ for(const entry of await readdir(distFonts,{withFileTypes:true})){
 for(const name of outputs)await checkOutput(dist,name);
 for(const name of fonts)await checkOutput(distFonts,name);
 
-const sourceFiles=["LICENSE","README.md","package.json","build.mjs","preview.mjs","source-archive.mjs",
+const sourceFiles=["LICENSE","README.md","package.json","build.mjs","preview.mjs","source-archive.mjs","tools/build-catalog.mjs",
   ...files.map(n=>"src/"+n),...tests.map(n=>"tests/"+n)];
 const archiveEntries=[];
 for(const name of sourceFiles)archiveEntries.push([name,await readFile(await safeFile(path.join(root,name)))]);

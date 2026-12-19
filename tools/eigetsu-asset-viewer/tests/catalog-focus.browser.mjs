@@ -96,7 +96,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-browser-test-"));
   const server = createServer(async (req, res) => {
-    const name = new URL(req.url, "http://127.0.0.1").pathname.slice(1) || "index.html";
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    const name = (pathname.startsWith("/viewer/") ? pathname.slice(8) : pathname.slice(1)) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
       let bytes;
@@ -142,7 +143,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   exited = new Promise(resolve => { browser.once("exit", resolve); browser.once("error", resolve); });
   const endpoint = await waitFor(async () => {
     if (spawnError) throw spawnError;
-    if (browser.exitCode !== null || browser.signalCode !== null) {
+    // Windows launchers can exit successfully before the browser writes its
+    // debugging port. Keep waiting for DevToolsActivePort in that case.
+    if ((browser.exitCode !== null && browser.exitCode !== 0) || browser.signalCode !== null) {
       throw new Error("Chromium exited before starting: " + stderr);
     }
     try {
@@ -180,6 +183,40 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     '400 15px Inter', '700 15px Inter'
   ].map(font => document.fonts.load(font).then(faces => faces.map(face => face.status))))`);
   assert.deepEqual(fonts, [["loaded"], ["loaded"], ["loaded"], ["loaded"]]);
+
+  // The opening screen offers a keyboard-accessible, permission-free sample.
+  const sample = await evaluate(`(()=>{
+    const button=document.querySelector("#try-sample");
+    const rect=button.getBoundingClientRect();
+    window.samplePickerCalls=0;
+    const inputs=["file-input","folder-input"].map(id=>document.getElementById(id));
+    const preventPicker=e=>{window.samplePickerCalls++;e.preventDefault();};
+    for(const input of inputs)input.addEventListener("click",preventPicker,true);
+    const picker=window.showDirectoryPicker;
+    window.restoreSamplePickers=()=>{
+      for(const input of inputs)input.removeEventListener("click",preventPicker,true);
+      if(picker)window.showDirectoryPicker=picker;else delete window.showDirectoryPicker;
+    };
+    window.showDirectoryPicker=()=>{window.samplePickerCalls++;throw Error("Unexpected folder permission");};
+    button.focus();
+    return {visible:rect.width>0&&rect.height>0,focused:document.activeElement===button,
+      description:document.getElementById(button.getAttribute("aria-describedby")).textContent};
+  })()`);
+  assert.equal(sample.visible,true);
+  assert.equal(sample.focused,true);
+  assert.match(sample.description,/without opening files or granting folder access/);
+  await key("Enter","Enter",13);
+  const preview = await evaluate(`({
+    title:document.querySelector("#asset-title").textContent,
+    focus:document.activeElement.id,
+    session:document.querySelector("#files-tab").getAttribute("aria-pressed"),
+    panelHidden:document.querySelector("#folder-panel").hidden,
+    canvasHidden:document.querySelector("#model-canvas").hidden,
+    pickerCalls:window.samplePickerCalls
+  })`);
+  assert.deepEqual(preview,{title:"Procedural gate",focus:"asset-title",session:"true",
+    panelHidden:true,canvasHidden:false,pickerCalls:0});
+  await evaluate('window.restoreSamplePickers();delete window.restoreSamplePickers;delete window.samplePickerCalls;document.querySelector("#folder-tab").click()');
 
   // Exercise actual WebGL drawing when the browser exposes a context.
   const graphics=await evaluate(`(async()=>{
@@ -277,7 +314,44 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
 
   // Selecting a model on a narrow screen lands at the preview, with a route back.
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
-  await evaluate('document.querySelector("#files-tab").click();document.querySelector(".asset-row").click()');
+  await evaluate('document.querySelector("#files-tab").click()');
+  const phonePanel=()=>evaluate(`({panel:document.querySelector(".workspace").dataset.mobilePanel,
+    library:document.querySelector(".library").getBoundingClientRect().height,
+    canvas:document.querySelector("#model-canvas").getBoundingClientRect().height,
+    inspector:document.querySelector("#preview-inspector").getBoundingClientRect().height})`);
+  let phone=await phonePanel();
+  assert.equal(phone.panel,"preview");assert.equal(phone.library,0);
+  assert.ok(phone.canvas>=300,"Preview should have a usable height");assert.equal(phone.inspector,0);
+  await evaluate('document.querySelector("#mobile-inspector-toggle").click()');
+  assert.equal(await evaluate('document.querySelector("#mobile-inspector-toggle").getAttribute("aria-expanded")'),"true");
+  assert.ok((await phonePanel()).inspector>0,"Inspector opens on request");
+  await evaluate('document.querySelector("#mobile-inspector-toggle").click();document.querySelector("#preview-back").click()');
+  phone=await phonePanel();assert.equal(phone.panel,"library");assert.ok(phone.library>0);assert.equal(phone.canvas,0);
+  const phoneRows=await evaluate(`(()=>{const list=document.querySelector("#library-list"),rows=[...list.querySelectorAll(".asset-row")];
+    return {width:list.clientWidth,scroll:list.scrollWidth,rects:rows.map(r=>({x:r.offsetLeft,y:r.offsetTop,w:r.offsetWidth})),
+      labels:rows.map(r=>r.querySelector(".asset-kind").textContent)};})()`);
+  assert.equal(phoneRows.scroll,phoneRows.width,"Session rows must not scroll horizontally");
+  assert.equal(phoneRows.rects.length,2);
+  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Both sample types fit in one row");
+  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x);
+  assert.deepEqual(phoneRows.labels,["Synthetic · G1 model","Synthetic · G1 texture"]);
+  await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
+    files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#notice").textContent.includes("unsupported file type")'),"invalid file notice");
+  assert.ok(await evaluate('document.querySelector("#notice").getBoundingClientRect().height>0'),"Errors remain visible from the library");
+  await evaluate('document.querySelector("#folder-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"Changing tabs clears stale errors");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#library-list")).flexDirection'),"column","Folder results use a vertical phone list");
+  await evaluate('document.querySelector("#files-tab").click();document.querySelector("#preview-back").click()');
+  await evaluate('document.querySelector(".asset-row").click()');
+  await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob(`+JSON.stringify(model)+`),c=>c.charCodeAt(0))],"mixed.g1m"));
+    files.items.add(new File(["invalid"],"mixed.txt"));input.files=files.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#preview-notice").textContent.includes("unsupported file type")'),"partial import notice");
+  assert.ok(await evaluate(`(()=>{const r=document.querySelector("#preview-notice").getBoundingClientRect();
+    return r.height>0&&r.top>=0&&r.top<innerHeight;})()`),"Partial import feedback stays in view");
   const mobilePreview=await evaluate(`({focus:document.activeElement.id,
     titleTop:document.querySelector("#asset-title").getBoundingClientRect().top,
     shortcut:getComputedStyle(document.querySelector("#preview-shortcut")).display,
@@ -290,7 +364,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
   await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
   await waitFor(()=>evaluate('matchMedia("(pointer: coarse), (hover: none)").matches'),"touch hints");
-  assert.equal(await evaluate('getComputedStyle(document.querySelector(".touch-hint")).display'),"flex");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".compact-hint")).display'),"flex");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".touch-hint")).display'),"none");
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".desktop-hint")).display'),"none");
   if(graphics.supported){
     await evaluate(`(async()=>{
@@ -322,6 +397,24 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#folder-tab").click();document.querySelector(".asset-row").click()');
   assert.equal(await evaluate('document.activeElement.id'),"asset-title");
   assert.equal(await evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")'),"true");
+  await evaluate('document.querySelector("#folder-tab").click()');
+  // Tablet controls keep their full accessible names and provide a round trip
+  // to the inspector without pushing the preview below the library.
+  await send("Emulation.setDeviceMetricsOverride",{width:768,height:1024,deviceScaleFactor:1,mobile:false});
+  await evaluate('document.querySelector("#files-tab").click()');
+  const tablet=await evaluate(`(()=>{const q=s=>document.querySelector(s),r=e=>e.getBoundingClientRect();
+    return {page:document.documentElement.scrollWidth,width:document.documentElement.clientWidth,
+      privacy:getComputedStyle(q(".topbar .privacy")).display,
+      short:getComputedStyle(q("#files-tab .tab-short")).display,
+      label:q("#files-tab").getAttribute("aria-label"),jump:r(q("#tablet-inspector-jump")).height,
+      canvas:r(q("#model-canvas")).width};})()`);
+  assert.equal(tablet.page,tablet.width,"Tablet layout has no horizontal overflow");
+  assert.equal(tablet.privacy,"none");assert.equal(tablet.short,"inline");
+  assert.equal(tablet.label,"Session files");assert.ok(tablet.jump>0&&tablet.canvas>400);
+  await evaluate('document.querySelector("#tablet-inspector-jump").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"preview-inspector");
+  await evaluate('document.querySelector("#tablet-inspector-back").click()');
+  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
   await evaluate('document.querySelector("#folder-tab").click()');
   for (const width of [320, 375, 800, 1024, 1440]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
@@ -522,4 +615,20 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");const store=m.createFolderStore();return await store.load()===null;})()`),true);
     }finally{await cdp.call("Target.closeTarget",{targetId:second.targetId});}
   }
+  // The hosted viewer links to its sibling archive; standalone previews do not.
+  const origin="http://127.0.0.1:"+server.address().port;
+  await send("Page.navigate",{url:origin+"/viewer/"});
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/viewer/" && !document.querySelector("#archive-link")?.hidden');}catch{return false;}},"hosted archive link");
+  assert.equal(await evaluate('document.querySelector("#archive-link").pathname'),"/archive/");
+  for(const width of [390,768,1440]){
+    await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:false});
+    const layout=await evaluate(`(()=>{const a=document.querySelector("#archive-link").getBoundingClientRect();
+      return {left:a.left,right:a.right,width:document.documentElement.scrollWidth,viewport:innerWidth};})()`);
+    assert.ok(layout.left>=0&&layout.right<=width,"Archive link should fit at "+width);
+    assert.ok(layout.width<=layout.viewport,"Hosted viewer should not overflow at "+width);
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await send("Page.navigate",{url:origin+"/"});
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
+  assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
 });

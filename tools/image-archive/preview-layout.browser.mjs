@@ -124,7 +124,7 @@ try{
   }))`);
   const loaded=()=>waitFor(()=>evaluate('!document.getElementById("preview-viewport").hidden'),"image load");
   await call("Page.enable");await call("Runtime.enable");
-  for(const [width,height] of [[390,844],[768,1024],[1440,900]]){
+  for(const [width,height] of [[256,360],[320,400],[390,844],[768,1024],[1440,900]]){
     await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
     await call("Page.navigate",{url:base});
     await waitFor(()=>evaluate('document.querySelectorAll(".tile").length===4'),"gallery");
@@ -140,6 +140,10 @@ try{
     await evaluate('document.querySelector(".tile").focus();document.querySelector(".tile").click()');
     await loaded();
     const first=await rects();
+    assert.equal(first.previous[2],first.next[2],width+" navigation widths differ");
+    assert.ok(first.previous[3]>=44&&first.next[3]>=44&&first["close-preview"][2]>=44&&first["close-preview"][3]>=44,width+" hit targets");
+    assert.ok(first.previous[0]>=0&&first["close-preview"][0]+first["close-preview"][2]<=width,width+" controls fit");
+    assert.equal(await evaluate('document.querySelector(".preview-actions").contains(document.getElementById("copy-preview"))'),true);
     await evaluate('document.getElementById("zoom-preview").click()');
     assert.equal(await evaluate('document.activeElement.id'),"preview-viewport");
     assert.equal(await evaluate(`(()=>{const v=document.getElementById("preview-viewport"),d=document.getElementById("preview");return v.scrollWidth>v.clientWidth&&v.scrollHeight>v.clientHeight&&getComputedStyle(d).overflowY==="hidden";})()`),true,"one scroll surface");
