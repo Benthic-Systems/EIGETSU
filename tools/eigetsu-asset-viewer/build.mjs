@@ -50,7 +50,7 @@ for(const entry of await readdir(distFonts,{withFileTypes:true})){
 for(const name of outputs)await checkOutput(dist,name);
 for(const name of fonts)await checkOutput(distFonts,name);
 
-const sourceFiles=["LICENSE","README.md","package.json","build.mjs","preview.mjs","source-archive.mjs",
+const sourceFiles=["LICENSE","README.md","package.json","build.mjs","preview.mjs","source-archive.mjs","tools/build-catalog.mjs",
   ...files.map(n=>"src/"+n),...tests.map(n=>"tests/"+n)];
 const archiveEntries=[];
 for(const name of sourceFiles)archiveEntries.push([name,await readFile(await safeFile(path.join(root,name)))]);
