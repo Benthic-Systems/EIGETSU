@@ -29,8 +29,12 @@
     <p class="eyebrow">Visual references</p>
     <h1>Image archive</h1>
     <section aria-labelledby="catalog-title">
+      <div class="section-heading">
+        <h2 id="catalog-title">Collection</h2>
+        <p id="count" class="count" aria-live="polite"></p>
+      </div>
       <div class="collection-bar">
-        <label class="collection-picker">Collection
+        <label id="collection-picker" class="collection-picker" hidden>Collection
           <select id="collection" disabled><option>Loading collections…</option></select>
         </label>
         <label class="sort-picker">Sort by
@@ -55,10 +59,6 @@
           <button id="clear-filters" type="button" class="secondary clear-filters" hidden>Clear filters</button>
         </details>
       </div>
-      <div class="section-heading">
-        <h2 id="catalog-title">Collection</h2>
-        <p id="count" class="count" aria-live="polite"></p>
-      </div>
       <details id="collection-info" class="collection-info" hidden>
         <summary>Collection details</summary>
         <p><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
@@ -70,9 +70,17 @@
   </main>
   <footer>Independent fan project. Artwork and trademarks belong to their respective rights holders.</footer>
   <dialog id="preview" aria-labelledby="preview-title">
+    <div class="preview-controls">
+      <div class="preview-nav" role="group" aria-label="Browse images">
+        <button id="previous" type="button" class="secondary"><span aria-hidden="true">←</span> Previous</button>
+        <button id="next" type="button" class="secondary">Next <span aria-hidden="true">→</span></button>
+      </div>
+      <button id="fit-preview" type="button" class="secondary" aria-controls="preview-viewport" hidden>Fit image</button>
+      <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
+    </div>
     <div class="preview-layout">
       <div class="preview-stage">
-        <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Scrollable image preview" tabindex="-1" hidden>
+        <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Actual-size image preview" aria-describedby="preview-zoom-help" tabindex="-1" hidden>
           <img id="preview-image" alt="" hidden>
         </div>
         <div id="preview-state" class="preview-state" hidden>
@@ -81,21 +89,19 @@
         </div>
       </div>
       <div class="preview-panel">
-        <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
         <p class="eyebrow">Image preview</p>
         <h2 id="preview-title"></h2>
         <p id="preview-position" class="count"></p>
         <p id="preview-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-        <div class="preview-nav" aria-label="Browse images">
-          <button id="previous" type="button" class="secondary">← Previous</button>
-          <button id="next" type="button" class="secondary">Next →</button>
+        <p id="preview-zoom-help" class="sr-only">Use arrow keys or scroll to pan the image. Select Fit image to return to the full view.</p>
+        <div class="preview-actions" role="group" aria-label="Image actions">
+          <button id="zoom-preview" type="button" class="secondary share-button" aria-controls="preview-viewport" disabled>Zoom to actual size</button>
+          <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
+          <label id="share-fallback" class="share-fallback" hidden>Image link
+            <input id="share-url" type="url" readonly>
+          </label>
+          <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
         </div>
-        <button id="zoom-preview" type="button" class="secondary share-button" aria-controls="preview-viewport" disabled>Zoom to actual size</button>
-        <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
-        <label id="share-fallback" class="share-fallback" hidden>Image link
-          <input id="share-url" type="url" readonly>
-        </label>
-        <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
         <details id="preview-details">
           <summary>Image details</summary>
           <dl>

@@ -60,6 +60,19 @@
           <option value="texture">Textures · G1T</option>
         </select>
       </label>
+      <div id="catalog-filters" class="catalog-filters" hidden>
+        <label class="field">Extension<select id="filter-ext"><option value="">All extensions</option></select></label>
+        <label class="field">Identity<select id="filter-identity">
+          <option value="">All identities</option>
+          <option value="verified">Verified reference</option>
+          <option value="personal">Personal label</option>
+          <option value="embedded">Embedded name</option>
+          <option value="candidate">Reference candidate</option>
+           <option value="hint">File ID hint</option>
+          <option value="unknown">Unknown</option>
+        </select></label>
+        <label class="check-row"><span>Duplicates only</span><input type="checkbox" id="filter-duplicates"></label>
+      </div>
       <div class="rail-heading"><span id="rail-title">SESSION FILES</span><button id="clear" class="text-button" type="button" disabled>Clear</button></div>
       <div id="library-list" class="library-list"></div>
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
@@ -122,6 +135,15 @@
         <p class="eyebrow">Asset catalog</p>
         <h1 id="catalog-title">Character catalog</h1>
         <p id="catalog-subtitle" class="subtitle"></p>
+        <div class="catalog-card catalog-import">
+          <h2>Inventory catalog</h2>
+          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 JSONL file to browse the full inventory.</p>
+          <div class="folder-actions">
+            <button id="catalog-load" class="primary" type="button">Load catalog</button>
+            <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
+          </div>
+          <input id="catalog-input" type="file" accept=".jsonl,.json" hidden>
+        </div>
         <div id="catalog-content" hidden>
           <div class="catalog-card">
             <span id="catalog-status" class="catalog-status"></span>
@@ -135,6 +157,26 @@
             <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
             <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
             <p id="catalog-message" class="field-note" role="status"></p>
+          </div>
+        </div>
+        <div id="catalog-asset" hidden>
+          <div class="catalog-card">
+            <span id="asset-status" class="catalog-status"></span>
+            <p id="asset-evidence"></p>
+            <dl id="asset-info" class="info-list"></dl>
+          </div>
+          <div class="catalog-card" id="asset-names-card" hidden>
+            <h2>Matching names</h2>
+            <ul id="asset-names" class="name-list"></ul>
+            <p id="asset-names-more" class="field-note" hidden></p>
+          </div>
+          <div class="catalog-card">
+            <h2>Open this asset locally</h2>
+            <p id="asset-instructions"></p>
+            <button id="asset-open" class="primary" type="button">Open files</button>
+            <button id="asset-folder" class="secondary" type="button">Find in game folder</button>
+            <p id="asset-preview-note" class="field-note" hidden></p>
+            <p id="asset-message" class="field-note" role="status"></p>
           </div>
         </div>
       </section>
@@ -165,9 +207,10 @@
       </div>
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
-        <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M with the catalog. Files remain on your device.</p></div>
+        <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M or G1T with the catalog. Files remain on your device.</p></div>
+        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
         <div class="inspector-section"><h3>Personal labels</h3><p class="field-note">Open a model and choose Label this model to save your own name and identification note in this browser.</p></div>
-        <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
+        <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Embedded names are strings found inside asset files, shown with their source format and confidence. A file ID hint is never an exact match. Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
       </div>
       <div id="folder-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Local processing</p><h2>Folder notes</h2></div></div>

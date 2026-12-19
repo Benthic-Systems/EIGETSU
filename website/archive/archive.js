@@ -19,9 +19,10 @@ function status(message){
 }
 function setPreviewZoom(enabled,{focus=false}={}){
   actualSize=enabled;
-  const viewport=$("preview-viewport"),button=$("zoom-preview");
+  const viewport=$("preview-viewport");
+  $("preview").classList.toggle("is-zoomed",enabled);
+  $("fit-preview").hidden=!enabled;
   viewport.classList.toggle("actual",enabled);viewport.tabIndex=enabled?0:-1;
-  button.textContent=enabled?"Fit image":"Zoom to actual size";
   if(enabled){
     viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;
     viewport.scrollTop=(viewport.scrollHeight-viewport.clientHeight)/2;
@@ -94,7 +95,9 @@ function stepPreview(step){
   if(!visibleImages.length||previewIndex<0)return;
   const index=(previewIndex+step+visibleImages.length)%visibleImages.length;
   history.replaceState(history.state,"",previewURL(location.href,activeId,visibleImages[index].sha256));
+  const restoreFocus=document.activeElement===$("fit-preview");
   displayPreview(index);
+  if(restoreFocus)$("next").focus();
 }
 function dismissPreview(){
   const url=new URL(location.href);
@@ -133,7 +136,8 @@ function syncPreviewFromURL(){
     displayPreview(index);$("preview").showModal();
   }else displayPreview(index);
 }
-$("zoom-preview").addEventListener("click",()=>setPreviewZoom(!actualSize,{focus:!actualSize}));
+$("zoom-preview").addEventListener("click",()=>setPreviewZoom(true,{focus:true}));
+$("fit-preview").addEventListener("click",()=>{setPreviewZoom(false);$("zoom-preview").focus();});
 $("previous").addEventListener("click",()=>stepPreview(-1));
 $("next").addEventListener("click",()=>stepPreview(1));
 $("close-preview").addEventListener("click",dismissPreview);
@@ -285,6 +289,7 @@ async function initialize(){
     registry=checkCollections(await readJSON("collections.json"));
     const select=$("collection");select.replaceChildren();
     for(const entry of registry.collections)select.append(new Option(entry.title,entry.id));
+    $("collection-picker").hidden=registry.collections.length<2;
     select.disabled=false;
     await loadCollection(selectedFromURL());
   }catch(error){status(error.message||"The collection list could not be loaded.");}
