@@ -341,6 +341,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.ok(await evaluate('document.querySelector("#notice").getBoundingClientRect().height>0'),"Errors remain visible from the library");
   await evaluate('document.querySelector("#folder-tab").click()');
   assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"Changing tabs clears stale errors");
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#library-list")).flexDirection'),"column","Folder results use a vertical phone list");
   await evaluate('document.querySelector("#files-tab").click();document.querySelector("#preview-back").click()');
   await evaluate('document.querySelector(".asset-row").click()');
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
