@@ -53,6 +53,7 @@ function setLibraryTab(tab){
   $("catalog-tab").setAttribute("aria-pressed",String(catalog));
   $("folder-tab").setAttribute("aria-pressed",String(folderView));
   for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
+  $("preview-shortcut").hidden=catalog||folderView;
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
   for(const id of ["folder-panel","folder-inspector"])$(id).hidden=!folderView;
   $("search").value=folderView?folderQuery:"";
@@ -66,6 +67,19 @@ function setLibraryTab(tab){
   else $("rail-note").textContent="Open individual .g1m or .g1t files. Your session clears when you close this page.";
   if(catalog||folderView)list();else show();
 }
+// On narrow screens the library precedes the stage. Move focus only after
+// an explicit preview action, so keyboard and screen-reader users arrive there too.
+function focusPreview(){
+  if(!window.matchMedia("(max-width: 600px)").matches||$("preview-panel").hidden)return;
+  const title=$("asset-title");
+  title.focus({preventScroll:true});
+  title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
+}
+$("preview-shortcut").addEventListener("click",focusPreview);
+$("preview-back").addEventListener("click",()=>{
+  $("files-tab").focus({preventScroll:true});
+  document.querySelector(".library").scrollIntoView({block:"start",behavior:"auto"});
+});
 function renderCatalog(){
   const entry=catalogEntries().find(e=>e.id===catalogSelection);
   $("catalog-content").hidden=!entry;
@@ -133,7 +147,11 @@ function list(){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
     const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":"G1 texture"),"asset-kind"));
-    b.append(ico,text);b.addEventListener("click",()=>{current=item.id;textureIndex=0;surface="";show();});root.append(b);
+    b.append(ico,text);b.addEventListener("click",()=>{
+      current=item.id;textureIndex=0;surface="";show();
+      if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
+      else root.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
+    });root.append(b);
   }
   if(!entries.length)root.append(node("p","No matching files.","empty-list"));
   $("library-count").textContent=fmt(entries.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
@@ -381,7 +399,7 @@ async function openFolderEntry(entry){
   }
   if(folderOpening||loading)return;
   const existing=library.find(x=>x.folderKey===entry.key);
-  if(existing){current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");return;}
+  if(existing){current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
   folderOpening=true;const generation=folderGeneration;
   const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
   try{
@@ -444,7 +462,11 @@ function showModel(item){
   $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
   $("grid-button").hidden=false;$("fit").hidden=false;
   $("view-hint").replaceChildren();
-  for(const label of ["Drag to orbit","Scroll to zoom","Shift + drag to pan"]){const s=node("span");if(label==="Drag to orbit")s.append(icon("orbit"));s.append(document.createTextNode(label));$("view-hint").append(s);}
+  for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
+      ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"]]){
+    const s=node("span",undefined,cls);if(label==="Drag to orbit")s.append(icon("orbit"));
+    s.append(document.createTextNode(label));$("view-hint").append(s);
+  }
   const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
   details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
   metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)]]);
@@ -524,6 +546,7 @@ async function openFiles(files,folderKey=null){
     if(match){current=match.id;textureIndex=0;surface="";}
     if(opened||match)revealCurrent();
     if(opened&&libraryTab!=="files")setLibraryTab("files");else if(libraryTab==="files")show();
+    if(opened||match)focusPreview();
     if(target&&!match){
       const message="No selected model matched the catalog SHA-256.";
       if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
@@ -639,7 +662,7 @@ $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibr
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
-  if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");return;}
+  if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });

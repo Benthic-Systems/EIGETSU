@@ -198,17 +198,17 @@ function render(){
     button.type="button";
     button.dataset.sha256=item.sha256;
     button.setAttribute("aria-label","Open preview for "+displayName(item));
-    const image=element("img");
+    const media=element("span",undefined,"tile-media"),image=element("img");
     image.src="./"+hostedImagePath(item.hostedPath);
     image.alt="";image.loading=fragment.childElementCount<3?"eager":"lazy";
     image.decoding="async";
     const caption=element("span",displayName(item),"tile-caption");
     caption.setAttribute("aria-hidden","true");
     image.addEventListener("error",()=>{
-      image.remove();caption.remove();
-      button.append(element("span","Image unavailable","placeholder"));
+      image.remove();
+      media.replaceChildren(element("span","Image unavailable","placeholder"));
     },{once:true});
-    button.append(image,caption);
+    media.append(image);button.append(media,caption);
     button.addEventListener("click",()=>openPreview(item,button));
     fragment.append(button);
   }

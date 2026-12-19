@@ -14,7 +14,7 @@ test("landing page links to the viewer and the viewer links home", async () => {
   const home = await readFile(new URL("index.html", site), "utf8");
   const html = await readFile(new URL("index.html", viewer), "utf8");
   assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
-  assert.match(html, /<a class="brand" href="\.\.\/" aria-label="EIGETSU home">/);
+  assert.match(html, /<a class="brand" href="\.\.\/" aria-label="Asset Viewer, EIGETSU home">/);
   for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
     if (href.startsWith("#") || href === "../") continue;
     if (href.startsWith("../fonts/")) {
@@ -41,16 +41,21 @@ test("published files match the viewer source and include matching GPL source", 
     const extraLength = zip.readUInt16LE(offset + 28);
     const name = zip.toString("utf8", offset + 30, offset + 30 + nameLength);
     const start = offset + 30 + nameLength + extraLength;
+    assert.ok(!entries.has(name), "Duplicate ZIP entry: " + name);
     entries.set(name, zip.subarray(start, start + size));
     offset = start + size;
   }
   assert.equal(zip.readUInt32LE(offset), 0x02014b50);
-  for (const name of files) assert.deepEqual(entries.get("src/" + name), await readFile(new URL(name, source)), name);
-  assert.deepEqual(entries.get("build.mjs"), await readFile(new URL("../build.mjs", import.meta.url)));
   const fonts = ["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf",
     "Inter-Regular.ttf", "Inter-Bold.ttf", "OFL-Cormorant-Garamond.txt", "OFL-Inter.txt"];
-  for (const name of fonts) {
-    assert.deepEqual(entries.get("fonts/" + name), await readFile(new URL("fonts/" + name, site)), name);
+  const rootFiles = ["LICENSE", "README.md", "package.json", "build.mjs", "preview.mjs", "source-archive.mjs"];
+  const tests = await readdir(new URL("../tests/", import.meta.url));
+  const expected = [...rootFiles, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
+    ...fonts.map(n => "fonts/" + n)];
+  assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
+  for (const name of expected) {
+    const url = name.startsWith("fonts/") ? new URL(name, site) : new URL("../" + name, import.meta.url);
+    assert.deepEqual(entries.get(name), await readFile(url), "Source ZIP: " + name);
   }
   const css = await readFile(new URL("style.css", viewer), "utf8");
   for (const name of fonts.filter(n => n.endsWith(".ttf"))) {

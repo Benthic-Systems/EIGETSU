@@ -81,3 +81,44 @@ test("draw submits the full wireframe edge count and switches back to triangles"
   }
   assert.deepEqual(draws,[{mode:2,count:12},{mode:3,count:6}]);
 });
+
+// Pointer events exercise the same gesture path used by the canvas.
+test("touch orbit, pinch zoom, two-finger pan and cancellation",()=>{
+  const handlers=new Map(),captured=[];
+  const view=Object.create(ModelViewport.prototype);
+  view.canvas={addEventListener:(name,fn)=>handlers.set(name,fn),setPointerCapture:id=>captured.push(id)};
+  Object.assign(view,{yaw:0,pitch:0,distance:4,pan:[0,0,0],request:()=>{}});
+  view.bind();
+  const touch=(event,id,x,y)=>handlers.get(event)({pointerType:"touch",pointerId:id,clientX:x,clientY:y,button:0});
+  touch("pointerdown",1,0,0);
+  touch("pointermove",1,10,10);
+  assert.equal(view.yaw,-.09);assert.equal(view.pitch,.09);
+  touch("pointerdown",2,110,10);
+  touch("pointermove",2,160,10);
+  assert.ok(Math.abs(view.distance-4*100/150)<1e-9);
+  assert.ok(view.pan.some(n=>n!==0),"Moving the midpoint pans the view");
+  const yaw=view.yaw;
+  touch("pointercancel",2,160,10);
+  touch("pointermove",1,20,10);
+  assert.ok(Math.abs(view.yaw-(yaw-.09))<1e-9);
+  touch("pointerup",1,20,10);
+  const stopped=view.yaw;
+  touch("pointermove",1,40,10);
+  assert.equal(view.yaw,stopped);
+  assert.deepEqual(captured,[1,2]);
+});
+
+test("mouse pan and wheel zoom remain bounded",()=>{
+  const handlers=new Map(),view=Object.create(ModelViewport.prototype);
+  view.canvas={addEventListener:(name,fn)=>handlers.set(name,fn),setPointerCapture:()=>{}};
+  Object.assign(view,{yaw:0,pitch:0,distance:4,pan:[0,0,0],request:()=>{}});
+  view.bind();
+  handlers.get("pointerdown")({pointerId:1,pointerType:"mouse",clientX:0,clientY:0,button:2});
+  handlers.get("pointermove")({pointerId:1,clientX:10,clientY:5});
+  assert.deepEqual(view.pan,[-.06,.03,0]);
+  handlers.get("lostpointercapture")({pointerId:1});
+  handlers.get("wheel")({deltaY:-100000,preventDefault:()=>{}});
+  assert.equal(view.distance,.35);
+  handlers.get("wheel")({deltaY:100000,preventDefault:()=>{}});
+  assert.equal(view.distance,35);
+});

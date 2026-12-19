@@ -13,7 +13,12 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="header">
-    <a class="brand" href="../">EIGETSU</a>
+    <a class="brand" href="../" aria-label="EIGETSU home">
+      <svg class="site-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <defs><mask id="archive-moon-cutout"><rect width="32" height="32" fill="white"/><circle cx="20" cy="10" r="10" fill="black"/></mask></defs>
+        <circle cx="14" cy="16" r="11" fill="currentColor" mask="url(#archive-moon-cutout)"/>
+      </svg>
+    </a>
     <nav aria-label="Main navigation">
       <a href="../">Home</a>
       <a href="../viewer/">Asset viewer</a>

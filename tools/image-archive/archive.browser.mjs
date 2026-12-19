@@ -179,9 +179,11 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     if(r.exceptionDetails)throw new Error(r.exceptionDetails.text);return r.result.value;
   };
   await send("Page.enable");await send("Runtime.enable");
+
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/archive/"});
   await waitFor(async()=>{try{return await evaluate('document.querySelectorAll(".tile").length===2');}catch{return false;}}, "catalog");
   await waitFor(async()=>await evaluate('[...document.querySelectorAll(".tile img")].every(x=>x.complete&&x.naturalWidth===1024)'),"hosted images");
+  await send("Emulation.setFocusEmulationEnabled",{enabled:true});
   await send("Network.enable");await send("Network.setCacheDisabled",{cacheDisabled:true});
   assert.equal(await evaluate('document.querySelector("#collection").options.length'),2);
   assert.equal(await evaluate('document.querySelector("#collection-info").open'),false);
@@ -205,6 +207,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await evaluate('document.querySelector("#zoom-preview").focus();document.querySelector("#zoom-preview").click()');
   assert.equal(await evaluate('document.activeElement.id'),"preview-viewport");
   assert.equal(await evaluate('document.querySelector("#preview-viewport").scrollWidth>document.querySelector("#preview-viewport").clientWidth'),true);
+  await evaluate("new Promise(resolve=>{const v=document.querySelector('#preview-viewport');v.scrollLeft=0;requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)));})");
   const initialScroll=await evaluate('document.querySelector("#preview-viewport").scrollLeft');
   await send("Input.dispatchKeyEvent",{type:"keyDown",key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39});
   await send("Input.dispatchKeyEvent",{type:"keyUp",key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39});
@@ -285,7 +288,19 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   assert.equal(await evaluate('new URL(location.href).searchParams.has("image")'),false);
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   assert.equal(await evaluate('document.documentElement.scrollWidth<=window.innerWidth'),true);
-  assert.equal(await evaluate('getComputedStyle(document.querySelector("#gallery")).gridTemplateColumns.split(" ").length'),3);
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("#gallery")).gridTemplateColumns.split(" ").length'),2);
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".tile img")).objectFit'),"contain");
+  // Narrow windows retain visible titles even with a fine pointer.
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:false});
+  await send("Emulation.setTouchEmulationEnabled",{enabled:false});
+  const narrow=await evaluate('(()=>{const c=getComputedStyle(document.querySelector(".tile-caption"));return {opacity:c.opacity,position:c.position}})()');
+  assert.deepEqual(narrow,{opacity:"1",position:"static"});
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  await waitFor(async()=>await evaluate('matchMedia("(hover: none), (pointer: coarse)").matches'),"touch media");
+  const touchTile=await evaluate('(()=>{const c=getComputedStyle(document.querySelector(".tile-caption")),m=document.querySelector(".tile-media").getBoundingClientRect();return {opacity:c.opacity,position:c.position,width:m.width,height:m.height};})()');
+  assert.equal(touchTile.opacity,"1");assert.equal(touchTile.position,"static");
+  assert.ok(Math.abs(touchTile.width-touchTile.height)<2,"Thumbnail frame remains square");
   assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url==="/favicon.ico"),
     "Only same-site resources are requested.");
 });
