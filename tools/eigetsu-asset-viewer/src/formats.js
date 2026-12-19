@@ -14,6 +14,7 @@ const MAX_PARAM_RECORDS = 4096;
 const MAX_PARAM_RECORDS_TOTAL = 65536;
 const MAX_PARAM_NAME = 256;
 const MAX_PARAM_VALUE = 4096;
+const MAX_MATERIAL_BINDINGS = 65536;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -343,10 +344,11 @@ function parseG1MMaterials(v, s) {
 // 0x10003 material parameter table: u32 groupCount, then per group u32
 // recordCount and that many records of [u32 totalBytes][u32 nameFieldBytes]
 // [u32 unknown08][u32 typeTag][padded NUL-terminated name][raw value bytes].
-// Group order follows the material list but the association is INFERRED. The
-// low 16 bits of typeTag are treated as the value KIND (1-4 = f32 component
-// count, 5 = int32; public-implementation notes, not verified), and any other
-// kind is kept as raw bytes. unknown08 and the value meanings are UNKNOWN.
+// The section itself does not pair groups with materials; submesh header
+// fields do (see the 0x10008 binding below). The low 16 bits of typeTag are
+// treated as the value KIND (1-4 = f32 component count, 5 = int32;
+// public-implementation notes, not verified), and any other kind is kept as
+// raw bytes. unknown08 and the value meanings are UNKNOWN.
 export function parseG1MParams(v, s) {
   const groupCount=limited(u32(v,s.start,s.end),MAX_PARAM_GROUPS,"Material parameter group count");
   let at=s.start+4, records=0;
@@ -480,9 +482,20 @@ export function parseG1M(input) {
   }
   c=cursor(0x10008);num=limited(c.u32(),65536,"Submesh count");
   let renderedV=0, renderedI=0, totalPrimitives=0, extraPrimitives=0;
+  // Submesh header fields 5 and 6 are the 0x10003 parameter-group index and
+  // the material index (verified across the PC corpus). Keep only those two
+  // fields per record, never the raw record: a material bound to several
+  // groups stays as several entries. The record count is already bounded by
+  // the submesh count cap, and out-of-range pairs are only a warning when
+  // both source tables exist to check them against.
+  const materialBindings=[];
+  const groupCount=materialParams?.length??null;
+  let ignoredBindings=0;
   for(let i=0;i<num;i++) {
     // Each submesh has a 9-word header followed by one 5-word record per primitive.
     const a=Array.from({length:9},()=>c.u32());
+    if(materialCount!==null&&groupCount!==null&&(a[6]>=materialCount||a[5]>=groupCount))ignoredBindings++;
+    else if(materialBindings.length<MAX_MATERIAL_BINDINGS)materialBindings.push({material:a[6],group:a[5]});
     const primitiveCount=limited(a[8],65536,"Submesh primitive count");
     totalPrimitives=limited(totalPrimitives+primitiveCount,65536,"Total primitive count");
     if(!primitiveCount)warnings.push("Submesh " + i + " has no primitives.");
@@ -607,8 +620,10 @@ export function parseG1M(input) {
       if(faces.length)submeshes.push({index:subIndex,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
     }
   }
+  if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
   if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams};
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,
+    materialBindings:materialBindings.length?materialBindings:null};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {

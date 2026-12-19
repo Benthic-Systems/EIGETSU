@@ -13,7 +13,7 @@ import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
-import {stageAssignments,assignableTargets} from "./materials.js";
+import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {materialRampIndices} from "./ramp.js";
 
@@ -740,9 +740,11 @@ function moveJointFocus(event){
   else return;
   event.preventDefault();jointRowElements[position].focus();
 }
-// Material parameter table: read-only groups ordered like the material list.
-// The association is inferred and the type tags are opaque, so rows show the
-// raw name, tag and value bytes (f32 interpretation alongside hex).
+// Material parameter table: read-only groups from the 0x10003 section. The
+// submesh binding pairs groups with materials when present; without it the
+// group order is only positionally associated with the material list. Type
+// tags are opaque, so rows show the raw name, tag and value bytes (f32
+// interpretation alongside hex).
 const PARAM_GROUP_LIMIT=64,PARAM_ROW_LIMIT=200;
 const f32Text=x=>Number.isFinite(x)?String(Number(x.toPrecision(6))):String(x);
 const hexText=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(" ");
@@ -757,19 +759,39 @@ function paramValueText(values,unknown08){
   parts.push("hex "+(values.length?hexText(values):"(empty)"));
   return parts.join(" · ");
 }
-function renderMaterialParams(groups){
-  const panel=$("params-panel"),list=$("params-list"),note=$("params-note");
+function materialOwnersLabel(materials){
+  const shown=materials.slice(0,4).map(m=>"Material "+m);
+  if(materials.length>4)shown.push("+"+(materials.length-4)+" more");
+  return shown.join(", ");
+}
+function renderMaterialParams(groups,bindings,materialCount){
+  const panel=$("params-panel"),list=$("params-list"),note=$("params-note"),help=$("params-help");
   list.replaceChildren();note.textContent="";
   if(!groups?.length){panel.hidden=true;return;}
   panel.hidden=false;
   const total=groups.reduce((n,g)=>n+g.params.length,0);
+  const materialGroups=materialGroupMap(bindings,{materialCount,groupCount:groups.length});
+  const groupMaterials=groupMaterialMap(materialGroups);
+  const verified=!!materialGroups?.size;
+  help.textContent=verified
+    ? "Read-only table from the model's material parameter section. Each group is labelled with the material bound to it by the verified submesh binding; the parameter meanings are unknown."
+    : "Read-only table from the model's material parameter section. Group order follows the material index, but that association is inferred and the parameter meanings are unknown.";
   $("params-summary").textContent=fmt(groups.length)+" group"+(groups.length===1?"":"s")+" · "+
-    fmt(total)+" parameter"+(total===1?"":"s")+" · read-only · association inferred";
+    fmt(total)+" parameter"+(total===1?"":"s")+" · read-only · "+(verified?"verified binding":"association inferred");
   let shown=0;
   for(const [index,group] of groups.slice(0,PARAM_GROUP_LIMIT).entries()){
     const card=node("section",undefined,"param-group");
     const head=node("h4",undefined,"param-head");
-    head.append(node("span","Material "+index,"param-material"),node("span","association inferred","param-inferred"));
+    if(verified){
+      const owners=groupMaterials.get(index)??[];
+      const ambiguous=owners.find(m=>(materialGroups.get(m)?.length??0)>1);
+      head.append(node("span",owners.length?materialOwnersLabel(owners):"Unbound group "+index,"param-material"),
+        node("span",ambiguous===undefined?"verified binding":"ambiguous · "+materialGroups.get(ambiguous).length+" groups",
+          ambiguous===undefined?"param-verified":"param-inferred"));
+      if(ambiguous!==undefined)head.title="Material "+ambiguous+" is bound to parameter groups "+materialGroups.get(ambiguous).join(", ")+".";
+    }else{
+      head.append(node("span","Material "+index,"param-material"),node("span","association inferred","param-inferred"));
+    }
     card.append(head);
     const rows=group.params.slice(0,Math.max(0,PARAM_ROW_LIMIT-shown));
     for(const param of rows){
@@ -827,7 +849,7 @@ function showModel(item){
   }
   refreshStagePanel();
   renderJoints(model.skeleton);
-  renderMaterialParams(model.materialParams);
+  renderMaterialParams(model.materialParams,model.materialBindings,model.materialCount);
 }
 function drawTexture(item,index){
   const canvas=$("texture-canvas"),image=getTexture(item,index);
