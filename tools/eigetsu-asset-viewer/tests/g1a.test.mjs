@@ -502,3 +502,29 @@ test("cameraUp rotates the reference up about the view axis by roll", () => {
   assert.deepEqual(cameraUp([0, 0, 5], [0, 0, 0], NaN), [0, 1, 0]);
 });
 
+
+test("Malformed camera aliases cannot exhaust the skeletal decoding budget", () => {
+  const source=buildG1A({dataType:1,bones:[
+    {boneId:0,opcode:102,channels:cameraChannels()},
+    {boneId:1,opcode:2,channels:[[constant(0),constant(0),constant(0),constant(1)]]}
+  ]});
+  const original=0x30+source.readUInt32LE(0x38)*16;
+  const model=0x30+source.readUInt32LE(0x40)*16;
+  const count=3642, start=align16(0x34+count*8);
+  const file=Buffer.alloc(start+source.length-original);
+  source.copy(file,0,0,0x34);file.writeUInt16LE(count,0x30);
+  source.copy(file,start,original);
+  for(let i=0;i<count-1;i++){
+    file.writeUInt32LE(0,0x34+i*8);
+    file.writeUInt32LE((start-0x30)/16,0x38+i*8);
+  }
+  file.writeUInt32LE(1,0x34+(count-1)*8);
+  file.writeUInt32LE((start+model-original-0x30)/16,0x38+(count-1)*8);
+  // Corrupt the last channel after eight valid channels have been decoded.
+  const lastOffset=file.readUInt32LE(start+8+8*8)*16;
+  file.writeFloatLE(NaN,start+lastOffset);
+  const motion=parseG1A(file);
+  assert.equal(motion.cameraTracks.length,0);
+  assert.equal(motion.bones.length,1);
+  assert.equal(motion.bones[0].tracks.length,1);
+});

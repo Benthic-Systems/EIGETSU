@@ -2424,7 +2424,7 @@ for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>di
 let motions=[],motionSelection=-1,motionBlendSelection=-1,motionBlendWeight=0,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
 // Camera motion (G1A opcode 102) drives the viewport camera while enabled; the
 // orbit state is restored whenever the override is cleared.
-let cameraMotionEnabled=true;
+let cameraMotionEnabled=true,cameraPreviewViewport=null;
 let motionLoading=false,motionLoadGeneration=0;
 const motionBindPoses=new WeakMap();
 function cachedBindPose(skeleton){
@@ -2439,16 +2439,30 @@ const currentCameraTrack=()=>currentMotion()?.motion.cameraTracks?.[0]??null;
 function motionStatus(message){const el=$("motion-status");if(el.textContent!==(message||""))el.textContent=message||"";}
 // Apply the selected camera track at the current frame, or clear the override
 // when no camera track is selected, the toggle is off or the sample is invalid.
+function clearCameraPreview(){
+  if(viewport?.cameraOverride)viewport.setCameraOverride(null);
+  if(cameraPreviewViewport?.cameraOverride)cameraPreviewViewport.setCameraOverride(null);
+  $("camera-preview").hidden=true;
+}
 function applyCameraFrame(){
   const motion=currentMotion()?.motion,track=currentCameraTrack();
-  if(!track||!cameraMotionEnabled){viewport?.setCameraOverride?.(null);return false;}
+  if(!track||!cameraMotionEnabled){clearCameraPreview();return false;}
   try{
     const state=sampleCameraTrack(track,motion.length,motionFrame);
-    if(!state){viewport?.setCameraOverride?.(null);return false;}
-    (viewport??ensureViewport()).setCameraOverride(state);
+    if(!state){clearCameraPreview();return false;}
+    if(selected()?.kind==="model"){
+      $("camera-preview").hidden=true;
+      if(cameraPreviewViewport?.cameraOverride)cameraPreviewViewport.setCameraOverride(null);
+      (viewport??ensureViewport()).setCameraOverride(state);
+    }else{
+      if(viewport?.cameraOverride)viewport.setCameraOverride(null);
+      $("camera-preview").hidden=false;
+      cameraPreviewViewport??=new ModelViewport($("camera-preview-canvas"));
+      cameraPreviewViewport.setCameraOverride(state);
+    }
     return true;
   }catch(error){
-    viewport?.setCameraOverride?.(null);
+    clearCameraPreview();
     motionStatus("Could not sample the camera motion: "+error.message);
     return false;
   }
@@ -2457,7 +2471,7 @@ function stopMotion(){
   motionPlaying=false;
   if(motionRequest)cancelAnimationFrame(motionRequest);
   motionRequest=0;motionLast=0;
-  viewport?.setCameraOverride?.(null);
+  clearCameraPreview();
   syncMotionControls();
 }
 function resetMotion(){

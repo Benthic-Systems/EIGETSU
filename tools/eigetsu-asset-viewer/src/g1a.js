@@ -197,17 +197,18 @@ function readCameraTrack(v, block, end, boneId, duration, length, budget) {
       if (keyCount === 0 || base < dataStart || keyCount * KEY_BYTES > end - base) return null;
       curves.push(readCurve(v, block, keyCount, dataOffset, duration, length, budget));
     }
+    const track = buildTrack(CAMERA, curves, length, budget);
+    if (!track) return null;
+    track.boneId = boneId;
+    track.channels = CAMERA_CHANNELS;
+    track.componentKeyCounts = curves.map(curve => curve.frames.length);
+    track.keyCount = track.componentKeyCounts.reduce((sum, count) => sum + count, 0);
+    return track;
   } catch {
     return null;
   }
-  const track = buildTrack(CAMERA, curves, length, budget);
-  if (!track) return null;
-  track.boneId = boneId;
-  track.channels = CAMERA_CHANNELS;
-  track.componentKeyCounts = curves.map(curve => curve.frames.length);
-  track.keyCount = track.componentKeyCounts.reduce((sum, count) => sum + count, 0);
-  return track;
 }
+
 
 // G1A keys describe segments ending at their timestamps. Convert them to
 // start-key segments for the shared sampler, then hold the final endpoint.
@@ -309,13 +310,16 @@ export function parseG1A(input) {
   const unknownBlocks = [];
   let skippedBlocks = 0;
   const budget = {tracks: 0, keys: 0, cells: 0};
+  // Camera attempts have their own bounded budget so malformed camera blocks
+  // cannot exhaust the skeletal decoder budget.
+  const cameraBudget = {tracks: 0, keys: 0, cells: 0};
   const opaqueBudget = {keys: 0};
   for (const {boneId, block} of entries) {
     const opcode = u32(v, block);
     const layout = LAYOUTS.get(opcode);
     if (!layout) {
       if (dataType === CAMERA_DATA_TYPE && opcode === 102) {
-        const track = readCameraTrack(v, block, blockEnds.get(block), boneId, duration, length, budget);
+        const track = readCameraTrack(v, block, blockEnds.get(block), boneId, duration, length, cameraBudget);
         if (track) { cameraTracks.push(track); continue; }
       }
       skippedBlocks++;

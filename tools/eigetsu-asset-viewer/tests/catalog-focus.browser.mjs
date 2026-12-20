@@ -691,6 +691,19 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.deepEqual(await evaluate('window.testView.cameraOverride.eye'),[10,20,30]);
     await evaluate('document.querySelector("#motion-select").value="";document.querySelector("#motion-select").dispatchEvent(new Event("change"))');
     assert.equal(await evaluate('window.testView.cameraOverride'),null);
+    // A non-model selection keeps its own preview beneath the camera grid.
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
+    await evaluate('document.querySelector("#motion-select").value="3";document.querySelector("#motion-select").dispatchEvent(new Event("change"))');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),false);
+    assert.equal(await evaluate('document.querySelector("#camera-preview-canvas").getClientRects().length>0'),true);
+    assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),false);
+    await evaluate('document.querySelector("#motion-play").click();document.querySelector("#motion-play").click()');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),true);
+    assert.equal(await evaluate('document.querySelector("#texture-wrap").hidden'),false);
+    await evaluate('document.querySelector("#motion-time").value="10";document.querySelector("#motion-time").dispatchEvent(new Event("input"))');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),false);
+    await evaluate('document.querySelector("#motion-camera").click()');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),true);
     await evaluate('document.querySelector("#motion-clear").click();window.restorePose();delete window.restorePose;delete window.testView');
     assert.equal(await evaluate('document.querySelector("#motion-select").value'),"");
   }

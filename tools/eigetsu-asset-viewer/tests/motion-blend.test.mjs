@@ -150,7 +150,7 @@ function motionControls(customClips){
   }]};
   let pose=null,camera=null,raf=null;
   const viewport={skeleton,setPose(value){pose=value;return true;},
-    setCameraOverride(value){camera=value;}};
+    cameraOverride:null,setCameraOverride(value){this.cameraOverride=camera=value;}};
   function clip(fps,length){
     const zero=[0,0,0];
     return {fps,length,bones:[{boneId:0,tracks:[{

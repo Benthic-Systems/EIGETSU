@@ -105,6 +105,10 @@
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
+        <div id="camera-preview" class="camera-preview" hidden>
+          <canvas id="camera-preview-canvas" aria-label="Camera motion preview grid"></canvas>
+          <span class="camera-preview-label">Camera motion · no model selected</span>
+        </div>
         <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit. Scroll or pinch to zoom. Shift-drag or use two fingers to pan. F resets the view."></canvas>
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
         <div class="bind-wrap" id="bind-wrap" hidden>
