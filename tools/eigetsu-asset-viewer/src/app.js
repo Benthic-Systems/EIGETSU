@@ -17,6 +17,7 @@ import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from 
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
 import {parseTexinfo,estimateTexinfoBytes} from "./texinfo.js";
+import {parseG1CO} from "./g1co.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
@@ -32,7 +33,7 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0;
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null;
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1;
@@ -261,7 +262,7 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo"||asset.ext==="mtl";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo"||asset.ext==="mtl"||asset.ext==="g1co";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
@@ -307,7 +308,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="g1co"?"G1CO collision":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -329,7 +330,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mts]|g1e|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mts]|g1e|g1co|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -582,14 +583,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo|mtl)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo|mtl|g1co)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo|mtl)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo|mtl|g1co)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="texinfo"||ext==="mtl"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="texinfo"||ext==="mtl"||ext==="g1a"||ext==="g2a"||ext==="g1co")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
@@ -1097,7 +1098,12 @@ function showModel(item){
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     const hasSkin=!item.demo && !!model.skeleton && meshes.some(m=>m.skin?.joints && m.skin?.weights);
     const validSkeleton=vp.setSkeleton(hasSkin?model.skeleton:null,hasSkin?model.palettes:null);
-    vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();vp.request();
+    vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
+    vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
+    $("collision-controls").hidden=!collisionShapes;
+    const collisionOwner=collisionShapes&&collisionItemId!==null?library.find(x=>x.id===collisionItemId):null;
+    $("collision-source").textContent=collisionOwner?"Overlay from "+collisionOwner.name+".":"";
+    vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
   }catch(e){viewError(e.message);}
   if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
@@ -1454,6 +1460,68 @@ function showMTL(item){
     row.append(node("td",p.group),node("td",fmt(p.first)),node("td","0x"+p.second.toString(16).padStart(8,"0")));host.append(row);
   },"No trailing pairs.");
 }
+const fmtVector=vec=>vec.map(x=>fmt(x)).join(", ");
+function showG1CO(item){
+  const data=item.data,counts=data.counts??{},shapes=data.shapes;
+  collisionItemId=item.id;
+  collisionShapes=shapes.length?shapes:null;
+  $("viewport").classList.remove("demo-preview");
+  $("kind-label").textContent="Collision";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(shapes.length?" COLLISION VIEW":" COLLISION SHAPES"));
+  $("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  details([["Format","G1CO collision"],["Variant",data.variant+(data.subtype!==null?" · subtype "+data.subtype:"")],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  if(data.variant==="HLP_3")metrics([["Vertices",fmt(counts.vertices)],["Triangles",fmt(counts.triangles)],["Max index",fmt(counts.maxIndex)]]);
+  else if(data.variant==="HVB_2")metrics([["Nodes",fmt(counts.nodes)],["Node stride",fmt(data.header.nodeStride)],["Node table",fmt(data.header.nodeTable)]]);
+  else metrics([["Subtype",String(data.subtype)],["Drawable shapes",fmt(data.shapes.length)]]);
+  const summary=[data.variant+(data.subtype!==null?" subtype "+data.subtype:"")];
+  if(data.variant==="HLP_3")summary.push(fmt(counts.vertices)+" vertices",fmt(counts.triangles)+" triangles",fmt(counts.maxIndex)+" max index");
+  if(data.variant==="HVB_2")summary.push(fmt(counts.nodes)+" nodes");
+  if(data.bounds)summary.push("bbox diagonal "+fmt(data.bounds.diagonal)+" units");
+  $("g1co-summary").textContent=summary.join(" · ");
+  $("g1co-panel").hidden=false;
+  const rows=$("g1co-rows");rows.replaceChildren();
+  const addRow=(name,text)=>{const row=node("tr");row.append(node("td",name),node("td",text));rows.append(row);};
+  for(const shape of data.shapes){
+    if(shape.type==="hull")addRow("Triangle hull",fmt(counts.vertices)+" vertices · "+fmt(counts.triangles)+" triangles · T = 2V - 4");
+    else if(shape.type==="box")addRow("Oriented box","centre ("+fmtVector(shape.center)+") · extents ("+fmtVector(shape.extents)+") · rotation orthonormal, det +1");
+    else if(shape.type==="capsule")addRow("Capsule-like","position ("+fmtVector(shape.position)+") · axis ("+fmtVector(shape.axis)+") · scalars "+shape.scalars.map(fmt).join(" / ")+" · radius Unknown");
+  }
+  if(data.bounds)addRow("Bounds","min ("+fmtVector(data.bounds.min)+") · max ("+fmtVector(data.bounds.max)+") · diagonal "+fmt(data.bounds.diagonal)+" units");
+  for(const warning of data.warnings)addRow("Warning",warning);
+  for(const unknown of data.unknown)addRow("Unknown",unknown);
+  if(!data.shapes.length&&!data.warnings.length){
+    const row=node("tr"),cell=node("td",data.variant==="HVB_2"?"HVB_2 internals are Unknown; nothing is drawn.":"No drawable shapes.","bind-more");
+    cell.colSpan=2;row.append(cell);rows.append(row);
+  }
+  if(data.warnings.length)notice(data.warnings.join(" "));
+  // A standalone 3D view frames hulls and boxes by themselves; the listing in
+  // the summary section keeps the per-shape summary for every variant.
+  const standalone=shapes.some(shape=>shape.type==="hull"||shape.type==="box");
+  if(standalone){
+    $("model-canvas").hidden=false;$("g1co-wrap").hidden=true;
+    $("view-hint").replaceChildren(node("span","Drag to orbit · scroll to zoom · shift + drag to pan · F resets"));
+    try{
+      const vp=ensureViewport();
+      vp.grid=false;$("grid-button").setAttribute("aria-pressed","false");
+      vp.setModel([]);
+      vp.setCollisionShapes(shapes);
+      vp.setCollisionVisible($("collision-overlay").checked);
+      vp.frameCollision();
+    }catch(e){viewError(e.message);}
+  }else{
+    $("model-canvas").hidden=true;$("g1co-wrap").hidden=false;
+    $("g1co-view-note").textContent=data.variant==="HVB_2"?
+      "HVB_2 node internals are Unknown; only the verified header constants are listed.":
+      "No 3D preview for this variant; the listing below has the decoded fields.";
+    $("view-hint").replaceChildren(node("span","Arrow keys scroll the shape table"));
+    if(viewport){viewport.setCollisionShapes(collisionShapes);viewport.setCollisionVisible($("collision-overlay").checked);}
+  }
+  $("collision-controls").hidden=!collisionShapes;
+  $("collision-source").textContent=collisionShapes?"Overlay from "+item.name+".":"";
+}
 function show(){
   const item=selected();if(!item)return;
   const changed=stageModelId!==item.id;
@@ -1464,8 +1532,15 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="g1co"?"Collision listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;
+  $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
+  // The selected G1CO owns the overlay while it stays in the session; any
+  // other non-model selection releases it.
+  if(item.kind!=="g1co"&&item.kind!=="model"){
+    collisionItemId=null;collisionShapes=null;
+    viewport?.setCollisionShapes(null);
+  }
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
     if(changed)void autoLinkModel(item);
@@ -1477,6 +1552,7 @@ function show(){
   else if(item.kind==="shader-set")showG1S(item);
   else if(item.kind==="effect")showG1E(item);
   else if(item.kind==="texinfo")showTexinfo(item);
+  else if(item.kind==="g1co")showG1CO(item);
   else showTexture(item);
   refreshMotionDiscoveryForSelection();
   syncMotionControls();
@@ -1489,7 +1565,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid","texinfo","mtl"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid","texinfo","mtl","g1co"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -1497,8 +1573,8 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):parseOID(bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -1799,6 +1875,7 @@ $("clear").addEventListener("click",()=>{
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
   autoLinkToken++;linkedTextures=[];linkedBytes=0;
   rampItemId="";rampTextureIndex=-1;
+  collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
   current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
@@ -1838,6 +1915,7 @@ function buildMeshGroups(item){
   applyMeshGroups();
 }
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
+$("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisible($("collision-overlay").checked);});
 $("surface").addEventListener("change",()=>{
   autoSurfaces=[];
   const item=textureItem($("surface").value);
@@ -2232,7 +2310,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID, TEXINFO or MTL files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID, TEXINFO, MTL or G1CO files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });

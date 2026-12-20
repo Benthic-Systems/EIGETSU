@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {ModelViewport,computeWorlds,alphaClass} from "../src/renderer.js";
+import {ModelViewport,computeWorlds,alphaClass,collisionOverlayGeometry} from "../src/renderer.js";
 import {parseG1M} from "../src/formats.js";
 import {g1m} from "./fixtures.mjs";
 
@@ -20,6 +20,58 @@ test("wireframe uploads all triangle edges and retains their draw count",()=>{
   assert.equal(mesh.lb,"buffer");
   assert.equal(mesh.lineCount,12);
   assert.equal(uploads,1);
+});
+
+test("collision overlays build hull edges, oriented box edges and capsule axes",()=>{
+  const hull={type:"hull",positions:Float32Array.of(0,0,0,1,0,0,0,1,0),indices:Uint32Array.of(0,1,2)};
+  const box={type:"box",center:[1,2,3],rotation:[[1,0,0],[0,1,0],[0,0,1]],extents:[1,2,3]};
+  const capsule={type:"capsule",position:[0,0,0],axis:[0,1,0],scalars:[4,2]};
+  const geometry=collisionOverlayGeometry([hull,box,capsule]);
+  // Hull: 3 unique triangle edges. Box: 12 edges. Capsule: one axis line.
+  assert.equal(geometry.indices.length,6+24+2);
+  assert.equal(geometry.positions.length,(6+24+2)*3);
+  assert.deepEqual([...geometry.positions.slice(0,6)],[0,0,0,1,0,0]);
+  const boxAt=6*3;
+  assert.deepEqual([...geometry.positions.slice(boxAt,boxAt+3)],[0,0,0]);
+  const capsuleAt=(6+24)*3;
+  assert.deepEqual([...geometry.positions.slice(capsuleAt,capsuleAt+3)],[0,-4,0]);
+  assert.deepEqual([...geometry.positions.slice(capsuleAt+3,capsuleAt+6)],[0,4,0]);
+  assert.equal(collisionOverlayGeometry(null).indices.length,0);
+  assert.equal(collisionOverlayGeometry([]).positions.length,0);
+  const skewed=collisionOverlayGeometry([{type:"capsule",position:[1,0,0],axis:[0,3,0],scalars:[2,6]}]);
+  assert.deepEqual([...skewed.positions],[1,-6,0,1,6,0],"a skewed axis is normalized and the larger scalar is the half-length");
+});
+
+test("standalone collision framing fits the overlay geometry",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  let requests=0;view.request=()=>{requests++;};
+  view.box={center:[9,9,9],scale:9};view.yaw=1;view.pitch=1;view.distance=9;view.pan=[9,9,9];
+  assert.equal(view.frameCollision(),false);
+  view.collision={bounds:{min:[-1,-2,-3],max:[1,2,3]}};
+  assert.equal(view.frameCollision(),true);
+  assert.deepEqual(view.box,{center:[0,0,0],scale:1/3});
+  assert.equal(view.distance,4.25);assert.deepEqual(view.pan,[0,0,0]);
+  assert.equal(view.yaw,.65);assert.equal(view.pitch,.32);
+  assert.equal(requests,1);
+});
+
+test("collision overlays upload separately from model meshes",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{},buffers=[],deleted=[];
+  view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,createVertexArray:()=>({}),bindVertexArray:noop,
+    enableVertexAttribArray:noop,vertexAttribPointer:noop,bindBuffer:noop,
+    deleteVertexArray:x=>deleted.push(x),deleteBuffer:x=>deleted.push(x)};
+  view.attrs=[0,1,2];view.request=noop;view.meshes=[];
+  view.buffer=(target,data)=>{buffers.push({target,data});return {target};};
+  view.setCollisionShapes([{type:"capsule",position:[0,0,0],axis:[0,1,0],scalars:[4,2]}]);
+  assert.equal(buffers.length,2);
+  assert.equal(view.collision.count,2);
+  assert.equal(view.meshes.length,0,"the overlay is never a model mesh");
+  view.setCollisionVisible(false);
+  assert.equal(view.collisionVisible,false);
+  view.clearCollisionShapes();
+  assert.equal(view.collision,null);
+  assert.equal(deleted.length,3);
 });
 
 test("selecting a submesh frames its own bounds and restores the full model",()=>{
