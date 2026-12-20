@@ -1085,7 +1085,7 @@ function showModel(item){
   metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)]]);
   const select=$("submesh");select.replaceChildren(option(-1,"All submeshes"));
   for(const m of meshes)select.append(option(m.index,"Submesh "+m.index));
-  select.value="-1";$("wire").checked=false;surfaceOptions();
+  select.value="-1";$("wire").checked=false;surfaceOptions();buildMeshGroups(item);
   let invalidSkeleton=false;
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
@@ -1579,6 +1579,39 @@ $("clear").addEventListener("click",()=>{
   current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
 });
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
+// Mesh groups from 0x10009 decide which submeshes are drawn together. A
+// submesh is visible when a checked group lists it, or when no group lists it.
+let meshGroupState=[];
+const meshGroupChecks=new WeakMap();
+function applyMeshGroups(){
+  const meshes=selected()?.data?.submeshes??[];
+  const grouped=new Set(),visible=new Set();
+  for(const group of meshGroupState)for(const index of group.indices){
+    grouped.add(index);if(group.checked)visible.add(index);
+  }
+  viewport?.setHidden(meshes.filter(m=>grouped.has(m.sourceIndex??m.index)&&!visible.has(m.sourceIndex??m.index)).map(m=>m.index));
+}
+function buildMeshGroups(item){
+  const byName=new Map();
+  for(const group of item?.kind==="model"?item.data.meshGroups??[]:[]){
+    const entry=byName.get(group.name)??{name:group.name,indices:new Set()};
+    for(const index of group.indices)entry.indices.add(index);
+    byName.set(group.name,entry);
+  }
+  let checks=meshGroupChecks.get(item);
+  if(!checks){checks=new Map();if(item)meshGroupChecks.set(item,checks);}
+  meshGroupState=[...byName.values()].map(g=>({...g,checked:checks.get(g.name)??true}));
+  const wrap=$("mesh-groups"),list=$("mesh-group-list");
+  list.replaceChildren();wrap.hidden=!meshGroupState.length;
+  meshGroupState.forEach(group=>{
+    const row=node("label",undefined,"check-row");
+    const box=document.createElement("input");box.type="checkbox";box.checked=group.checked;
+    box.addEventListener("change",()=>{group.checked=box.checked;checks.set(group.name,group.checked);applyMeshGroups();});
+    row.append(box,node("span",(group.name||"Unnamed group")+" · "+fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es")));
+    list.append(row);
+  });
+  applyMeshGroups();
+}
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
 $("surface").addEventListener("change",()=>{
   autoSurfaces=[];

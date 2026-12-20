@@ -582,3 +582,39 @@ test("G1M rigid submeshes fall back to static geometry for unavailable palettes"
   }
 });
 
+
+test("G1M reads 0x10009 mesh groups",()=>{
+  const m=parseG1M(g1m({meshGroups:[{name:"@ABCDEF12",indices:[0,1]},{name:"DM",indices:[2]}]}));
+  assert.deepEqual(m.meshGroups.map(g=>[g.name,g.indices]),[["@ABCDEF12",[0]],["DM",[]]]);
+  assert.equal(parseG1M(g1m()).meshGroups,null);
+});
+
+test("mesh groups retain source indices across multiple primitives and ignore invalid references",()=>{
+  const m=parseG1M(g1m({submeshes:[{primitives:[{},{}]},{primitives:[{}]}],
+    meshGroups:[{name:"A",indices:[0,99]},{name:"B",indices:[1]}]}));
+  assert.deepEqual(m.submeshes.map(x=>[x.index,x.sourceIndex]),[[0,0],[2,0],[1,1]]);
+  assert.deepEqual(m.meshGroups.map(g=>g.indices),[[0],[1]]);
+  assert.ok(m.warnings.some(w=>/out-of-range mesh group/.test(w)));
+});
+test("oversized mesh group sections fall back to geometry",()=>{
+  const m=parseG1M(g1m({meshGroups:Array.from({length:4097},()=>({name:"A",indices:[]}))}));
+  assert.equal(m.meshGroups,null);assert.equal(m.submeshes.length,1);
+  assert.ok(m.warnings.some(w=>/Mesh group count/.test(w)));
+});
+test("group controls handle overlap, split primitives and restored state",async()=>{
+  const {readFile}=await import("node:fs/promises");const {runInNewContext}=await import("node:vm");
+  const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
+  const start=app.indexOf("let meshGroupState=[];"),end=app.indexOf('$("wire").addEventListener',start);
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:2,sourceIndex:0},{index:1,sourceIndex:1},{index:3,sourceIndex:3}],
+    meshGroups:[{name:"A",indices:[0,1]},{name:"A",indices:[1]},{name:"B",indices:[1]}]}};
+  const elements=new Map(),make=()=>({children:[],append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},addEventListener(_,fn){this.change=fn;}});
+  const $=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id);};
+  let hidden=[];const viewport={setHidden(x){hidden=x;}};
+  const ctx={$,viewport,selected:()=>item,node:()=>make(),fmt:String,document:{createElement:make}};
+  const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups})",ctx);
+  ui.buildMeshGroups(item);assert.equal($("mesh-group-list").children.length,2);
+  const boxes=()=>$("mesh-group-list").children.map(row=>row.children[0]);
+  boxes()[0].checked=false;boxes()[0].change();assert.deepEqual(Array.from(hidden),[0,2]);
+  ui.buildMeshGroups(item);assert.equal(boxes()[0].checked,false);
+  boxes()[1].checked=false;boxes()[1].change();assert.deepEqual(Array.from(hidden),[0,2,1]);
+});
