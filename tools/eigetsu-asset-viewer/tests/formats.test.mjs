@@ -27,13 +27,70 @@ test("BGRA and RGBA channels",()=>{
 });
 test("G1T skips extra header and exposes unsupported entries",()=>{
   assert.equal(decodeTexture(parseG1T(g1t({extra:12}))).rgba[0],255);
-  const p=parseG1T(g1t({system:1}));assert.equal(p.textures[0].supported,false);
-  assert.throws(()=>decodeTexture(p),/planar/);
+  const p=parseG1T(g1t({system:1,blocks:Buffer.alloc(10)}));assert.equal(p.textures[0].supported,false);
+  assert.throws(()=>decodeTexture(p),/whole slices/);
   assert.equal(parseG1T(g1t({format:0xff})).textures[0].supported,false);
 });
 test("BC7 returns compressed blocks for optional GPU decode",()=>{
   const p=parseG1T(g1t({format:0x5f,blocks:Buffer.alloc(16)}));
   assert.equal(decodeTexture(p).compressed.length,16);
+});
+test("G1T decodes non-planar slices for supported formats",()=>{
+  // Two 4x4 BGRA8 slices: only the first slice is decoded, the count is kept.
+  const b=Buffer.alloc(2*64);
+  b.set([10,20,30,40]); b.set([50,60,70,80],64);
+  const p=parseG1T(g1t({format:1,system:2,blocks:b}));
+  assert.equal(p.textures[0].slices,2);
+  const d=decodeTexture(p);
+  assert.equal(d.slices,2);assert.deepEqual([...d.rgba.slice(0,4)],[30,20,10,40]);
+  // BC1: three slices of one block; the first block is red.
+  const c=Buffer.alloc(3*8);c.set([0x00,0xf8,0xe0,0x07]);
+  c.set([0x1f,0x00],8);
+  const q=parseG1T(g1t({format:0x59,system:3,blocks:c}));
+  assert.equal(q.textures[0].slices,3);
+  assert.deepEqual([...decodeTexture(q).rgba.slice(0,4)],[255,0,0,255]);
+});
+test("G1T decodes non-planar BC3, BC4 and BC5 slices",()=>{
+  const bc3=Buffer.alloc(2*16);bc3.set([64,0,0,0,0,0,0,0,0x00,0xf8,0xe0,0x07]);
+  assert.deepEqual([...decodeTexture(parseG1T(g1t({format:0x5b,system:2,blocks:bc3}))).rgba.slice(0,4)],[255,0,0,64]);
+  const bc4=Buffer.alloc(2*8);bc4.set([120]);
+  assert.deepEqual([...decodeTexture(parseG1T(g1t({format:0x5c,system:2,blocks:bc4}))).rgba.slice(0,4)],[120,120,120,255]);
+  const bc5=Buffer.alloc(2*16);bc5.set([120]);bc5.set([200],8);
+  assert.deepEqual([...decodeTexture(parseG1T(g1t({format:0x5d,system:2,blocks:bc5}))).rgba.slice(0,4)],[120,200,0,255]);
+});
+test("G1T treats cube faces as slices",()=>{
+  const p=parseG1T(g1t({format:0x08,system:1,blocks:Buffer.alloc(6*16)}));
+  assert.equal(p.textures[0].slices,6);
+  assert.equal(decodeTexture(p).slices,6);
+});
+test("G1T derives whole non-planar slices across mip chains",()=>{
+  // 4x4 + 2x2 + 1x1 BGRA8 levels are 64 + 16 + 4 bytes per slice.
+  const p=parseG1T(g1t({format:1,system:2,mips:3,blocks:Buffer.alloc(2*84)}));
+  assert.equal(p.textures[0].slices,2);
+  const q=parseG1T(g1t({format:1,system:2,mips:3,blocks:Buffer.alloc(84+8)}));
+  assert.equal(q.textures[0].supported,false);
+  assert.match(q.textures[0].reason,/whole slices/);
+});
+test("G1T exposes non-planar BC7 blocks for optional GPU decode",()=>{
+  const p=parseG1T(g1t({format:0x5f,system:3,blocks:Buffer.alloc(2*16)}));
+  assert.equal(p.textures[0].slices,2);
+  const d=decodeTexture(p);
+  assert.equal(d.slices,2);assert.equal(d.compressed.length,16);
+});
+test("G1T decodes 0x03 as layered RGBA16F",()=>{
+  const b=Buffer.alloc(2*4*4*8);
+  // First texel: (0.5, 0.25, 1, 1), second: (2, -1, 0, 0), both clamp on decode.
+  for(const [at,values] of [[0,[0x3800,0x3400,0x3c00,0x3c00]],[8,[0x4000,0xbc00,0,0]],[16*8,[0x3c00,0,0,0]]])
+    values.forEach((x,k)=>b.writeUInt16LE(x,at+k*2));
+  const p=parseG1T(g1t({format:3,system:2,extra:12,blocks:b}));
+  assert.equal(p.textures[0].formatName,"RGBA16F");
+  assert.equal(p.textures[0].slices,2);
+  const d=decodeTexture(p);
+  assert.deepEqual([...d.rgba.slice(0,8)],[128,64,255,255,255,0,0,0]);
+  assert.equal(d.rgba.length,64);
+  const q=parseG1T(g1t({format:3,system:2,extra:12,blocks:Buffer.alloc(4*4*8+8)}));
+  assert.equal(q.textures[0].supported,false);
+  assert.match(q.textures[0].reason,/whole slices/);
 });
 test("G1T rejects bad bounds, dimensions and offsets",()=>{
   for(const b of [Buffer.alloc(0),Buffer.from("bad")])assert.throws(()=>parseG1T(b));

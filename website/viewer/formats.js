@@ -39,11 +39,14 @@ function limited(n, limit, label) {
 }
 const hex = n => "0x" + n.toString(16).padStart(2, "0");
 const FORMATS = new Map([
-  [0x00, ["RGBA8", 4]], [0x01, ["BGRA8", 4]],
+  [0x00, ["RGBA8", 4]], [0x01, ["BGRA8", 4]], [0x03, ["RGBA16F", 8]],
   [0x06, ["BC1", 8]], [0x59, ["BC1", 8]],
   [0x07, ["BC2", 16]], [0x08, ["BC3", 16]], [0x5b, ["BC3", 16]],
   [0x5c, ["BC4", 8]], [0x5d, ["BC5", 16]], [0x5f, ["BC7", 16]]
 ]);
+// Uncompressed formats store one texel per entry; every other known format is
+// a 4x4 block format whose block size is the second FORMATS field.
+const TEXEL_BYTES = new Map([[0x00, 4], [0x01, 4], [0x03, 8]]);
 
 export function parseG1T(input) {
   const v = viewOf(input);
@@ -77,15 +80,33 @@ export function parseG1T(input) {
     if (!width || !height || width > 16384 || height > 16384 || width * height > MAX_PIXELS) {
       throw new Error("G1T dimensions exceed the viewer limit.");
     }
-    const desc = FORMATS.get(format), system = mipSystem & 15;
-    const blocked = desc && desc[1] >= 8;
-    const length = desc ? (blocked ? Math.ceil(width/4) * Math.ceil(height/4) * desc[1] : width * height * 4) : 0;
-    const reason = system !== 0 ? "Only planar textures are supported." :
+    const desc = FORMATS.get(format), system = mipSystem & 15, mips = mipSystem >> 4;
+    // One stored level of one slice: texel formats scale with the area, block
+    // formats with the 4x4 block grid (always at least one block).
+    const levelBytes = level => {
+      if (!desc) return 0;
+      const w = Math.max(1, width >> level), h = Math.max(1, height >> level);
+      const texel = TEXEL_BYTES.get(format);
+      return texel ? w * h * texel : Math.ceil(w/4) * Math.ceil(h/4) * desc[1];
+    };
+    const length = levelBytes(0);
+    let sliceBytes = 0;
+    for (let level = 0; level < Math.max(1, mips); level++) sliceBytes += levelBytes(level);
+    // Non-planar entries (system 1/2/3) store whole slices - cube faces, array
+    // layers or volume depth slices - back to back after the header. The slice
+    // count is derived from the stored bytes, not from the extra-header word:
+    // that word is zero for the common 32x32 payloads that still hold 16 slices.
+    const stored = stop - data;
+    const wholeSlices = sliceBytes > 0 && stored >= sliceBytes && stored % sliceBytes === 0;
+    const slices = system === 0 ? 1 : wholeSlices ? stored / sliceBytes : 0;
+    const reason =
       !desc ? "Unsupported format " + hex(format) + "." :
       ![0, 1, 10, 16].includes(platform) ? "Unsupported platform " + platform + "." :
+      system !== 0 && stored < sliceBytes ? "Texture data is truncated." :
+      system !== 0 && !wholeSlices ? "Non-planar texture data does not match whole slices." :
       data + length > stop ? "Texture data is truncated." : "";
     return {index:i, width, height, format, formatName:desc?.[0] ?? hex(format),
-      mips:mipSystem >> 4, system, data, length, supported:!reason, reason};
+      mips, system, slices, data, length, supported:!reason, reason};
   });
   return {kind:"texture", version, platform, textures, view:v};
 }
@@ -131,10 +152,10 @@ export function decodeTexture(parsed, index = 0) {
   const t=parsed.textures[index], v=parsed.view;
   if (!t) throw new Error("Texture index is out of range.");
   if (!t.supported) throw new Error(t.reason);
-  const {width:w,height:h,data:at,format,length,formatName}=t;
+  const {width:w,height:h,data:at,format,length,formatName,slices}=t;
   span(v,at,length);
   if (formatName==="BC7") {
-    return {width:w,height:h,format:formatName, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
+    return {width:w,height:h,format:formatName,slices, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
   }
   const rgba=new Uint8ClampedArray(w*h*4);
   if (formatName==="RGBA8" || formatName==="BGRA8") {
@@ -142,6 +163,16 @@ export function decodeTexture(parsed, index = 0) {
       const p=at+i*4, q=i*4;
       rgba[q]=v.getUint8(p+(format===1?2:0)); rgba[q+1]=v.getUint8(p+1);
       rgba[q+2]=v.getUint8(p+(format===1?0:2)); rgba[q+3]=v.getUint8(p+3);
+    }
+  } else if (formatName==="RGBA16F") {
+    // 16-bit float channels; clamp to [0,1] for the 8-bit preview and map
+    // non-finite values to zero instead of guessing a tone mapping.
+    for (let i=0;i<w*h;i++) {
+      const p=at+i*8, q=i*4;
+      for (let k=0;k<4;k++) {
+        const x=half(v.getUint16(p+k*2,true));
+        rgba[q+k]=Math.round((Number.isFinite(x)?Math.min(1,Math.max(0,x)):0)*255);
+      }
     }
   } else {
     const blockBytes=(formatName==="BC1" || formatName==="BC4")?8:16;
@@ -166,7 +197,7 @@ export function decodeTexture(parsed, index = 0) {
       }
     }
   }
-  return {width:w,height:h,format:formatName,rgba};
+  return {width:w,height:h,format:formatName,slices,rgba};
 }
 
 // ktid bind tables carry no magic or header: just repeating 8-byte
