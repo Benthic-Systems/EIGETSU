@@ -7,6 +7,9 @@ export function folderAssetKind(extension) {
     case "g1t": return "texture";
     case "g1s": return "shader-set";
     case "g1e": return "effect";
+    case "g1mx": return "model-pack";
+    case "g1p": return "physics";
+    case "g1cox": return "g1cox";
     case "g1co": return "g1co";
     case "ktsr":
     case "srsa":

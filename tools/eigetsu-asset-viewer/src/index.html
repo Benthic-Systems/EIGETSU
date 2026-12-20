@@ -39,7 +39,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.grp,.swg,.g1em,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.swg,.g1em,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -58,6 +58,9 @@
         <select id="type-filter">
           <option value="all">All types</option>
           <option value="model">Models · G1M</option>
+          <option value="model-pack">Model packs · G1MX</option>
+          <option value="physics">Physics parameters · G1P</option>
+          <option value="g1cox">Compound collision · G1COX</option>
           <option value="texture">Textures · G1T</option>
           <option value="shader-set">Shader sets · G1S</option>
 <option value="mtl">Material bindings &#183; MTL</option>
@@ -210,6 +213,41 @@
         <div class="bind-wrap" id="g1co-wrap" hidden>
           <p id="g1co-view-note" class="bind-summary"></p>
         </div>
+        <div class="bind-wrap" id="g1p-wrap" hidden>
+          <p id="g1p-summary" class="bind-summary"></p>
+          <p id="g1p-note" class="bind-summary"></p>
+          <div id="g1p-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1P physics parameter records">
+            <table class="bind-table" aria-label="SP1G global words">
+              <caption class="bind-summary">SP1G global words</caption>
+              <thead><tr><th scope="col">#</th><th scope="col">Hex</th><th scope="col">f32</th><th scope="col">u32</th></tr></thead>
+              <tbody id="g1p-sp-rows"></tbody>
+            </table>
+            <table class="bind-table" aria-label="EP1G per-part records">
+              <caption class="bind-summary">EP1G per-part records</caption>
+              <thead><tr><th scope="col">#</th><th scope="col">Position (+0x40)</th><th scope="col">+0xAC</th><th scope="col">No model (+0xBC)</th><th scope="col">Index (+0xC0)</th></tr></thead>
+              <tbody id="g1p-ep-rows"></tbody>
+            </table>
+            <table class="bind-table" aria-label="JP1G joint-like records">
+              <caption class="bind-summary">JP1G joint-like records</caption>
+              <thead><tr><th scope="col">#</th><th scope="col">a</th><th scope="col">b</th><th scope="col">Vector</th></tr></thead>
+              <tbody id="g1p-jp-rows"></tbody>
+            </table>
+            <table class="bind-table" aria-label="GP1G index table">
+              <caption class="bind-summary">GP1G index table</caption>
+              <thead><tr><th scope="col">#</th><th scope="col">Value</th></tr></thead>
+              <tbody id="g1p-gp-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="g1cox-wrap" hidden>
+          <p id="g1cox-summary" class="bind-summary"></p>
+          <div id="g1cox-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1COX compound collision entries">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Inner</th><th scope="col">Span</th><th scope="col">Position</th><th scope="col">Quaternion</th></tr></thead>
+              <tbody id="g1cox-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div class="bind-wrap" id="ktsr-wrap" hidden>
           <p id="ktsr-summary" class="bind-summary"></p>
           <div class="folder-actions" id="ktsr-controls" hidden>
@@ -347,6 +385,8 @@
       <div class="inspector-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Model display</h3>
+        <label class="field" id="g1mx-entry-label" hidden>Pack entry<select id="g1mx-entry"></select></label>
+        <p class="field-note" id="g1mx-entry-note" hidden>G1MX packs embed complete G1M models. Pick one to preview it.</p>
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
         <p id="submesh-note" class="field-note">Selecting a submesh frames its geometry in the preview.</p>
         <div id="mesh-groups" hidden>
@@ -453,6 +493,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .grp, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .g1mx, .g1p, .g1cox, .grp, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
 </body>
 </html>
