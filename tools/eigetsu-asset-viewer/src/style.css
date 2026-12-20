@@ -273,6 +273,9 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .objdb-props td:nth-child(2){color:var(--muted);font-variant-numeric:tabular-nums}
 .objdb-values{margin:7px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--dim);overflow-wrap:anywhere}
 .objdb-records>.bind-more{padding:10px 12px}
+/* TEXINFO texture-name table */
+.texinfo-table td:first-child{width:auto;max-width:30ch;overflow-wrap:anywhere;color:var(--paper)}
+.texinfo-table td:not(:first-child){font-family:ui-monospace,Consolas,monospace;color:var(--paper);font-variant-numeric:tabular-nums}
 /* G1M joint list: bind skeleton rows in parent-first order. */
 .joints-panel{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 .joints-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}

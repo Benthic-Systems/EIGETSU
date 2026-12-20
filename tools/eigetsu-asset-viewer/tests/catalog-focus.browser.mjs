@@ -23,7 +23,7 @@ function motionFixture(fps=60){
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1s.js","g1e.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1s.js","texinfo.js","g1e.js","texinfo.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
