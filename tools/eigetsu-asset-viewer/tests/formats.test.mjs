@@ -5,6 +5,14 @@ import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,
 import {demoModel,demoTexture} from "../src/demo.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
+test("G1T rejects unknown texture systems even with whole-slice payloads",()=>{
+  for(let system=4;system<=15;system++) {
+    const parsed=parseG1T(g1t({system,format:1,blocks:Buffer.alloc(128)}));
+    assert.equal(parsed.textures[0].supported,false,`system ${system}`);
+    assert.throws(()=>decodeTexture(parsed),/system/i);
+  }
+});
+
 test("BC1 decodes RGB565 endpoints and transparent mode",()=>{
   const p=parseG1T(g1t());const d=decodeTexture(p);
   assert.equal(d.width,4);assert.deepEqual([...d.rgba.slice(0,4)],[255,0,0,255]);
@@ -105,6 +113,26 @@ test("G1T rejects truncated BC6H data",()=>{
   const t=parseG1T(g1t({format:0x5e,blocks:Buffer.alloc(15)})).textures[0];
   assert.equal(t.supported,false);
   assert.match(t.reason,/truncated/);
+});
+
+test("BC6H reserved prefixes produce opaque black regardless of payload",()=>{
+  for(const prefix of [0x13,0x17,0x1b,0x1f]) {
+    const block=Buffer.alloc(16,0xa5);block[0]=(block[0]&0xe0)|prefix;
+    const rgba=decodeTexture(parseG1T(g1t({format:0x5e,blocks:block}))).rgba;
+    for(let i=0;i<rgba.length;i+=4)assert.deepEqual([...rgba.slice(i,i+4)],[0,0,0,255]);
+  }
+});
+
+test("BC6H rejects every short block length and clips partial edge blocks",()=>{
+  for(let n=0;n<16;n++) {
+    const p=parseG1T(g1t({format:0x5e,blocks:Buffer.alloc(n)}));
+    assert.equal(p.textures[0].supported,false,`length ${n}`);
+    assert.throws(()=>decodeTexture(p),/truncated/);
+  }
+  const block=Buffer.from("c3390008070000000000000000000000","hex");
+  const d=decodeTexture(parseG1T(g1t({format:0x5e,widthExp:0,heightExp:1,blocks:block})));
+  assert.equal(d.rgba.length,8);
+  assert.deepEqual([...d.rgba],[128,0,255,255,128,0,255,255]);
 });
 test("G1T sums BC6H mip chains and slices",()=>{
   // 4x4 + 2x2 + 1x1 levels are one block each: 48 bytes per slice.
@@ -258,6 +286,23 @@ test("G1M uses local indices when both index ranges overlap",()=>{
 
 test("G1T accepts the alternate PC platform marker",()=>{
   assert.equal(parseG1T(g1t({platform:16})).textures[0].supported,true);
+});
+test("G1T accepts the 0500 and 4600 container versions",()=>{
+  for(const version of ["0500","4600"]) {
+    const file=g1t({version});
+    const parsed=parseG1T(file);
+    assert.equal(parsed.version,version);
+    assert.deepEqual([...decodeTexture(parsed).rgba.slice(0,4)],[255,0,0,255]);
+    // 4600 entries use the same optional extra header as 0600 files.
+    if(version==="4600") assert.equal(parseG1T(g1t({version,extra:12})).textures[0].supported,true);
+    // A truncated payload is reported per texture and a truncated container throws.
+    const short=parseG1T(g1t({version,blocks:Buffer.alloc(2)}));
+    assert.equal(short.textures[0].supported,false);
+    assert.match(short.textures[0].reason,/truncated/);
+    const cut=Buffer.from(file.subarray(0,40));cut.writeUInt32LE(40,8);
+    assert.throws(()=>parseG1T(cut),/Truncated or invalid binary range/);
+  }
+  assert.throws(()=>parseG1T(g1t({version:"0700"})),/Unsupported G1T version 0700/);
 });
 test("G1M rejects corrupt containers and out-of-range indices",()=>{
   const a=g1m();a.writeUInt32LE(a.length+1,8);assert.throws(()=>parseG1M(a));
@@ -765,3 +810,39 @@ test("G1M rigid submeshes fall back to static geometry for unavailable palettes"
   }
 });
 
+
+test("G1M reads 0x10009 mesh groups",()=>{
+  const m=parseG1M(g1m({meshGroups:[{name:"@ABCDEF12",indices:[0,1]},{name:"DM",indices:[2]}]}));
+  assert.deepEqual(m.meshGroups.map(g=>[g.name,g.indices]),[["@ABCDEF12",[0]],["DM",[]]]);
+  assert.equal(parseG1M(g1m()).meshGroups,null);
+});
+
+test("mesh groups retain source indices across multiple primitives and ignore invalid references",()=>{
+  const m=parseG1M(g1m({submeshes:[{primitives:[{},{}]},{primitives:[{}]}],
+    meshGroups:[{name:"A",indices:[0,99]},{name:"B",indices:[1]}]}));
+  assert.deepEqual(m.submeshes.map(x=>[x.index,x.sourceIndex]),[[0,0],[2,0],[1,1]]);
+  assert.deepEqual(m.meshGroups.map(g=>g.indices),[[0],[1]]);
+  assert.ok(m.warnings.some(w=>/out-of-range mesh group/.test(w)));
+});
+test("oversized mesh group sections fall back to geometry",()=>{
+  const m=parseG1M(g1m({meshGroups:Array.from({length:4097},()=>({name:"A",indices:[]}))}));
+  assert.equal(m.meshGroups,null);assert.equal(m.submeshes.length,1);
+  assert.ok(m.warnings.some(w=>/Mesh group count/.test(w)));
+});
+test("group controls handle overlap, split primitives and restored state",async()=>{
+  const {readFile}=await import("node:fs/promises");const {runInNewContext}=await import("node:vm");
+  const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
+  const start=app.indexOf("let meshGroupState=[];"),end=app.indexOf('$("wire").addEventListener',start);
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:2,sourceIndex:0},{index:1,sourceIndex:1},{index:3,sourceIndex:3}],
+    meshGroups:[{name:"A",indices:[0,1]},{name:"A",indices:[1]},{name:"B",indices:[1]}]}};
+  const elements=new Map(),make=()=>({children:[],append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},addEventListener(_,fn){this.change=fn;}});
+  const $=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id);};
+  let hidden=[];const viewport={setHidden(x){hidden=x;}};
+  const ctx={$,viewport,selected:()=>item,node:()=>make(),fmt:String,document:{createElement:make}};
+  const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups})",ctx);
+  ui.buildMeshGroups(item);assert.equal($("mesh-group-list").children.length,2);
+  const boxes=()=>$("mesh-group-list").children.map(row=>row.children[0]);
+  boxes()[0].checked=false;boxes()[0].change();assert.deepEqual(Array.from(hidden),[0,2]);
+  ui.buildMeshGroups(item);assert.equal(boxes()[0].checked,false);
+  boxes()[1].checked=false;boxes()[1].change();assert.deepEqual(Array.from(hidden),[0,2,1]);
+});

@@ -87,12 +87,29 @@ function bounds(meshes) {
   if(!Number.isFinite(lo[0]))return {center:[0,0,0],scale:1};
   return {center:lo.map((x,i)=>(x+hi[i])/2),scale:2/(Math.max(...hi.map((x,i)=>x-lo[i]))||1)};
 }
+// A texture's alpha decides its draw pass: fully opaque texels stay in the
+// opaque pass, binary alpha keeps the cutout discard, and any intermediate
+// alpha is drawn in a blended pass after the opaque meshes.
+export function alphaClass(image) {
+  const rgba=image?.rgba;
+  if(!rgba?.length)return "opaque";
+  let solid=true,binary=true;
+  for(let i=3;i<rgba.length;i+=4){
+    const a=rgba[i];
+    if(a>=250)continue;
+    solid=false;
+    if(a>8){binary=false;break;}
+  }
+  if(solid)return "opaque";
+  return binary?"cutout":"blend";
+}
+
 export class ModelViewport {
   constructor(canvas) {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
-    this.selected=-1;this.texture=null;this.materialTextures=new Map();this.box={center:[0,0,0],scale:1};this.frame=0;
+    this.selected=-1;this.texture=null;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
@@ -126,7 +143,10 @@ export class ModelViewport {
       skinned=true;
     }
     gl.bindVertexArray(null);
-    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex};
+    const center=[0,0,0],vertices=m.positions.length/3||1;
+    for(let i=0;i<m.positions.length;i+=3){center[0]+=m.positions[i];center[1]+=m.positions[i+1];center[2]+=m.positions[i+2];}
+    for(let i=0;i<3;i++)center[i]/=vertices;
+    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex,center};
   }
   wireBuffer(m) {
     if(m.lb)return;
@@ -234,7 +254,7 @@ export class ModelViewport {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
       if(!this.texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(this.texture);this.texture=null;throw new Error("The GPU could not upload this texture.");}
-    }this.request();
+    }this.textureAlpha=image?.rgba?alphaClass(image):"opaque";this.request();
   }
   // Per-material diffuse textures for automatic stage assignment. Each entry
   // is the decoded image for one material index; meshes without an entry fall
@@ -243,7 +263,7 @@ export class ModelViewport {
   setMaterialTextures(images) {
     const gl=this.gl;
     for(const texture of this.materialTextures?.values()??[])gl.deleteTexture(texture);
-    this.materialTextures=new Map();
+    this.materialTextures=new Map();this.materialAlpha=new Map();
     const entries=images instanceof Map?images:new Map(Object.entries(images??{}));
     for(const [material,image] of entries) {
       const index=Number(material);
@@ -260,6 +280,7 @@ export class ModelViewport {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
       if(!texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("The GPU could not upload a material texture.");}
       this.materialTextures.set(index,texture);
+      this.materialAlpha.set(index,alphaClass(image));
     }
     this.request();
   }
@@ -290,6 +311,9 @@ export class ModelViewport {
     if(this.rampTexture)gl.deleteTexture(this.rampTexture);
     this.rampTexture=next;this.rampHeight=image.height;this.request();
   }
+  // Submesh indices hidden by the mesh-group toggles. A selected submesh is
+  // still drawn so an explicit choice always previews.
+  setHidden(indices) {this.hidden=new Set(indices??[]);this.request();}
   // Raw rampIndex per material parameter group (see ramp.js). The renderer
   // maps each mesh's material index to a row v coordinate at draw time.
   setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
@@ -320,8 +344,32 @@ export class ModelViewport {
     }
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
     let maxBoneRows=null,uploadedPalette=null;
-    for(const m of this.meshes) {
-      if(this.selected>=0 && m.index!==this.selected)continue;
+    // Split the visible meshes into the opaque pass and a blended pass drawn
+    // back to front, so semi-transparent textures do not hide behind each other.
+    const visible=this.meshes.filter(m=>this.selected>=0?m.index===this.selected:!this.hidden?.has(m.index));
+    const alphaOf=m=>{
+      const key=m.material??0;
+      if(this.materialTextures?.has(key))return this.materialAlpha?.get(key)??"opaque";
+      return this.textureAlpha??"opaque";
+    };
+    const blended=!this.wire?visible.filter(m=>m.hasUV&&alphaOf(m)==="blend"):[];
+    const depth=m=>{
+      // The centroid is in model space; the eye is in the normalized space the
+      // vertex shader produces, so apply the same center/scale transform.
+      const c=m.center??[0,0,0], b=this.box;
+      let total=0;
+      for(let i=0;i<3;i++){const delta=(c[i]-b.center[i])*b.scale-eye[i];total+=delta*delta;}
+      return total;
+    };
+    if(blended.length)blended.sort((a,b)=>depth(b)-depth(a));
+    const blendedSet=new Set(blended);
+    for(const m of [...visible.filter(m=>!blendedSet.has(m)),...blended]) {
+      if(blendedSet.has(m)){
+        gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+        // Coplanar overlays (decals, brows) sit at exactly the opaque depth.
+        gl.depthFunc(gl.LEQUAL);
+      }
+      else if(blended.length){gl.disable(gl.BLEND);gl.depthMask(true);gl.depthFunc(gl.LESS);}
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       // Automatic assignment gives each material its own texture; a manual
       // preview selection applies one texture to every mesh instead.
@@ -358,6 +406,7 @@ export class ModelViewport {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wire?m.lb:m.ib);
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);
     }
+    if(blended.length){gl.disable(gl.BLEND);gl.depthMask(true);gl.depthFunc(gl.LESS);}
     gl.bindVertexArray(null);
   }
   bind() {
