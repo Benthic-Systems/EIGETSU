@@ -1582,33 +1582,32 @@ $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("su
 // Mesh groups from 0x10009 decide which submeshes are drawn together. A
 // submesh is visible when a checked group lists it, or when no group lists it.
 let meshGroupState=[];
+const meshGroupChecks=new WeakMap();
 function applyMeshGroups(){
-  const all=(selected()?.data?.submeshes??[]).map(m=>m.index);
-  const grouped=new Set(meshGroupState.flatMap(g=>g.indices));
-  const visible=new Set(all.filter(index=>!grouped.has(index)));
-  for(const group of meshGroupState)if(group.checked)for(const index of group.indices)visible.add(index);
-  viewport?.setHidden(all.filter(index=>!visible.has(index)));
+  const meshes=selected()?.data?.submeshes??[];
+  const grouped=new Set(),visible=new Set();
+  for(const group of meshGroupState)for(const index of group.indices){
+    grouped.add(index);if(group.checked)visible.add(index);
+  }
+  viewport?.setHidden(meshes.filter(m=>grouped.has(m.sourceIndex??m.index)&&!visible.has(m.sourceIndex??m.index)).map(m=>m.index));
 }
 function buildMeshGroups(item){
-  // Records sharing a 0x10009 tag are one checkbox; a model can list the same
-  // tag many times for scattered submeshes.
   const byName=new Map();
   for(const group of item?.kind==="model"?item.data.meshGroups??[]:[]){
-    const name=group.name||"Ungrouped";
-    const entry=byName.get(name)??{name,seen:new Set(),indices:[]};
-    for(const index of group.indices)if(!entry.seen.has(index)){entry.seen.add(index);entry.indices.push(index);}
-    byName.set(name,entry);
+    const entry=byName.get(group.name)??{name:group.name,indices:new Set()};
+    for(const index of group.indices)entry.indices.add(index);
+    byName.set(group.name,entry);
   }
-  const groups=[...byName.values()].map(({name,indices})=>({name,indices}));
-  meshGroupState=groups.map(group=>({...group,checked:true}));
+  let checks=meshGroupChecks.get(item);
+  if(!checks){checks=new Map();if(item)meshGroupChecks.set(item,checks);}
+  meshGroupState=[...byName.values()].map(g=>({...g,checked:checks.get(g.name)??true}));
   const wrap=$("mesh-groups"),list=$("mesh-group-list");
-  list.replaceChildren();
-  wrap.hidden=!groups.length;
-  groups.forEach((group,index)=>{
+  list.replaceChildren();wrap.hidden=!meshGroupState.length;
+  meshGroupState.forEach(group=>{
     const row=node("label",undefined,"check-row");
-    const box=document.createElement("input");box.type="checkbox";box.checked=true;
-    box.addEventListener("change",()=>{meshGroupState[index].checked=box.checked;applyMeshGroups();});
-    row.append(box,node("span",(group.name||"Group "+index)+" · "+fmt(group.indices.length)+" submesh"+(group.indices.length===1?"":"es")));
+    const box=document.createElement("input");box.type="checkbox";box.checked=group.checked;
+    box.addEventListener("change",()=>{group.checked=box.checked;checks.set(group.name,group.checked);applyMeshGroups();});
+    row.append(box,node("span",(group.name||"Unnamed group")+" · "+fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es")));
     list.append(row);
   });
   applyMeshGroups();

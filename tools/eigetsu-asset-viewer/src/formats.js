@@ -15,6 +15,8 @@ const MAX_PARAM_RECORDS_TOTAL = 65536;
 const MAX_PARAM_NAME = 256;
 const MAX_PARAM_VALUE = 4096;
 const MAX_MATERIAL_BINDINGS = 65536;
+const MAX_MESH_GROUPS = 4096;
+const MAX_MESH_GROUP_ENTRIES = 1_000_000;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -407,9 +409,9 @@ function parseG1MMeshGroups(v,chunk) {
   const start=chunk.start,end=chunk.end;
   span(v,start,0x28,end);
   const header=Array.from({length:10},(_,i)=>u32(v,start+i*4,end));
-  const count=limited(header[4]+header[5],65536,"Mesh group count");
+  const count=limited(header[4]+header[5],MAX_MESH_GROUPS,"Mesh group count");
   let at=start+0x28;
-  const groups=[];
+  const groups=[];let totalEntries=0;
   for(let i=0;i<count;i++) {
     span(v,at,28,end);
     let name="";
@@ -420,6 +422,7 @@ function parseG1MMeshGroups(v,chunk) {
     }
     const kind=u32(v,at+16,end), sentinel=u32(v,at+20,end);
     const entries=limited(u32(v,at+24,end),65536,"Mesh group entry count");
+    totalEntries=limited(totalEntries+entries,MAX_MESH_GROUP_ENTRIES,"Total mesh group entry count");
     at+=28;span(v,at,entries*4,end);
     const indices=[];
     for(let k=0;k<entries;k++)indices.push(u32(v,at+k*4,end));
@@ -522,6 +525,17 @@ export function parseG1M(input) {
     const bytes=bits/8, at=c.pos();c.skip(count*bytes);c.align();indices.push({at,count,bytes});
   }
   c=cursor(0x10008);num=limited(c.u32(),65536,"Submesh count");
+  // Group entries refer to source 0x10008 records, including records whose
+  // geometry may later be skipped. Discard invalid references only after the
+  // source count is known, so skipped geometry does not shift group indices.
+  if(meshGroups){
+    let invalid=0;
+    for(const group of meshGroups){
+      const valid=group.indices.filter(index=>index<num);
+      invalid+=group.indices.length-valid.length;group.indices=valid;
+    }
+    if(invalid)warnings.push(invalid+" out-of-range mesh group submesh reference"+(invalid===1?" was":"s were")+" ignored.");
+  }
   let renderedV=0, renderedI=0, totalPrimitives=0, extraPrimitives=0;
   // Submesh header fields 5 and 6 are the 0x10003 parameter-group index and
   // the material index (verified across the PC corpus). Keep only those two
@@ -694,7 +708,7 @@ export function parseG1M(input) {
       }
       const faces=triangles.subarray(0,written);
       if(!hasNormals) computeNormals(positions,faces,normals);
-      if(faces.length)submeshes.push({index:subIndex,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
+      if(faces.length)submeshes.push({index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
     }
   }
   if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
