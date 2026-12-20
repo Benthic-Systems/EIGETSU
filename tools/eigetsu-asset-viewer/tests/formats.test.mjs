@@ -124,11 +124,34 @@ test("G1M pairs only the first blend layer and disables unsupported additional l
   const first=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3}));
   assert.deepEqual([...first.submeshes[0].skin.joints.slice(0,4)],[3,3,3,3]);
   assert.deepEqual(first.warnings,[]);
-  for(const options of [{jointLayer:1},{extraBlend:true}]) {
+  for(const options of [{jointLayer:1}]) {
     const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],...options}));
     assert.equal(m.submeshes[0].skin,null);
     assert.ok(m.warnings.some(w=>/additional blend layers/.test(w)));
   }
+});
+test("G1M merges two blend layers into the four strongest normalized influences",()=>{
+  const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3,extraBlend:true}));
+  const skin=m.submeshes[0].skin;
+  assert.ok(skin,"two blend layers keep skinning enabled");
+  assert.deepEqual([...skin.weights.slice(0,4)],[0.5,0.5,0,0]);
+  assert.deepEqual([...skin.joints.slice(0,4)],[3,3,3,3]);
+  assert.ok(!m.warnings.some(w=>/additional blend layers/.test(w)));
+});
+test("G1M rejects non-contiguous blend layers instead of pairing them",()=>{
+  for(const options of [{extraBlend:true,extraWeightLayer:2},{extraBlend:true,extraJointLayer:2}]) {
+    const m=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],...options}));
+    assert.equal(m.submeshes[0].skin,null);
+    assert.ok(m.warnings.some(w=>/additional blend layers/.test(w)));
+  }
+});
+test("G1M accepts float3 blend weights and rejects half-float weights",()=>{
+  const three=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],weightType:2}));
+  assert.ok(three.submeshes[0].skin);
+  assert.deepEqual([...three.submeshes[0].skin.weights.slice(0,4)],[1,0,0,0]);
+  const half=parseG1M(g1m({blend:true,skeleton:2,palettes:[[0,1]],weightType:11}));
+  assert.equal(half.submeshes[0].skin,null);
+  assert.ok(half.warnings.some(w=>/incomplete or unsupported blend layout/.test(w)));
 });
 test("G1M rejects invalid composed skeleton bind transforms without losing geometry",()=>{
   for(const jointOverrides of [

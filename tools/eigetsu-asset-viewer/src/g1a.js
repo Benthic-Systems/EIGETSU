@@ -206,3 +206,21 @@ export function parseG1A(input) {
   return {kind: "motion", format: "G1A", version, fps: FPS, length, duration, maxBone,
     bones, skippedBlocks, rotationMode: "quaternion"};
 }
+
+// Directory-only bone-ID extraction for motion discovery. Curve data is not
+// read, so this stays cheap even for large files.
+export function motionBoneIds(input) {
+  const v = viewOf(input);
+  span(v, 0, DIRECTORY);
+  if (tag(v, 0) !== MAGIC) throw new Error("Expected a little-endian PC G1A motion file.");
+  if (tag(v, 4) !== VERSION) throw new Error("Unsupported G1A version " + tag(v, 4) + ".");
+  const boneCount = u16(v, 0x30);
+  if (boneCount > MAX_BONES) throw new Error("G1A bone directory exceeds the viewer limit.");
+  span(v, DIRECTORY, boneCount * ENTRY_BYTES);
+  const ids = [];
+  for (let i = 0; i < boneCount; i++) {
+    const boneId = u32(v, DIRECTORY + i * ENTRY_BYTES);
+    if (Number.isInteger(boneId) && boneId >= 0) ids.push(boneId);
+  }
+  return {format: "G1A", boneIds: ids};
+}

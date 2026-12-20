@@ -122,3 +122,29 @@ export function parseMotion(input) {
   return {kind: "motion", format: "G2A", version, fps, length, bones, recordCount};
 }
 
+// Directory-only bone-ID extraction for motion discovery. Curve records are
+// not read; IDs use the same wrap rule as parseMotion.
+export function motionBoneIds(input) {
+  const v = viewOf(input);
+  span(v, 0, START);
+  if (tag(v, 0) !== MAGIC) throw new Error("Expected a little-endian PC G2A motion file.");
+  const version = tag(v, 4);
+  if (version !== VERSION_0400 && version !== VERSION_0500) throw new Error("Unsupported G2A version " + version + ".");
+  const tableBytes = (u32(v, 16) >>> 18) & 0x3FFC;
+  const tableCount = tableBytes >>> 2;
+  if (tableCount > MAX_BONES) throw new Error("G2A bone table exceeds the viewer limit.");
+  span(v, START, tableBytes);
+  const wide = version === VERSION_0500, ids = [];
+  let lastId = -1, wrap = 0;
+  for (let i = 0; i < tableCount; i++) {
+    const entry = u32(v, START + i * 4);
+    let boneId = wide ? (entry >>> 4) & 0xFF : (entry >>> 4) & 0x3FF;
+    // The 10/8-bit bone IDs wrap to the next block when they decrease.
+    if (boneId < lastId) wrap++;
+    lastId = boneId;
+    boneId += wrap * (wide ? 256 : 1024);
+    ids.push(boneId);
+  }
+  return {format: "G2A", boneIds: ids};
+}
+

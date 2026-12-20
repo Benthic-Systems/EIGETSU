@@ -61,3 +61,23 @@ test("unchanged indexes ignore session keys and order, preserving duplicate coun
   assert.equal(matchesFolderSnapshot(snapshot,"Game",[entry,second,entry],false),false);
   assert.equal(matchesFolderSnapshot(snapshot,"Other",[entry,second,entry],true),false);
 });
+
+test("folder traversal includes motion containers and ignores unrelated files",async()=>{
+  const root=directory("Game",[["a.G1A",file("a.G1A")],["b.g2a",file("b.g2a")],["c.exe",file("c.exe")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/a.G1A","Game/b.g2a"]);
+  assert.deepEqual(result.files.map(x=>x.name),["a.G1A","b.g2a"]);
+});
+
+test("version-1 snapshots accept motion entries and older indexes still load",()=>{
+  const motion={key:"motion-1",name:"0x12345678.g1a",ext:"g1a",path:"Game/motion",fileId:null};
+  const second={key:"motion-2",name:"clip.g2a",ext:"g2a",path:"Game/motion",fileId:null};
+  const snapshot=folderSnapshot("Game",[entry,motion,second],true);
+  assert.equal(snapshot.version,1);
+  assert.deepEqual(readFolderSnapshot(snapshot),snapshot);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",
+    [{...entry,key:"new-1"},{...motion,key:"new-2"},{...second,key:"new-3"}],true),true);
+  // A version-1 snapshot written before motions were indexed still reads.
+  const legacy={version:1,name:"Game",complete:true,entries:[{...entry}]};
+  assert.deepEqual(readFolderSnapshot(legacy),legacy);
+});
