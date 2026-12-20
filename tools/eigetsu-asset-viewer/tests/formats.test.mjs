@@ -171,6 +171,23 @@ test("G1M uses local indices when both index ranges overlap",()=>{
 test("G1T accepts the alternate PC platform marker",()=>{
   assert.equal(parseG1T(g1t({platform:16})).textures[0].supported,true);
 });
+test("G1T accepts the 0500 and 4600 container versions",()=>{
+  for(const version of ["0500","4600"]) {
+    const file=g1t({version});
+    const parsed=parseG1T(file);
+    assert.equal(parsed.version,version);
+    assert.deepEqual([...decodeTexture(parsed).rgba.slice(0,4)],[255,0,0,255]);
+    // 4600 entries use the same optional extra header as 0600 files.
+    if(version==="4600") assert.equal(parseG1T(g1t({version,extra:12})).textures[0].supported,true);
+    // A truncated payload is reported per texture and a truncated container throws.
+    const short=parseG1T(g1t({version,blocks:Buffer.alloc(2)}));
+    assert.equal(short.textures[0].supported,false);
+    assert.match(short.textures[0].reason,/truncated/);
+    const cut=Buffer.from(file.subarray(0,40));cut.writeUInt32LE(40,8);
+    assert.throws(()=>parseG1T(cut),/Truncated or invalid binary range/);
+  }
+  assert.throws(()=>parseG1T(g1t({version:"0700"})),/Unsupported G1T version 0700/);
+});
 test("G1M rejects corrupt containers and out-of-range indices",()=>{
   const a=g1m();a.writeUInt32LE(a.length+1,8);assert.throws(()=>parseG1M(a));
   const b=g1m();b.writeUInt32LE(0xffffffff,24+48+4);assert.throws(()=>parseG1M(b));

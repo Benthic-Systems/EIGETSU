@@ -54,7 +54,14 @@ export function parseG1T(input) {
   span(v, 0, 28);
   if (tag(v, 0) !== "GT1G") throw new Error("Expected a little-endian PC G1T file.");
   const version = tag(v, 4);
-  if (!["0600", "1600", "2600"].includes(version)) throw new Error("Unsupported G1T version " + version + ".");
+  // 0500 and 4600 were verified against the FSR extraction on 2026-12-20
+  // (33 files: 31 x 0500, 2 x 4600). Every file has end == file size, table ==
+  // 28 + count * 4, a 28-byte header with the same offset table and 8-byte entry
+  // headers, and every entry with a known format stores exactly its w*h mip chain
+  // (or whole non-planar slices). 4600 entries use the same optional extra header
+  // as 0600 files (12 or 20 bytes, [size, 0, 0x01000000, width, height]); only the
+  // version tag differs. Anything else is still rejected.
+  if (!["0500", "0600", "1600", "2600", "4600"].includes(version)) throw new Error("Unsupported G1T version " + version + ".");
   const end = u32(v, 8), table = u32(v, 12), count = limited(u32(v, 16), 4096, "Texture count");
   const platform = u32(v, 20);
   if (end > v.byteLength || end < 28 || table < 28 + count * 4) throw new Error("Invalid G1T header.");
