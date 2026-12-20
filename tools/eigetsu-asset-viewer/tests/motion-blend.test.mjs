@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {blendPoses,slerpRotation} from "../src/motion.js";
+import {bindPoseMap,computeWorlds} from "../src/skeleton.js";
 
 const close=(a,b,eps=1e-6)=>a.every((x,i)=>Math.abs(x-b[i])<eps);
 
@@ -73,3 +74,28 @@ test("blendPoses is symmetric and never mutates its inputs",()=>{
   assert.deepEqual(forward.translation,backward.translation);
   assert.equal(JSON.stringify([...first.entries()]),snapshot);
 });
+
+test("blendPoses fades rotation toward a non-identity base",()=>{
+  const a=new Map([[0,{rotation:[0,0,0,1]}]]);
+  const base=new Map([[0,{rotation:[0,0,Math.SQRT1_2,Math.SQRT1_2]}]]);
+  assert.ok(close(blendPoses(a,new Map(),1,base).get(0).rotation,[0,0,Math.SQRT1_2,Math.SQRT1_2]));
+  const mid=blendPoses(a,new Map(),0.5,base).get(0).rotation;
+  assert.ok(close(mid,[0,0,Math.sin(Math.PI/8),Math.cos(Math.PI/8)]));
+});
+
+test("blending toward the bind pose reproduces the bind world transforms",()=>{
+  // The bind rotation is non-identity, so a convention mismatch would show.
+  const joints=[
+    {parent:-1,rotation:[0,0,0,1],translation:[10,0,0],scale:[1,1,1]},
+    {parent:0,rotation:[0,0,Math.SQRT1_2,Math.SQRT1_2],translation:[1,0,0],scale:[2,2,2]}
+  ];
+  const bind=bindPoseMap({joints});
+  const pose=new Map([[1,{rotation:[0,0,0,1],translation:[4,0,0]}]]);
+  const blended=blendPoses(pose,new Map(),1,bind);
+  const expected=computeWorlds(joints,new Map()), actual=computeWorlds(joints,blended);
+  assert.equal(actual.length,expected.length);
+  for(let i=0;i<expected.length;i++)
+    for(let k=0;k<16;k++)
+      assert.ok(Math.abs(actual[i][k]-expected[i][k])<1e-5,"joint "+i+" element "+k);
+});
+

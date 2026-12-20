@@ -16,6 +16,7 @@ import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from ".
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
+import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {createObjectIndex,resolveModelTextures,AUTOLINK_LIMITS} from "./autolink.js";
 
@@ -1596,12 +1597,6 @@ function refreshBlendSelect(){
   select.replaceChildren(option("","None"),...motions.map((m,i)=>({m,i})).filter(x=>x.i!==motionSelection).map(x=>option(x.i,x.m.name)));
   select.value=motionBlendSelection>=0?String(motionBlendSelection):"";
 }
-// Bind TRS per local joint, used as the neutral pose when blending.
-function bindPoseMap(skeleton){
-  const map=new Map();
-  skeleton?.joints?.forEach((joint,index)=>map.set(index,{rotation:joint.rotation,translation:joint.translation,scale:joint.scale}));
-  return map;
-}
 function applyMotionFrame(){
   const motion=currentMotion()?.motion,item=selected();
   if(!motion||item?.kind!=="model"||!item.data.skeleton||!viewport?.skeleton){
@@ -1815,6 +1810,7 @@ $("motion-blend-select").addEventListener("change",()=>{
   const value=$("motion-blend-select").value;
   motionBlendSelection=value===""?-1:Number(value);
   if(motionBlendSelection===motionSelection)motionBlendSelection=-1;
+  if(motionBlendSelection<0)motionBlendWeight=0;
   applyMotionFrame();syncMotionControls();
 });
 $("motion-blend").addEventListener("input",()=>{
