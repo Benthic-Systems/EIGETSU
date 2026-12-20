@@ -119,6 +119,25 @@ test("SWG reads a view with a non-zero byte offset", () => {
   assert.equal(data.records[0].trailing, "05 ff 04 00 19 00 64 00");
 });
 
+test("SWG resolves a nonzero palindromic record count using the header word", () => {
+  const records = Array.from({length: 257}, (_, i) => ({id: i, code: 0x1234, floats: [1.5]}));
+  const data = parseSWG(buildSWG({endian: "big", headerWord: 12, records}));
+  assert.equal(data.endianness, "big");
+  assert.equal(data.records[256].id, 256);
+  assert.equal(data.records[256].code, 0x1234);
+  assert.equal(data.records[256].floats[0], 1.5);
+});
+
+test("SWG session estimate accounts for the entire retained backing buffer", () => {
+  const file = buildSWG({records: [{id: 1}]});
+  const backing = new ArrayBuffer(file.length + 10000);
+  const slice = new Uint8Array(backing, 123, file.length);
+  slice.set(file);
+  const data = parseSWG(slice);
+  const compact = parseSWG(Uint8Array.from(file));
+  assert.equal(estimateSWGBytes(data) - estimateSWGBytes(compact), 10000);
+});
+
 test("SWG session estimate counts the source once and grows with records", () => {
   const one = parseSWG(buildSWG({records: [{id: 1}]}));
   const two = parseSWG(buildSWG({records: [{id: 1}, {id: 2}]}));

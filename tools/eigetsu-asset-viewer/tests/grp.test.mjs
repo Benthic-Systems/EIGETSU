@@ -81,3 +81,12 @@ test("GRP session estimate counts the source once and grows with records", () =>
   assert.ok(estimateGRPBytes(one) >= one.view.byteLength);
   assert.ok(estimateGRPBytes(two) > estimateGRPBytes(one));
 });
+
+test("GRP session estimate includes the full backing allocation of a sliced view", () => {
+  const backing = new ArrayBuffer(8192);
+  const slice = new Uint8Array(backing, 128, 32);
+  slice.set(record({hash: 42}));
+  const data = parseGRP(slice);
+  assert.equal(data.records[0].hash, 42);
+  assert.ok(estimateGRPBytes(data) >= backing.byteLength);
+});

@@ -85,7 +85,7 @@ export function parseG1EM(input) {
     headerPadding: PAYLOAD - tableEnd, view: v};
 }
 
-// The source buffer is retained by view. Count it once, then the entry rows.
+// A sliced view retains its entire backing buffer. Count that allocation once.
 export function estimateG1EMBytes(data) {
-  return (data.view?.byteLength ?? 0) + 512 + (data.entries?.length ?? 0) * 128;
+  return (data.view?.buffer?.byteLength ?? 0) + 512 + (data.entries?.length ?? 0) * 128;
 }

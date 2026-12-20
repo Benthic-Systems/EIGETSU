@@ -116,7 +116,7 @@ export function parseSWG(input) {
     warnings, view: v};
 }
 
-// The source buffer is retained by view. Count it once, then the decoded rows.
+// A view retains its entire backing buffer, even when it covers only a slice.
 export function estimateSWGBytes(data) {
-  return (data.view?.byteLength ?? 0) + 512 + (data.records?.length ?? 0) * (64 + FLOATS * 8 + 24);
+  return (data.view?.buffer.byteLength ?? 0) + 512 + (data.records?.length ?? 0) * (64 + FLOATS * 8 + 24);
 }

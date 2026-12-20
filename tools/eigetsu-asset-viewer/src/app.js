@@ -592,10 +592,10 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   for(const file of files){
     if(generation!==folderGeneration)return;
     if(/\.file$/i.test(file.name)&&!await isKTSRFile(file))continue;
-    if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(file.name))relevant.push(file);
+    if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(file.name))relevant.push(file);
   }
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
@@ -1728,16 +1728,23 @@ const LIST_PAGE=100;
 function pagedList(host,total,colspan,label,append,empty){
   host.replaceChildren();
   if(!total){const row=node("tr"),cell=node("td",empty,"bind-more");cell.colSpan=colspan;row.append(cell);host.append(row);return;}
-  let shown=0;
-  const moreRow=node("tr"),moreCell=node("td"),more=node("button",label);
-  more.type="button";moreCell.colSpan=colspan;moreCell.append(more);moreRow.append(moreCell);
+  let start=0;
+  const controls=node("tr"),cell=node("td",undefined,"bind-more");cell.colSpan=colspan;
+  const previous=node("button","Previous"),next=node("button","Next"),range=node("span");
+  previous.type=next.type="button";cell.append(previous,range,next);controls.append(cell);
   function page(){
-    moreRow.remove();
-    const end=Math.min(shown+LIST_PAGE,total);
-    for(;shown<end;shown++)append(shown);
-    if(shown<total)host.append(moreRow);
+    host.replaceChildren();
+    const end=Math.min(start+LIST_PAGE,total);
+    for(let i=start;i<end;i++)append(i);
+    if(total>LIST_PAGE){
+      previous.disabled=start===0;next.disabled=end===total;
+      range.textContent=" "+fmt(start+1)+"–"+fmt(end)+" of "+fmt(total)+" ";
+      host.append(controls);
+    }
   }
-  more.addEventListener("click",page);
+  previous.addEventListener("click",()=>{start=Math.max(0,start-LIST_PAGE);page();(previous.disabled?next:previous).focus();});
+  next.addEventListener("click",()=>{start+=LIST_PAGE;page();(next.disabled?previous:next).focus();});
+  cell.setAttribute("aria-label",label.replace(/^Show more /,"Browse "));
   page();
 }
 // GRP is a bare record array: hash, p, n, q, 0, m, q2, 0 per 32-byte record.

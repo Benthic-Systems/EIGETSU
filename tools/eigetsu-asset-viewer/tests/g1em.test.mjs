@@ -119,3 +119,13 @@ test("G1EM session estimate counts the source once and grows with entries", () =
   assert.ok(estimateG1EMBytes(full) >= full.view.byteLength);
   assert.ok(estimateG1EMBytes(full) > estimateG1EMBytes(short));
 });
+
+test("G1EM session estimate includes the full backing allocation of a sliced view", () => {
+  const file = buildG1EM();
+  const backing = new ArrayBuffer(8192);
+  const slice = new Uint8Array(backing, 128, file.length);
+  slice.set(file);
+  const data = parseG1EM(slice);
+  assert.equal(data.entryCount, 17);
+  assert.ok(estimateG1EMBytes(data) >= backing.byteLength);
+});

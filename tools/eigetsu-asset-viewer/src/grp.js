@@ -63,7 +63,7 @@ export function parseGRP(input) {
     warnings, warningCount: q2Mismatches + mExceedsN, q2Mismatches, mExceedsN, view: v};
 }
 
-// The source buffer is retained by view. Count it once, then the decoded rows.
+// A sliced view retains its entire backing buffer. Count that allocation once.
 export function estimateGRPBytes(data) {
-  return (data.view?.byteLength ?? 0) + 512 + (data.records?.length ?? 0) * 160;
+  return (data.view?.buffer?.byteLength ?? 0) + 512 + (data.records?.length ?? 0) * 160;
 }
