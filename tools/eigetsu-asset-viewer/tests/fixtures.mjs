@@ -38,7 +38,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],mixedUV=false}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],mixedUV=false}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   let vertex=b((start+4)*stride);
@@ -89,7 +89,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(16),u32(0),padded));
   const subRecords=submeshes??[{paletteIndex,materialIndex,primitives:[{primitive,vertexStart:start,vertexCount:4,indexStart:0,indexCount:indices.length}]}];
   const subs=section(0x10008,cat(u32(subRecords.length),subRecords.map(s=>cat(
-    u32(s.flags??submeshFlags),u32(0),u32(s.paletteIndex??paletteIndex),u32(0),u32(0),u32(0),u32(s.materialIndex??materialIndex),u32(0),u32(s.primitives.length),
+    u32(s.flags??submeshFlags),u32(0),u32(s.paletteIndex??paletteIndex),u32(0),u32(0),u32(s.groupIndex??groupIndex),u32(s.materialIndex??materialIndex),u32(0),u32(s.primitives.length),
     s.primitives.map(p=>cat(u32(p.primitive??3),u32(p.vertexStart??start),u32(p.vertexCount??4),u32(p.indexStart??0),u32(p.indexCount??indices.length)))
   ))));
   const sections=cat(vb,layout,ib,subs,extra),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);

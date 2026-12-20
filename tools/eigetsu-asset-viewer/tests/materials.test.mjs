@@ -2,7 +2,7 @@
 // Synthetic material-stage tests. No game data is involved.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets, materialStageMap} from "../src/materials.js";
+import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets, materialStageMap, materialGroupMap, groupMaterialMap} from "../src/materials.js";
 
 const texture = (supported = true) => ({supported, width: 4, height: 4, formatName: "BC1"});
 const g1t = (id, textures) => ({id, name: id + ".g1t", data: {textures}});
@@ -72,6 +72,40 @@ test("a stage beyond the material count is unresolved", () => {
   assert.equal(rows[0].status, "unresolved");
   assert.match(rows[0].reason, /No material/);
   assert.deepEqual(assignableTargets(rows), []);
+});
+
+test("verified bindings resolve each material's parameter group", () => {
+  const map = materialGroupMap([{material: 2, group: 0}], {materialCount: 3, groupCount: 1});
+  assert.deepEqual(map.get(2), [0]);
+  assert.equal(map.has(0), false);
+  assert.deepEqual(groupMaterialMap(map).get(0), [2]);
+  assert.deepEqual([...materialGroupMap([{material: 99, group: 7}])], [[99, [7]]]);
+});
+
+test("a material bound to several groups keeps all of them", () => {
+  const map = materialGroupMap([
+    {material: 0, group: 4}, {material: 0, group: 5}, {material: 0, group: 5}, {material: 1, group: 5}
+  ], {materialCount: 2, groupCount: 6});
+  assert.deepEqual(map.get(0), [4, 5]);
+  assert.deepEqual(map.get(1), [5]);
+  assert.deepEqual(groupMaterialMap(map).get(5), [0, 1]);
+});
+
+test("missing binding data falls back to positional groups", () => {
+  assert.equal(materialGroupMap(null), null);
+  assert.equal(materialGroupMap(undefined), null);
+  assert.equal(materialGroupMap("0x10008"), null);
+  assert.equal(materialGroupMap([]).size, 0);
+  assert.equal(groupMaterialMap(null).size, 0);
+});
+
+test("malformed binding records are rejected", () => {
+  const map = materialGroupMap([
+    {material: 3, group: 0}, {material: 0, group: 9}, {material: -1, group: 0},
+    {material: 0, group: -2}, {material: 1.5, group: 0}, {material: "1", group: 0},
+    {material: 0}, null, {material: 0, group: 1}
+  ], {materialCount: 3, groupCount: 2});
+  assert.deepEqual([...map], [[0, [1]]]);
 });
 
 test("no stages or no textures yields an empty assignment list", () => {

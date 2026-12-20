@@ -96,6 +96,42 @@ export function stageAssignments({textureStages, materialCount = null, textureIt
   });
 }
 
+// Resolve each material's 0x10003 parameter group(s) from the verified
+// submesh bindings ({material, group} pairs). A material bound to several
+// groups keeps all of them and is ambiguous. Returns null when no binding data
+// is available, so callers fall back to the positional group order.
+export function materialGroupMap(materialBindings, {materialCount = null, groupCount = null} = {}) {
+  if (!Array.isArray(materialBindings)) return null;
+  const count = Number.isSafeInteger(materialCount) && materialCount >= 0 ? materialCount : null;
+  const groups = Number.isSafeInteger(groupCount) && groupCount >= 0 ? groupCount : null;
+  const map = new Map();
+  for (const binding of materialBindings) {
+    const material = binding?.material, group = binding?.group;
+    if (!Number.isSafeInteger(material) || material < 0) continue;
+    if (!Number.isSafeInteger(group) || group < 0) continue;
+    if (count !== null && material >= count) continue;
+    if (groups !== null && group >= groups) continue;
+    const bound = map.get(material);
+    if (!bound) map.set(material, [group]);
+    else if (!bound.includes(group)) bound.push(group);
+  }
+  return map;
+}
+
+// Reverse view of materialGroupMap: group index -> material indices.
+export function groupMaterialMap(materialGroups) {
+  const map = new Map();
+  if (!(materialGroups instanceof Map)) return map;
+  for (const [material, groups] of materialGroups) {
+    for (const group of groups) {
+      const materials = map.get(group);
+      if (materials) materials.push(material);
+      else map.set(group, [material]);
+    }
+  }
+  return map;
+}
+
 // Only diffuse stages are suitable for automatic base-color assignment.
 export function assignableTargets(assignments) {
   const targets = [], assigned = new Set();

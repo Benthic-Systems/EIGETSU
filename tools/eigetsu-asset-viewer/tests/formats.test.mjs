@@ -450,6 +450,31 @@ test("G1M exposes material parameters and keeps geometry when they are malformed
   assert.equal(m.submeshes.length,1);
   assert.ok(m.warnings.some(w=>/0x10003/.test(w)));
 });
+test("G1M reads material parameter-group bindings from submesh records",()=>{
+  assert.deepEqual(parseG1M(g1m()).materialBindings,[{material:0,group:0}]);
+  const params=paramPayload([[paramRecord("rampIndex",5,le32(1))],[],[]]);
+  const m=parseG1M(g1m({materials:3,params,submeshes:[
+    {materialIndex:1,groupIndex:2,primitives:[{indexCount:3}]},
+    {materialIndex:1,groupIndex:0,primitives:[{indexCount:3}]},
+    {materialIndex:2,groupIndex:2,primitives:[{indexCount:3}]}
+  ]}));
+  // A material bound to several groups keeps every group as its own entry.
+  assert.deepEqual(m.materialBindings,[{material:1,group:2},{material:1,group:0},{material:2,group:2}]);
+  assert.deepEqual(Object.keys(m.materialBindings[0]).sort(),["group","material"]);
+});
+test("G1M ignores out-of-range material bindings when both tables exist",()=>{
+  const params=paramPayload([[]]);
+  const m=parseG1M(g1m({materials:1,params,submeshes:[
+    {materialIndex:0,groupIndex:0,primitives:[{indexCount:3}]},
+    {materialIndex:0,groupIndex:3,primitives:[{indexCount:3}]}
+  ]}));
+  assert.deepEqual(m.materialBindings,[{material:0,group:0}]);
+  assert.ok(m.warnings.some(w=>/material binding/.test(w)));
+  // Without both tables the raw pair is kept and left to the consumer to check.
+  const raw=parseG1M(g1m({groupIndex:3}));
+  assert.deepEqual(raw.materialBindings,[{material:0,group:3}]);
+  assert.deepEqual(raw.warnings,[]);
+});
 
 
 test("G1M uses local palette indices with sparse global mappings and legacy skeletons",()=>{

@@ -92,7 +92,7 @@ export class ModelViewport {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
-    this.selected=-1;this.texture=null;this.box={center:[0,0,0],scale:1};this.frame=0;
+    this.selected=-1;this.texture=null;this.materialTextures=new Map();this.box={center:[0,0,0],scale:1};this.frame=0;
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
@@ -236,6 +236,33 @@ export class ModelViewport {
       if(!this.texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(this.texture);this.texture=null;throw new Error("The GPU could not upload this texture.");}
     }this.request();
   }
+  // Per-material diffuse textures for automatic stage assignment. Each entry
+  // is the decoded image for one material index; meshes without an entry fall
+  // back to the single preview texture. Replacing the map releases the old
+  // GPU textures.
+  setMaterialTextures(images) {
+    const gl=this.gl;
+    for(const texture of this.materialTextures?.values()??[])gl.deleteTexture(texture);
+    this.materialTextures=new Map();
+    const entries=images instanceof Map?images:new Map(Object.entries(images??{}));
+    for(const [material,image] of entries) {
+      const index=Number(material);
+      if(!Number.isSafeInteger(index)||index<0||!image?.rgba)continue;
+      const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if(image.width>max||image.height>max)throw new Error("Texture exceeds this GPU's size limit.");
+      const texture=gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+      if(!texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("The GPU could not upload a material texture.");}
+      this.materialTextures.set(index,texture);
+    }
+    this.request();
+  }
   // EXPERIMENTAL: designate a decoded G1T texture as the toon ramp. The row
   // mapping v = (rampIndex - 0.5) / height is unverified for this game.
   setRampTexture(image) {
@@ -296,7 +323,11 @@ export class ModelViewport {
     for(const m of this.meshes) {
       if(this.selected>=0 && m.index!==this.selected)continue;
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
-      const textured=!this.wire&&!!this.texture&&!!m.hasUV;
+      // Automatic assignment gives each material its own texture; a manual
+      // preview selection applies one texture to every mesh instead.
+      const map=(this.materialTextures?.get(m.material??0))??this.texture;
+      const textured=!this.wire&&!!map&&!!m.hasUV;
+      if(map){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map);}
       gl.uniform1i(l.uTextured,textured?1:0);
       // The group<->material association is inferred, so this row is a guess.
       const rampV=this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;

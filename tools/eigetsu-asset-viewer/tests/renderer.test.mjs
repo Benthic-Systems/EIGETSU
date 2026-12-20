@@ -421,3 +421,57 @@ test("grid drawing clears skinning state left by a previous frame",()=>{
   }
   assert.deepEqual(gridStates,[0,0]);
 });
+
+test("per-material textures bind per mesh, fall back to the preview texture and are released when replaced",()=>{
+  const view=Object.create(ModelViewport.prototype),noop=()=>{};
+  let created=0;const deleted=[],bound=[],texturedStates=[];
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    TRIANGLES:6,UNSIGNED_INT:7,ELEMENT_ARRAY_BUFFER:8,TEXTURE0:10,TEXTURE_2D:11,
+    RGBA:13,UNSIGNED_BYTE:14,TEXTURE_MIN_FILTER:15,TEXTURE_MAG_FILTER:16,LINEAR:17,
+    TEXTURE_WRAP_S:18,TEXTURE_WRAP_T:19,REPEAT:20,MAX_TEXTURE_SIZE:21,NO_ERROR:0,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,bindVertexArray:noop,
+    bindBuffer:noop,pixelStorei:noop,texParameteri:noop,texImage2D:noop,activeTexture:noop,
+    createTexture:()=>({id:++created}),deleteTexture:t=>deleted.push(t),
+    bindTexture:(target,texture)=>bound.push(texture),
+    getParameter:()=>4096,getError:()=>0,
+    uniform1i:(loc,value)=>{if(loc==="uTextured")texturedStates.push(value);},
+    drawElements:noop
+  };
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.loc={uTextured:"uTextured"};view.request=noop;
+  view.wire=false;view.selected=-1;view.skeleton=null;view.grid=false;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  view.setMaterialTextures(new Map([[1,image],[0,null]]));
+  const material=view.materialTextures.get(1);
+  assert.equal(created,1);assert.equal(material.id,1);assert.equal(view.materialTextures.has(0),false);
+  view.texture={id:"preview"};
+  view.meshes=[{index:0,material:0,hasUV:true,vao:{},ib:{},count:3},
+    {index:1,material:1,hasUV:true,vao:{},ib:{},count:3}];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    bound.length=0;texturedStates.length=0;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(bound,[{id:"preview"},material]);
+  assert.deepEqual(texturedStates,[1,1]);
+  view.setMaterialTextures(new Map());
+  assert.deepEqual(deleted,[material]);
+  assert.equal(view.materialTextures.size,0);
+  view.setMaterialTextures(new Map([[1,image]]));
+  view.meshes=[{index:1,material:1,hasUV:false,vao:{},ib:{},count:3}];
+  texturedStates.length=0;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(texturedStates,[0],"a mesh without UVs stays untextured");
+});
+
