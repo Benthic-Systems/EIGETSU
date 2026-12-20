@@ -1577,7 +1577,11 @@ function g1mxView(item,index,entry){
   if(!item.g1mxViews)item.g1mxViews=new Map();
   let view=item.g1mxViews.get(index);
   if(!view){
-    view={...item,kind:"model",name:item.name+" · model "+index,size:entry.size,data:parseG1M(entry.view)};
+    const data=parseG1M(entry.view);
+    const cost=(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+    if(sessionUsage()+cost>MAX_SESSION)throw new Error("Decoded model exceeds the session memory budget.");
+    view={...item,kind:"model",name:item.name+" · model "+index,size:entry.size,data};
+    item.cost+=cost;
     item.g1mxViews.set(index,view);
   }
   return view;
@@ -2085,7 +2089,7 @@ async function openFiles(files,folderKey=null){
       if(generation!==loadGeneration)return;
       const ktsr=["ktsr","srsa","sgcbin","file"].includes(ext);
       const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="grp"?parseGRP(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co","kts","grp","swg","g1em"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","swg","g1em"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}

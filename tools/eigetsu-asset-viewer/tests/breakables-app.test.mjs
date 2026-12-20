@@ -31,9 +31,9 @@ function harness(){
     details(){},metrics(){},fmt:String,fmtVector:v=>v.join(","),floatText:String,notice(){},
     viewError(e){throw Error(e);},ensureViewport:()=>viewport,viewport,library:[],
     size:n=>String(n)+" B",option:(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;},
-    parseG1M,entryCollisionShapes,collisionShapes:null,collisionItemId:null,collisionModelId:null,
+    parseG1M,entryCollisionShapes,sessionUsage:()=>0,MAX_SESSION:1000000,collisionShapes:null,collisionItemId:null,collisionModelId:null,
     showModel(item){models.push(item);}};
-  const ui=runInNewContext(app.slice(start,end)+";({showG1MX,showG1P,showG1COX})",context);
+  const ui=runInNewContext(app.slice(start,end)+";({showG1MX,showG1P,showG1COX,g1mxView})",context);
   return {ui,$,collision,models};
 }
 
@@ -94,4 +94,19 @@ test("showG1COX hands transformed shapes to the collision overlay",()=>{
   assert.deepEqual(shapes[0].center,[0,2,3]);
   assert.deepEqual(shapes[1].center,[1,2,3]);
   assert.equal($("collision-controls").hidden,false);
+});
+
+test("model pack caches decoded geometry within the session budget",()=>{
+  const {ui}=harness(),bytes=g1m();
+  const item={name:"pack.g1mx",cost:bytes.length};
+  const entry={size:bytes.length,view:new DataView(new Uint8Array(bytes).buffer)};
+  const view=ui.g1mxView(item,0,entry);
+  assert.equal(ui.g1mxView(item,0,entry),view);
+  assert.ok(item.cost>bytes.length);
+});
+
+test("new preview formats are hashed for catalog matching",()=>{
+  const hashLine=app.match(/const sha256=.*?await hashAssetBytes\(ext,bytes\);/)?.[0];
+  assert.ok(hashLine);
+  for(const ext of ["g1mx","g1p","g1cox"])assert.ok(hashLine.includes('"'+ext+'"'));
 });
