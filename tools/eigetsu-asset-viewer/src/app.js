@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
+import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
@@ -1114,8 +1114,8 @@ function renderClothPanels(coll,nuno){
       fmt(coll.primitiveCount)+" primitive"+(coll.primitiveCount===1?"":"s")+" · "+
       fmt(usages.size)+" usage value"+(usages.size===1?"":"s")+" · "+
       fmt(coll.bones.resolved)+" / "+fmt(coll.primitiveCount)+" bone references resolved · "+
-      "header unknown 0x"+coll.unknown1.toString(16)+" · colour "+[...colours].map(x=>"0x"+x.toString(16).padStart(8,"0")).join("/")+
-      (unknownWords.size?" · primitive unknown "+[...unknownWords].map(x=>"0x"+x.toString(16)).join("/"):"")+
+      "header unknown 0x"+coll.unknown1.toString(16)+" · colour "+[...colours].slice(0,8).map(x=>"0x"+x.toString(16).padStart(8,"0")).join("/")+
+      (unknownWords.size?" · primitive unknown "+[...unknownWords].slice(0,8).map(x=>"0x"+x.toString(16)).join("/"):"")+
       " (meanings Unknown)";
     const tbody=$("coll-rows");tbody.replaceChildren();
     const rows=collRows(coll);
@@ -1191,18 +1191,24 @@ function showModel(item){
     $("collision-source").textContent=collisionOwner?"Overlay from "+collisionOwner.name+".":"";
     // COLL and NUNO overlays are independent of the G1CO collision overlay and
     // of each other; each has its own checkbox.
-    vp.setClothOverlay(collOverlayShapes(model.coll));vp.setClothVisible($("coll-overlay").checked);
-    vp.setNunoOverlay(nunoOverlayShapes(model.nuno));vp.setNunoVisible($("nuno-overlay").checked);
     renderClothPanels(model.coll,model.nuno);
     $("cloth-coll-controls").hidden=!model.coll&&!model.nuno;
+    for(const [data,build,clear,visible,toggle] of [
+      [model.coll,collOverlayShapes,"clearClothOverlay","setClothVisible","coll-overlay"],
+      [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoVisible","nuno-overlay"]]) {
+      const set=clear==="clearClothOverlay"?"setClothOverlay":"setNunoOverlay";
+      try{vp[set](build(data));vp[visible]($(toggle).checked);}
+      catch(e){vp[clear]();viewError(e.message);}
+    }
     vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
   }catch(e){viewError(e.message);}
-  if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
+  const previewWarnings=[...(model.warnings??[]),...(model.coll?.warnings??[]),...(model.nuno?.warnings??[])];
+  if(previewWarnings.length)notice(previewWarnings.slice(0,3).join(" ") +(previewWarnings.length>3?" Additional warnings omitted.":""));
   if(!item.demo){
     const matches=matchCatalog(catalogEntries(),item.sha256);
     const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
-    notice((model.warnings?.length?model.warnings.slice(0,2).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. ")+"Cloth and material effects are not applied."+labels);
+    notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. ")+"Cloth and material effects are not applied."+labels);
   }
   refreshStagePanel();
   renderJoints(model.skeleton);
@@ -1736,7 +1742,7 @@ function g1mxView(item,index,entry){
   let view=item.g1mxViews.get(index);
   if(!view){
     const data=parseG1M(entry.view);
-    const cost=(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+    const cost=estimateG1MPreviewBytes(data);
     if(sessionUsage()+cost>MAX_SESSION)throw new Error("Decoded model exceeds the session memory budget.");
     view={...item,kind:"model",name:item.name+" · model "+index,size:entry.size,data};
     item.cost+=cost;
@@ -2255,7 +2261,7 @@ async function openFiles(files,folderKey=null){
       const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="grp"?parseGRP(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","swg","g1em"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;

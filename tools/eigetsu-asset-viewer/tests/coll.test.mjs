@@ -208,3 +208,16 @@ test("a duplicate COLL chunk warns instead of blocking geometry",()=>{
   assert.ok(model.coll);
   assert.ok(model.submeshes.length);
 });
+
+test("COLL bounds repeated per-primitive warnings",()=>{
+  const entries=Array.from({length:30},()=>({scale:[1,1,1,7],unknown:9}));
+  const parsed=parseG1MColl(collFixture({sets:[{usage:1,entries}]}));
+  assert.equal(parsed.primitiveCount,30);
+  assert.equal(parsed.warnings.length,17);
+  assert.match(parsed.warnings.at(-1),/additional COLL warnings omitted/);
+});
+test("decoded cloth contributes to the model preview budget",async()=>{
+  const {estimateG1MPreviewBytes}=await import("../src/formats.js");
+  const model=parseG1M(g1m({coll:collFixture()}));
+  assert.ok(estimateG1MPreviewBytes(model)>estimateG1MPreviewBytes({...model,coll:null}));
+});

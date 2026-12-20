@@ -722,3 +722,9 @@ test("cloth and NUNO overlays keep their own buffers and toggles",()=>{
   view.clearNunoOverlay();
   assert.equal(deleted.length,6);
 });
+
+test("overlay line limits stop geometry expansion",()=>{
+  const shapes=[{type:"sphere",center:[0,0,0],radius:1}];
+  assert.throws(()=>collisionOverlayGeometry(shapes,95),/line limit/);
+  assert.equal(collisionOverlayGeometry(shapes,96).indices.length,192);
+});

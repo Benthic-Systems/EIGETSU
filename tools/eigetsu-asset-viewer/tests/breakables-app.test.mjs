@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-import {parseG1M} from "../src/formats.js";
+import {parseG1M,estimateG1MPreviewBytes} from "../src/formats.js";
 import {entryCollisionShapes} from "../src/g1cox.js";
 import {g1m} from "./fixtures.mjs";
 
@@ -31,7 +31,7 @@ function harness(){
     details(){},metrics(){},fmt:String,fmtVector:v=>v.join(","),floatText:String,notice(){},
     viewError(e){throw Error(e);},ensureViewport:()=>viewport,viewport,library:[],
     size:n=>String(n)+" B",option:(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;},
-    parseG1M,entryCollisionShapes,sessionUsage:()=>0,MAX_SESSION:1000000,collisionShapes:null,collisionItemId:null,collisionModelId:null,
+    parseG1M,estimateG1MPreviewBytes,entryCollisionShapes,sessionUsage:()=>0,MAX_SESSION:1000000,collisionShapes:null,collisionItemId:null,collisionModelId:null,
     showModel(item){models.push(item);}};
   const ui=runInNewContext(app.slice(start,end)+";({showG1MX,showG1P,showG1COX,g1mxView})",context);
   return {ui,$,collision,models};

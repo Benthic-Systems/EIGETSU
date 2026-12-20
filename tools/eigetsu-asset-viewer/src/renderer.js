@@ -115,10 +115,13 @@ export function alphaClass(image) {
 // Collision overlays are display-only line geometry built from parsed G1CO
 // shapes (hull triangle edges, OBB edges and capsule-like axis lines). They are
 // kept outside the model meshes, so exports can never include them.
-export function collisionOverlayGeometry(shapes) {
+export function collisionOverlayGeometry(shapes, maxSegments = Infinity) {
   const positions = [], indices = [];
   const push = (x, y, z) => { const i = positions.length / 3; positions.push(x, y, z); return i; };
-  const segment = (a, b) => { indices.push(push(...a), push(...b)); };
+  const segment = (a, b) => {
+    if (indices.length / 2 >= maxSegments) throw new Error("Overlay exceeds the viewer line limit.");
+    indices.push(push(...a), push(...b));
+  };
   for (const shape of shapes ?? []) {
     if (shape?.type === "hull") {
       const seen = new Set(), p = shape.positions;
@@ -261,7 +264,7 @@ export class ModelViewport {
   setNunoVisible(visible) {this.nunoVisible=!!visible;this.request();}
   setLineOverlay(key,shapes) {
     this.clearLineOverlay(key);
-    const geometry=collisionOverlayGeometry(shapes);
+    const geometry=collisionOverlayGeometry(shapes,key==="collision"?Infinity:500000);
     if(!geometry.indices.length){this.request();return;}
     const gl=this.gl,vao=gl.createVertexArray(),buffers=[];
     if(!vao)throw new Error("The GPU could not allocate the "+key+" overlay vertex array.");

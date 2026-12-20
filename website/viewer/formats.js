@@ -1057,7 +1057,7 @@ export function parseG1M(input) {
   // The COLL (LLOC) and NUNO (ONUN) chunks are optional previews: a malformed
   // one becomes a warning and never blocks geometry. Both resolve bone ids
   // through the G1MS mapping and compose against the bind-pose worlds.
-  const clothWorlds=skeleton?computeWorlds(skeleton.joints):null;
+  const clothWorlds=collChunk&&skeleton?optional("COLL bind pose",()=>computeWorlds(skeleton.joints)):null;
   const coll=collChunk?optional("COLL",()=>parseG1MColl(v,{start:collChunk.start,end:collChunk.end,mapping:skeleton?.mapping??null,worlds:clothWorlds})):null;
   const nuno=nunoChunk?optional("NUNO",()=>parseG1MNuno(v,{start:nunoChunk.start,end:nunoChunk.end,mapping:skeleton?.mapping??null,worlds:clothWorlds})):null;
   const palettes=sectionOptional(0x10006,s=>parseG1MPalettes(v,s));
@@ -1302,3 +1302,21 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
   return normals;
 }
 
+
+// Decoded preview allocations retained in addition to the source buffer.
+export function estimateG1MPreviewBytes(model) {
+  let bytes=(model.submeshes??[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+  for(const set of model.coll?.sets??[]) {
+    bytes+=128;
+    for(const p of set.primitives) bytes+=256+p.matrix.byteLength+(p.world?.byteLength??0);
+  }
+  for(const section of model.nuno?.sections??[]) {
+    bytes+=128;
+    for(const sub of section.subs??[]) {
+      bytes+=256+(sub.points?.length??0)*128+(sub.influences?.length??0)*96+
+        (sub.collisionEntries?.length??0)*64+(sub.params?.length??0)*8;
+      for(const block of sub.typedBlocks??[]) bytes+=64+block.entries.length*64;
+    }
+  }
+  return bytes;
+}

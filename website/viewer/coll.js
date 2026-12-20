@@ -128,6 +128,8 @@ export function parseG1MColl(input, {start = 0, end, mapping = null, worlds = nu
   const setCount = limited(u32(v, start + 24, end), MAX_SETS, "COLL set count");
   let p = start + HEADER, primitiveCount = 0;
   const sets = [], warnings = [];
+  let omittedWarnings = 0;
+  const warn = message => { if (warnings.length < 16) warnings.push(message); else omittedWarnings++; };
   const bones = {resolved: 0, absent: 0, outOfRange: 0};
   let nonRigid = 0;
   for (let s = 0; s < setCount; s++) {
@@ -147,14 +149,14 @@ export function parseG1MColl(input, {start = 0, end, mapping = null, worlds = nu
       if (!scale.every(Number.isFinite) || !matrix.every(Number.isFinite)) {
         throw new Error("COLL primitive " + i + " of set " + s + " has a non-finite value.");
       }
-      if (scale[3] !== 0) warnings.push("COLL primitive " + i + " of set " + s + " has a non-zero fourth scale component.");
-      if (childSetId !== -1) warnings.push("COLL primitive " + i + " of set " + s + " links child set " + childSetId + "; set links are not expected.");
-      if (unknown !== 0) warnings.push("COLL primitive " + i + " of set " + s + " has a non-zero unknown word.");
-      if (trailer.some(x => x !== 0)) warnings.push("COLL primitive " + i + " of set " + s + " has non-zero trailer words.");
+      if (scale[3] !== 0) warn("COLL primitive " + i + " of set " + s + " has a non-zero fourth scale component.");
+      if (childSetId !== -1) warn("COLL primitive " + i + " of set " + s + " links child set " + childSetId + "; set links are not expected.");
+      if (unknown !== 0) warn("COLL primitive " + i + " of set " + s + " has a non-zero unknown word.");
+      if (trailer.some(x => x !== 0)) warn("COLL primitive " + i + " of set " + s + " has non-zero trailer words.");
       const shape = rigidity(matrix);
       if (!shape.rigid) {
         nonRigid++;
-        if (nonRigid === 1) warnings.push("COLL primitive " + i + " of set " + s + " has a non-rigid matrix (det " + shape.det.toFixed(4) + ").");
+        if (nonRigid === 1) warn("COLL primitive " + i + " of set " + s + " has a non-rigid matrix (det " + shape.det.toFixed(4) + ").");
       }
       let local = null, boneState = "outOfRange";
       if (boneId === 0xffff) boneState = "absent";
@@ -172,6 +174,7 @@ export function parseG1MColl(input, {start = 0, end, mapping = null, worlds = nu
     sets.push({index: s, usage, primitives});
   }
   if (p !== end) throw new Error("COLL chunk has " + (end - p) + " trailing bytes after the last set.");
+  if (omittedWarnings) warnings.push(omittedWarnings + " additional COLL warnings omitted.");
   return {
     kind: "coll", version, versionNumber: VERSION_NUMBER, objectCount, unknown1, dataSize,
     setCount, primitiveCount, sets, bones, warnings,

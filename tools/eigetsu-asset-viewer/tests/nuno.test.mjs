@@ -233,10 +233,16 @@ test("NUNO panel lists sections and labels Unknown fields",async()=>{
 test("model selection wires the cloth and NUNO overlay toggles",async()=>{
   const {readFileSync}=await import("node:fs");
   const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
-  assert.match(app,/vp\.setClothOverlay\(collOverlayShapes\(model\.coll\)\)/);
-  assert.match(app,/vp\.setNunoOverlay\(nunoOverlayShapes\(model\.nuno\)\)/);
+  assert.match(app,/\[model\.coll,collOverlayShapes,/);
+  assert.match(app,/\[model\.nuno,nunoOverlayShapes,/);
   assert.match(app,/\$\("coll-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/\$\("nuno-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/\$\("cloth-coll-controls"\)\.hidden=!model\.coll&&!model\.nuno/);
   assert.match(app,/renderClothPanels\(model\.coll,model\.nuno\)/);
+});
+
+test("NUNO limits total control points across sections",()=>{
+  const sub=nuno4Sub({cpc:32769,params:[]});
+  const bytes=nunoFixture({sections:[{type:NUNO4,subs:[sub]},{type:NUNO4,subs:[sub]}]});
+  assert.throws(()=>parseG1MNuno(bytes),/total control point count exceeds/);
 });

@@ -38,6 +38,11 @@ const MAX_SUBS = 4096;
 const MAX_POINTS = 65536;
 const MAX_PARAM_BLOCK = 65536;
 const MAX_BLOCK_ENTRIES = 65536;
+const MAX_TOTAL_POINTS = 65536;
+const MAX_TOTAL_SUBS = 4096;
+const MAX_TOTAL_BLOCKS = 16384;
+const MAX_TOTAL_BLOCK_ENTRIES = 65536;
+const MAX_TOTAL_PARAMS = 262144;
 const TYPED_BLOCK_TYPE = 3;
 const TYPED_BLOCK_SUBTYPE = 4;
 
@@ -65,6 +70,10 @@ function limited(n, limit, label) {
   return n;
 }
 const hex = n => "0x" + n.toString(16).padStart(8, "0");
+function warn(warnings, message) {
+  if (warnings.length < 16) warnings.push(message);
+  else if (warnings.length === 16) warnings.push("Additional NUNO warnings omitted.");
+}
 
 function resolveBone(id, mapping) {
   if (id === 0xffff) return {local: null, state: "absent"};
@@ -105,7 +114,7 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
     if (weight !== 1) badWeight++;
     points.push({position, weight});
   }
-  if (badWeight) warnings.push(badWeight + " NUNO3 control point weight" + (badWeight === 1 ? " is" : "s are") + " not 1; the point offset may be Wrong.");
+  if (badWeight) warn(warnings,badWeight + " NUNO3 control point weight" + (badWeight === 1 ? " is" : "s are") + " not 1; the point offset may be Wrong.");
   const influencesAt = pointsAt + count * 16;
   span(v, influencesAt, count * 24, end);
   const influences = [];
@@ -117,7 +126,7 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
     for (const x of [record.p1, record.p2, record.p3, record.p4]) if (x !== -1 && (x < 0 || x >= count)) outOfRange++;
     influences.push(record);
   }
-  if (outOfRange) warnings.push(outOfRange + " NUNO3 influence index" + (outOfRange === 1 ? " is" : "es are") + " outside the control point list.");
+  if (outOfRange) warn(warnings,outOfRange + " NUNO3 influence index" + (outOfRange === 1 ? " is" : "es are") + " outside the control point list.");
   const tail = influencesAt + count * 24;
   const sub = {index: 0, section: "NUNO3", ...header, words, seekSize, unknownWord, blockSize, blockSpan,
     points, influences, collisionEntries: [], unknownSpans: [blockSpan], warnings: []};
@@ -146,12 +155,14 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
   return sub;
 }
 
-function typedBlockAt(v, p, end) {
+function typedBlockAt(v, p, end, budget) {
   if (p + 12 > end) return null;
   const type = u16(v, p, end), declared = u16(v, p + 2, end);
   const subtype = u32(v, p + 4, end), count = u32(v, p + 8, end);
   if (type !== TYPED_BLOCK_TYPE || subtype !== TYPED_BLOCK_SUBTYPE ||
       count > MAX_BLOCK_ENTRIES || declared !== 16 + 8 * count || p + 12 + 8 * count > end) return null;
+  limited(++budget.blocks, MAX_TOTAL_BLOCKS, "NUNO total typed block count");
+  budget.entries = limited(budget.entries + count, MAX_TOTAL_BLOCK_ENTRIES, "NUNO total typed entry count");
   const entries = [];
   for (let i = 0; i < count; i++) {
     const at = p + 12 + i * 8;
@@ -160,12 +171,13 @@ function typedBlockAt(v, p, end) {
   return {type, declaredSize: declared, subtype, count, entries, offset: p, length: 12 + 8 * count};
 }
 
-function parseNuno4(v, q, end, base, mapping, warnings) {
+function parseNuno4(v, q, end, base, mapping, warnings, budget) {
   const header = subHeader(v, q, end);
   span(v, q, 44, end);
   const headerWords = Array.from({length: 7}, (_, i) => u32(v, q + 12 + i * 4, end));
   const paramBlockSize = limited(u32(v, q + 40, end), MAX_PARAM_BLOCK, "NUNO4 parameter block size");
   span(v, q + 44, paramBlockSize, end);
+  budget.params = limited(budget.params + Math.floor(paramBlockSize / 4), MAX_TOTAL_PARAMS, "NUNO total parameter count");
   const params = [];
   for (let i = 0; i + 4 <= paramBlockSize; i += 4) params.push(f32(v, q + 44 + i, end));
   const frameAt = q + 44 + paramBlockSize;
@@ -179,9 +191,9 @@ function parseNuno4(v, q, end, base, mapping, warnings) {
     + Math.abs(rows[0][0] * rows[2][0] + rows[0][1] * rows[2][1] + rows[0][2] * rows[2][2])
     + Math.abs(rows[1][0] * rows[2][0] + rows[1][1] * rows[2][1] + rows[1][2] * rows[2][2]);
   if (frameLength.some(x => Math.abs(x - 1) > 1e-2) || frameDot > 1e-2) {
-    warnings.push("NUNO4 frame is not an orthonormal basis; it is listed as stored.");
+    warn(warnings,"NUNO4 frame is not an orthonormal basis; it is listed as stored.");
   }
-  if (paramBlockSize % 4) warnings.push("NUNO4 parameter block has " + (paramBlockSize % 4) + " trailing byte(s) not read as floats.");
+  if (paramBlockSize % 4) warn(warnings,"NUNO4 parameter block has " + (paramBlockSize % 4) + " trailing byte(s) not read as floats.");
   const pointsAt = frameAt + 36, count = header.controlPointCount;
   span(v, pointsAt, count * 28, end);
   const points = [];
@@ -203,14 +215,14 @@ function parseNuno4(v, q, end, base, mapping, warnings) {
     points, typedBlocks: [], unknownSpans: [], warnings: []};
   const bone = resolveBone(header.parentA, mapping);
   sub.parentLocal = bone.local; sub.parentState = bone.state;
-  if (badWeight) warnings.push(badWeight + " NUNO4 control point weight" + (badWeight === 1 ? " is" : "s are") + " not 1.");
-  if (badFraction) warnings.push(badFraction + " NUNO4 chain fraction" + (badFraction === 1 ? " is" : "s are") + " outside [0, 1].");
-  if (badLength) warnings.push(badLength + " NUNO4 segment length" + (badLength === 1 ? " is" : "s are") + " negative.");
+  if (badWeight) warn(warnings,badWeight + " NUNO4 control point weight" + (badWeight === 1 ? " is" : "s are") + " not 1.");
+  if (badFraction) warn(warnings,badFraction + " NUNO4 chain fraction" + (badFraction === 1 ? " is" : "s are") + " outside [0, 1].");
+  if (badLength) warn(warnings,badLength + " NUNO4 segment length" + (badLength === 1 ? " is" : "s are") + " negative.");
   // The trailing region: typed blocks are decoded, everything between them is
   // kept as an Unknown span so every byte is accounted for.
   let p = pointsAt + count * 28, spanStart = p;
   while (p + 12 <= end) {
-    const block = typedBlockAt(v, p, end);
+    const block = typedBlockAt(v, p, end, budget);
     if (block) {
       if (p > spanStart) sub.unknownSpans.push({offset: spanStart - base, length: p - spanStart, reason: "NUNO4 trailing region; layout Unknown"});
       sub.typedBlocks.push({...block, offset: block.offset - base});
@@ -259,7 +271,7 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
   }
   const sectionCount = limited(u32(v, start + 12, end), MAX_SECTIONS, "NUNO section count");
   let p = start + 16, controlPointCount = 0, collisionCount = 0;
-  const sections = [], warnings = [];
+  const sections = [], warnings = [], budget = {subs: 0, points: 0, blocks: 0, entries: 0, params: 0};
   for (let s = 0; s < sectionCount; s++) {
     span(v, p, 12, end);
     const type = u32(v, p, end), size = u32(v, p + 4, end);
@@ -270,7 +282,7 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
     const section = {index: s, type, typeName, size, subCount, subs: [], unknownSpans: []};
     if (!typeName) {
       section.unknownSpans.push({offset: p + 12 - start, length: secEnd - (p + 12), reason: "Unknown NUNO section type " + hex(type)});
-      warnings.push("Unknown NUNO section type " + hex(type) + " is kept as an Unknown span.");
+      warn(warnings,"Unknown NUNO section type " + hex(type) + " is kept as an Unknown span.");
       sections.push(section);
       p = secEnd;
       continue;
@@ -286,14 +298,18 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
         subEnd = findNextNuno4(v, coreEnd, secEnd);
         if (subEnd < 0) {
           section.unknownSpans.push({offset: q - start, length: secEnd - q, reason: "NUNO4 sub-section boundary not found"});
-          warnings.push("NUNO4 sub-section boundaries are not stored and the next header was not found; the remainder is Unknown.");
+          warn(warnings,"NUNO4 sub-section boundaries are not stored and the next header was not found; the remainder is Unknown.");
           q = secEnd;
           break;
         }
       }
+      budget.subs = limited(budget.subs + 1, MAX_TOTAL_SUBS, "NUNO total sub-section count");
+      if (type === 0x00030003 || type === 0x00030004) {
+        budget.points = limited(budget.points + u32(v, q + 4, subEnd), MAX_TOTAL_POINTS, "NUNO total control point count");
+      }
       let sub;
       if (type === 0x00030003) sub = parseNuno3(v, q, subEnd, start, mapping, warnings);
-      else if (type === 0x00030004) sub = parseNuno4(v, q, subEnd, start, mapping, warnings);
+      else if (type === 0x00030004) sub = parseNuno4(v, q, subEnd, start, mapping, warnings, budget);
       else sub = parseNuno5(v, q, subEnd, start, mapping, warnings);
       sub.index = k;
       section.subs.push(sub);
@@ -303,7 +319,7 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
       // NUNO3/NUNO5 sub-sections have no stored boundary; the first parse
       // covers the remainder as Unknown spans, so stop after it.
       if (type !== 0x00030004 && subCount > 1) {
-        warnings.push("NUNO sub-section boundaries are not stored for " + typeName + "; the first sub-section is decoded and the rest is Unknown.");
+        warn(warnings,"NUNO sub-section boundaries are not stored for " + typeName + "; the first sub-section is decoded and the rest is Unknown.");
         break;
       }
     }
