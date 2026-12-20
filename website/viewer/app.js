@@ -661,6 +661,8 @@ function refreshToonStatus(){
 function setSurface(itemId,index){
   const item=textureItem(itemId);
   if(!item?.data.textures[index]?.supported)return false;
+  // A manual selection replaces the per-material automatic assignment.
+  viewport?.setMaterialTextures(new Map());
   surface=itemId;surfaceIndex=index;
   $("surface").value=surface;surfaceEntryOptions();$("surface-entry").value=String(surfaceIndex);
   applySurface();return true;
@@ -720,8 +722,18 @@ function autoAssignTextures(){
   autoSurfaces=targets;
   const last=targets.at(-1);
   if(last)setSurface(last.itemId,last.index);
+  // Upload every material's diffuse texture so the preview draws the model the
+  // way the export does instead of one texture over every submesh.
+  const images=new Map();
+  for(const target of targets){
+    const item=textureItem(target.itemId);
+    if(!item)continue;
+    try{images.set(target.material,getTexture(item,target.index));}catch{ /* unsupported entries were filtered out */ }
+  }
+  let uploadError="";
+  try{viewport?.setMaterialTextures(images);}catch(error){uploadError=" "+error.message;}
   refreshStagePanel(last
-    ?"Assigned diffuse textures for "+targets.length+" materials. The preview shows Material "+last.material+". Select a stage to preview it. Exports include the assigned textures."
+    ?"Assigned diffuse textures for "+targets.length+" materials. The preview draws each material with its own texture; select a stage to preview one texture everywhere. Exports include the assigned textures."+uploadError
     :"No diffuse stage indices resolve against the loaded G1T files.");
 }
 // ---- Automatic texture linking ----
@@ -985,7 +997,7 @@ function showModel(item){
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     const hasSkin=!item.demo && !!model.skeleton && meshes.some(m=>m.skin?.joints && m.skin?.weights);
     const validSkeleton=vp.setSkeleton(hasSkin?model.skeleton:null,hasSkin?model.palettes:null);
-    vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);applySurface();vp.request();
+    vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
   }catch(e){viewError(e.message);}
   if(model.warnings?.length)notice(model.warnings.slice(0,3).join(" ") +(model.warnings.length>3?" Additional submeshes were skipped.":""));
@@ -1470,7 +1482,7 @@ $("clear").addEventListener("click",()=>{
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
   autoLinkToken++;linkedTextures=[];linkedBytes=0;
   rampItemId="";rampTextureIndex=-1;
-  if(viewport){viewport.setRampTexture(null);viewport.toon=false;}
+  if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
   current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
 });
