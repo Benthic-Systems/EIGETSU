@@ -5,6 +5,7 @@ import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
 import {exportDAE} from "./export-dae.js";
+import {exportFBX} from "./export-fbx.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
@@ -1360,6 +1361,13 @@ function exportDAEModel(){
     saveBlob(new Blob([dae],{type:"model/vnd.collada+xml"}),item.name.replace(/\.[^.]+$/,"")+".dae");
   }catch(e){notice(e.message);}
 }
+function exportFBXModel(){
+  const item=selected();if(item?.kind!=="model")return;
+  try{
+    const fbx=exportFBX(item.data,{textures:exportTextures(),pose:viewport?.skeleton?viewport.pose:null});
+    saveBlob(new Blob([fbx],{type:"application/octet-stream"}),item.name.replace(/\.[^.]+$/,"")+".fbx");
+  }catch(e){notice(e.message);}
+}
 $("open").addEventListener("click",()=>{requestedCatalogHash=null;$("file-input").click();});
 function standardFolderPicker(){
   $("folder-input").value="";$("folder-input").click();
@@ -1668,6 +1676,7 @@ $("ramp-use").addEventListener("click",()=>{
 $("obj-export").addEventListener("click",exportOBJ);
 $("gltf-export").addEventListener("click",exportGLTFModel);
 $("dae-export").addEventListener("click",exportDAEModel);
+$("fbx-export").addEventListener("click",exportFBXModel);
 const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.

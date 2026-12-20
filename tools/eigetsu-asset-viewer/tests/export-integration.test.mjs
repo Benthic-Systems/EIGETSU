@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseG1M} from "../src/formats.js";
 import {exportDAE} from "../src/export-dae.js";
+import {exportFBX} from "../src/export-fbx.js";
 import {exportGLTF} from "../src/export-gltf.js";
 import {g1m} from "./fixtures.mjs";
 
@@ -20,6 +21,20 @@ function firstJoints(gltf, primitive) {
   return Array.from({length: 4}, (_, i) => accessor.componentType === 5121
     ? bytes[view.byteOffset + i] : bytes.readUInt16LE(view.byteOffset + i * 2));
 }
+
+test("FBX exports a parsed G1M with its palette-resolved skin", () => {
+  const parsed = parseG1M(g1m({skeleton: 2, palettes: [[0], [1, 0]], paletteIndex: 1,
+    materialIndex: 0, materials: [[]], blend: true, jointValue: 0}));
+  const bytes = Buffer.from(exportFBX(parsed));
+  assert.equal(bytes.toString("latin1", 0, 23), "Kaydara FBX Binary  \u0000\u001a\u0000");
+  assert.equal(bytes.readUInt32LE(23), 7400);
+  const text = bytes.toString("latin1");
+  assert.equal(text.split("Cluster\u0000\u0001SubDeformer").length - 1, 2, "One cluster per skeleton joint");
+  assert.ok(text.includes("G1M_submesh_0\u0000\u0001Geometry"));
+  assert.ok(text.includes("Skin\u0000\u0001Deformer"));
+  assert.ok(text.includes("BindPose\u0000\u0001Pose"));
+  assert.ok(text.includes("Indexes") && text.includes("Weights"), "The resolved palette weights are written");
+});
 
 test("both exporters use the submesh's palette index, independently of material", () => {
   const parsed = parseG1M(g1m({skeleton: 2, palettes: [[0], [1, 0]], paletteIndex: 1,
