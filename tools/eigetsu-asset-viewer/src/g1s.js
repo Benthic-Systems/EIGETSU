@@ -43,6 +43,7 @@ const MAX_METADATA_STRINGS = 256;
 const MAX_INDEX_ENTRIES = 65536;
 const MAX_SAMPLER_TABLES = 4096;
 const MAX_SAMPLER_RECORDS = 1024;
+const MAX_TOTAL_SAMPLER_RECORDS = 65536;
 
 // Header field block 0x34..0xB8, in file order (names from the public
 // G1Viewer header schema; offsets and counts re-validated against FSR files).
@@ -233,6 +234,7 @@ function parseGraph(v, {version, dxbcOffset, blobs}) {
       graph.indexEntryCount = count;
       graph.indexTruncated = graph.gridSize > count;
       const samplerCache = new Map();
+      let samplerRecords = 0;
       for (let i = 0; i < count; i++) {
         const at = indexOffset + i * graph.entrySize;
         const entry = {
@@ -255,8 +257,11 @@ function parseGraph(v, {version, dxbcOffset, blobs}) {
             if (samplerCache.size >= MAX_SAMPLER_TABLES) {
               issue("More than " + MAX_SAMPLER_TABLES + " sampler tables; later tables are not decoded.");
             } else {
-              table = readSamplerTable(v, tableOffset, dxbcOffset, issue);
-              if (table) samplerCache.set(tableOffset, table);
+              table = readSamplerTable(v, tableOffset, dxbcOffset, issue, MAX_TOTAL_SAMPLER_RECORDS - samplerRecords);
+              if (table) {
+                samplerRecords += table.records.length;
+                samplerCache.set(tableOffset, table);
+              }
             }
           }
           if (table) entry.samplers = table.records;
@@ -271,20 +276,25 @@ function parseGraph(v, {version, dxbcOffset, blobs}) {
   // the index references and their tables follow the PS pairs (verified order).
   const blobAt = new Map(blobs.map(blob => [blob.offset, blob]));
   const pairTable = (label, offset, count) => {
-    if (!count) return {offset, count, resolved: 0, consistent: true};
-    if (!fits(offset, count * 8)) {
+    if (!count) return {offset, count, resolved: 0, consistent: true, programIndices: []};
+    if (count > MAX_BLOBS || !fits(offset, count * 8)) {
       issue(label + " shader table is outside the metadata region.");
       return {offset, count, resolved: 0, consistent: false};
     }
     let resolved = 0;
+    const programIndices = [], seen = new Set();
     for (let i = 0; i < count; i++) {
       const relativeOffset = u32(v, offset + i * 8, dxbcOffset);
       const size = u32(v, offset + i * 8 + 4, dxbcOffset);
       const blob = blobAt.get(dxbcOffset + relativeOffset);
-      if (blob && blob.size === size) resolved++;
+      if (blob && blob.size === size && blob.stage === label.toLowerCase() && !seen.has(blob.index)) {
+        resolved++;
+        seen.add(blob.index);
+        programIndices.push(blob.index);
+      } else programIndices.push(null);
     }
     if (resolved !== count) issue(label + " shader table does not match the DXBC programs.");
-    return {offset, count, resolved, consistent: resolved === count};
+    return {offset, count, resolved, consistent: resolved === count, programIndices};
   };
   graph.shaderTables.vs = pairTable("VS", fields.nVSOffsetTableOffset, fields.nVertexShaderNum);
   graph.shaderTables.ps = pairTable("PS", fields.nPSOffsetTableOffset, fields.nPixelShaderNum);
@@ -299,6 +309,13 @@ function parseGraph(v, {version, dxbcOffset, blobs}) {
       if (dsCount) graph.shaderTables.ds = pairTable("DS", afterPs + hsCount * 8, dsCount);
     }
   }
+  for (const stage of ["vs", "ps", "hs", "ds"]) {
+    const table = graph.shaderTables[stage];
+    if (graph.indexEntries.some(entry => entry[stage] < -1 ||
+        (entry[stage] >= 0 && (!table?.consistent || entry[stage] >= table.count)))) {
+      issue(stage.toUpperCase() + " index entries reference programs outside the verified shader table.");
+    }
+  }
   if (maxReference("gs") >= 0 || maxReference("cs") >= 0) {
     issue("GS/CS shader tables are not decoded: their table order is Unknown.");
   }
@@ -307,7 +324,7 @@ function parseGraph(v, {version, dxbcOffset, blobs}) {
 
 // Sampler table at an absolute offset. Records past the metadata region or the
 // viewer cap are dropped and reported through issue().
-function readSamplerTable(v, at, dxbcOffset, issue) {
+function readSamplerTable(v, at, dxbcOffset, issue, remainingRecords) {
   if (!Number.isSafeInteger(at) || at < HEADER || at + 4 > dxbcOffset) {
     issue("Sampler table offset " + hex(at) + " is outside the metadata region.");
     return null;
@@ -315,7 +332,8 @@ function readSamplerTable(v, at, dxbcOffset, issue) {
   const declaredCount = u16(v, at, dxbcOffset);
   const unknown = u16(v, at + 2, dxbcOffset);
   const fit = Math.floor((dxbcOffset - (at + 4)) / 12);
-  const count = Math.min(declaredCount, fit, MAX_SAMPLER_RECORDS);
+  const count = Math.min(declaredCount, fit, MAX_SAMPLER_RECORDS, remainingRecords);
+  if (declaredCount > remainingRecords) issue("Sampler tables exceed the total viewer record limit.");
   if (declaredCount > fit) issue("Sampler table at " + hex(at) + " claims " + declaredCount + " records but only " + fit + " fit.");
   if (declaredCount > MAX_SAMPLER_RECORDS) issue("Sampler table at " + hex(at) + " exceeds the viewer record limit.");
   const records = [];
@@ -408,6 +426,7 @@ export function estimateG1SBytes(data) {
     bytes += 1024;
     for (const setting of graph.settings ?? []) bytes += 64 + (setting.label?.length ?? 0) * 2;
     for (const entry of graph.indexEntries ?? []) bytes += 96;
+    for (const table of Object.values(graph.shaderTables ?? {})) bytes += 64 + (table.programIndices?.length ?? 0) * 8;
     for (const table of graph.samplerTables ?? []) {
       bytes += 128;
       for (const record of table.records ?? []) bytes += 64 + (record.name?.length ?? 0) * 2 + (record.usageName?.length ?? 0) * 2;

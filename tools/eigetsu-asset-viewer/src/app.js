@@ -1329,7 +1329,12 @@ function showG1S(item){
   const issues=graph?.issues??[];
   $("g1s-issues").hidden=!issues.length;
   $("g1s-issues").textContent=issues.join(" ");
-  const stageProgram=(stage,index)=>index<0?null:blobs.find(blob=>blob.stage===stage&&blob.stageIndex===index)??null;
+  const stageProgram=(stage,index)=>{
+    const table=graph?.shaderTables?.[stage];
+    if(index<0||!table?.consistent)return null;
+    const blobIndex=table.programIndices?.[index];
+    return blobIndex===null||blobIndex===undefined?null:blobs[blobIndex]??null;
+  };
   function programCard(stage,index){
     const blob=stageProgram(stage,index);
     const card=node("li",undefined,"objdb-record"),head=node("div",undefined,"objdb-head");

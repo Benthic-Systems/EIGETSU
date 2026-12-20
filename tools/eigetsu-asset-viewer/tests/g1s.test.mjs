@@ -410,12 +410,12 @@ test("G1S inspector lists index entries and shows the selected entry's programs"
   showG1S({size: 1, data: {
     version: "5000", shaderVersion: "0000", name: "PB2-GRAPH", metadataSize: 0x100,
     metadataStrings: [], metadataStringsTruncated: false,
-    blobs: [blob(0, "vs", 0), blob(1, "ps", 0)],
+    blobs: [blob(0, "vs", 10), blob(1, "ps", 10)],
     graph: {
       indexTableOffset: 0xb8, indexEntryCount: 2, gridSize: 2, entrySize: 20, indexTruncated: false,
       settings: [{label: "Scene", count: 1}, {label: "Pass", count: 1}],
       samplerTables: [{}],
-      shaderTables: {vs: {count: 1, consistent: true}, ps: {count: 1, consistent: true}},
+      shaderTables: {vs: {count: 1, consistent: true, programIndices: [0]}, ps: {count: 1, consistent: true, programIndices: [1]}},
       indexEntries: [
         {ordinal: 0, vs: 0, ps: 0, hs: -1, ds: -1, gs: -1, cs: -1, samplerTableOffset: 0xf0,
           samplers: [{usage: 3, usageName: "NORMALMAP", samplerRegister: 0, texCoordSet: 0, name: "sDiffuse"}]},
@@ -443,4 +443,54 @@ test("G1S inspector lists index entries and shows the selected entry's programs"
   assert.match(detail, /Entry 1/);
   assert.match(detail, /outside the stage table/);
   assert.match(detail, /Instructions 13/);
+});
+
+test("G1S resolves shader table order and rejects a wrong-stage program", () => {
+  const original = buildGraphG1S();
+  const oldDx = original.readUInt32LE(0xb0);
+  const vsTable = original.readUInt32LE(0x34 + 25 * 4);
+  const psTable = original.readUInt32LE(0x34 + 26 * 4);
+  const vsSize = original.readUInt32LE(vsTable + 4);
+  const psSize = original.readUInt32LE(psTable + 4);
+  // Insert one VS table pair and append a second VS blob.
+  const extra = dxbc({stage: 1});
+  const file = Buffer.concat([original.subarray(0, psTable), Buffer.alloc(8),
+    original.subarray(psTable), extra]);
+  file.writeUInt32LE(file.length, 8);
+  file.writeUInt32LE(oldDx + 8, 0xb0);
+  file.writeUInt32LE(vsSize + psSize + extra.length, 0xb4);
+  file.writeUInt32LE(2, 0x34 + 13 * 4);
+  file.writeUInt32LE(psTable + 8, 0x34 + 26 * 4);
+  for (let i = 0; i < 2; i++) {
+    const at = 0xb8 + i * 20 + 4;
+    file.writeUInt32LE(file.readUInt32LE(at) + 8, at);
+  }
+  file.writeUInt32LE(vsSize + psSize, vsTable);
+  file.writeUInt32LE(extra.length, vsTable + 4);
+  file.writeUInt32LE(0, vsTable + 8);
+  file.writeUInt32LE(vsSize, vsTable + 12);
+  const parsed = parseG1S(file);
+  assert.equal(parsed.graph.shaderTables.vs.consistent, true);
+  assert.deepEqual(parsed.graph.shaderTables.vs.programIndices, [2, 0]);
+  file.writeUInt32LE(vsSize, vsTable);
+  file.writeUInt32LE(psSize, vsTable + 4);
+  const wrong = parseG1S(file);
+  assert.equal(wrong.graph.shaderTables.vs.consistent, false);
+  assert.ok(wrong.graph.issues.some(x => x.includes("VS shader table")));
+});
+
+test("G1S limits total decoded sampler records across distinct tables", () => {
+  const original = buildGraphG1S({indexEntries: 65});
+  const dx = original.readUInt32LE(0xb0), stride = 4 + 1024 * 12;
+  const tables = Buffer.alloc(65 * stride);
+  const file = Buffer.concat([original.subarray(0, dx), tables, original.subarray(dx)]);
+  file.writeUInt32LE(file.length, 8);
+  file.writeUInt32LE(dx + tables.length, 0xb0);
+  for (let i = 0; i < 65; i++) {
+    file.writeUInt32LE(dx + i * stride, 0xb8 + i * 20 + 4);
+    file.writeUInt16LE(1024, dx + i * stride);
+  }
+  const graph = parseG1S(file).graph;
+  assert.equal(graph.samplerTables.reduce((n, table) => n + table.records.length, 0), 65536);
+  assert.ok(graph.issues.some(x => x.includes("total viewer record limit")));
 });
