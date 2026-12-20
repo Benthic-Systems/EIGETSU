@@ -708,6 +708,57 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Exercise sound-bank selection, paging and playback lifecycle with a
   // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.
   {
+    const slots=Buffer.alloc(28);slots.write("GSTK");slots.writeUInt16LE(1,8);
+    assert.deepEqual(await evaluate(`({
+      siblings:["g1e-wrap","texinfo-wrap","mtl-wrap","g1co-wrap","ktsr-wrap","kts-wrap","view-error","view-hint"]
+        .every(id=>document.getElementById(id)?.parentElement===document.getElementById("viewport")),
+      overlays:document.querySelectorAll("#drop-overlay").length
+    })`),{siblings:true,overlays:1});
+    slots.writeUInt16LE(1,20);
+    const uploadSlots=async()=>{
+      await evaluate(`(()=>{
+        const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(slots.toString("base64"))}),c=>c.charCodeAt(0));
+        transfer.items.add(new File([bytes],"sample.kts"));
+        const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+      })()`);
+      await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.kts"'),"KTS preview");
+      assert.equal(await evaluate('document.querySelector("#kts-wrap").getClientRects().length>0'),true);
+      assert.equal(await evaluate('document.querySelector("#ktsr-wrap").hidden'),true);
+      assert.match(await evaluate('document.querySelector("#asset-subtitle").textContent'),/Texture slot/);
+    };
+    await uploadSlots();
+    const ktid=Buffer.alloc(8);ktid.writeUInt32LE(0x12345678,4);
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(ktid.toString("base64"))}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"sample.ktid"));
+      const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.ktid"'),"KTID preview");
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample.kts")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#kts-rows").textContent.includes("12345678")'),"positional KTID join");
+    assert.match(await evaluate('document.querySelector("#kts-join").textContent'),/positional, not a verified mapping/);
+    // A later page must retain the positional KTID offset and switching
+    // assets must reset the page.
+    const manySlots=Buffer.alloc(16+105*12);manySlots.write("GSTK");manySlots.writeUInt16LE(105,8);
+    const manyIds=Buffer.alloc(105*8);
+    for(let i=0;i<105;i++){manySlots.writeUInt32LE(i,16+i*12);manyIds.writeUInt32LE(0x12340000+i,i*8+4);}
+    for(const [name,data] of [["many.ktid",manyIds],["many.kts",manySlots]]){
+      await evaluate(`(()=>{
+        const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(data.toString("base64"))}),c=>c.charCodeAt(0));
+        transfer.items.add(new File([bytes],${JSON.stringify(name)}));
+        const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+      })()`);
+      await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==='+JSON.stringify(name)),name);
+    }
+    await evaluate('[...document.querySelectorAll("#kts-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#kts-rows tr").textContent'),/12340064/i);
+    await evaluate('[...document.querySelectorAll("#kts-rows button")].find(x=>x.textContent==="Previous").click()');
+    assert.match(await evaluate('document.querySelector("#kts-rows tr").textContent'),/12340000/i);
+    await evaluate('[...document.querySelectorAll("#kts-rows button")].find(x=>x.textContent==="Next").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample.kts")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.kts"'),"switch KTS");
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("many.kts")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="many.kts"'),"return to KTS");
+    assert.match(await evaluate('document.querySelector("#kts-rows tr").textContent'),/12340000/i);
     const bytes=ktsrFixture(105).toString("base64");
     await evaluate(`(()=>{
       const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(bytes)}),c=>c.charCodeAt(0));
@@ -715,6 +766,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.ktsr"'),"KTSR preview");
+    assert.equal(await evaluate('document.querySelector("#kts-wrap").hidden'),true);
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample.kts")&&!x.textContent.includes("sample.ktsr")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.kts"'),"KTS after KTSR");
+    assert.equal(await evaluate('document.querySelector("#ktsr-wrap").hidden'),true);
+    assert.equal(await evaluate('document.querySelector("#kts-wrap").getClientRects().length>0'),true);
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample.ktsr")).click()');
     assert.equal(await evaluate('!document.querySelector("#ktsr-wrap").hidden'),true);
     assert.equal(await evaluate('document.querySelectorAll("#ktsr-rows tr").length'),101);
     await evaluate('document.querySelector("#ktsr-entry").value="104";document.querySelector("#ktsr-entry").dispatchEvent(new Event("change"))');

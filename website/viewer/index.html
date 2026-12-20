@@ -39,7 +39,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -148,6 +148,8 @@
               <tbody id="g1e-blocks"></tbody>
             </table>
             <ol id="g1e-types" class="objdb-records"></ol>
+          </div>
+        </div>
         <div class="bind-wrap" id="texinfo-wrap" hidden>
           <p id="texinfo-summary" class="bind-summary"></p>
           <div id="texinfo-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="TEXINFO texture records">
@@ -169,6 +171,7 @@
               <tbody id="mtl-trailing-rows"></tbody>
             </table>
           </div>
+        </div>
         <div class="bind-wrap" id="g1co-wrap" hidden>
           <p id="g1co-view-note" class="bind-summary"></p>
         </div>
@@ -187,6 +190,7 @@
             </table>
           </div>
           <p id="ktsr-note" class="field-note"></p>
+        </div>
         <div class="bind-wrap" id="kts-wrap" hidden>
           <p id="kts-summary" class="bind-summary"></p>
           <p id="kts-join" class="bind-summary" hidden></p>
@@ -408,8 +412,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb, .oid, .g1e, .texinfo and .mtl and .g1co</span></div></div>
-        </div>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .kts, .ktid, .kidsobjdb, .oid and .g1e</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
 </body>
 </html>

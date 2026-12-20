@@ -57,8 +57,15 @@ export function categoryLabel(a) {
 // lists exist across the whole corpus, so the extra category list identifies
 // the layout.
 export function layoutSignature(records) {
-  if (records.length <= 4) return "base " + records.length;
-  return "base 4 + " + records.slice(4).map(record => record.a).join(" + ");
+  const prologue = [[1, 1], [2, 59], [3, 8], [5, 0]];
+  if (records.length < prologue.length ||
+      !prologue.every(([a, b], i) => records[i]?.a === a && records[i]?.b === b)) {
+    return "unrecognized prologue (" + records.length + " slots)";
+  }
+  if (records.length === 4) return "base 4";
+  const extras = records.length - 4, shown = Math.min(extras, 24);
+  return "base 4 + " + records.slice(4, 4 + shown).map(record => record.a).join(" + ") +
+    (extras > shown ? " … (" + (extras - shown) + " more)" : "");
 }
 
 export function parseKTS(input) {
@@ -91,7 +98,7 @@ export function parseKTS(input) {
 // The source buffer is retained by view. Count it once, then conservatively
 // estimate the decoded record objects retained alongside it.
 export function estimateKTSBytes(data) {
-  let bytes = (data.view?.byteLength ?? 0) + 256;
+  let bytes = (data.view?.buffer.byteLength ?? 0) + 256;
   for (const record of data.records ?? []) bytes += 96;
   return bytes;
 }

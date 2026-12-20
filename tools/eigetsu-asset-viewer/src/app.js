@@ -310,7 +310,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="kts"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -1662,6 +1662,7 @@ function renderKtsrRows(bank){
 }
 // KTS is a read-only slot listing: the GSTK header, the four fixed prologue
 // rows plus extras, and a category reading only where the survey supports one.
+let ktsPage=0;
 function showKTS(item){
   const data=item.data,records=data.records;
   $("kind-label").textContent="Slot table";
@@ -1689,8 +1690,13 @@ function showKTS(item){
     "KTID object column: count-matched join with "+ktid.name+" ("+fmt(records.length)+" entries) · positional, not a verified mapping.":
     candidates.length?"KTID object column unresolved: "+fmt(candidates.length)+" open KTID tables have "+fmt(records.length)+" entries.":
     "KTID object column unresolved: open a .ktid table with "+fmt(records.length)+" entries to join by count.";
+  ktsPage=0;renderKTSRows(records,ktid);
+}
+function renderKTSRows(records,ktid){
   const rows=$("kts-rows");rows.replaceChildren();
-  records.forEach((record,position)=>{
+  const limit=100,start=ktsPage*limit;
+  records.slice(start,start+limit).forEach((record,i)=>{
+    const position=start+i;
     const category=categoryLabel(record.a),row=node("tr");
     const indexText=fmt(record.index)+(record.flagged?" (0x"+record.index.toString(16)+") · 0x10000 flag - unknown":"");
     row.append(node("td",fmt(position)),node("td",indexText),node("td",fmt(record.a)),node("td",fmt(record.b)),
@@ -1703,9 +1709,21 @@ function showKTS(item){
     const row=node("tr"),cell=node("td","This slot table has no records.","bind-more");
     cell.colSpan=7;row.append(cell);rows.append(row);
   }
+  if(records.length>limit){
+    const row=node("tr"),cell=node("td",undefined,"bind-more");
+    cell.colSpan=7;
+    const previous=node("button","Previous"),next=node("button","Next");
+    previous.type=next.type="button";
+    previous.disabled=ktsPage===0;next.disabled=start+limit>=records.length;
+    previous.addEventListener("click",()=>{ktsPage--;renderKTSRows(records,ktid);});
+    next.addEventListener("click",()=>{ktsPage++;renderKTSRows(records,ktid);});
+    cell.append(previous,document.createTextNode(" "+fmt(start+1)+"–"+fmt(Math.min(start+limit,records.length))+" of "+fmt(records.length)+" "),next);
+    row.append(cell);rows.append(row);
+  }
 }
 function show(){
   const item=selected();if(!item)return;
+  $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;
   stopKtsrAudio();ktsrCache=null;
   const changed=stageModelId!==item.id;
   if(changed){
@@ -1723,7 +1741,7 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="kts"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
   // The selected G1CO owns the overlay while it stays in the session; any

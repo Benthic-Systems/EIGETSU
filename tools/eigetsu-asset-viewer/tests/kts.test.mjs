@@ -101,11 +101,20 @@ test("KTS labels only the strongly supported categories", () => {
 });
 
 test("KTS layout signature names the fixed prologue and the extra slots", () => {
-  assert.equal(layoutSignature([]), "base 0");
+  assert.equal(layoutSignature([]), "unrecognized prologue (0 slots)");
   assert.equal(layoutSignature(PROLOGUE), "base 4");
   assert.equal(layoutSignature([...PROLOGUE, {a: 66}]), "base 4 + 66");
   assert.equal(layoutSignature([...PROLOGUE, {a: 19}, {a: 73}, {a: 66}, {a: 30}, {a: 30}]),
     "base 4 + 19 + 73 + 66 + 30 + 30");
+});
+
+test("KTS layout signatures reject mismatched prologues and bound long labels", () => {
+  assert.equal(layoutSignature(PROLOGUE.slice(0, 3)), "unrecognized prologue (3 slots)");
+  assert.equal(layoutSignature([{a: 1, b: 2}, ...PROLOGUE.slice(1)]),
+    "unrecognized prologue (4 slots)");
+  const signature = layoutSignature([...PROLOGUE, ...slots(4092)]);
+  assert.match(signature, /… \(4068 more\)$/);
+  assert.ok(signature.length < 200);
 });
 
 test("KTS memory estimate counts the source once and grows with records", () => {
@@ -113,6 +122,10 @@ test("KTS memory estimate counts the source once and grows with records", () => 
   const large = parseKTS(buildKTS({records: slots(8)}));
   assert.equal(estimateKTSBytes(small), small.view.byteLength + 256 + 4 * 96);
   assert.ok(estimateKTSBytes(large) > estimateKTSBytes(small));
+  const backing = Buffer.alloc(10000);
+  buildKTS().copy(backing, 100);
+  const sliced = parseKTS(backing.subarray(100, 164));
+  assert.equal(estimateKTSBytes(sliced), backing.buffer.byteLength + 256 + 4 * 96);
 });
 
 test("KTS listing renders labels and a count-matched KTID join", () => {
