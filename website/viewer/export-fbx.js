@@ -484,14 +484,21 @@ function videoNode(id, name, file, png) {
   ]);
 }
 
-function clusterWeights(skin, bone) {
-  const indexes = [], weights = [];
+// Group the four normalized influences per vertex in one pass. skinAttributes
+// already merges duplicate joints and assigns zero-weight vertices to joint 0.
+function clusterWeights(skin) {
+  const clusters = new Map();
   for (let vertex = 0; vertex < skin.weights.length / 4; vertex++) {
-    let weight = 0;
-    for (let k = 0; k < 4; k++) if (skin.joints[vertex * 4 + k] === bone) weight += skin.weights[vertex * 4 + k];
-    if (weight > 0) { indexes.push(vertex); weights.push(weight); }
+    for (let k = 0; k < 4; k++) {
+      const i = vertex * 4 + k, weight = skin.weights[i];
+      if (!weight) continue;
+      const bone = skin.joints[i];
+      let cluster = clusters.get(bone);
+      if (!cluster) { cluster = {indexes: [], weights: []}; clusters.set(bone, cluster); }
+      cluster.indexes.push(vertex); cluster.weights.push(weight);
+    }
   }
-  return {indexes: Int32Array.from(indexes), weights: Float64Array.from(weights)};
+  return clusters;
 }
 
 export function exportFBX(model, options = {}) {
@@ -632,7 +639,8 @@ export function exportFBX(model, options = {}) {
   const meshIds = meshes.map(() => takeId());
   const geometryIds = meshes.map(() => takeId());
   const skinIds = meshes.map(mesh => mesh.skin ? takeId() : 0);
-  const clusterIds = meshes.map(mesh => mesh.skin ? joints.map(() => takeId()) : null);
+  const clusters = meshes.map(mesh => mesh.skin ? clusterWeights(mesh.skin) : null);
+  const clusterIds = clusters.map(groups => groups ? new Map([...groups.keys()].map(bone => [bone, takeId()])) : null);
   const materialIds = new Map(materialIndices.map(material => [material, takeId()]));
   const textureIds = new Map(), videoIds = new Map();
   for (const material of materialIndices) {
@@ -661,14 +669,14 @@ export function exportFBX(model, options = {}) {
     if (mesh.skin) {
       objects.push({type: "Deformer", node: skinNode(skinIds[at])});
       connect("OO", skinIds[at], geometryIds[at]);
-      joints.forEach((joint, bone) => {
-        const {indexes, weights} = clusterWeights(mesh.skin, bone);
+      clusters[at].forEach(({indexes, weights}, bone) => {
+        const clusterId = clusterIds[at].get(bone);
         // The file node name is "Deformer" for skins and clusters alike; the
         // Definitions template is shared too (Blender writes one Deformer type).
-        objects.push({type: "Deformer", node: clusterNode(clusterIds[at][bone], indexes, weights,
+        objects.push({type: "Deformer", node: clusterNode(clusterId, Int32Array.from(indexes), Float64Array.from(weights),
           multiply(invertAffine(worlds[bone]), meshWorld), worlds[bone])});
-        connect("OO", clusterIds[at][bone], skinIds[at]);
-        connect("OO", boneIds[bone], clusterIds[at][bone]);
+        connect("OO", clusterId, skinIds[at]);
+        connect("OO", boneIds[bone], clusterId);
       });
     }
     connect("OO", materialIds.get(mesh.material), meshIds[at]);

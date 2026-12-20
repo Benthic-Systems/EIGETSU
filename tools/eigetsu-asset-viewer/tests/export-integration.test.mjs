@@ -29,7 +29,7 @@ test("FBX exports a parsed G1M with its palette-resolved skin", () => {
   assert.equal(bytes.toString("latin1", 0, 23), "Kaydara FBX Binary  \u0000\u001a\u0000");
   assert.equal(bytes.readUInt32LE(23), 7400);
   const text = bytes.toString("latin1");
-  assert.equal(text.split("Cluster\u0000\u0001SubDeformer").length - 1, 2, "One cluster per skeleton joint");
+  assert.equal(text.split("Cluster\u0000\u0001SubDeformer").length - 1, 1, "Only the palette's used joint has a cluster");
   assert.ok(text.includes("G1M_submesh_0\u0000\u0001Geometry"));
   assert.ok(text.includes("Skin\u0000\u0001Deformer"));
   assert.ok(text.includes("BindPose\u0000\u0001Pose"));

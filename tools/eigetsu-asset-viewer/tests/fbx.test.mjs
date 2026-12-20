@@ -322,10 +322,9 @@ test("vertices with no influences keep the bind pose on joint 0", () => {
     joints: Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
   };
   const clusters = deformerNodes(find(readFBX(Buffer.from(exportFBX(zero))).nodes, "Objects"), "Cluster");
+  assert.equal(clusters.length, 1, "Only the used joint gets a cluster");
   assert.deepEqual(find(clusters[0], "Indexes").props[0], [0, 1, 2]);
   assert.deepEqual(find(clusters[0], "Weights").props[0], [1, 1, 1]);
-  assert.equal(findAll(clusters[1], "Indexes").length, 0, "The other bone gets no cluster weights");
-  assert.equal(findAll(clusters[1], "Weights").length, 0);
 });
 
 test("Definitions counts match the object records", () => {
@@ -373,8 +372,8 @@ test("materials, embedded textures and connections follow the diffuse chain", ()
   const clusters = deformerNodes(objects, "Cluster");
   const bones = models.filter(node => node.props[2] === "LimbNode");
   for (const cluster of clusters) assert.ok(linked("OO", cluster.props[0], skin.props[0]), "Cluster belongs to the skin");
-  for (const bone of bones) assert.ok(connections.some(props => props[0] === "OO" && props[1] === bone.props[0] &&
-    clusters.some(cluster => cluster.props[0] === props[2])), "Every bone owns a cluster");
+  for (const cluster of clusters) assert.ok(connections.some(props => props[0] === "OO" && props[2] === cluster.props[0] &&
+    bones.some(bone => bone.props[0] === props[1])), "Every cluster has a bone");
 });
 
 test("a pose Map is baked into bone local transforms without touching clusters", () => {
