@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseKTSR, buildOggStream, KTSR_LIMITS} from "../src/ktsr.js";
+import {parseKTSR, buildOggStream, estimateKTSRBytes, KTSR_LIMITS} from "../src/ktsr.js";
 
 // Entirely synthetic KTSR bytes. No game data is embedded.
 const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
@@ -56,14 +56,15 @@ const vorbisId = ({channels = 1, rate = 48000, blocksize = 0xb8, nominal = 11000
 };
 const vorbisComment = () => Buffer.concat([Buffer.from([3]), Buffer.from("vorbis", "latin1"),
   u32(9), Buffer.from("test tool", "latin1"), u32(0), Buffer.from([1])]);
-const opusHead = () => Buffer.concat([Buffer.from("OpusHead", "latin1"), Buffer.from([1, 2]), pad(8)]);
+const vorbisSetup = () => Buffer.concat([Buffer.from([5]), Buffer.from("vorbis", "latin1"), pad(16)]);
+const opusHead = () => Buffer.concat([Buffer.from("OpusHead", "latin1"), Buffer.from([1, 2]), pad(9)]);
 const opusTags = () => Buffer.from("OpusTags", "latin1");
 
 // A standard Ogg stream: page 0 identification, page 1 comment (+padding),
 // then audio pages ending with EOS.
 function stream({id = vorbisId(), comment = vorbisComment(), audio = [pad(24, 7), pad(24, 9)]} = {}) {
   const pages = [oggPage({seq: 0, headerType: 2, packets: [id]})];
-  if (comment) pages.push(oggPage({seq: 1, packets: [comment, pad(32, 5)]}));
+  if (comment) pages.push(oggPage({seq: 1, packets: [comment, vorbisSetup()]}));
   audio.forEach((packet, i) => pages.push(oggPage({seq: 2 + i, headerType: i === audio.length - 1 ? 4 : 0,
     granule: BigInt((i + 1) * 1024), packets: [packet]})));
   return pages;
@@ -126,6 +127,11 @@ function nodeRecord(type, payload) {
 }
 const bankWith = pages => ktsr({blocks: [kovsBlock(pages)]});
 const twoBlocks = () => ktsr({blocks: [kovsBlock(stream()), pad(40), kovsBlock(stream())]});
+
+test("KTSR session estimate includes the backing buffer and decoded records",()=>{
+  const bytes=twoBlocks(),bank=parseKTSR(bytes);
+  assert.equal(estimateKTSRBytes(bank),bytes.buffer.byteLength+bank.entries.length*512);
+});
 
 test("KTSR parses a bare Ogg bank and recovers its headers", () => {
   const bank = parseKTSR(bankWith(stream()), {verifyCrc: true});
@@ -390,7 +396,7 @@ test("Ogg reassembly continues a header packet across pages", () => {
   const pages = [
     oggPage({seq: 0, headerType: 2, packets: [vorbisId()]}),
     rawPage({seq: 1, laces: [255, 255], body: comment.subarray(0, 510)}),
-    rawPage({seq: 2, headerType: 1, laces: [90, 24], body: Buffer.concat([comment.subarray(510), pad(24, 7)])}),
+    rawPage({seq: 2, headerType: 1, laces: [90, vorbisSetup().length], body: Buffer.concat([comment.subarray(510), vorbisSetup()])}),
     oggPage({seq: 3, headerType: 4, granule: 2048n, packets: [pad(24, 9)]})
   ];
   const bank = parseKTSR(bankWith(pages), {verifyCrc: true});
@@ -451,4 +457,37 @@ test("Ogg reassembly is rejected for node banks", () => {
   const bank = parseKTSR(srs("ASRS", ktsr({records: [nodeRecord(0x368c88bd, pad(32))]})));
   assert.throws(() => buildOggStream(bank, 0), /parsed Ogg KTSR bank/);
   assert.throws(() => buildOggStream({kind: "ktsr", family: "node"}, 0), /parsed Ogg KTSR bank/);
+});
+
+test("Ogg playback rejects missing setup, invalid identification and broken page continuity", () => {
+  const id = vorbisId();
+  const invalidId = vorbisId({channels: 0});
+  const pages = (identification, setup, seq = 2, serial = 0x003331db, flags = 4) => [
+    oggPage({seq: 0, headerType: 2, packets: [identification]}),
+    oggPage({seq: 1, packets: [vorbisComment(), setup]}),
+    oggPage({seq, serial, headerType: flags, packets: [pad(12)]})
+  ];
+  for (const [input, expected] of [
+    [pages(id, pad(16)), /setup header/],
+    [pages(invalidId, vorbisSetup()), /identification header/],
+    [pages(id, vorbisSetup(), 3), /page sequence/],
+    [pages(id, vorbisSetup(), 2, 123), /page sequence/],
+    [pages(id, vorbisSetup(), 2, 0x003331db, 5), /page sequence/],
+    [pages(id, vorbisSetup(), 2, 0x003331db, 0), /EOS page/]
+  ]) {
+    const out = buildOggStream(parseKTSR(bankWith(input)), 0);
+    assert.equal(out.badCrc, 0);
+    assert.equal(out.playable, false);
+    assert.match(out.reason, expected);
+  }
+});
+
+test("KTSR limits are bounded and durations use the identified sample rate", () => {
+  const bank = bankWith(stream({id: vorbisId({rate: 44100})}));
+  assert.equal(parseKTSR(bank).entries[0].estimatedSeconds, 2048 / 44100);
+  for (const options of [{maxPages: NaN}, {maxEntries: -1}, {maxPages: Infinity},
+    {maxEntries: KTSR_LIMITS.maxEntries + 1}]) {
+    assert.throws(() => parseKTSR(bank, options), /Invalid KTSR count limits/);
+  }
+  assert.throws(() => parseKTSR(bank, {maxPages: 2}), /Ogg page count/);
 });

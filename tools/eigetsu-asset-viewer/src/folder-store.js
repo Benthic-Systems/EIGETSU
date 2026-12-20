@@ -2,7 +2,7 @@
 // Only index metadata and an optional read-only directory handle are stored.
 // Files and decoded game data are never passed to this module's storage API.
 export const MAX_SAVED_ENTRIES = 200000;
-const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "texinfo", "mtl"]);
+const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "texinfo", "mtl", "g1co", "ktsr", "srsa", "sgcbin", "file"]);
 const boundedText = (value, limit = 4096) =>
   typeof value === "string" && value.length > 0 && value.length <= limit;
 
@@ -62,6 +62,14 @@ export async function folderPermission(handle, request = false) {
 }
 
 // Directory handles provide relative names separately from File objects.
+export async function isKTSRFile(file) {
+  const bytes=new Uint8Array(await file.slice(0,76).arrayBuffer());
+  const tag=at=>String.fromCharCode(...bytes.subarray(at,at+4));
+  return tag(0)==="KTSR" ||
+    (["TSRS","ASRS","CGRS"].includes(tag(0)) && tag(16)==="KTSR") ||
+    (tag(0)==="IDRK" && ["TSRS","ASRS","CGRS"].includes(tag(56)) && tag(72)==="KTSR");
+}
+
 export async function collectFolderFiles(root, {maxFiles = 200000, maxDepth = 64, shouldContinue = () => true} = {}) {
   if (!root || !boundedText(root.name, 256) || typeof root.entries !== "function") {
     throw new Error("This browser cannot read the selected directory.");
@@ -73,9 +81,13 @@ export async function collectFolderFiles(root, {maxFiles = 200000, maxDepth = 64
       if (!shouldContinue()) throw new Error("Folder reading was canceled.");
       const relative = prefix + "/" + name;
       if (entry.kind === "directory") await visit(entry, relative, depth + 1);
-      else if (entry.kind === "file" && /\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a|g1s|g1e|texinfo|mtl)$/i.test(name)) {
+      else if (entry.kind === "file" && /\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a|g1s|g1e|texinfo|mtl|g1co|ktsr|srsa|sgcbin|file)$/i.test(name)) {
         if (files.length >= maxFiles) throw new Error("The folder exceeds the supported file limit.");
-        files.push(await entry.getFile());
+        const file=await entry.getFile();
+        // Generic .file containers may hold unrelated assets. Inspect only the
+        // header before adding them to the sound-bank index.
+        if (/\.file$/i.test(name) && !await isKTSRFile(file)) continue;
+        files.push(file);
         paths.push(relative);
       }
     }

@@ -8,7 +8,7 @@ import {access, mkdir, mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
+import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
 
 // Synthetic two-key translation clip for exercising the playback controls.
 function motionFixture(fps=60){
@@ -21,9 +21,45 @@ function motionFixture(fps=60){
   return bytes;
 }
 
+// Synthetic G1CO payloads for the collision preview: an HLP_3 tetrahedron
+// hull, a primitive OBB and an HVB_2 header. No game data is embedded.
+function g1coFixture(kind = "hull") {
+  if (kind === "hvb") {
+    const nodes = 4, body = 0x28 + nodes * 48, bytes = Buffer.alloc(16 + body);
+    bytes.write("OC1G", 0); bytes.writeUInt32LE(50, 4);
+    bytes.writeUInt32LE(0x01010000, 8); bytes.writeUInt32LE(bytes.length, 12);
+    bytes.write("HVB_2", 16);
+    bytes.writeUInt32LE(body, 16 + 0x0c); bytes.writeUInt32LE(nodes, 16 + 0x10);
+    bytes.writeUInt32LE(48, 16 + 0x14); bytes.writeUInt32LE(88, 16 + 0x18);
+    bytes.writeUInt32LE((nodes + 1) * 48, 16 + 0x1c); bytes.writeUInt32LE(158, 16 + 0x20);
+    bytes.writeUInt32LE(1968, 16 + 0x24);
+    return bytes;
+  }
+  if (kind === "box") {
+    const bytes = Buffer.alloc(0x11 + 5 * 16);
+    bytes.write("OC1G", 0); bytes.writeUInt32LE(50, 4);
+    bytes.writeUInt32LE(0x00010000, 8); bytes.writeUInt32LE(bytes.length, 12);
+    const vectors = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [2, 3, 4]];
+    vectors.forEach((vector, i) => vector.forEach((x, k) => bytes.writeFloatLE(x, 17 + i * 16 + k * 4)));
+    return bytes;
+  }
+  const payload = 0xb4, bytes = Buffer.alloc(16 + payload);
+  bytes.write("OC1G", 0); bytes.writeUInt32LE(50, 4);
+  bytes.writeUInt32LE(0x02010000, 8); bytes.writeUInt32LE(bytes.length, 12);
+  bytes.write("HLP_3", 16);
+  bytes.writeUInt32LE(payload, 16 + 0x0c); bytes.writeUInt32LE(4, 16 + 0x10);
+  bytes.writeUInt32LE(0x50, 16 + 0x14); bytes.writeUInt32LE(4, 16 + 0x18);
+  bytes.writeUInt16LE(0x68, 16 + 0x1c); bytes.writeUInt16LE(0xac, 16 + 0x1e);
+  const positions = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const triangles = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+  triangles.forEach((triangle, i) => triangle.forEach((x, k) => bytes.writeUInt16LE(x, 16 + 0x50 + i * 6 + k * 2)));
+  positions.forEach((position, i) => position.forEach((x, k) => bytes.writeFloatLE(x, 16 + 0x68 + i * 16 + k * 4)));
+  return bytes;
+}
+
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1s.js","g1e.js","texinfo.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js","ktsr.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1co.js","ktsr.js","g1s.js","g1e.js","texinfo.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -586,6 +622,99 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(await evaluate('document.querySelector("#motion-select").value'),"");
   }
   if(graphics.supported)await evaluate('window.restoreSurface();delete window.restoreSurface;delete window.testSurface');
+
+  // G1CO collision preview: listing, standalone view and overlay ownership.
+  {
+    const drop=async(name,bytes)=>{
+      await evaluate(`(()=>{
+        const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(bytes.toString("base64"))}),c=>c.charCodeAt(0));
+        transfer.items.add(new File([bytes],${JSON.stringify(name)}));
+        const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+      })()`);
+      await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==='+JSON.stringify(name)),"G1CO preview "+name);
+    };
+    await drop("sample-collision.g1co",g1coFixture("hull"));
+    const listing=await evaluate(`({
+      summary:document.querySelector("#g1co-summary").textContent,
+      panel:!document.querySelector("#g1co-panel").hidden,
+      rows:[...document.querySelectorAll("#g1co-rows tr")].map(row=>row.textContent),
+      controls:!document.querySelector("#collision-controls").hidden,
+      checked:document.querySelector("#collision-overlay").checked,
+      canvas:!document.querySelector("#model-canvas").hidden
+    })`);
+    assert.match(listing.summary,/HLP_3/);
+    assert.equal(listing.panel,true);
+    assert.ok(listing.rows.some(row=>row.includes("Triangle hull")));
+    assert.equal(listing.controls,true);
+    assert.equal(listing.checked,true);
+    assert.equal(listing.canvas,true,"a hull gets a standalone 3D view");
+    // The selected G1CO owns the overlay, so a model selected afterwards keeps it.
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample-model.g1m"'),"model after collision");
+    assert.equal(await evaluate('!document.querySelector("#collision-controls").hidden'),true,"overlay follows the model");
+    // Any other selection releases the overlay.
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-textures.g1t")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample-textures.g1t"'),"texture after collision");
+    assert.equal(await evaluate('document.querySelector("#collision-controls").hidden'),true,"non-model selection clears the overlay");
+    // OBBs also get a standalone view; HVB_2 stays a listing.
+    await drop("sample-box.g1co",g1coFixture("box"));
+    assert.match(await evaluate('document.querySelector("#g1co-summary").textContent'),/Primitive/);
+    assert.ok((await evaluate('[...document.querySelectorAll("#g1co-rows tr")].map(row=>row.textContent)')).some(row=>row.includes("Oriented box")));
+    assert.equal(await evaluate('!document.querySelector("#model-canvas").hidden'),true,"a box gets a standalone 3D view");
+    await drop("sample-tree.g1co",g1coFixture("hvb"));
+    assert.match(await evaluate('document.querySelector("#g1co-summary").textContent'),/HVB_2/);
+    assert.equal(await evaluate('document.querySelector("#model-canvas").hidden'),true,"HVB_2 has no 3D view");
+    assert.match(await evaluate('document.querySelector("#g1co-view-note").textContent'),/Unknown/);
+    await evaluate('document.querySelector("#collision-overlay").click()');
+    assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),false);
+  }
+  // Exercise sound-bank selection, paging and playback lifecycle with a
+  // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.
+  {
+    const bytes=ktsrFixture(105).toString("base64");
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(bytes)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"sample.ktsr"));
+      const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.ktsr"'),"KTSR preview");
+    assert.equal(await evaluate('!document.querySelector("#ktsr-wrap").hidden'),true);
+    assert.equal(await evaluate('document.querySelectorAll("#ktsr-rows tr").length'),101);
+    await evaluate('document.querySelector("#ktsr-entry").value="104";document.querySelector("#ktsr-entry").dispatchEvent(new Event("change"))');
+    assert.match(await evaluate('document.querySelector("#ktsr-rows tr").textContent'),/^100/);
+    await evaluate(`(()=>{
+      window.originalAudioContext=window.AudioContext;window.audioStarts=0;window.audioStops=0;
+      window.AudioContext=class {
+        state="running";destination={};
+        decodeAudioData(bytes){window.decodedMagic=String.fromCharCode(...new Uint8Array(bytes,0,4));
+          return new Promise(resolve=>{window.finishDecode=()=>resolve({duration:1,numberOfChannels:1});});}
+        createBufferSource(){const source={connect(){},start(){window.audioStarts++;},
+          stop(){window.audioStops++;}};window.lastAudioSource=source;return source;}
+      };
+      document.querySelector("#ktsr-play").click();
+    })()`);
+    assert.equal(await evaluate('window.decodedMagic'),"OggS");
+    await evaluate('document.querySelector("#ktsr-entry").value="1";document.querySelector("#ktsr-entry").dispatchEvent(new Event("change"));window.finishDecode()');
+    assert.equal(await evaluate('window.audioStarts'),0,"a superseded decode must not start");
+    await evaluate('document.querySelector("#ktsr-play").click();window.finishDecode()');
+    await waitFor(()=>evaluate('window.audioStarts===1'),"KTSR playback");
+    await evaluate('window.lastAudioSource.onended()');
+    assert.match(await evaluate('document.querySelector("#ktsr-play-status").textContent'),/Finished entry 1/);
+    await evaluate(`(()=>{
+      const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+      URL.createObjectURL=blob=>{window.savedOgg=blob;return create.call(URL,blob);};
+      HTMLAnchorElement.prototype.click=function(){window.savedName=this.download;};
+      document.querySelector("#ktsr-save").click();
+      URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;
+    })()`);
+    assert.equal(await evaluate('window.savedName'),"sample_1.ogg");
+    assert.equal(await evaluate('window.savedOgg.slice(0,4).text()'),"OggS");
+    await evaluate('document.querySelector("#ktsr-play").click();window.finishDecode()');
+    await waitFor(()=>evaluate('window.audioStarts===2'),"second KTSR playback");
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-textures.g1t")).click()');
+    assert.equal(await evaluate('window.audioStops'),1,"changing assets stops playback");
+    await evaluate('window.AudioContext=window.originalAudioContext;delete window.originalAudioContext;delete window.finishDecode;delete window.lastAudioSource');
+  }
   await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 
   // Selecting a model on a narrow screen lands at the preview, with a route back.

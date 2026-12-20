@@ -119,3 +119,16 @@ test("folder traversal and saved indexes include MTL files",async()=>{
   const snapshot=folderSnapshot("Game",[entry],true);
   assert.deepEqual(readFolderSnapshot(snapshot).entries,[entry]);
 });
+
+test("folder traversal indexes sound banks and filters unrelated generic containers",async()=>{
+  const raw=Buffer.alloc(76);raw.write("IDRK");raw.write("TSRS",56);raw.write("KTSR",72);
+  const generic=(name,bytes)=>({kind:"file",async getFile(){return {name,
+    slice:(a,b)=>new Blob([bytes.subarray(a,b)])};}});
+  const root=directory("Game",[["a.KTSR",file("a.KTSR")],["b.srsa",file("b.srsa")],
+    ["c.sgcbin",file("c.sgcbin")],["d.file",generic("d.file",raw)],
+    ["other.file",generic("other.file",Buffer.alloc(76))]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/a.KTSR","Game/b.srsa","Game/c.sgcbin","Game/d.file"]);
+  const entries=["ktsr","srsa","sgcbin","file"].map((ext,i)=>({key:String(i),name:"a."+ext,ext,path:"Game",fileId:null}));
+  assert.deepEqual(readFolderSnapshot(folderSnapshot("Game",entries,true)).entries,entries);
+});

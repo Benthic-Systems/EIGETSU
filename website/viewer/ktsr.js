@@ -110,12 +110,16 @@ function identificationFromPacket(packet) {
   if (packet[0] === 1 && matchesText(packet, 1, "vorbis") && packet.length >= 30) {
     const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
     const blocksize = packet[28];
+    const small = blocksize & 15, large = blocksize >> 4;
+    if (view.getUint32(7, true) !== 0 || !packet[11] || !view.getUint32(12, true) ||
+        small < 6 || large > 13 || small > large || !(packet[29] & 1)) return null;
     return {codec: "vorbis", channels: packet[11], sampleRate: view.getUint32(12, true),
       bitrateMaximum: view.getInt32(16, true), bitrateNominal: view.getInt32(20, true),
       bitrateMinimum: view.getInt32(24, true),
       smallBlock: 1 << (blocksize & 15), largeBlock: 1 << (blocksize >> 4)};
   }
-  if (matchesText(packet, 0, "OpusHead")) return {codec: "opus", channels: packet[9] ?? null, sampleRate: 48000, smallBlock: null, largeBlock: null};
+  if (packet.length >= 19 && matchesText(packet, 0, "OpusHead") && packet[8] <= 15 && packet[9])
+    return {codec: "opus", channels: packet[9], sampleRate: 48000, smallBlock: null, largeBlock: null};
   return null;
 }
 function hasCommentHeader(packet, codec) {
@@ -128,9 +132,9 @@ function hasCommentHeader(packet, codec) {
 // Walk Ogg pages from streamAt. The first xorLength bytes of the stream are
 // read XORed with their offset, matching the KOVS obfuscation. The first two
 // packets (identification and comment headers) are retained up to a bound.
-function parseOggPages(v, streamAt, end, verifyCrc, xorLength = 0) {
+function parseOggPages(v, streamAt, end, verifyCrc, xorLength = 0, maxPages = MAX_PAGES) {
   const pages = {count: 0, packets: 0, badCrc: 0, bos: false, eos: false,
-    firstSeq: null, lastSeq: null, sequential: true, serial: null, granule: null, headers: []};
+    firstSeq: null, lastSeq: null, sequential: true, consistent: true, serial: null, granule: null, headers: []};
   const byte = index => {
     const value = v.getUint8(streamAt + index);
     return index < xorLength ? value ^ (index & 0xff) : value;
@@ -142,11 +146,14 @@ function parseOggPages(v, streamAt, end, verifyCrc, xorLength = 0) {
   while (p + OGG_PAGE <= end &&
       String.fromCharCode(byte(p - streamAt), byte(p - streamAt + 1), byte(p - streamAt + 2), byte(p - streamAt + 3)) === "OggS") {
     const index = p - streamAt;
+    limited(pages.count + 1, maxPages, "Ogg page count");
     if (byte(index + 4) !== 0) throw new Error("Unsupported Ogg page version.");
     const headerType = byte(index + 5);
     let granule = 0n;
     for (let i = 7; i >= 0; i--) granule = (granule << 8n) | BigInt(byte(index + 6 + i));
     const serial = word(index + 14), sequence = word(index + 18), checksum = word(index + 22);
+    if (pages.count && (serial !== pages.serial || (headerType & 2) || pages.eos)) pages.consistent = false;
+    if (Boolean(headerType & 1) !== !packetStart || (headerType & ~7)) pages.consistent = false;
     const segments = byte(index + 26);
     // The segment table itself must fit: a 27-byte header may claim 255
     // lacing bytes that are not there.
@@ -173,7 +180,7 @@ function parseOggPages(v, streamAt, end, verifyCrc, xorLength = 0) {
     for (let i = 0; i < segments; i++) {
       const lace = byte(index + OGG_PAGE + i);
       if (packetStart) {
-        prefix = pages.headers.length < 2 ? [] : null;
+        prefix = pages.headers.length < 3 ? [] : null;
         prefixBytes = 0; packetStart = false;
       }
       if (prefix !== null && prefixBytes + lace <= MAX_HEADER_PACKET) {
@@ -184,7 +191,7 @@ function parseOggPages(v, streamAt, end, verifyCrc, xorLength = 0) {
       bodyAt += lace;
       if (lace < 255) {
         pages.packets++;
-        if (prefix !== null && pages.headers.length < 2) {
+        if (prefix !== null && pages.headers.length < 3) {
           const packet = new Uint8Array(prefixBytes);
           let offset = 0;
           for (const part of prefix) { packet.set(part, offset); offset += part.length; }
@@ -196,6 +203,7 @@ function parseOggPages(v, streamAt, end, verifyCrc, xorLength = 0) {
     if (verifyCrc && oggCrc32(v, p, length, streamAt, xorLength) !== checksum) pages.badCrc++;
     p += length;
   }
+  if (!packetStart) pages.consistent = false;
   return {pages, end: p};
 }
 
@@ -212,7 +220,7 @@ function parseOggBank(v, base, end, {verifyCrc, maxEntries, maxPages}) {
     if (blockSize < OGG_PAGE) throw new Error("Invalid KOVS block size.");
     if (kovs + 32 + blockSize > end) throw new Error("KOVS block exceeds the KTSR payload.");
     const stream = kovs + 32, blockEnd = stream + blockSize;
-    const {pages, end: pagesEnd} = parseOggPages(v, stream, blockEnd, verifyCrc, KOVS_XOR_LENGTH);
+    const {pages, end: pagesEnd} = parseOggPages(v, stream, blockEnd, verifyCrc, KOVS_XOR_LENGTH, maxPages - pageCount);
     if (!pages.count) throw new Error("The KOVS block has no Ogg pages.");
     if (pagesEnd !== blockEnd) throw new Error("The stream block has trailing bytes after its Ogg pages.");
     limited(pageCount + pages.count, maxPages, "Ogg page count");
@@ -233,7 +241,7 @@ function parseOggBank(v, base, end, {verifyCrc, maxEntries, maxPages}) {
       serial: pages.serial,
       granule: pages.granule,
       // The 48 kHz granule rate was verified against the .srsa sample counts.
-      estimatedSeconds: pages.granule === null ? null : pages.granule / 48000,
+      estimatedSeconds: pages.granule === null || !identification?.sampleRate ? null : pages.granule / identification.sampleRate,
       bos: pages.bos,
       eos: pages.eos,
       badCrc: verifyCrc ? pages.badCrc : null,
@@ -290,6 +298,9 @@ export function parseKTSR(input, options = {}) {
   const verifyCrc = options.verifyCrc === true;
   const maxEntries = options.maxEntries ?? MAX_ENTRIES;
   const maxPages = options.maxPages ?? MAX_PAGES;
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 0 || maxEntries > MAX_ENTRIES ||
+      !Number.isSafeInteger(maxPages) || maxPages < 0 || maxPages > MAX_PAGES)
+    throw new Error("Invalid KTSR count limits.");
   let base = 0, container = "raw", wrapper = null, wrapperSize = null;
   if (v.byteLength >= 4 && tag(v, 0) === "KTSR") {
     base = 0;
@@ -367,6 +378,11 @@ export function parseKTSR(input, options = {}) {
   return result;
 }
 
+// The parsed bank retains its backing buffer and per-entry metadata.
+export function estimateKTSRBytes(bank) {
+  return bank.view.buffer.byteLength + bank.entries.length * 512 + bank.records.length * 192;
+}
+
 // Reassemble one Ogg entry from a parsed bank. The first 0x100 bytes of the
 // stream are de-obfuscated exactly as vgmstream does (byte i XOR i), giving a
 // standard Ogg Vorbis stream: page 0 is the BOS page with the identification
@@ -384,11 +400,16 @@ export function buildOggStream(bank, index) {
   const {pages} = parseOggPages(view, 0, bytes.byteLength, true, 0);
   const identification = identificationFromPacket(pages.headers[0]);
   const comment = hasCommentHeader(pages.headers[1], identification?.codec);
+  const setup = identification?.codec !== "vorbis" ||
+    (pages.headers[2]?.[0] === 5 && matchesText(pages.headers[2], 1, "vorbis"));
   const missing = [];
   if (!pages.bos) missing.push("Ogg BOS page (the first page must carry the BOS flag)");
   if (!identification) missing.push("Vorbis identification header");
   else if (!comment) missing.push(identification.codec === "opus" ? "OpusTags comment header" : "Vorbis comment header (0x03 vorbis)");
-  const playable = pages.bos && Boolean(identification) && comment && pages.badCrc === 0;
+  if (identification && !setup) missing.push("Vorbis setup header (0x05 vorbis)");
+  if (!pages.consistent || !pages.sequential || pages.firstSeq !== 0) missing.push("consistent Ogg page sequence");
+  if (!pages.eos) missing.push("Ogg EOS page");
+  const playable = missing.length === 0 && pages.badCrc === 0;
   const reason = playable ? "" : "The stream is missing required capture headers (" + missing.join("; ") + ")" +
     (pages.badCrc ? " and " + pages.badCrc + " page checksum" + (pages.badCrc === 1 ? "" : "s") + " failed" : "") + ".";
   return {

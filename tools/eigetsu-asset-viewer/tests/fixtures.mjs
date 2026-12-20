@@ -118,3 +118,34 @@ export function g1tCollection(...files){
   const out=cat(header,offsets,blocks);out.writeUInt32LE(out.length,8);return out;
 }
 
+// Synthetic Ogg packets for exercising the sound-bank UI without game data.
+export function ktsrFixture(count=1){
+  const crc=page=>{
+    let value=0;
+    for(let i=0;i<page.length;i++){
+      value^=(i>=22&&i<26?0:page[i])<<24;
+      for(let bit=0;bit<8;bit++)value=(value&0x80000000)?(value<<1)^0x04c11db7:value<<1;
+    }
+    return value>>>0;
+  };
+  const page=(seq,flags,packets)=>{
+    const out=Buffer.alloc(27+packets.length+packets.reduce((n,p)=>n+p.length,0));
+    out.write("OggS");out[5]=flags;out.writeUInt32LE(123,14);out.writeUInt32LE(seq,18);
+    out[26]=packets.length;let at=27+packets.length;
+    packets.forEach((packet,i)=>{out[27+i]=packet.length;packet.copy(out,at);at+=packet.length;});
+    out.writeUInt32LE(crc(out),22);return out;
+  };
+  const id=Buffer.alloc(30);id[0]=1;id.write("vorbis",1);id[11]=1;
+  id.writeUInt32LE(48000,12);id[28]=0xb8;id[29]=1;
+  const comment=Buffer.from([3,...Buffer.from("vorbis"),0,0,0,0,0,0,0,0,1]);
+  const setup=Buffer.concat([Buffer.from([5]),Buffer.from("vorbis"),Buffer.alloc(8)]);
+  const ogg=Buffer.concat([page(0,2,[id]),page(1,0,[comment,setup]),page(2,4,[Buffer.alloc(8)])]);
+  for(let i=0;i<Math.min(256,ogg.length);i++)ogg[i]^=i&255;
+  const block=Buffer.alloc(32);block.write("KOVS");block.writeUInt32LE(ogg.length,4);
+  const parts=[];for(let i=0;i<count;i++)parts.push(block,ogg);
+  const header=Buffer.alloc(0x60);header.write("KTSR");
+  const size=header.length+parts.reduce((n,p)=>n+p.length,0);
+  header.writeUInt32LE(size,0x18);header.writeUInt32LE(size,0x1c);
+  return Buffer.concat([header,...parts]);
+}
+
