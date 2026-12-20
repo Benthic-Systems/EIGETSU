@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Single source of truth for the viewer's deployable files.
+//
+// build.mjs, preview.mjs and the integration/browser tests derive their file
+// lists, MIME types and harness assets from here so that adding a viewer module
+// is one edit instead of five. app.js keeps its own import/dispatch chain: that
+// is behavior, not a list, and is a separate follow-up.
+//
+// This lives under tools/ instead of src/ because it is build/test metadata:
+// app.js never imports it, so it must not be part of the shipped browser
+// payload (src/ is deployed verbatim).
+
+const JS = "text/javascript; charset=utf-8";
+const HTML = "text/html; charset=utf-8";
+const CSS = "text/css; charset=utf-8";
+const TEXT = "text/plain; charset=utf-8";
+
+// Deploy order is meaningful: build.mjs copies and archives in this order.
+// test is the module's primary unit test, if it has one; tests covering
+// several modules live in sharedTests below.
+export const modules = [
+  {file: "index.html", mime: HTML, browser: true},
+  {file: "style.css", mime: CSS, browser: true},
+  {file: "app.js", mime: JS, browser: true},
+  {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
+  {file: "materials.js", mime: JS, browser: true, test: "materials.test.mjs"},
+  {file: "autolink.js", mime: JS, browser: true, test: "autolink.test.mjs"},
+  {file: "ramp.js", mime: JS, browser: true, test: "ramp.test.mjs"},
+  {file: "joints.js", mime: JS, browser: true, test: "joints.test.mjs"},
+  {file: "motion.js", mime: JS, browser: true, test: "motion-blend.test.mjs"},
+  {file: "g2a.js", mime: JS, browser: true, test: "g2a.test.mjs"},
+  {file: "g1a.js", mime: JS, browser: true, test: "g1a.test.mjs"},
+  {file: "g1co.js", mime: JS, browser: true, test: "g1co.test.mjs"},
+  {file: "ktsr.js", mime: JS, browser: true, test: "ktsr.test.mjs"},
+  {file: "g1s.js", mime: JS, browser: true, test: "g1s.test.mjs"},
+  {file: "texinfo.js", mime: JS, browser: true, test: "texinfo.test.mjs"},
+  {file: "g1e.js", mime: JS, browser: true, test: "g1e.test.mjs"},
+  {file: "grp.js", mime: JS, browser: true, test: "grp.test.mjs"},
+  {file: "swg.js", mime: JS, browser: true, test: "swg.test.mjs"},
+  {file: "g1em.js", mime: JS, browser: true, test: "g1em.test.mjs"},
+  {file: "kts.js", mime: JS, browser: true, test: "kts.test.mjs"},
+  {file: "mtl.js", mime: JS, browser: true, test: "mtl.test.mjs"},
+  {file: "motion-discovery.js", mime: JS, browser: true, test: "motion-discovery.test.mjs"},
+  {file: "renderer.js", mime: JS, browser: true, test: "renderer.test.mjs"},
+  {file: "skeleton.js", mime: JS, browser: true},
+  {file: "demo.js", mime: JS, browser: true, test: "demo-discovery.test.mjs"},
+  {file: "obj.js", mime: JS, browser: true, test: "obj.test.mjs"},
+  {file: "export-gltf.js", mime: JS, browser: true, test: "gltf.test.mjs"},
+  {file: "export-dae.js", mime: JS, browser: true, test: "dae.test.mjs"},
+  {file: "export-fbx.js", mime: JS, browser: true, test: "fbx.test.mjs"},
+  {file: "png.js", mime: JS, browser: true},
+  {file: "catalog.js", mime: JS, browser: true, test: "catalog.test.mjs"},
+  {file: "fdata.js", mime: JS, browser: true, test: "fdata.test.mjs"},
+  {file: "fdata-worker.js", mime: JS, browser: true, test: "fdata-worker.test.mjs"},
+  {file: "folder-store.js", mime: JS, browser: true, test: "folder-store.test.mjs"},
+  {file: "library-query.js", mime: JS, browser: true, test: "library-query.test.mjs"},
+  {file: "FData-GPL-3.0.txt", mime: TEXT, browser: false},
+  {file: "third-party-notices.txt", mime: TEXT, browser: false}
+];
+
+// Tests that span several modules, tooling or the whole viewer.
+export const sharedTests = [
+  "modules.test.mjs",
+  "catalog-focus.browser.mjs",
+  "fixtures.mjs",
+  "skin-fallback.test.mjs",
+  "export-integration.test.mjs",
+  "privacy.test.mjs",
+  "source-archive.test.mjs",
+  "website.integration.mjs"
+];
+
+// Source files deliberately kept out of the viewer registry, with the reason.
+// Every src/ entry must be registered above or listed here; the registry test
+// fails otherwise so a forgotten module is a test failure, not a runtime 404.
+export const excluded = [];
+
+// Fonts are shared with the website and live outside src/.
+export const fonts = [
+  {file: "CormorantGaramond-Regular.ttf", mime: "font/ttf", browser: true},
+  {file: "CormorantGaramond-Bold.ttf", mime: "font/ttf", browser: true},
+  {file: "Inter-Regular.ttf", mime: "font/ttf", browser: true},
+  {file: "Inter-Bold.ttf", mime: "font/ttf", browser: true},
+  {file: "OFL-Cormorant-Garamond.txt", mime: TEXT, browser: false},
+  {file: "OFL-Inter.txt", mime: TEXT, browser: false}
+];
+
+// Build outputs that are not source modules but are served by preview.mjs.
+export const generatedOutputs = [
+  {file: "LICENSE.txt", mime: TEXT},
+  {file: "eigetsu-source.zip", mime: "application/zip"}
+];
+
+// Files at the viewer root that go into the GPL source archive.
+export const sourceRoots = [
+  "LICENSE",
+  "README.md",
+  "package.json",
+  "build.mjs",
+  "preview.mjs",
+  "source-archive.mjs",
+  "tools/build-catalog.mjs",
+  "tools/modules.mjs"
+];
+
+// Derived views: consumers use these instead of keeping their own copies.
+export const viewerFiles = modules.map(module => module.file);
+export const fontFiles = fonts.map(font => font.file);
+export const viewerTests = [...new Set([
+  ...modules.map(module => module.test).filter(Boolean),
+  ...sharedTests
+])];
+export const previewTypes = new Map([
+  ...modules.map(({file, mime}) => [file, mime]),
+  ...generatedOutputs.map(({file, mime}) => [file, mime]),
+  ...fonts.map(({file, mime}) => ["fonts/" + file, mime])
+]);
+export const browserAssets = new Map([
+  ...modules.filter(module => module.browser).map(({file, mime}) => [file, mime]),
+  ...fonts.filter(font => font.browser).map(({file, mime}) => ["fonts/" + file, mime])
+]);

@@ -3,14 +3,9 @@ import {createServer,get} from "node:http";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
+import {previewTypes as types} from "./tools/modules.mjs";
 
 const dist=path.join(path.dirname(fileURLToPath(import.meta.url)),"dist");
-const types=new Map([["index.html","text/html; charset=utf-8"],["style.css","text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1co.js","ktsr.js","g1s.js","texinfo.js","g1e.js","grp.js","swg.js","g1em.js","kts.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(n=>[n,"text/javascript; charset=utf-8"]),
-  ...["FData-GPL-3.0.txt","third-party-notices.txt","LICENSE.txt"].map(n=>[n,"text/plain; charset=utf-8"]),
-  ["eigetsu-source.zip","application/zip"],
-  ...["CormorantGaramond-Regular.ttf","CormorantGaramond-Bold.ttf","Inter-Regular.ttf","Inter-Bold.ttf"].map(n=>["fonts/"+n,"font/ttf"]),
-  ...["OFL-Cormorant-Garamond.txt","OFL-Inter.txt"].map(n=>["fonts/"+n,"text/plain; charset=utf-8"])]);
 const server=createServer(async(req,res)=>{
   const name=new URL(req.url,"http://127.0.0.1").pathname.slice(1)||"index.html";
   if(req.method!=="GET"||!types.has(name)){res.writeHead(404).end();return;}
