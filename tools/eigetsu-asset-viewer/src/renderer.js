@@ -104,6 +104,55 @@ export function alphaClass(image) {
   return binary?"cutout":"blend";
 }
 
+// Collision overlays are display-only line geometry built from parsed G1CO
+// shapes (hull triangle edges, OBB edges and capsule-like axis lines). They are
+// kept outside the model meshes, so exports can never include them.
+// Collision overlays are display-only line geometry built from parsed G1CO
+// shapes (hull triangle edges, OBB edges and capsule-like axis lines). They are
+// kept outside the model meshes, so exports can never include them.
+export function collisionOverlayGeometry(shapes) {
+  const positions = [], indices = [];
+  const push = (x, y, z) => { const i = positions.length / 3; positions.push(x, y, z); return i; };
+  const segment = (a, b) => { indices.push(push(...a), push(...b)); };
+  for (const shape of shapes ?? []) {
+    if (shape?.type === "hull") {
+      const seen = new Set(), p = shape.positions;
+      for (let i = 0; i < shape.indices.length; i += 3) {
+        const tri = [shape.indices[i], shape.indices[i + 1], shape.indices[i + 2]];
+        for (const [a, b] of [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]]) {
+          const key = a < b ? a + ":" + b : b + ":" + a;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          segment([p[a * 3], p[a * 3 + 1], p[a * 3 + 2]], [p[b * 3], p[b * 3 + 1], p[b * 3 + 2]]);
+        }
+      }
+    } else if (shape?.type === "box") {
+      const [cx, cy, cz] = shape.center, [ex, ey, ez] = shape.extents, [r0, r1, r2] = shape.rotation;
+      const corner = (sx, sy, sz) => [cx + sx * ex * r0[0] + sy * ey * r1[0] + sz * ez * r2[0],
+        cy + sx * ex * r0[1] + sy * ey * r1[1] + sz * ez * r2[1],
+        cz + sx * ex * r0[2] + sy * ey * r1[2] + sz * ez * r2[2]];
+      const c = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+        [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]].map(s => corner(...s));
+      for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) {
+        segment(c[a], c[b]);
+      }
+    } else if (shape?.type === "capsule") {
+      // Normalize again so a hand-built shape cannot skew the line. The
+      // larger scalar is used as the half-length because which scalar is the
+      // radius is Unknown; both scalars are labeled in the listing.
+      const length = Math.hypot(...shape.axis) || 1, p = shape.position;
+      const axis = shape.axis.map(x => x / length), half = Math.max(...shape.scalars);
+      segment([p[0] - axis[0] * half, p[1] - axis[1] * half, p[2] - axis[2] * half],
+        [p[0] + axis[0] * half, p[1] + axis[1] * half, p[2] + axis[2] * half]);
+    }
+  }
+  const packed = new Float32Array(positions);
+  // Finite input floats can overflow when box corners or capsule endpoints
+  // are converted back to GPU float32 coordinates.
+  if (!packed.every(Number.isFinite)) throw new Error("Collision geometry exceeds the GPU coordinate range.");
+  return {positions: packed, indices: new Uint32Array(indices)};
+}
+
 export class ModelViewport {
   constructor(canvas) {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
@@ -120,7 +169,7 @@ export class ModelViewport {
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
     this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
     this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
-    this.gridMesh=this.makeGrid();this.reset();this.bind();
+    this.gridMesh=this.makeGrid();this.collision=null;this.collisionVisible=true;this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
   buffer(target,data) {
@@ -168,6 +217,51 @@ export class ModelViewport {
   clearMeshes() {
     const gl=this.gl;for(const m of this.meshes){gl.deleteVertexArray(m.vao);for(const b of m.bufs)gl.deleteBuffer(b);gl.deleteBuffer(m.ib);gl.deleteBuffer(m.lb);}
     this.meshes=[];
+  }
+  // Display-only collision overlay: one line VAO in model space, drawn after
+  // the model. It never enters this.meshes, so export paths cannot see it.
+  setCollisionShapes(shapes) {
+    this.clearCollisionShapes();
+    const geometry=collisionOverlayGeometry(shapes);
+    if(!geometry.indices.length){this.request();return;}
+    const gl=this.gl,vao=gl.createVertexArray(),buffers=[];
+    if(!vao)throw new Error("The GPU could not allocate the collision vertex array.");
+    gl.bindVertexArray(vao);
+    try {
+      const position=this.buffer(gl.ARRAY_BUFFER,geometry.positions);buffers.push(position);
+      gl.bindBuffer(gl.ARRAY_BUFFER,position);
+      gl.enableVertexAttribArray(this.attrs[0]);gl.vertexAttribPointer(this.attrs[0],3,gl.FLOAT,false,0,0);
+      const index=this.buffer(gl.ELEMENT_ARRAY_BUFFER,geometry.indices);buffers.push(index);
+      const p=geometry.positions,min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+      for(let i=0;i<p.length;i+=3)for(let k=0;k<3;k++){min[k]=Math.min(min[k],p[i+k]);max[k]=Math.max(max[k],p[i+k]);}
+      this.collision={vao,position,index,count:geometry.indices.length,bounds:{min,max}};
+    } catch(error) {
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(vao);
+      for(const b of buffers)gl.deleteBuffer(b);
+      throw error;
+    }
+    gl.bindVertexArray(null);
+    this.request();
+  }
+  clearCollisionShapes() {
+    const gl=this.gl;
+    if(!this.collision)return;
+    gl.deleteVertexArray(this.collision.vao);
+    gl.deleteBuffer(this.collision.position);
+    gl.deleteBuffer(this.collision.index);
+    this.collision=null;
+  }
+  setCollisionVisible(visible) {this.collisionVisible=!!visible;this.request();}
+  // Frame a standalone collision overlay: fit the line geometry to the
+  // viewport and reset the orbit, so a hull or box is visible without a model.
+  frameCollision() {
+    if(!this.collision)return false;
+    const {min,max}=this.collision.bounds;
+    const center=min.map((x,i)=>(x+max[i])/2);
+    const scale=2/(Math.max(...max.map((x,i)=>x-min[i]))||1);
+    this.box={center,scale};this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];
+    this.request();return true;
   }
   setModel(meshes,{demo=false}={}) {
     this.clearMeshes();
@@ -407,6 +501,13 @@ export class ModelViewport {
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);
     }
     if(blended.length){gl.disable(gl.BLEND);gl.depthMask(true);gl.depthFunc(gl.LESS);}
+    if(this.collision && this.collisionVisible) {
+      gl.bindVertexArray(this.collision.vao);
+      gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);gl.uniform1i(l.uSkinned,0);
+      gl.uniform4f(l.uColor,1,.62,.25,1);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.collision.index);
+      gl.drawElements(gl.LINES,this.collision.count,gl.UNSIGNED_INT,0);
+    }
     gl.bindVertexArray(null);
   }
   bind() {

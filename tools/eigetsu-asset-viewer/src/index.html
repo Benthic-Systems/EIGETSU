@@ -39,7 +39,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.texinfo,.mtl" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.texinfo,.mtl,.g1co" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -167,6 +167,8 @@
               <tbody id="mtl-trailing-rows"></tbody>
             </table>
           </div>
+        <div class="bind-wrap" id="g1co-wrap" hidden>
+          <p id="g1co-view-note" class="bind-summary"></p>
         </div>
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
@@ -175,6 +177,15 @@
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
         <div class="summary-grid" id="summary-grid"></div>
+        <div id="g1co-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
+          <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
+              <tbody id="g1co-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="joints-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
           <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
@@ -320,6 +331,12 @@
         <button id="fbx-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export FBX</button>
         <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
       </div>
+      <div class="inspector-section" id="collision-controls" hidden>
+        <h3>Collision display</h3>
+        <label class="check-row"><span>Collision overlay</span><input type="checkbox" id="collision-overlay" checked></label>
+        <p id="collision-source" class="field-note"></p>
+        <p class="field-note">Display-only G1CO overlay. It is never included in OBJ, glTF or DAE exports.</p>
+      </div>
       <div class="inspector-section" id="texture-controls" hidden>
         <h3>Texture display</h3>
         <label class="field">Texture entry<select id="texture-entry"></select></label>
@@ -364,6 +381,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb, .oid, .g1e, .texinfo and .mtl</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb, .oid, .g1e, .texinfo and .mtl and .g1co</span></div></div>
 </body>
 </html>
