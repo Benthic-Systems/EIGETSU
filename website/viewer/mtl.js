@@ -42,6 +42,11 @@ export function parseMTL(input) {
   const trailingFirstCount = limited(u32(v, 8), MAX_MTL_TRAILING, "MTL trailing pair count");
   const trailingSecondCount = limited(u32(v, 12), MAX_MTL_TRAILING, "MTL trailing pair count");
   const trailingCount = limited(trailingFirstCount + trailingSecondCount, MAX_MTL_TRAILING, "MTL trailing pair count");
+  // The header determines the exact file size. Reject inconsistent sizes
+  // before allocating material or stage arrays.
+  const expectedSize = 16 + materialCount * 8 + stageCount * 4 + trailingCount * 8;
+  if (v.byteLength < expectedSize) throw new Error("Truncated or invalid binary range.");
+  if (v.byteLength > expectedSize) throw new Error("MTL file has " + (v.byteLength - expectedSize) + " undeclared trailing byte(s).");
   let at = 16, totalStages = 0;
   const materials = [];
   for (let i = 0; i < materialCount; i++) {
@@ -49,6 +54,7 @@ export function parseMTL(input) {
     const hash = u32(v, at), count = u32(v, at + 4);
     at += 8;
     totalStages = limited(totalStages + count, MAX_MTL_STAGES, "MTL stage index count");
+    if (totalStages > stageCount) throw new Error("MTL header declares " + stageCount + " stage indices but the material records hold at least " + totalStages + ".");
     span(v, at, count * 4);
     const stages = Array.from({ length: count }, (_, j) => u32(v, at + j * 4));
     at += count * 4;
@@ -58,6 +64,7 @@ export function parseMTL(input) {
     throw new Error("MTL header declares " + stageCount + " stage indices but the material records hold " + totalStages + ".");
   }
   span(v, at, trailingCount * 8);
+  const trailingOffset = at;
   const trailingPairs = [];
   for (let i = 0; i < trailingCount; i++, at += 8) {
     if (i < MTL_TRAILING_LIST_LIMIT) {
@@ -66,5 +73,22 @@ export function parseMTL(input) {
   }
   if (at !== v.byteLength) throw new Error("MTL file has " + (v.byteLength - at) + " undeclared trailing byte(s).");
   return { kind: "mtl", materialCount, stageCount, trailingFirstCount, trailingSecondCount,
-    trailingCount, materials, trailingPairs, trailingTruncated: trailingCount > trailingPairs.length, view: v };
+    trailingCount, trailingOffset, materials, trailingPairs, trailingTruncated: trailingCount > trailingPairs.length, view: v };
+}
+
+// Read a single trailing pair on demand without allocating the entire table.
+export function readMTLPair(data, index) {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= data.trailingCount) {
+    throw new Error("MTL trailing pair index is out of range.");
+  }
+  const at = data.trailingOffset + index * 8;
+  return { group: index < data.trailingFirstCount ? "C" : "D",
+    first: u32(data.view, at), second: u32(data.view, at + 4) };
+}
+
+// The view retains its full backing buffer, including for sliced inputs.
+export function estimateMTLBytes(data) {
+  return (data.view?.buffer.byteLength ?? 0) + 1024 +
+    (data.materials?.length ?? 0) * 384 + (data.stageCount ?? 0) * 16 +
+    (data.trailingPairs?.length ?? 0) * 256;
 }

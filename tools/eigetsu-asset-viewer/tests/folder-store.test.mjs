@@ -111,3 +111,11 @@ test("TEXINFO survives folder index serialization",()=>{
   const snapshot=folderSnapshot("Game",[e],true);
   assert.deepEqual(readFolderSnapshot(snapshot).entries,[e]);
 });
+test("folder traversal and saved indexes include MTL files",async()=>{
+  const root=directory("Game",[["a.MTL",file("a.MTL")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/a.MTL"]);
+  const entry={key:"mtl-1",name:"a.MTL",ext:"mtl",path:"Game/a.MTL",fileId:null};
+  const snapshot=folderSnapshot("Game",[entry],true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,[entry]);
+});

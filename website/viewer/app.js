@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
-import {parseMTL} from "./mtl.js";
+import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
@@ -582,14 +582,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo|mtl)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo|mtl)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="texinfo"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="texinfo"||ext==="mtl"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
@@ -1415,14 +1415,7 @@ function showTexinfo(item){
     cell.colSpan=7;row.append(cell);rows.append(row);
   }
 }
-const MTL_LIST_LIMIT=500,MTL_STAGE_TEXT_LIMIT=64;
-function stageIndexText(stages){
-  const shown=stages.slice(0,MTL_STAGE_TEXT_LIMIT).join(", ");
-  return stages.length?shown+(stages.length>MTL_STAGE_TEXT_LIMIT?" …":""):"None";
-}
-// The header counts are A material records, B total stage indices, and C + D
-// trailing pairs. Only the counts and the record grammar are verified; the
-// hash and pair meanings are not, so nothing is resolved to a name.
+const MTL_PAGE=100;
 function showMTL(item){
   const data=item.data;
   $("kind-label").textContent="Material bindings";
@@ -1433,37 +1426,33 @@ function showMTL(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the material list"));
   details([["Format","MTL material binding list"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
   metrics([["Materials",fmt(data.materialCount)],["Stages",fmt(data.stageCount)],["Trailing pairs",fmt(data.trailingCount)]]);
-  $("mtl-summary").textContent=fmt(data.materialCount)+" material"+(data.materialCount===1?"":"s")+
-    " · "+fmt(data.stageCount)+" stage"+(data.stageCount===1?"":"s")+
-    " · "+fmt(data.trailingCount)+" trailing pair"+(data.trailingCount===1?"":"s")+
-    " ("+fmt(data.trailingFirstCount)+" C + "+fmt(data.trailingSecondCount)+" D)"+
-    (data.trailingTruncated?" · only the first "+fmt(data.trailingPairs.length)+" pairs are listed":"");
-  const rows=$("mtl-rows");rows.replaceChildren();
-  for(const material of data.materials.slice(0,MTL_LIST_LIMIT)){
-    const row=node("tr");
-    row.append(node("td",material.hashHex),node("td",fmt(material.stages.length)),node("td",stageIndexText(material.stages)));
-    rows.append(row);
+  $("mtl-summary").textContent=fmt(data.materialCount)+" materials · "+fmt(data.stageCount)+" stages · "+fmt(data.trailingCount)+" trailing pairs ("+fmt(data.trailingFirstCount)+" C + "+fmt(data.trailingSecondCount)+" D)";
+  function paginate(host,total,append,empty){
+    host.replaceChildren();let shown=0;
+    const moreRow=node("tr"),cell=node("td"),button=node("button","Show more");
+    cell.colSpan=3;button.type="button";cell.append(button);moreRow.append(cell);
+    function page(){moreRow.remove();const end=Math.min(total,shown+MTL_PAGE);for(;shown<end;shown++)append(host,shown);if(shown<total)host.append(moreRow);}
+    button.addEventListener("click",page);page();
+    if(!total){const row=node("tr"),c=node("td",empty,"bind-more");c.colSpan=3;row.append(c);host.append(row);}
   }
-  if(!data.materials.length){
-    const row=node("tr"),cell=node("td","This binding list has no material records.","bind-more");
-    cell.colSpan=3;row.append(cell);rows.append(row);
-  }else if(data.materials.length>MTL_LIST_LIMIT){
-    const row=node("tr"),cell=node("td","Showing the first "+fmt(MTL_LIST_LIMIT)+" of "+fmt(data.materials.length)+" materials.","bind-more");
-    cell.colSpan=3;row.append(cell);rows.append(row);
-  }
-  const trailing=$("mtl-trailing-rows");trailing.replaceChildren();
-  for(const pair of data.trailingPairs){
-    const row=node("tr");
-    row.append(node("td",pair.group),node("td",fmt(pair.first)),node("td","0x"+pair.second.toString(16).padStart(8,"0")));
-    trailing.append(row);
-  }
-  if(!data.trailingPairs.length){
-    const row=node("tr"),cell=node("td","No trailing pairs.","bind-more");
-    cell.colSpan=3;row.append(cell);trailing.append(row);
-  }else if(data.trailingTruncated){
-    const row=node("tr"),cell=node("td","Showing the first "+fmt(data.trailingPairs.length)+" of "+fmt(data.trailingCount)+" trailing pairs.","bind-more");
-    cell.colSpan=3;row.append(cell);trailing.append(row);
-  }
+  paginate($("mtl-rows"),data.materials.length,(host,i)=>{
+    const m=data.materials[i],row=node("tr"),cell=node("td");
+    const details=node("details"),summary=node("summary","Inspect stages");
+    details.append(summary);cell.append(details);
+    let loaded=false;
+    details.addEventListener("toggle",()=>{
+      if(!details.open||loaded)return;loaded=true;
+      const text=node("div");details.append(text);let shown=0;
+      const more=node("button","Show more stages");more.type="button";
+      function page(){more.remove();const end=Math.min(m.stages.length,shown+64);text.append(node("p",m.stages.slice(shown,end).join(", ")||"None"));shown=end;if(shown<m.stages.length)details.append(more);}
+      more.addEventListener("click",page);page();
+    });
+    row.append(node("td",m.hashHex),node("td",fmt(m.stages.length)),cell);host.append(row);
+  },"This binding list has no material records.");
+  paginate($("mtl-trailing-rows"),data.trailingCount,(host,i)=>{
+    const p=readMTLPair(data,i),row=node("tr");
+    row.append(node("td",p.group),node("td",fmt(p.first)),node("td","0x"+p.second.toString(16).padStart(8,"0")));host.append(row);
+  },"No trailing pairs.");
 }
 function show(){
   const item=selected();if(!item)return;
@@ -1511,7 +1500,7 @@ async function openFiles(files,folderKey=null){
       const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;
