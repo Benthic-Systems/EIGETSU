@@ -92,9 +92,13 @@ export function createFolderStore(factory) {
     return new Promise((resolve, reject) => {
       if (!factory) { reject(new Error("Browser storage is unavailable.")); return; }
       let request, blocked = false;
-      try { request = factory.open("eigetsu-folder-v1", 1); }
+      // Version 2 prevents older viewers from writing after an opt-out. They
+      // do not understand the persisted preference and cannot safely save.
+      try { request = factory.open("eigetsu-folder-v1", 2); }
       catch (error) { reject(error); return; }
-      request.onupgradeneeded = () => request.result.createObjectStore("folder");
+      request.onupgradeneeded = event => {
+        if (event.oldVersion === 0) request.result.createObjectStore("folder");
+      };
       request.onsuccess = () => {
         if (blocked) request.result.close();
         else resolve(request.result);
@@ -112,6 +116,17 @@ export function createFolderStore(factory) {
     }
     return record.revision;
   }
+  function remembers(record) {
+    if (typeof record?.remember === "boolean") return record.remember;
+    // A legacy tombstone records an explicit Forget. A fresh database and
+    // a legacy saved snapshot both retain their original behavior.
+    return !!readFolderSnapshot(record?.snapshot) || revisionOf(record) === 0;
+  }
+  function stateOf(value) {
+    const revision = revisionOf(value), remember = remembers(value);
+    const snapshot = remember ? readFolderSnapshot(value?.snapshot) : null;
+    return {revision, remember, record:snapshot ? {snapshot, handle:value.handle ?? null} : null};
+  }
   async function state() {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -124,8 +139,7 @@ export function createFolderStore(factory) {
         tx.oncomplete = () => {
           db.close();
           try {
-            const revision = revisionOf(value), snapshot = readFolderSnapshot(value?.snapshot);
-            resolve({revision, record:snapshot ? {snapshot, handle:value.handle ?? null} : null});
+            resolve(stateOf(value));
           } catch (error) { reject(error); }
         };
         tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage read failed.")); };
@@ -165,8 +179,8 @@ export function createFolderStore(factory) {
       }
     });
   }
-  async function change(expected, snapshot, handle, clear) {
-    if (!clear && (!Number.isSafeInteger(expected) || expected < 0)) {
+  async function change(operation, expected = null, snapshot = null, handle = null, legacyPreference = null) {
+    if ((operation === "save" || operation === "enable" || operation === "clear") && (!Number.isSafeInteger(expected) || expected < 0)) {
       throw new Error("A folder revision is required.");
     }
     const db = await open();
@@ -178,25 +192,55 @@ export function createFolderStore(factory) {
         read.onerror = () => { failure = read.error; };
         read.onsuccess = () => {
           try {
-            const revision = revisionOf(read.result);
-            if (!clear && revision !== expected) {
+            const previous = read.result, revision = revisionOf(previous);
+            if (operation === "initialize" && typeof previous?.remember === "boolean") {
+              result = stateOf(previous);
+              return;
+            }
+            // An unreadable legacy preference could conceal an interrupted
+            // Forget. Preserve the record for explicit removal without using it.
+            if (operation === "initialize" && legacyPreference === "unavailable" && readFolderSnapshot(previous?.snapshot)) {
+              throw new Error("Legacy folder preference could not be verified.");
+            }
+            if ((operation === "save" || operation === "enable" || operation === "clear") &&
+                (revision !== expected || (operation === "save" && !remembers(previous)))) {
               result = {saved:false, revision};
               return;
             }
-            if (revision === Number.MAX_SAFE_INTEGER) throw new Error("Folder revision limit reached.");
-            const next = revision + 1;
+            // A fresh database starts at revision zero. Migration of an existing
+            // record or legacy preference advances the revision for stale tabs.
+            const fresh = operation === "initialize" && previous === undefined && legacyPreference == null;
+            if (!fresh && revision === Number.MAX_SAFE_INTEGER) throw new Error("Folder revision limit reached.");
+            const next = fresh ? revision : revision + 1;
+            let remember, savedSnapshot, savedHandle;
+            if (operation === "initialize") {
+              // A revisioned tombstone is stronger evidence of Forget than a
+              // possibly stale localStorage hint left by an older viewer.
+              const forgotten = previous !== undefined && revision > 0 && !readFolderSnapshot(previous?.snapshot);
+              remember = legacyPreference === "off" || legacyPreference === "unavailable" || forgotten ? false : legacyPreference === "on" ? true : remembers(previous);
+              savedSnapshot = remember ? readFolderSnapshot(previous?.snapshot) : null;
+              savedHandle = savedSnapshot ? previous?.handle ?? null : null;
+            } else if (operation === "clear") {
+              remember = false; savedSnapshot = null; savedHandle = null;
+            } else if (operation === "enable") {
+              remember = true; savedSnapshot = remembers(previous) ? readFolderSnapshot(previous?.snapshot) : null;
+              savedHandle = savedSnapshot ? previous?.handle ?? null : null;
+            } else {
+              remember = true; savedSnapshot = snapshot; savedHandle = handle;
+            }
             const revisionWrite = store.put(next, "revision");
             revisionWrite.onerror = () => { failure = revisionWrite.error; };
-            let handleSaved = !!handle, write;
+            let write;
             try {
-              write = store.put({revision:next, snapshot:clear ? null : snapshot, handle:clear ? null : handle}, "remembered");
+              write = store.put({revision:next, remember, snapshot:savedSnapshot, handle:savedHandle}, "remembered");
             } catch (error) {
-              if (!handle || error?.name !== "DataCloneError") throw error;
-              handleSaved = false;
-              write = store.put({revision:next, snapshot, handle:null}, "remembered");
+              if (!savedHandle || error?.name !== "DataCloneError") throw error;
+              savedHandle = null;
+              write = store.put({revision:next, remember, snapshot:savedSnapshot, handle:null}, "remembered");
             }
             write.onerror = () => { failure = write.error; };
-            result = {saved:true, revision:next, handleSaved};
+            result = operation === "initialize" ? stateOf({revision:next, remember, snapshot:savedSnapshot, handle:savedHandle}) :
+              {saved:true, revision:next, handleSaved:!!savedHandle};
           } catch (error) {
             failure = error;
             try { tx.abort(); } catch {}
@@ -214,11 +258,15 @@ export function createFolderStore(factory) {
     state,
     revision:currentRevision,
     async load() { return (await state()).record; },
+    async initialize(legacyPreference = null) {
+      return change("initialize", null, null, null, ["on", "off", "unavailable"].includes(legacyPreference) ? legacyPreference : null);
+    },
+    async enable(expectedRevision) { return change("enable", expectedRevision); },
     async save(snapshot, handle, expectedRevision) {
       const clean = readFolderSnapshot(snapshot);
       if (!clean) throw new Error("Invalid folder index.");
-      return change(expectedRevision, clean, handle ?? null, false);
+      return change("save", expectedRevision, clean, handle ?? null);
     },
-    async clear() { return (await change(null, null, null, true)).revision; }
+    async clear(expectedRevision) { return change("clear", expectedRevision); }
   };
 }

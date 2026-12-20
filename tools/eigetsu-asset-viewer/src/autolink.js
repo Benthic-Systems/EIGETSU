@@ -74,6 +74,16 @@ export function normalizeFileId(value) {
   return null;
 }
 
+// Folder indexes store hexadecimal IDs, while database references are u32s.
+export function indexFolderAssets(entries) {
+  const assets = new Map();
+  for (const entry of entries) {
+    const id = normalizeFileId(entry?.fileId);
+    if (id !== null && !assets.has(id)) assets.set(id, entry);
+  }
+  return assets;
+}
+
 function unique(values) {
   const seen = new Set(), out = [];
   for (const value of values) if (!seen.has(value)) { seen.add(value); out.push(value); }

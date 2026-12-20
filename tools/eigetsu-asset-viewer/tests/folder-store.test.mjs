@@ -46,7 +46,7 @@ test("unavailable storage and inaccessible files fail without inventing a saved 
   const store=createFolderStore(null);
   await assert.rejects(store.load(),/unavailable/);
   await assert.rejects(store.save(folderSnapshot("Game",[entry],true),null,0),/unavailable/);
-  await assert.rejects(store.clear(),/unavailable/);
+  await assert.rejects(store.clear(0),/unavailable/);
   const root=directory("Game",[["a.g1m",{kind:"file",async getFile(){throw Error("revoked");}}]]);
   await assert.rejects(collectFolderFiles(root),/revoked/);
 });
