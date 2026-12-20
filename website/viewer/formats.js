@@ -45,7 +45,7 @@ const FORMATS = new Map([
   [0x03, ["RGBA16F", 8]], [0x04, ["RGBA32F", 16]], [0x73, ["RG8", 2]],
   [0x06, ["BC1", 8]], [0x59, ["BC1", 8]],
   [0x07, ["BC2", 16]], [0x08, ["BC3", 16]], [0x5b, ["BC3", 16]],
-  [0x5c, ["BC4", 8]], [0x5d, ["BC5", 16]], [0x5f, ["BC7", 16]]
+  [0x5c, ["BC4", 8]], [0x5d, ["BC5", 16]], [0x5e, ["BC6H", 16]], [0x5f, ["BC7", 16]]
 ]);
 // Uncompressed formats store one texel per entry; every other known format is
 // a 4x4 block format whose block size is the second FORMATS field.
@@ -158,6 +158,476 @@ function colorBlock(v, at, forceFour) {
   return result;
 }
 
+// BC6H is the HDR half-float block format (16 B per 4x4 block, 14 modes).
+// The mode layouts and tables are ported from bcdec v0.985 (iOrange, MIT
+// license; see third-party-notices.txt). Only the unsigned variant is
+// decoded: the sRGB-style record flag is set on 26 of the 31 corpus entries
+// and does not reliably identify signed data, so the raw values are kept and
+// clamped to [0,1] for the 8-bit preview like RGBA16F.
+const BC6H_BITS = [
+  [10, 7, 11, 11, 11, 9, 8, 8, 8, 6, 10, 11, 12, 16], // endpoint width
+  [5, 6, 5, 4, 4, 5, 6, 5, 5, 6, 10, 9, 8, 4],        // delta R
+  [5, 6, 4, 5, 4, 5, 5, 6, 5, 6, 10, 9, 8, 4],        // delta G
+  [5, 6, 4, 4, 5, 5, 5, 5, 6, 6, 10, 9, 8, 4]         // delta B
+];
+// Two-region partition shapes; 128 marks the fix-up texel of each region.
+const BC6H_PARTITION = [
+  [ [128, 0,   1, 1], [0, 0, 1, 1], [  0, 0, 1, 1], [0, 0, 1, 129] ],   /*  0 */
+  [ [128, 0,   0, 1], [0, 0, 0, 1], [  0, 0, 0, 1], [0, 0, 0, 129] ],   /*  1 */
+  [ [128, 1,   1, 1], [0, 1, 1, 1], [  0, 1, 1, 1], [0, 1, 1, 129] ],   /*  2 */
+  [ [128, 0,   0, 1], [0, 0, 1, 1], [  0, 0, 1, 1], [0, 1, 1, 129] ],   /*  3 */
+  [ [128, 0,   0, 0], [0, 0, 0, 1], [  0, 0, 0, 1], [0, 0, 1, 129] ],   /*  4 */
+  [ [128, 0,   1, 1], [0, 1, 1, 1], [  0, 1, 1, 1], [1, 1, 1, 129] ],   /*  5 */
+  [ [128, 0,   0, 1], [0, 0, 1, 1], [  0, 1, 1, 1], [1, 1, 1, 129] ],   /*  6 */
+  [ [128, 0,   0, 0], [0, 0, 0, 1], [  0, 0, 1, 1], [0, 1, 1, 129] ],   /*  7 */
+  [ [128, 0,   0, 0], [0, 0, 0, 0], [  0, 0, 0, 1], [0, 0, 1, 129] ],   /*  8 */
+  [ [128, 0,   1, 1], [0, 1, 1, 1], [  1, 1, 1, 1], [1, 1, 1, 129] ],   /*  9 */
+  [ [128, 0,   0, 0], [0, 0, 0, 1], [  0, 1, 1, 1], [1, 1, 1, 129] ],   /* 10 */
+  [ [128, 0,   0, 0], [0, 0, 0, 0], [  0, 0, 0, 1], [0, 1, 1, 129] ],   /* 11 */
+  [ [128, 0,   0, 1], [0, 1, 1, 1], [  1, 1, 1, 1], [1, 1, 1, 129] ],   /* 12 */
+  [ [128, 0,   0, 0], [0, 0, 0, 0], [  1, 1, 1, 1], [1, 1, 1, 129] ],   /* 13 */
+  [ [128, 0,   0, 0], [1, 1, 1, 1], [  1, 1, 1, 1], [1, 1, 1, 129] ],   /* 14 */
+  [ [128, 0,   0, 0], [0, 0, 0, 0], [  0, 0, 0, 0], [1, 1, 1, 129] ],   /* 15 */
+  [ [128, 0,   0, 0], [1, 0, 0, 0], [  1, 1, 1, 0], [1, 1, 1, 129] ],   /* 16 */
+  [ [128, 1, 129, 1], [0, 0, 0, 1], [  0, 0, 0, 0], [0, 0, 0,   0] ],   /* 17 */
+  [ [128, 0,   0, 0], [0, 0, 0, 0], [129, 0, 0, 0], [1, 1, 1,   0] ],   /* 18 */
+  [ [128, 1, 129, 1], [0, 0, 1, 1], [  0, 0, 0, 1], [0, 0, 0,   0] ],   /* 19 */
+  [ [128, 0, 129, 1], [0, 0, 0, 1], [  0, 0, 0, 0], [0, 0, 0,   0] ],   /* 20 */
+  [ [128, 0,   0, 0], [1, 0, 0, 0], [129, 1, 0, 0], [1, 1, 1,   0] ],   /* 21 */
+  [ [128, 0,   0, 0], [0, 0, 0, 0], [129, 0, 0, 0], [1, 1, 0,   0] ],   /* 22 */
+  [ [128, 1,   1, 1], [0, 0, 1, 1], [  0, 0, 1, 1], [0, 0, 0, 129] ],   /* 23 */
+  [ [128, 0, 129, 1], [0, 0, 0, 1], [  0, 0, 0, 1], [0, 0, 0,   0] ],   /* 24 */
+  [ [128, 0,   0, 0], [1, 0, 0, 0], [129, 0, 0, 0], [1, 1, 0,   0] ],   /* 25 */
+  [ [128, 1, 129, 0], [0, 1, 1, 0], [  0, 1, 1, 0], [0, 1, 1,   0] ],   /* 26 */
+  [ [128, 0, 129, 1], [0, 1, 1, 0], [  0, 1, 1, 0], [1, 1, 0,   0] ],   /* 27 */
+  [ [128, 0,   0, 1], [0, 1, 1, 1], [129, 1, 1, 0], [1, 0, 0,   0] ],   /* 28 */
+  [ [128, 0,   0, 0], [1, 1, 1, 1], [129, 1, 1, 1], [0, 0, 0,   0] ],   /* 29 */
+  [ [128, 1, 129, 1], [0, 0, 0, 1], [  1, 0, 0, 0], [1, 1, 1,   0] ],   /* 30 */
+  [ [128, 0, 129, 1], [1, 0, 0, 1], [  1, 0, 0, 1], [1, 1, 0,   0] ]    /* 31 */
+];
+const BC6H_WEIGHT3 = [0, 9, 18, 27, 37, 46, 55, 64];
+const BC6H_WEIGHT4 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+function bc6hUnquantize(value, bits) {
+  if (bits >= 15 || !value) return value;
+  if (value === (1 << bits) - 1) return 0xffff;
+  return ((value << 16) + 0x8000) >> bits;
+}
+const bc6hFinish = value => (value * 31) >> 6;
+const bc6hInterpolate = (a, b, weights, index) => (a * (64 - weights[index]) + b * weights[index] + 32) >> 6;
+// Decodes one 128-bit block into 16 half-float RGB triples (row major), or
+// null for the reserved mode prefixes, which hardware decodes as black.
+function bc6hBlock(v, at) {
+  const words = [v.getUint32(at, true), v.getUint32(at + 4, true), v.getUint32(at + 8, true), v.getUint32(at + 12, true)];
+  let bitPos = 0;
+  const rb = n => {
+    const word = bitPos >> 5, shift = bitPos & 31;
+    const value = ((words[word] >>> shift) | (shift && word < 3 ? words[word + 1] << (32 - shift) : 0)) & ((1 << n) - 1);
+    bitPos += n;
+    return value;
+  };
+  const rbr = n => { let x = rb(n), y = 0; for (let i = 0; i < n; i++) { y = (y << 1) | (x & 1); x >>= 1; } return y; };
+  let mode = rb(2);
+  if (mode > 1) mode |= rb(3) << 2;
+  let partition = 0;
+  const r = [0, 0, 0, 0], g = [0, 0, 0, 0], b = [0, 0, 0, 0];
+  switch (mode) {
+          /* mode 1 */
+          case 0b00: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 75 bits (10.555, 10.555, 10.555) */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(5);        /* rx[4:0] */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(5);        /* gx[4:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(5);        /* bx[4:0] */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(5);        /* ry[4:0] */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(5);        /* rz[4:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 0;
+          } break;
+
+          /* mode 2 */
+          case 0b01: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 75 bits (7666, 7666, 7666) */
+              g[2] |= rb(1) << 5;       /* gy[5]   */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              g[3] |= rb(1) << 5;       /* gz[5]   */
+              r[0] |= rb(7);        /* rw[6:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[0] |= rb(7);        /* gw[6:0] */
+              b[2] |= rb(1) << 5;       /* by[5]   */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[0] |= rb(7);        /* bw[6:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              b[3] |= rb(1) << 5;       /* bz[5]   */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[1] |= rb(6);        /* rx[5:0] */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(6);        /* gx[5:0] */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(6);        /* bx[5:0] */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(6);        /* ry[5:0] */
+              r[3] |= rb(6);        /* rz[5:0] */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 1;
+          } break;
+
+          /* mode 3 */
+          case 0b00010: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (11.555, 11.444, 11.444) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(5);        /* rx[4:0] */
+              r[0] |= rb(1) << 10;      /* rw[10]  */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(4);        /* gx[3:0] */
+              g[0] |= rb(1) << 10;      /* gw[10]  */
+              b[3] |= rb(1);            /* bz[0]   */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(4);        /* bx[3:0] */
+              b[0] |= rb(1) << 10;      /* bw[10]  */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(5);        /* ry[4:0] */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(5);        /* rz[4:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 2;
+          } break;
+
+          /* mode 4 */
+          case 0b00110: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (11.444, 11.555, 11.444) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(4);        /* rx[3:0] */
+              r[0] |= rb(1) << 10;      /* rw[10]  */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(5);        /* gx[4:0] */
+              g[0] |= rb(1) << 10;      /* gw[10]  */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(4);        /* bx[3:0] */
+              b[0] |= rb(1) << 10;      /* bw[10]  */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(4);        /* ry[3:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(4);        /* rz[3:0] */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 3;
+          } break;
+
+          /* mode 5 */
+          case 0b01010: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (11.444, 11.444, 11.555) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(4);        /* rx[3:0] */
+              r[0] |= rb(1) << 10;      /* rw[10]  */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(4);        /* gx[3:0] */
+              g[0] |= rb(1) << 10;      /* gw[10]  */
+              b[3] |= rb(1);            /* bz[0]   */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(5);        /* bx[4:0] */
+              b[0] |= rb(1) << 10;      /* bw[10]  */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(4);        /* ry[3:0] */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(4);        /* rz[3:0] */
+              b[3] |= rb(1) << 4;       /* bz[4]   */ 
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 4;
+          } break;
+
+          /* mode 6 */
+          case 0b01110: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (9555, 9555, 9555) */
+              r[0] |= rb(9);        /* rw[8:0] */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[0] |= rb(9);        /* gw[8:0] */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[0] |= rb(9);        /* bw[8:0] */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[1] |= rb(5);        /* rx[4:0] */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(5);        /* gx[4:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              g[3] |= rb(4);        /* gx[3:0] */
+              b[1] |= rb(5);        /* bx[4:0] */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(5);        /* ry[4:0] */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(5);        /* rz[4:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 5;
+          } break;
+
+          /* mode 7 */
+          case 0b10010: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (8666, 8555, 8555) */
+              r[0] |= rb(8);        /* rw[7:0] */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[0] |= rb(8);        /* gw[7:0] */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[0] |= rb(8);        /* bw[7:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[1] |= rb(6);        /* rx[5:0] */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(5);        /* gx[4:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(5);        /* bx[4:0] */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(6);        /* ry[5:0] */
+              r[3] |= rb(6);        /* rz[5:0] */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 6;
+          } break;
+
+          /* mode 8 */
+          case 0b10110: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (8555, 8666, 8555) */
+              r[0] |= rb(8);        /* rw[7:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[0] |= rb(8);        /* gw[7:0] */
+              g[2] |= rb(1) << 5;       /* gy[5]   */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[0] |= rb(8);        /* bw[7:0] */
+              g[3] |= rb(1) << 5;       /* gz[5]   */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[1] |= rb(5);        /* rx[4:0] */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(6);        /* gx[5:0] */
+              g[3] |= rb(4);        /* zx[3:0] */
+              b[1] |= rb(5);        /* bx[4:0] */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(5);        /* ry[4:0] */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(5);        /* rz[4:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 7;
+          } break;
+
+          /* mode 9 */
+          case 0b11010: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (8555, 8555, 8666) */
+              r[0] |= rb(8);        /* rw[7:0] */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[0] |= rb(8);        /* gw[7:0] */
+              b[2] |= rb(1) << 5;       /* by[5]   */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[0] |= rb(8);        /* bw[7:0] */
+              b[3] |= rb(1) << 5;       /* bz[5]   */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[1] |= rb(5);        /* bw[4:0] */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(5);        /* gx[4:0] */
+              b[3] |= rb(1);            /* bz[0]   */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(6);        /* bx[5:0] */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(5);        /* ry[4:0] */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              r[3] |= rb(5);        /* rz[4:0] */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 8;
+          } break;
+
+          /* mode 10 */
+          case 0b11110: {
+              /* Partitition indices: 46 bits
+                 Partition: 5 bits
+                 Color Endpoints: 72 bits (6666, 6666, 6666) */
+              r[0] |= rb(6);        /* rw[5:0] */
+              g[3] |= rb(1) << 4;       /* gz[4]   */
+              b[3] |= rb(1);            /* bz[0]   */
+              b[3] |= rb(1) << 1;       /* bz[1]   */
+              b[2] |= rb(1) << 4;       /* by[4]   */
+              g[0] |= rb(6);        /* gw[5:0] */
+              g[2] |= rb(1) << 5;       /* gy[5]   */
+              b[2] |= rb(1) << 5;       /* by[5]   */
+              b[3] |= rb(1) << 2;       /* bz[2]   */
+              g[2] |= rb(1) << 4;       /* gy[4]   */
+              b[0] |= rb(6);        /* bw[5:0] */
+              g[3] |= rb(1) << 5;       /* gz[5]   */
+              b[3] |= rb(1) << 3;       /* bz[3]   */
+              b[3] |= rb(1) << 5;       /* bz[5]   */
+              b[3] |= rb(1) << 4;       /* bz[4]   */
+              r[1] |= rb(6);        /* rx[5:0] */
+              g[2] |= rb(4);        /* gy[3:0] */
+              g[1] |= rb(6);        /* gx[5:0] */
+              g[3] |= rb(4);        /* gz[3:0] */
+              b[1] |= rb(6);        /* bx[5:0] */
+              b[2] |= rb(4);        /* by[3:0] */
+              r[2] |= rb(6);        /* ry[5:0] */
+              r[3] |= rb(6);        /* rz[5:0] */
+              partition = rb(5);    /* d[4:0]  */
+              mode = 9;
+          } break;
+
+          /* mode 11 */
+          case 0b00011: {
+              /* Partitition indices: 63 bits
+                 Partition: 0 bits
+                 Color Endpoints: 60 bits (10.10, 10.10, 10.10) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(10);       /* rx[9:0] */
+              g[1] |= rb(10);       /* gx[9:0] */
+              b[1] |= rb(10);       /* bx[9:0] */
+              mode = 10;
+          } break;
+
+          /* mode 12 */
+          case 0b00111: {
+              /* Partitition indices: 63 bits
+                 Partition: 0 bits
+                 Color Endpoints: 60 bits (11.9, 11.9, 11.9) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(9);        /* rx[8:0] */
+              r[0] |= rb(1) << 10;      /* rw[10]  */
+              g[1] |= rb(9);        /* gx[8:0] */
+              g[0] |= rb(1) << 10;      /* gw[10]  */
+              b[1] |= rb(9);        /* bx[8:0] */
+              b[0] |= rb(1) << 10;      /* bw[10]  */
+              mode = 11;
+          } break;
+
+          /* mode 13 */
+          case 0b01011: {
+              /* Partitition indices: 63 bits
+                 Partition: 0 bits
+                 Color Endpoints: 60 bits (12.8, 12.8, 12.8) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(8);        /* rx[7:0] */
+              r[0] |= rbr(2) << 10;/* rx[10:11] */
+              g[1] |= rb(8);        /* gx[7:0] */
+              g[0] |= rbr(2) << 10;/* gx[10:11] */
+              b[1] |= rb(8);        /* bx[7:0] */
+              b[0] |= rbr(2) << 10;/* bx[10:11] */
+              mode = 12;
+          } break;
+
+          /* mode 14 */
+          case 0b01111: {
+              /* Partitition indices: 63 bits
+                 Partition: 0 bits
+                 Color Endpoints: 60 bits (16.4, 16.4, 16.4) */
+              r[0] |= rb(10);       /* rw[9:0] */
+              g[0] |= rb(10);       /* gw[9:0] */
+              b[0] |= rb(10);       /* bw[9:0] */
+              r[1] |= rb(4);        /* rx[3:0] */
+              r[0] |= rbr(6) << 10;/* rw[10:15] */
+              g[1] |= rb(4);        /* gx[3:0] */
+              g[0] |= rbr(6) << 10;/* gw[10:15] */
+              b[1] |= rb(4);        /* bx[3:0] */
+              b[0] |= rbr(6) << 10;/* bw[10:15] */
+              mode = 13;
+          } break;
+
+          default: { return null; }
+      }
+  const partitions = mode >= 10 ? 0 : 1;
+  const width = BC6H_BITS[0][mode];
+  // Delta endpoints are signed even in unsigned mode: sign-extend, add the
+  // base endpoint modulo the mode's endpoint width, then unquantize.
+  if (mode !== 9 && mode !== 10) {
+    for (let i = 1; i < (partitions + 1) * 2; i++) {
+      r[i] = (r[i] << (32 - BC6H_BITS[1][mode])) >> (32 - BC6H_BITS[1][mode]);
+      g[i] = (g[i] << (32 - BC6H_BITS[2][mode])) >> (32 - BC6H_BITS[2][mode]);
+      b[i] = (b[i] << (32 - BC6H_BITS[3][mode])) >> (32 - BC6H_BITS[3][mode]);
+    }
+    for (let i = 1; i < (partitions + 1) * 2; i++) {
+      r[i] = (r[i] + r[0]) & ((1 << width) - 1);
+      g[i] = (g[i] + g[0]) & ((1 << width) - 1);
+      b[i] = (b[i] + b[0]) & ((1 << width) - 1);
+    }
+  }
+  for (let i = 0; i < (partitions + 1) * 2; i++) {
+    r[i] = bc6hUnquantize(r[i], width);
+    g[i] = bc6hUnquantize(g[i], width);
+    b[i] = bc6hUnquantize(b[i], width);
+  }
+  const weights = mode >= 10 ? BC6H_WEIGHT4 : BC6H_WEIGHT3;
+  const out = new Uint16Array(48);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    let set = mode >= 10 ? ((i | j) ? 0 : 128) : BC6H_PARTITION[partition][i][j];
+    let indexBits = mode >= 10 ? 4 : 3;
+    if (set & 0x80) indexBits--;
+    set &= 1;
+    const index = rb(indexBits), ep = set * 2, q = (i * 4 + j) * 3;
+    out[q] = bc6hFinish(bc6hInterpolate(r[ep], r[ep + 1], weights, index));
+    out[q + 1] = bc6hFinish(bc6hInterpolate(g[ep], g[ep + 1], weights, index));
+    out[q + 2] = bc6hFinish(bc6hInterpolate(b[ep], b[ep + 1], weights, index));
+  }
+  if (bitPos !== 128) throw new Error("Invalid BC6H block.");
+  return out;
+}
+
 // BC7 is decoded by the browser's optional GPU extension in renderer.js.
 export function decodeTexture(parsed, index = 0) {
   const t=parsed.textures[index], v=parsed.view;
@@ -210,6 +680,23 @@ export function decodeTexture(parsed, index = 0) {
       const p=at+i*2, q=i*4;
       rgba[q]=v.getUint8(p); rgba[q+1]=v.getUint8(p+1);
       rgba[q+2]=0; rgba[q+3]=255;
+    }
+  } else if (formatName==="BC6H") {
+    // Unsigned HDR half values are kept raw and clamped to [0,1] for the
+    // 8-bit preview; the sRGB-style record flag is not applied (bc6hBlock).
+    const bx=Math.ceil(w/4), by=Math.ceil(h/4);
+    for (let y=0;y<by;y++) for (let x=0;x<bx;x++) {
+      const block=bc6hBlock(v,at+(y*bx+x)*16);
+      for (let j=0;j<16;j++) {
+        const px=x*4+(j&3), py=y*4+(j>>2);
+        if (px>=w || py>=h) continue;
+        const q=(py*w+px)*4;
+        for (let k=0;k<3;k++) {
+          const f=block?half(block[j*3+k]):0;
+          rgba[q+k]=Math.round((Number.isFinite(f)?Math.min(1,Math.max(0,f)):0)*255);
+        }
+        rgba[q+3]=255;
+      }
     }
   } else {
     const blockBytes=(formatName==="BC1" || formatName==="BC4")?8:16;

@@ -43,6 +43,114 @@ test("BC7 returns compressed blocks for optional GPU decode",()=>{
   const p=parseG1T(g1t({format:0x5f,blocks:Buffer.alloc(16)}));
   assert.equal(decodeTexture(p).compressed.length,16);
 });
+// One synthetic 16-byte block per BC6H mode, with the mode prefix forced on
+// deterministic pseudo-random bytes. Expected preview bytes come from the
+// bcdec v0.985 C reference decoder (unsigned variant) and the same [0,1]
+// clamp the viewer applies; no game data is involved.
+const bc6hModeBlocks = [
+  ["mode 1", "a04ea1feadac2ce2b5d3bd56cb31943b",
+   "ff07ffffff07ffffff07ffffff07ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffffff08ffff"],
+  ["mode 2", "6109b0f66b432a6588b831f6a8a865c0",
+   "ffffffffffffffffffff58fffcff05ff6bff00fffffffffffcff05ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"],
+  ["mode 3", "82d049a4e4dde06728772e3893dec612",
+   "ff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ffff0004ff"],
+  ["mode 4", "66a53d3906db37719514be1c8cc90a1a",
+   "00ff22ff00ff22ff00ff22ff00ff23ff00ff20ff00ff22ff00ff22ff00ff22ff00ff1fff00ff1fff00ff1fff00ff22ff00ff20ff00ff1fff00ff1fff00ff20ff"],
+  ["mode 5", "ead17e584e1673a7e3e0b33d1392b308",
+   "08ff29ff07ff2cff08ff2eff08ff2dff08ff2eff07ff2fff07ff2dff08ff30ff08ff2fff08ff2bff07ff2fff08ff2fff08ff2eff08ff2fff08ff2bff08ff29ff"],
+  ["mode 6", "0e23f836ffb0a2ac1c8481741deaf531",
+   "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"],
+  ["mode 7", "b2623fe394ce63ba03801e3075ca0611",
+   "00ff48ff00ff62ff009d58ff009d58ff00ff48ff00ff55ff00ff36ff00bd3aff00ff55ff00ff62ff00ff48ff00ff48ff00ff6fff00ff55ff00ff3dff00ff6fff"],
+  ["mode 8", "d66e9a155962dd60b8bea643940c05dd",
+   "c400ffffdc00ffffff00ffffac01ffff7900ffffff00ffffdc00ffffdc00ffff7900ffff7800ffffff00ffffdc00ffff7700ffff7900ffff7f02ffffff00ffff"],
+  ["mode 9", "3a5626548602d6a9373233c0727b6baf",
+   "ff0500ffff0301ffff0500ffff0500ffff0b00ffff0300ffff0201ffff0201ffff0602ffff0101ffff0201ffff0201ffff0b00ffff0b00ffff0301ffff0201ff"],
+  ["mode 10", "be91de78e80e6077bd025fdb3825edf8",
+   "07ffffff2303ffff1600ffff010002ff2303ffff02ffffff4c00ffff4400ffff2303ffff1032ffff1032ffff000000ff4c00ffff02ffffff4c00ffffa400ffff"],
+  ["mode 11", "a36c955ff123aa3b68790d898c39f3b8",
+   "ffff00ffffff00ff3fff00ffffff00ff012700ffffff00ff3fff00ffafff00ff034800ffafff00ff3fff00ffffff00ffffff00ff000a00ffafff00ff078200ff"],
+  ["mode 12", "47332bf38ebcdaadfc47cf8385cc62df",
+   "ffff2effffff10ffffff29ffffff39ffffff10ffffff17ffffff3effffff24ffffff34ffffff24ffffff17ffffff17ffffff47ffffff2effffff10ffffff15ff"],
+  ["mode 13", "0bcd554be9fc600f9d700cc3ef06766f",
+   "ffff04ffffff05ffffff04ffffff04ffffff05ffffff04ffffff04ffffff05ffffff05ffffff05ffffff04ffffff04ffffff04ffffff04ffffff05ffffff04ff"],
+  ["mode 14", "6f760c743b2ed3ea22cc96e6a6a270ab",
+   "01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff01ffffff"],
+];
+test("BC6H decodes every mode",()=>{
+  for (const [name, block, expected] of bc6hModeBlocks) {
+    const d=decodeTexture(parseG1T(g1t({format:0x5e,blocks:Buffer.from(block,"hex")})));
+    assert.equal(d.format,"BC6H");
+    assert.equal(Buffer.from(d.rgba).toString("hex"),expected,name);
+  }
+});
+// Packs BC6H fields LSB-first, the bit order of a block.
+function bc6hBlock(write) {
+  const bytes=Buffer.alloc(16);let pos=0;
+  const w=(value,bits)=>{for(let i=0;i<bits;i++,pos++)bytes[pos>>3]|=((value>>i)&1)<<(pos&7);};
+  write(w);assert.equal(pos,128);return bytes;
+}
+test("BC6H interpolates a known mode-11 block",()=>{
+  // Mode 11 (prefix 00011) stores both endpoints explicitly: rw=462 -> 128,
+  // gw=0 -> 0 and bw=900 -> 255 after the preview clamp, with every index
+  // zero. The expected values are the spec's unquantize/interpolate/finish
+  // arithmetic (block c3390008070000000000000000000000), cross-checked
+  // against the bcdec C reference.
+  const block=bc6hBlock(w=>{
+    w(0b00011,5);
+    w(462,10);w(0,10);w(900,10);w(0,10);w(0,10);w(0,10);
+    w(0,3); // the fix-up texel stores one index bit less
+    for(let i=1;i<16;i++)w(0,4);
+  });
+  const d=decodeTexture(parseG1T(g1t({format:0x5e,blocks:block})));
+  for(let i=0;i<16;i++)assert.deepEqual([...d.rgba.slice(i*4,i*4+4)],[128,0,255,255]);
+});
+test("BC6H reserved modes decode as black",()=>{
+  const d=decodeTexture(parseG1T(g1t({format:0x5e,blocks:Buffer.alloc(16,0xff)})));
+  for(let i=0;i<16;i++)assert.deepEqual([...d.rgba.slice(i*4,i*4+4)],[0,0,0,255]);
+});
+test("G1T rejects truncated BC6H data",()=>{
+  const t=parseG1T(g1t({format:0x5e,blocks:Buffer.alloc(15)})).textures[0];
+  assert.equal(t.supported,false);
+  assert.match(t.reason,/truncated/);
+});
+
+test("BC6H reserved prefixes produce opaque black regardless of payload",()=>{
+  for(const prefix of [0x13,0x17,0x1b,0x1f]) {
+    const block=Buffer.alloc(16,0xa5);block[0]=(block[0]&0xe0)|prefix;
+    const rgba=decodeTexture(parseG1T(g1t({format:0x5e,blocks:block}))).rgba;
+    for(let i=0;i<rgba.length;i+=4)assert.deepEqual([...rgba.slice(i,i+4)],[0,0,0,255]);
+  }
+});
+
+test("BC6H rejects every short block length and clips partial edge blocks",()=>{
+  for(let n=0;n<16;n++) {
+    const p=parseG1T(g1t({format:0x5e,blocks:Buffer.alloc(n)}));
+    assert.equal(p.textures[0].supported,false,`length ${n}`);
+    assert.throws(()=>decodeTexture(p),/truncated/);
+  }
+  const block=Buffer.from("c3390008070000000000000000000000","hex");
+  const d=decodeTexture(parseG1T(g1t({format:0x5e,widthExp:0,heightExp:1,blocks:block})));
+  assert.equal(d.rgba.length,8);
+  assert.deepEqual([...d.rgba],[128,0,255,255,128,0,255,255]);
+});
+test("G1T sums BC6H mip chains and slices",()=>{
+  // 4x4 + 2x2 + 1x1 levels are one block each: 48 bytes per slice.
+  const p=parseG1T(g1t({format:0x5e,system:2,mips:3,blocks:Buffer.alloc(2*48)}));
+  assert.equal(p.textures[0].formatName,"BC6H");
+  assert.equal(p.textures[0].slices,2);
+  assert.equal(decodeTexture(p).slices,2);
+  const known=Buffer.from("c3390008070000000000000000000000","hex");
+  const r=parseG1T(g1t({format:0x5e,system:2,mips:3,blocks:Buffer.concat([known,Buffer.alloc(2*48-16)])}));
+  assert.equal(r.textures[0].slices,2);
+  assert.deepEqual([...decodeTexture(r).rgba.slice(0,4)],[128,0,255,255]);
+  const q=parseG1T(g1t({format:0x5e,system:2,mips:3,blocks:Buffer.alloc(48+8)}));
+  assert.equal(q.textures[0].supported,false);
+  assert.match(q.textures[0].reason,/whole slices/);
+  const cube=parseG1T(g1t({format:0x5e,system:1,blocks:Buffer.alloc(6*16)}));
+  assert.equal(cube.textures[0].slices,6);
+  assert.equal(decodeTexture(cube).slices,6);
+});
 test("G1T decodes non-planar slices for supported formats",()=>{
   // Two 4x4 BGRA8 slices: only the first slice is decoded, the count is kept.
   const b=Buffer.alloc(2*64);
