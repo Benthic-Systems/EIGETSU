@@ -299,6 +299,24 @@
             </table>
           </div>
         </div>
+        <div id="coll-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
+          <div id="coll-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
+              <tbody id="coll-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="nuno-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>NUNO cloth</h3><p id="nuno-summary" class="field-note"></p></div>
+          <div id="nuno-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Section</th><th scope="col">Fields</th></tr></thead>
+              <tbody id="nuno-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="joints-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
           <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
@@ -457,6 +475,12 @@
         <label class="check-row"><span>Collision overlay</span><input type="checkbox" id="collision-overlay" checked></label>
         <p id="collision-source" class="field-note"></p>
         <p class="field-note">Display-only G1CO overlay. It is never included in OBJ, glTF or DAE exports.</p>
+      </div>
+      <div class="inspector-section" id="cloth-coll-controls" hidden>
+        <h3>Cloth &amp; collision</h3>
+        <label class="check-row"><span>COLL primitives</span><input type="checkbox" id="coll-overlay" checked></label>
+        <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay" checked></label>
+        <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. These overlays do not follow animation and are excluded from exports.</p>
       </div>
       <div class="inspector-section" id="texture-controls" hidden>
         <h3>Texture display</h3>

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded, read-only parsers for the little-endian PC G1 formats.
-import {bindTransforms} from "./skeleton.js";
+import {bindTransforms,computeWorlds} from "./skeleton.js";
+import {parseG1MColl} from "./coll.js";
+import {parseG1MNuno} from "./nuno.js";
 const MAX_PIXELS = 16 * 1024 * 1024;
 const MAX_VERTICES = 2_000_000;
 const MAX_INDICES = 6_000_000;
@@ -992,7 +994,7 @@ export function parseG1M(input) {
   if(tag(v,0)!=="_M1G") throw new Error("Expected a little-endian PC G1M file.");
   const end=u32(v,8), first=u32(v,12), count=limited(u32(v,20),4096,"Chunk count");
   if(end>v.byteLength || first<24 || first>=end) throw new Error("Invalid G1M header.");
-  let p=first, geometry=null, skeletonChunk=null, multipleSkeletons=false, chunkNames=[];
+  let p=first, geometry=null, skeletonChunk=null, multipleSkeletons=false, chunkNames=[], collChunk=null, nunoChunk=null, extraCollChunks=0, extraNunoChunks=0;
   for(let i=0;i<count;i++) {
     span(v,p,12,end);
     const name=tag(v,p), size=u32(v,p+8,end);
@@ -1005,6 +1007,12 @@ export function parseG1M(input) {
     } else if(name==="SM1G") {
       if(skeletonChunk) multipleSkeletons=true;
       else skeletonChunk={start:p,end:p+size};
+    } else if(name==="LLOC") {
+      // Extra COLL/NUNO chunks are counted and warned like extra G1MS chunks;
+      // only the first is previewed so geometry is never blocked.
+      if(collChunk) extraCollChunks++; else collChunk={start:p,end:p+size};
+    } else if(name==="ONUN") {
+      if(nunoChunk) extraNunoChunks++; else nunoChunk={start:p,end:p+size};
     }
     p+=size;
   }
@@ -1043,7 +1051,15 @@ export function parseG1M(input) {
     return s?optional(hex(type),()=>fn(s)):null;
   };
   if(multipleSkeletons)warnings.push("Multiple G1MS chunks are unsupported; skinning is disabled.");
+  if(extraCollChunks)warnings.push("Multiple G1M COLL chunks are unsupported; only the first is previewed.");
+  if(extraNunoChunks)warnings.push("Multiple G1M NUNO chunks are unsupported; only the first is previewed.");
   const skeleton=!multipleSkeletons && skeletonChunk?optional("G1MS",()=>parseG1MSkeleton(v,skeletonChunk)):null;
+  // The COLL (LLOC) and NUNO (ONUN) chunks are optional previews: a malformed
+  // one becomes a warning and never blocks geometry. Both resolve bone ids
+  // through the G1MS mapping and compose against the bind-pose worlds.
+  const clothWorlds=collChunk&&skeleton?optional("COLL bind pose",()=>computeWorlds(skeleton.joints)):null;
+  const coll=collChunk?optional("COLL",()=>parseG1MColl(v,{start:collChunk.start,end:collChunk.end,mapping:skeleton?.mapping??null,worlds:clothWorlds})):null;
+  const nuno=nunoChunk?optional("NUNO",()=>parseG1MNuno(v,{start:nunoChunk.start,end:nunoChunk.end,mapping:skeleton?.mapping??null,worlds:clothWorlds})):null;
   const palettes=sectionOptional(0x10006,s=>parseG1MPalettes(v,s));
   const materials=sectionOptional(0x10002,s=>parseG1MMaterials(v,s));
   const materialCount=materials?.length??null;
@@ -1266,7 +1282,7 @@ export function parseG1M(input) {
   }
   if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
   if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,coll,nuno,
     materialBindings:materialBindings.length?materialBindings:null,meshGroups:meshGroups?.length?meshGroups:null};
 }
 
@@ -1286,3 +1302,21 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
   return normals;
 }
 
+
+// Decoded preview allocations retained in addition to the source buffer.
+export function estimateG1MPreviewBytes(model) {
+  let bytes=(model.submeshes??[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+  for(const set of model.coll?.sets??[]) {
+    bytes+=128;
+    for(const p of set.primitives) bytes+=256+p.matrix.byteLength+(p.world?.byteLength??0);
+  }
+  for(const section of model.nuno?.sections??[]) {
+    bytes+=128;
+    for(const sub of section.subs??[]) {
+      bytes+=256+(sub.points?.length??0)*128+(sub.influences?.length??0)*96+
+        (sub.collisionEntries?.length??0)*64+(sub.params?.length??0)*8;
+      for(const block of sub.typedBlocks??[]) bytes+=64+block.entries.length*64;
+    }
+  }
+  return bytes;
+}

@@ -115,10 +115,13 @@ export function alphaClass(image) {
 // Collision overlays are display-only line geometry built from parsed G1CO
 // shapes (hull triangle edges, OBB edges and capsule-like axis lines). They are
 // kept outside the model meshes, so exports can never include them.
-export function collisionOverlayGeometry(shapes) {
+export function collisionOverlayGeometry(shapes, maxSegments = Infinity) {
   const positions = [], indices = [];
   const push = (x, y, z) => { const i = positions.length / 3; positions.push(x, y, z); return i; };
-  const segment = (a, b) => { indices.push(push(...a), push(...b)); };
+  const segment = (a, b) => {
+    if (indices.length / 2 >= maxSegments) throw new Error("Overlay exceeds the viewer line limit.");
+    indices.push(push(...a), push(...b));
+  };
   for (const shape of shapes ?? []) {
     if (shape?.type === "hull") {
       const seen = new Set(), p = shape.positions;
@@ -149,6 +152,24 @@ export function collisionOverlayGeometry(shapes) {
       const axis = shape.axis.map(x => x / length), half = Math.max(...shape.scalars);
       segment([p[0] - axis[0] * half, p[1] - axis[1] * half, p[2] - axis[2] * half],
         [p[0] + axis[0] * half, p[1] + axis[1] * half, p[2] + axis[2] * half]);
+    } else if (shape?.type === "sphere") {
+      // Three great circles, enough to read as a sphere from any orbit angle.
+      const [cx, cy, cz] = shape.center, r = shape.radius;
+      if (!(r > 0) || ![cx, cy, cz, r].every(Number.isFinite)) continue;
+      const steps = 32;
+      for (const [u, w] of [[[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]]]) {
+        for (let i = 0; i < steps; i++) {
+          const a = 2 * Math.PI * i / steps, b = 2 * Math.PI * (i + 1) / steps;
+          segment([cx + (u[0] * Math.cos(a) + w[0] * Math.sin(a)) * r, cy + (u[1] * Math.cos(a) + w[1] * Math.sin(a)) * r, cz + (u[2] * Math.cos(a) + w[2] * Math.sin(a)) * r],
+            [cx + (u[0] * Math.cos(b) + w[0] * Math.sin(b)) * r, cy + (u[1] * Math.cos(b) + w[1] * Math.sin(b)) * r, cz + (u[2] * Math.cos(b) + w[2] * Math.sin(b)) * r]);
+        }
+      }
+    } else if (shape?.type === "polyline") {
+      const points = shape.points ?? [];
+      for (let i = 1; i < points.length; i++) segment(points[i - 1], points[i]);
+    } else if (shape?.type === "segments") {
+      const points = shape.points ?? [];
+      for (let i = 1; i < points.length; i += 2) segment(points[i - 1], points[i]);
     }
   }
   const packed = new Float32Array(positions);
@@ -178,6 +199,7 @@ export class ModelViewport {
     // Authored-camera override (G1A camera motion) plus the orbit snapshot
     // that is restored when it is cleared.
     this.cameraOverride=null;this.cameraSaved=null;
+    this.cloth=null;this.clothVisible=true;this.nuno=null;this.nunoVisible=true;
     this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
@@ -227,14 +249,25 @@ export class ModelViewport {
     const gl=this.gl;for(const m of this.meshes){gl.deleteVertexArray(m.vao);for(const b of m.bufs)gl.deleteBuffer(b);gl.deleteBuffer(m.ib);gl.deleteBuffer(m.lb);}
     this.meshes=[];
   }
-  // Display-only collision overlay: one line VAO in model space, drawn after
-  // the model. It never enters this.meshes, so export paths cannot see it.
-  setCollisionShapes(shapes) {
-    this.clearCollisionShapes();
-    const geometry=collisionOverlayGeometry(shapes);
+  // Display-only overlays: one line VAO each in model space, drawn after the
+  // model. They never enter this.meshes, so export paths cannot see them.
+  setCollisionShapes(shapes) {this.setLineOverlay("collision",shapes);}
+  clearCollisionShapes() {this.clearLineOverlay("collision");}
+  setCollisionVisible(visible) {this.collisionVisible=!!visible;this.request();}
+  // COLL primitives and NUNO control points reuse the collision line pipeline
+  // but keep their own buffers and toggles, so the G1CO overlay is untouched.
+  setClothOverlay(shapes) {this.setLineOverlay("cloth",shapes);}
+  clearClothOverlay() {this.clearLineOverlay("cloth");}
+  setClothVisible(visible) {this.clothVisible=!!visible;this.request();}
+  setNunoOverlay(shapes) {this.setLineOverlay("nuno",shapes);}
+  clearNunoOverlay() {this.clearLineOverlay("nuno");}
+  setNunoVisible(visible) {this.nunoVisible=!!visible;this.request();}
+  setLineOverlay(key,shapes) {
+    this.clearLineOverlay(key);
+    const geometry=collisionOverlayGeometry(shapes,key==="collision"?Infinity:500000);
     if(!geometry.indices.length){this.request();return;}
     const gl=this.gl,vao=gl.createVertexArray(),buffers=[];
-    if(!vao)throw new Error("The GPU could not allocate the collision vertex array.");
+    if(!vao)throw new Error("The GPU could not allocate the "+key+" overlay vertex array.");
     gl.bindVertexArray(vao);
     try {
       const position=this.buffer(gl.ARRAY_BUFFER,geometry.positions);buffers.push(position);
@@ -243,7 +276,7 @@ export class ModelViewport {
       const index=this.buffer(gl.ELEMENT_ARRAY_BUFFER,geometry.indices);buffers.push(index);
       const p=geometry.positions,min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
       for(let i=0;i<p.length;i+=3)for(let k=0;k<3;k++){min[k]=Math.min(min[k],p[i+k]);max[k]=Math.max(max[k],p[i+k]);}
-      this.collision={vao,position,index,count:geometry.indices.length,bounds:{min,max}};
+      this[key]={vao,position,index,count:geometry.indices.length,bounds:{min,max}};
     } catch(error) {
       gl.bindVertexArray(null);
       gl.deleteVertexArray(vao);
@@ -253,15 +286,14 @@ export class ModelViewport {
     gl.bindVertexArray(null);
     this.request();
   }
-  clearCollisionShapes() {
-    const gl=this.gl;
-    if(!this.collision)return;
-    gl.deleteVertexArray(this.collision.vao);
-    gl.deleteBuffer(this.collision.position);
-    gl.deleteBuffer(this.collision.index);
-    this.collision=null;
+  clearLineOverlay(key) {
+    const gl=this.gl,overlay=this[key];
+    if(!overlay)return;
+    gl.deleteVertexArray(overlay.vao);
+    gl.deleteBuffer(overlay.position);
+    gl.deleteBuffer(overlay.index);
+    this[key]=null;
   }
-  setCollisionVisible(visible) {this.collisionVisible=!!visible;this.request();}
   // Frame a standalone collision overlay: fit the line geometry to the
   // viewport and reset the orbit, so a hull or box is visible without a model.
   frameCollision() {
@@ -552,12 +584,19 @@ export class ModelViewport {
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);
     }
     if(blended.length){gl.disable(gl.BLEND);gl.depthMask(true);gl.depthFunc(gl.LESS);}
-    if(this.collision && this.collisionVisible) {
-      gl.bindVertexArray(this.collision.vao);
+    // G1CO collision, COLL primitives and NUNO control points draw as
+    // separate line overlays after the model, each with its own toggle.
+    for(const [overlay,visible,color] of [
+      [this.collision,this.collisionVisible,[1,.62,.25,1]],
+      [this.cloth,this.clothVisible,[.2,.85,1,1]],
+      [this.nuno,this.nunoVisible,[1,.45,.9,1]]
+    ]) {
+      if(!overlay || !visible) continue;
+      gl.bindVertexArray(overlay.vao);
       gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);gl.uniform1i(l.uSkinned,0);
-      gl.uniform4f(l.uColor,1,.62,.25,1);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.collision.index);
-      gl.drawElements(gl.LINES,this.collision.count,gl.UNSIGNED_INT,0);
+      gl.uniform4f(l.uColor,...color);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,overlay.index);
+      gl.drawElements(gl.LINES,overlay.count,gl.UNSIGNED_INT,0);
     }
     gl.bindVertexArray(null);
   }
