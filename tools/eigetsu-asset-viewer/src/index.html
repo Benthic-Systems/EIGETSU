@@ -39,7 +39,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.texinfo,.mtl" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.texinfo,.mtl,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -63,6 +63,7 @@
 <option value="mtl">Material bindings &#183; MTL</option>
 <option value="texinfo">Texture info · TEXINFO</option>
           <option value="effect">Effects · G1E</option>
+          <option value="ktsr">Sound banks · KTSR</option>
         </select>
       </label>
       <div id="catalog-filters" class="catalog-filters" hidden>
@@ -167,6 +168,21 @@
               <tbody id="mtl-trailing-rows"></tbody>
             </table>
           </div>
+        <div class="bind-wrap" id="ktsr-wrap" hidden>
+          <p id="ktsr-summary" class="bind-summary"></p>
+          <div class="folder-actions" id="ktsr-controls" hidden>
+            <label class="field">Entry<select id="ktsr-entry"></select></label>
+            <button id="ktsr-play" class="secondary" type="button">Play</button>
+            <button id="ktsr-save" class="secondary" type="button">Save Ogg</button>
+          </div>
+          <p id="ktsr-play-status" class="field-note" role="status"></p>
+          <div id="ktsr-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTSR sound bank entries">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Offset</th><th scope="col">Bytes</th><th scope="col">Detail</th></tr></thead>
+              <tbody id="ktsr-rows"></tbody>
+            </table>
+          </div>
+          <p id="ktsr-note" class="field-note"></p>
         </div>
         <div id="view-error" class="view-error" hidden></div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
@@ -364,6 +380,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb, .oid, .g1e, .texinfo and .mtl</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb, .oid, .g1e, .texinfo, .mtl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
 </body>
 </html>

@@ -2,6 +2,7 @@
 import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
+import {parseKTSR,buildOggStream} from "./ktsr.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
@@ -114,7 +115,7 @@ function setLibraryTab(tab){
   if(!folderView)$("folder-more").hidden=true;
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
-  else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s or .texinfo files. Your session clears when you close this page.";
+  else $("rail-note").textContent="Open individual .g1m, .g1t, .g1s, .texinfo or KTSR sound-bank files. Your session clears when you close this page.";
   if(catalog||folderView)list();else {show();focusPreview();}
 }
 // Narrow screens show one workspace panel at a time. Move focus after an
@@ -307,7 +308,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="ktsr"?"KTSR sound bank":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -582,9 +583,9 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo|mtl)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo|mtl|ktsr|srsa|sgcbin|file)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo|mtl)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo|mtl|ktsr|srsa|sgcbin|file)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
@@ -1454,8 +1455,128 @@ function showMTL(item){
     row.append(node("td",p.group),node("td",fmt(p.first)),node("td","0x"+p.second.toString(16).padStart(8,"0")));host.append(row);
   },"No trailing pairs.");
 }
+const KTSR_LIST_LIMIT=2000;
+let ktsrAudio=null,ktsrSource=null,ktsrCache=null,ktsrPlayback=0;
+function stopKtsrSource(){
+  if(ktsrSource){try{ktsrSource.stop();}catch{}ktsrSource=null;}
+}
+function stopKtsrAudio(){
+  // Invalidate any decode in flight, then release the source.
+  ktsrPlayback++;
+  stopKtsrSource();
+  // A single AudioContext is reused across plays; suspend it while idle.
+  if(ktsrAudio?.state==="running")void ktsrAudio.suspend().catch(()=>{});
+}
+function ktsrEntryIndex(){return Number($("ktsr-entry").value)||0;}
+function ktsrStatus(message,state=""){
+  const el=$("ktsr-play-status");if(!el)return;
+  el.textContent=message;el.dataset.state=state;
+}
+function ktsrSelectedStream(){
+  const item=selected();if(item?.kind!=="ktsr")return null;
+  const index=ktsrEntryIndex(),key=item.id+":"+index;
+  if(ktsrCache?.key===key)return ktsrCache.stream;
+  const stream=buildOggStream(item.data,index);
+  ktsrCache={key,stream};return stream;
+}
+async function playKtsrEntry(){
+  const stream=ktsrSelectedStream();if(!stream)return;
+  if(!stream.playable){notice(stream.reason);return;}
+  const Context=window.AudioContext??window.webkitAudioContext;
+  if(typeof Context!=="function"){notice("This browser has no Web Audio support.");return;}
+  const index=ktsrEntryIndex(),generation=++ktsrPlayback;
+  try{
+    ktsrAudio??=new Context();
+    if(ktsrAudio.state==="suspended")await ktsrAudio.resume();
+    // decodeAudioData detaches its input, so hand it a copy.
+    const buffer=await ktsrAudio.decodeAudioData(stream.bytes.slice().buffer);
+    // The selection or a newer play may have superseded this decode.
+    if(generation!==ktsrPlayback)return;
+    stopKtsrSource();
+    const source=ktsrAudio.createBufferSource();
+    source.buffer=buffer;source.connect(ktsrAudio.destination);source.start();
+    ktsrSource=source;
+    source.onended=()=>{if(ktsrSource===source)ktsrSource=null;};
+    ktsrStatus("Playing entry "+index+" · "+buffer.duration.toFixed(2)+" s · "+buffer.numberOfChannels+" channel"+(buffer.numberOfChannels===1?"":"s")+".","ok");
+  }catch(error){
+    if(generation!==ktsrPlayback)return;
+    ktsrStatus("");
+    notice("Could not decode this Ogg stream: "+(error?.message||error));
+  }
+}
+function saveKtsrEntry(){
+  const item=selected(),stream=ktsrSelectedStream();
+  if(!item||!stream?.blob)return;
+  saveBlob(stream.blob,item.name.replace(/\.[^.]+$/,"")+"_"+ktsrEntryIndex()+".ogg");
+  ktsrStatus("Saved entry "+ktsrEntryIndex()+" as Ogg.","ok");
+}
+function showKTSR(item){
+  const bank=item.data,ogg=bank.family==="ogg";
+  stopKtsrAudio();ktsrCache=null;
+  $("kind-label").textContent="Sound bank";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(ogg?" OGG BANK":"NODE BANK"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("ktsr-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span",ogg?"Choose an entry to play or save its Ogg stream":"Arrow keys scroll the entry table"));
+  details([["Format","KTSR sound bank"],["Wrapper",bank.wrapper?bank.wrapper+" (SRS)":"None (bare KTSR)"],
+    ["Container",bank.container==="idrk"?"IDRK record":bank.container==="srs"?"SRS wrapper":"Raw"],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  if(ogg){
+    metrics([["Stream blocks",fmt(bank.entries.length)],["Ogg pages",fmt(bank.pageCount)],
+      ["Sample rate",bank.sampleRates.length?bank.sampleRates.map(rate=>fmt(rate)+" Hz").join(", "):"Unknown"],
+      ["Blocksizes",bank.blocksizes.length?bank.blocksizes.join(", "):"Unknown"]]);
+    $("ktsr-summary").textContent=fmt(bank.entries.length)+" stream block"+(bank.entries.length===1?"":"s")+
+      " · "+fmt(bank.pageCount)+" Ogg page"+(bank.pageCount===1?"":"s")+" · "+bank.codecLabel;
+    $("ktsr-note").textContent="Each entry is a complete Ogg Vorbis stream. The first 0x100 bytes are XOR-obfuscated and are de-obfuscated before listing or playback; page 0 carries the identification header and page 1 the comment and setup headers.";
+    $("ktsr-controls").hidden=false;
+    const select=$("ktsr-entry");select.replaceChildren();
+    for(const entry of bank.entries.slice(0,KTSR_LIST_LIMIT)){
+      const id=entry.identification;
+      select.append(option(entry.index,"#"+entry.index+" · "+fmt(entry.pages)+" pages · "+
+        (id?fmt(id.channels)+" ch · "+fmt(id.sampleRate)+" Hz · "+id.smallBlock+"/"+id.largeBlock:"headers unverified")));
+    }
+    select.value="0";
+    const first=bank.entries[0]?.identification;
+    ktsrStatus(first?"Entry 0: "+fmt(first.channels)+" channel"+(first.channels===1?"":"s")+" · "+fmt(first.sampleRate)+" Hz · blocksizes "+first.smallBlock+"/"+first.largeBlock+".":"Entry 0 has no identification header.","");
+  }else{
+    metrics([["Records",fmt(bank.nodeCount)],["Covered",size(bank.covered)],
+      ["Sample rate",bank.sampleRateAt===null?"Not found":"48000 at 0x"+bank.sampleRateAt.toString(16)],
+      ["Trailing",size(bank.trailing)]]);
+    $("ktsr-summary").textContent=fmt(bank.nodeCount)+" record"+(bank.nodeCount===1?"":"s")+" · "+bank.codecLabel;
+    $("ktsr-note").textContent="Records are {u32 type, u32 size} nodes whose size includes the 16-byte header. "+
+      "The node semantics and any codec parameters are unknown; the codec label is a heuristic, not an identification.";
+    $("ktsr-controls").hidden=true;ktsrStatus("");
+  }
+  if(bank.familyNote)$("ktsr-note").textContent+=" "+bank.familyNote;
+  const rows=$("ktsr-rows");rows.replaceChildren();
+  const entries=ogg?bank.entries:bank.records, shown=entries.slice(0,KTSR_LIST_LIMIT);
+  for(const entry of shown){
+    const row=node("tr");
+    if(ogg){
+      const id=entry.identification;
+      row.append(node("td",String(entry.index)),node("td","0x"+entry.offset.toString(16)),
+        node("td",size(entry.totalSize)),
+        node("td",fmt(entry.pages)+" page"+(entry.pages===1?"":"s")+" · seq "+entry.firstSeq+"-"+entry.lastSeq+
+          (entry.eos?" · EOS":"")+" · "+(id?fmt(id.channels)+" ch · "+fmt(id.sampleRate)+" Hz · "+id.smallBlock+"/"+id.largeBlock:"headers unverified")));
+    }else{
+      row.append(node("td",String(entry.index)),node("td","0x"+entry.offset.toString(16)),
+        node("td",size(entry.size)),node("td","type "+hash8(entry.type)+" · payload "+size(entry.payload)));
+    }
+    rows.append(row);
+  }
+  if(!shown.length){
+    const row=node("tr"),cell=node("td","This sound bank has no entries.","bind-more");
+    cell.colSpan=4;row.append(cell);rows.append(row);
+  }else if(entries.length>KTSR_LIST_LIMIT){
+    const row=node("tr"),cell=node("td","Showing the first "+fmt(KTSR_LIST_LIMIT)+" entries of "+fmt(entries.length)+".","bind-more");
+    cell.colSpan=4;row.append(cell);rows.append(row);
+  }
+}
 function show(){
   const item=selected();if(!item)return;
+  stopKtsrAudio();
   const changed=stageModelId!==item.id;
   if(changed){
     stageModelId=item.id;autoSurfaces=[];
@@ -1464,8 +1585,8 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="ktsr"?"Sound bank listing":item.kind==="mtl"?"Material binding entries":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("ktsr-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
     if(changed)void autoLinkModel(item);
@@ -1477,6 +1598,7 @@ function show(){
   else if(item.kind==="shader-set")showG1S(item);
   else if(item.kind==="effect")showG1E(item);
   else if(item.kind==="texinfo")showTexinfo(item);
+  else if(item.kind==="ktsr")showKTSR(item);
   else showTexture(item);
   refreshMotionDiscoveryForSelection();
   syncMotionControls();
@@ -1489,7 +1611,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid","texinfo","mtl"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid","texinfo","mtl","ktsr","srsa","sgcbin","file"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -1497,8 +1619,9 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const ktsr=ext==="ktsr"||ext==="srsa"||ext==="sgcbin"||ext==="file";
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ktsr?parseKTSR(bytes):parseOID(bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -1890,6 +2013,13 @@ $("ramp-use").addEventListener("click",()=>{
     notice("Texture "+textureIndex+" of "+item.name+" is now the experimental toon ramp. The row mapping is unverified.");
   }catch(e){notice(e.message);}
 });
+$("ktsr-entry").addEventListener("change",()=>{stopKtsrAudio();ktsrCache=null;
+  const entry=selected()?.kind==="ktsr"?selected().data.entries[ktsrEntryIndex()]:null;
+  const id=entry?.identification;
+  ktsrStatus(id?"Entry "+ktsrEntryIndex()+": "+fmt(id.channels)+" channel"+(id.channels===1?"":"s")+" · "+fmt(id.sampleRate)+" Hz · blocksizes "+id.smallBlock+"/"+id.largeBlock+".":
+    entry?"Entry "+ktsrEntryIndex()+" has no identification header.":"",id?"":"warn");});
+$("ktsr-play").addEventListener("click",()=>void playKtsrEntry());
+$("ktsr-save").addEventListener("click",saveKtsrEntry);
 $("obj-export").addEventListener("click",exportOBJ);
 $("gltf-export").addEventListener("click",exportGLTFModel);
 $("dae-export").addEventListener("click",exportDAEModel);
@@ -2232,7 +2362,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID, TEXINFO or MTL files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID, TEXINFO, MTL or KTSR sound-bank files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
