@@ -1488,6 +1488,25 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('window.indexWorker.onmessage({data:{type:"done",done:1,errors:0,truncated:false,failures:[]}});true');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("No kidsobjdb")'),"retry linking after folder indexing");
 
+  // Opening a folder model resolves its hash for subsequent label searches.
+  {
+    const bytes=g1m().toString("base64");
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(bytes)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"folder-label.g1m"));
+      const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"label folder");
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("folder-label.g1m")).click()');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="folder-label.g1m"'),"folder model");
+    await evaluate('document.querySelector("#label-model").click();document.querySelector("#label-name").value="Local test name";document.querySelector("#label-aliases").value="Local test alias";document.querySelector("#label-evidence").value="Test note";document.querySelector("#label-form").requestSubmit()');
+    await waitFor(()=>evaluate('document.querySelector("#catalog-title").textContent==="Local test name"'),"save personal label");
+    await evaluate('document.querySelector("#folder-tab").click();document.querySelector("#search").value="Local test alias";document.querySelector("#search").dispatchEvent(new Event("input"))');
+    assert.match(await evaluate('document.querySelector("#library-list").textContent'),/Local test name/);
+    assert.match(await evaluate('document.querySelector("#library-list").textContent'),/SHA-256 match/);
+    await evaluate('document.querySelector("#catalog-tab").click();window.confirm=()=>true;document.querySelector("#catalog-remove").click();');
+  }
+
   // The hosted viewer links to its sibling archive; standalone previews do not.
   const origin="http://127.0.0.1:"+server.address().port;
   await send("Page.navigate",{url:origin+"/viewer/"});

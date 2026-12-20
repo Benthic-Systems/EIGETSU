@@ -277,14 +277,20 @@ export function buildCatalogModel({entries = [], references = [], personal = [],
   const identityIndex = indexIdentities([...personal, ...references, ...identities]);
   const identityFor = asset => pickIdentity(collectMatches(asset, identityIndex));
   const namesFor = asset => {
-    const seen = new Set(), names = [];
+    const seen = new Map(), names = [];
     for (const {entry, exact} of collectMatches(asset, identityIndex)) {
       if (!entry.name) continue;
       const source = entry.source ?? (entry.status === "personal" ? "personal" : "reference");
       const key = [entry.name, source, entry.confidence ?? "", exact].join("|");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      names.push({name: entry.name, source, confidence: entry.confidence ?? null, kind: identityKind(entry), exact});
+      const aliases = Array.isArray(entry.aliases) ? entry.aliases : [];
+      if (seen.has(key)) {
+        const record = seen.get(key);
+        for (const alias of aliases) if (!record.aliases.includes(alias)) record.aliases.push(alias);
+        continue;
+      }
+      const record = {name: entry.name, aliases: [...aliases], source, confidence: entry.confidence ?? null, kind: identityKind(entry), exact};
+      seen.set(key, record);
+      names.push(record);
     }
     return names.sort((a, b) => Number(b.exact) - Number(a.exact) ||
       identityRank[b.kind] - identityRank[a.kind] || a.name.localeCompare(b.name));
@@ -313,7 +319,7 @@ export function searchAssets(assets, query, identityFor = null, namesFor = null)
     const entry = identity?.entry;
     if (entry) parts.push(entry.name, entry.variant, ...(entry.aliases ?? []));
     const names = namesFor ? namesFor(asset) : null;
-    if (names) for (const record of names) parts.push(record.name);
+    if (names) for (const record of names) parts.push(record.name, ...(record.aliases ?? []));
     const haystack = normalizeSearch(parts.join(" "));
     return terms.every(term => haystack.includes(term) || asset.sha256.startsWith(term));
   });

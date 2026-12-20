@@ -10,6 +10,7 @@ import {exportDAE} from "./export-dae.js";
 import {exportFBX} from "./export-fbx.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
+import {mergePersonalLabels} from "./model-labels.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
@@ -88,7 +89,7 @@ const initialFolderState=folderStore.initialize(legacyRememberPreference).then(s
   return null;
 });
 let storageQueue=initialFolderState.then(()=>{});
-const catalogEntries=()=>[...referenceEntries,...personal];
+const catalogEntries=()=>[...referenceEntries,...mergePersonalLabels(personal)];
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
@@ -177,7 +178,7 @@ function renderCatalog(){
     "Use Find in game folder to search your installation by file ID, or open an individual G1M. Matching uses SHA-256.";
   $("catalog-open").textContent=opened?"View open model":"Open files";
   $("catalog-folder").hidden=!entry.fileId;
-  $("catalog-remove").hidden=entry.status!=="personal";
+  $("catalog-remove").hidden=entry.status!=="personal"||!!entry.builtin;
   $("catalog-message").textContent="";
 }
 function listCatalog(){
@@ -341,10 +342,19 @@ for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
   referencesById.get(entry.fileId).push(entry);
 }
-function addFolderEntry(entry){
+function refreshFolderEntryLabels(entry){
   const refs=referencesById.get(entry.fileId)||[];
+  const matches=entry.sha256?matchCatalog(catalogEntries(),entry.sha256):[];
+  entry.catalogMatch=matches.find(label=>label.status==="personal")??matches[0]??null;
   entry.reference=refs[0]??null;
-  entry.searchText=[entry.name,entry.fileId,entry.path,...refs.flatMap(r=>[r.name,r.variant,...r.aliases])].join(" ").toLowerCase();
+  entry.searchText=[entry.name,entry.fileId,entry.path,
+    ...[...refs,...matches].flatMap(r=>[r.name,r.variant,...r.aliases])].join(" ").toLowerCase();
+}
+function refreshFolderLabels(){
+  for(const entry of folder.entries)if(entry.sha256)refreshFolderEntryLabels(entry);
+}
+function addFolderEntry(entry){
+  refreshFolderEntryLabels(entry);
   folder.entries.push(entry);
 }
 // Database payloads support automatic texture linking. They are kept out of
@@ -379,8 +389,10 @@ function listFolder(){
     const b=node("button",undefined,"asset-row");b.type="button";
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":"image"));
     const text=node("span",undefined,"asset-text");
-    text.append(node("span",entry.reference?entry.reference.name+" · "+entry.name:entry.name,"asset-name"),
-      node("span",entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path,"asset-kind"));
+    const label=entry.catalogMatch??entry.reference;
+    text.append(node("span",label?label.name+" · "+entry.name:entry.name,"asset-name"),
+      node("span",entry.catalogMatch?"SHA-256 match · "+entry.ext.toUpperCase():
+        entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path,"asset-kind"));
     b.title=entry.path+" · "+entry.name;b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));root.append(b);
   }
@@ -663,7 +675,7 @@ async function openFolderEntry(entry){
   }
   if(folderOpening||loading)return;
   const existing=library.find(x=>x.folderKey===entry.key);
-  if(existing){current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
+  if(existing){if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
   folderOpening=true;const generation=folderGeneration;
   const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
   try{
@@ -674,9 +686,13 @@ async function openFolderEntry(entry){
     }
     if(generation!==folderGeneration)return;
     await openFiles([file],entry.key);
-    if(!library.some(x=>x.folderKey===entry.key)){
+    const opened=library.find(x=>x.folderKey===entry.key);
+    if(!opened){
       folder.status="Could not open "+entry.name+". Check the file format and session limits.";
-    }else if(folder.status===openingStatus)folder.status=prior;
+    }else{
+      if(opened.sha256){entry.sha256=opened.sha256;refreshFolderEntryLabels(entry);}
+      if(folder.status===openingStatus)folder.status=prior;
+    }
   }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
   finally{if(generation===folderGeneration){folderOpening=false;folderStatus();}}
 }
@@ -2088,7 +2104,7 @@ function resetCatalogFilters(){
   $("filter-ext").value="";$("filter-identity").value="";$("filter-duplicates").checked=false;
 }
 function refreshInventoryModel(){
-  if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal,identities:inventory.identities});
+  if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
 }
 async function loadCatalogFile(file){
   const status=$("catalog-import-status");
@@ -2177,7 +2193,7 @@ $("label-form").addEventListener("submit",e=>{
   catch(err){$("label-evidence").setCustomValidity(err.message);$("label-evidence").reportValidity();return;}
   personal=personal.filter(x=>x.sha256!==label.sha256);personal.push(label);
   const saved=savePersonal();$("label-dialog").close();
-  catalogSelection=label.id;refreshInventoryModel();
+  catalogSelection=label.id;refreshInventoryModel();refreshFolderLabels();
   if(inventory&&!assetSelection)assetSelection=inventory.entries.find(a=>a.sha256===label.sha256)??null;
   setLibraryTab("catalog");
   if(!saved)$("catalog-message").textContent="Browser storage is unavailable. This label will last for this session only.";
@@ -2185,7 +2201,7 @@ $("label-form").addEventListener("submit",e=>{
 $("label-form").addEventListener("input",()=>$("label-evidence").setCustomValidity(""));
 $("catalog-remove").addEventListener("click",()=>{
   const entry=personal.find(x=>x.id===catalogSelection);if(!entry||!confirm("Remove this personal label from this browser?"))return;
-  personal=personal.filter(x=>x.id!==entry.id);const saved=savePersonal();catalogSelection=null;refreshInventoryModel();listCatalog();
+  personal=personal.filter(x=>x.id!==entry.id);const saved=savePersonal();catalogSelection=null;refreshInventoryModel();refreshFolderLabels();listCatalog();
   if(!saved)$("catalog-message").textContent="Browser storage is unavailable. The saved label may return after reload.";
 });
 $("file-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openFiles(files);});
