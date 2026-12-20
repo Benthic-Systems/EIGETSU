@@ -2,7 +2,7 @@
 // Only index metadata and an optional read-only directory handle are stored.
 // Files and decoded game data are never passed to this module's storage API.
 export const MAX_SAVED_ENTRIES = 200000;
-const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "texinfo", "mtl", "g1co", "kts", "ktsr", "srsa", "sgcbin", "file"]);
+const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "grp", "swg", "g1em", "texinfo", "mtl", "g1co", "kts", "ktsr", "srsa", "sgcbin", "file"]);
 const boundedText = (value, limit = 4096) =>
   typeof value === "string" && value.length > 0 && value.length <= limit;
 
@@ -81,7 +81,7 @@ export async function collectFolderFiles(root, {maxFiles = 200000, maxDepth = 64
       if (!shouldContinue()) throw new Error("Folder reading was canceled.");
       const relative = prefix + "/" + name;
       if (entry.kind === "directory") await visit(entry, relative, depth + 1);
-      else if (entry.kind === "file" && /\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a|g1s|g1e|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(name)) {
+      else if (entry.kind === "file" && /\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a|g1s|g1e|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(name)) {
         if (files.length >= maxFiles) throw new Error("The folder exceeds the supported file limit.");
         const file=await entry.getFile();
         // Generic .file containers may hold unrelated assets. Inspect only the

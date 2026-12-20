@@ -59,7 +59,7 @@ function g1coFixture(kind = "hull") {
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1co.js","ktsr.js","g1s.js","g1e.js","kts.js","texinfo.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1co.js","ktsr.js","g1s.js","g1e.js","grp.js","swg.js","g1em.js","kts.js","texinfo.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -704,6 +704,46 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.match(await evaluate('document.querySelector("#g1co-view-note").textContent'),/Unknown/);
     await evaluate('document.querySelector("#collision-overlay").click()');
     assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),false);
+  }
+  // Loose folder entries must reach the same preview paths as individual files.
+  // Large tables keep a fixed number of DOM rows while paging.
+  {
+    const grp=Buffer.alloc(205*32);
+    for(let i=0;i<205;i++)grp.writeUInt32LE(i,i*32);
+    const swg=Buffer.alloc(20+205*72);swg.write("SWGQ");swg.writeUInt32LE(20,4);
+    swg.writeUInt16LE(205,8);swg.write("def013",12);
+    const g1em=Buffer.alloc(80);g1em.write("ME1G1000");g1em.writeUInt32LE(17,8);
+    g1em.writeUInt16LE(1,12);g1em.writeUInt16LE(3,14);
+    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em]];
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer();
+      for(const [name,base64] of ${JSON.stringify(files.map(([name,bytes])=>[name,bytes.toString("base64")]))}){
+        const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));transfer.items.add(new File([bytes],name));
+      }
+      const input=document.querySelector("#folder-input");input.files=transfer.files;
+      input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"new loose folder formats");
+    const open=async(name,wrap)=>{
+      await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
+      await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
+      assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
+      for(const other of ["grp","swg","g1em"].filter(x=>x!==wrap))
+        assert.equal(await evaluate(`document.querySelector("#${other}-wrap").hidden`),true);
+    };
+    await open("groups.GRP","grp");
+    assert.equal(await evaluate('document.querySelectorAll("#grp-rows tr").length'),101);
+    await evaluate('[...document.querySelectorAll("#grp-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#grp-rows tr").textContent'),/^100/);
+    await evaluate('[...document.querySelectorAll("#grp-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.equal(await evaluate('document.querySelectorAll("#grp-rows tr").length'),6);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("params.SWG","swg");
+    await evaluate('[...document.querySelectorAll("#swg-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#swg-rows tr").textContent'),/^100/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("effects.G1EM","g1em");
+    assert.match(await evaluate('document.querySelector("#g1em-summary").textContent'),/17 entries/);
   }
   // Exercise sound-bank selection, paging and playback lifecycle with a
   // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.

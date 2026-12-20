@@ -12,6 +12,9 @@ export function folderAssetKind(extension) {
     case "srsa":
     case "sgcbin":
     case "file": return "ktsr";
+    case "grp": return "grp";
+    case "swg": return "shader-params";
+    case "g1em": return "effect-meta";
     case "texinfo": return "texinfo";
     case "mtl": return "mtl";
     case "kts": return "texture-slots";

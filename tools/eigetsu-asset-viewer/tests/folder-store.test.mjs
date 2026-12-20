@@ -104,6 +104,16 @@ test("folder traversal and saved indexes include loose KTS slot tables",async()=
   assert.deepEqual(readFolderSnapshot(snapshot).entries,[slots]);
   assert.equal(matchesFolderSnapshot(snapshot,"Game",[{...slots,key:"new"}],true),true);
 });
+test("folder traversal and saved indexes include loose GRP, SWG and G1EM files",async()=>{
+  const root=directory("Game",[["bundles",directory("bundles",[["a.GRP",file("a.GRP")],
+    ["b.SWG",file("b.SWG")],["c.g1em",file("c.g1em")]])]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/bundles/a.GRP","Game/bundles/b.SWG","Game/bundles/c.g1em"]);
+  const entries=result.files.map((f,i)=>({key:"listing-"+i,name:f.name,
+    ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
+  const snapshot=folderSnapshot("Game",entries,true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,entries);
+});
 
 test("version-1 snapshots accept motion entries and older indexes still load",()=>{
   const motion={key:"motion-1",name:"0x12345678.g1a",ext:"g1a",path:"Game/motion",fileId:null};
