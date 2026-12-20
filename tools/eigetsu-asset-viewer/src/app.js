@@ -1114,8 +1114,8 @@ function renderClothPanels(coll,nuno){
       fmt(coll.primitiveCount)+" primitive"+(coll.primitiveCount===1?"":"s")+" · "+
       fmt(usages.size)+" usage value"+(usages.size===1?"":"s")+" · "+
       fmt(coll.bones.resolved)+" / "+fmt(coll.primitiveCount)+" bone references resolved · "+
-      "header unknown 0x"+coll.unknown1.toString(16)+" · colour "+[...colours].slice(0,8).map(x=>"0x"+x.toString(16).padStart(8,"0")).join("/")+
-      (unknownWords.size?" · primitive unknown "+[...unknownWords].slice(0,8).map(x=>"0x"+x.toString(16)).join("/"):"")+
+      "header unknown 0x"+coll.unknown1.toString(16)+" · colour "+[...colours].slice(0,8).map(x=>"0x"+x.toString(16).padStart(8,"0")).join("/")+(colours.size>8?" … ("+fmt(colours.size)+" values)":"")+
+      (unknownWords.size?" · primitive unknown "+[...unknownWords].slice(0,8).map(x=>"0x"+x.toString(16)).join("/")+(unknownWords.size>8?" … ("+fmt(unknownWords.size)+" values)":""):"")+
       " (meanings Unknown)";
     const tbody=$("coll-rows");tbody.replaceChildren();
     const rows=collRows(coll);
@@ -1198,7 +1198,7 @@ function showModel(item){
       [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoVisible","nuno-overlay"]]) {
       const set=clear==="clearClothOverlay"?"setClothOverlay":"setNunoOverlay";
       try{vp[set](build(data));vp[visible]($(toggle).checked);}
-      catch(e){vp[clear]();viewError(e.message);}
+      catch(e){vp[clear]();viewError((toggle==="coll-overlay"?"COLL":"NUNO")+" overlay: "+e.message);}
     }
     vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
