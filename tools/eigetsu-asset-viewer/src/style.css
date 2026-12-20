@@ -314,3 +314,7 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .param-group>.field-note{margin:4px 0 0}
 @media(max-width:600px){.param-row{grid-template-columns:minmax(8ch,12ch) minmax(0,1fr)}.param-values{grid-column:1/-1}.params-title{font-size:19px}}
 
+
+/* .mtl material binding list */
+#mtl-rows td:first-child{width:auto;font-family:ui-monospace,Consolas,monospace;color:var(--paper)}
+#mtl-rows td:nth-child(2){width:8ch;color:var(--muted);font-variant-numeric:tabular-nums}
