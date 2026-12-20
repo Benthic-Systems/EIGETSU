@@ -198,6 +198,41 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     catch { return false; }
   }, "viewer initialization");
 
+  // Remembering is enabled on a fresh profile. A real cloneable directory
+  // handle survives navigation without a second picker interaction.
+  await waitFor(()=>evaluate('!document.querySelector("#folder-remember").disabled'),"folder storage ready");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+  assert.equal(await evaluate('document.querySelector("#folder-forget").hidden'),true);
+  const privateDirectory=await evaluate(`(async()=>{
+    if(!navigator.storage?.getDirectory)return false;
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Default game",{create:true});
+    const file=await dir.getFileHandle("sample.g1m",{create:true});
+    const writer=await file.createWritable();await writer.write("fixture");await writer.close();
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  const viewerOrigin="http://127.0.0.1:"+server.address().port;
+  if(privateDirectory){
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("remembered on this device")'),"default folder save");
+    await send("Page.navigate",{url:viewerOrigin+"/?default=1"});
+    await waitFor(async()=>{try{return await evaluate('location.search==="?default=1" && document.querySelector("#folder-status")?.textContent.includes("Found 1 loose")');}catch{return false;}},"default folder restored");
+    assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+    await evaluate('document.querySelector("#folder-forget").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget default folder");
+  }else{
+    await evaluate('document.querySelector("#folder-remember").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"disable remembering");
+  }
+  assert.equal(await evaluate('localStorage.getItem("eigetsu.remember-folder.v1")'),"off");
+  await send("Page.navigate",{url:viewerOrigin+"/?optout=1"});
+  await waitFor(async()=>{try{return await evaluate('location.search==="?optout=1" && !!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled');}catch{return false;}},"opt-out restored");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),false,
+    JSON.stringify(await evaluate('({preference:localStorage.getItem("eigetsu.remember-folder.v1"),status:document.querySelector("#folder-storage-status").textContent})')));
+  assert.equal(await evaluate('document.querySelector("#folder-forget").hidden'),true);
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+
   // Keep headings and a labeled help action easy to find on the opening screen.
   assert.equal(await evaluate('document.querySelector(".library h2").textContent'),"Asset library");
   assert.equal(await evaluate('document.querySelector(".folder-guide h2").textContent'),"Find an asset");
@@ -722,6 +757,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>await evaluate('!document.querySelector("#folder-remember").checked && document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget saved folder");
   assert.equal(await evaluate('document.querySelector("#folder-reconnect").hidden'),true);
   assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().load()===null;})()`),true);
+  await evaluate('document.querySelector("#folder-remember").click();true');
 
   // Origin-private synthetic directory handles can be cloned by supported browsers.
   // This checks handle storage without a native picker or access to a user directory.
@@ -755,6 +791,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     // Both tabs begin indexing the same saved handle. The second tab has no
     // BroadcastChannel, so only the IndexedDB revision check can stop its
     // delayed write after the first tab forgets the folder.
+    await evaluate('document.querySelector("#folder-remember").click();true');
     await evaluate(`(async()=>{
       const m=await import("./folder-store.js"),store=m.createFolderStore();
       const root=await navigator.storage.getDirectory();
@@ -795,6 +832,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
 
       // A suspended tab can miss a Forget notification even when its index
       // is unchanged. Delay its directory read until after the first tab forgets.
+      await evaluate('document.querySelector("#folder-remember").click();true');
       await evaluate(`(async()=>{
         const m=await import("./folder-store.js"),store=m.createFolderStore();
         const root=await navigator.storage.getDirectory();

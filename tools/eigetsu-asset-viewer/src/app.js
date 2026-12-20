@@ -40,10 +40,11 @@ let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
 let folder={name:"",files:[],archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
 let folderRenderTimer=null,folderOpening=false;
 const folderStore=createFolderStore();
-let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=false;
+let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false;
-let storageMessage="Optional. Save the index and, when supported, a read-only folder handle in this browser.";
+let storageMessage="Save the folder and its index in this browser.";
 let folderChannel=null,initialRecord=null;
+try { if(localStorage.getItem("eigetsu.remember-folder.v1")==="off")rememberEnabled=false; } catch {}
 try { if(typeof BroadcastChannel==="function")folderChannel=new BroadcastChannel("eigetsu-folder-changes-v1"); } catch {}
 const initialFolderState=folderStore.state().then(state=>{
   storageVersion=Math.max(storageVersion??0,state.revision);
@@ -52,10 +53,14 @@ const initialFolderState=folderStore.state().then(state=>{
   // during startup so Forget can release the handle and index from memory.
   return state.revision;
 },()=>{
+  rememberEnabled=false;
   storageMessage="Browser storage is unavailable. Folder persistence is disabled.";
   return null;
 });
 let storageQueue=initialFolderState.then(()=>{});
+function setRememberPreference(enabled){
+  try { localStorage.setItem("eigetsu.remember-folder.v1",enabled?"on":"off"); } catch {}
+}
 const catalogEntries=()=>[...referenceEntries,...personal];
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
@@ -324,7 +329,7 @@ function folderStatus(){
   $("folder-remember").disabled=!storageReady;
   $("folder-storage-status").textContent=storageMessage;
   $("folder-reconnect").hidden=!savedRecord||!!folder.connected;
-  $("folder-forget").hidden=!savedRecord&&!rememberEnabled&&!forgetFailed;
+  $("folder-forget").hidden=!savedRecord&&!(rememberEnabled&&folder.connected)&&!forgetFailed;
   $("folder-standard").hidden=typeof window.showDirectoryPicker!=="function";
 }
 function scheduleFolderList(){
@@ -440,6 +445,7 @@ async function forgetFolder(){
   ++persistenceRevision;
   const authority=++storageAuthority;
   rememberEnabled=false;savedRecord=null;forgetFailed=false;
+  setRememberPreference(false);
   storageMessage="Removing saved folder information from this browser.";
   if(!folder.connected)resetFolder();
   folderStatus();if(libraryTab==="folder")listFolder();
@@ -1126,7 +1132,7 @@ async function restoreRememberedFolder(){
   try{
     const initialRevision=await initialFolderState,record=initialRecord;
     initialRecord=null;
-    if(revision!==persistenceRevision||attempt!==connectAttempt||!record||initialRevision!==storageVersion)return;
+    if(revision!==persistenceRevision||attempt!==connectAttempt||!rememberEnabled||!record||initialRevision!==storageVersion)return;
     savedRecord=record;rememberEnabled=true;
     storageMessage=record.handle?"Saved folder found. Access may need confirmation.":
       "Saved index found. Select the folder again to open assets.";
@@ -1145,6 +1151,7 @@ $("folder-reconnect").addEventListener("click",()=>void reconnectFolder());
 $("folder-forget").addEventListener("click",()=>{++connectAttempt;void forgetFolder();});
 $("folder-remember").addEventListener("change",()=>{
   ++persistenceRevision;rememberEnabled=$("folder-remember").checked;
+  setRememberPreference(rememberEnabled);
   if(!rememberEnabled){++connectAttempt;void forgetFolder();return;}
   storageMessage=folder.connected&&!folder.finished?"The index will be saved when indexing finishes.":
     "The index will be saved after a folder is indexed.";
