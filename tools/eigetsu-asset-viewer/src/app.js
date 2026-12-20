@@ -14,6 +14,7 @@ import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from "./motion.js";
 import {parseG1A} from "./g1a.js";
+import {parseG1E} from "./g1e.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
@@ -258,14 +259,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, KTID, kidsobjdb or OID file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, KTID, kidsobjdb or OID file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -304,7 +305,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -326,7 +327,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mts]|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mts]|g1e|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -579,14 +580,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
@@ -1287,6 +1288,76 @@ function showG1S(item){
   $("g1s-strings").textContent=data.metadataStrings.length?
     data.metadataStrings.join(" · ")+(data.metadataStringsTruncated?" · …":""):"No printable metadata strings.";
 }
+function floatText(n){
+  if(!Number.isFinite(n))return String(n);
+  if(n===0)return "0";
+  const a=Math.abs(n);
+  return a<1e-4||a>=1e6?n.toExponential(3):String(Number(n.toFixed(4)));
+}
+function recordPreview(record){
+  const parts=[];
+  if(record.count!==undefined){
+    parts.push("count "+fmt(record.count),"id 0x"+record.id.toString(16),
+      fmt(record.components)+" component"+(record.components===1?"":"s"));
+  }
+  if(record.floats.length)parts.push("["+record.floats.map(floatText).join(", ")+"]");
+  return parts.join(" · ");
+}
+// G1E is a read-only container listing: header summary, the size-prefixed
+// block chain and the canonical {size,0,1,type} records grouped by type.
+function showG1E(item){
+  const data=item.data;
+  $("kind-label").textContent="Effect container";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" EFFECT LISTING"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1e-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the effect listing"));
+  details([["Format","G1E effect container"],["Version",data.version],["Source",item.demo?"Synthetic":"Local file"],["Size",size(data.size)]]);
+  metrics([["Blocks",fmt(data.blocks.length)],["Records",fmt(data.recordCount)],["Groups (N)",fmt(data.count)]]);
+  $("g1e-summary").textContent=fmt(data.blocks.length)+" block"+(data.blocks.length===1?"":"s")+
+    " · "+fmt(data.recordCount)+" record"+(data.recordCount===1?"":"s")+
+    " · N = "+fmt(data.count)+" · directory "+fmt(data.dirSize)+" B";
+  $("g1e-matrix").hidden=data.matrixIdentity;
+  $("g1e-matrix").textContent=data.matrixIdentity?"":"Transform · "+data.matrix.map(floatText).join(", ");
+  const notices=[];
+  if(!data.complete)notices.push("Multi-group effect (N = "+fmt(data.count)+"): only the first group is listed; the remaining "+fmt(data.trailingBytes)+" bytes use an undecoded layout.");
+  if(data.truncated)notices.push("The record listing reached the viewer limit; later records are not displayed.");
+  notice(notices.join(" "));
+  const rows=$("g1e-blocks");rows.replaceChildren();
+  for(const block of data.blocks){
+    const row=node("tr");
+    row.append(node("td","0x"+block.offset.toString(16)),node("td",fmt(block.size)),
+      node("td",block.recordCount===null?"not scanned":block.truncated?fmt(block.recordCount)+" (capped)":fmt(block.recordCount)),
+      node("td","0x"+block.word1.toString(16)));
+    rows.append(row);
+  }
+  if(!data.blocks.length){
+    const row=node("tr"),cell=node("td","This effect container has no blocks.","bind-more");
+    cell.colSpan=4;row.append(cell);rows.append(row);
+  }
+  const types=$("g1e-types");types.replaceChildren();
+  for(const block of data.blocks){
+    if(!block.types.length)continue;
+    const card=node("li",undefined,"objdb-record"),head=node("div",undefined,"objdb-head");
+    head.append(node("span","Block 0x"+block.offset.toString(16),"objdb-kind"),
+      node("span",fmt(block.recordCount)+(block.truncated?" (capped)":"")+" record"+(block.recordCount===1?"":"s")+" · "+fmt(block.size)+" B","objdb-count"));
+    card.append(head);
+    const table=node("table",undefined,"objdb-props"),thead=node("thead"),headRow=node("tr");
+    for(const label of ["Type","Count","Preview"]){const th=node("th",label);th.scope="col";headRow.append(th);}
+    thead.append(headRow);
+    const tbody=node("tbody");
+    for(const type of block.types){
+      const row=node("tr");
+      row.append(node("td",String(type.typeId)),node("td",fmt(type.count)),
+        node("td",type.previews.map(recordPreview).filter(Boolean).join(" ; ")||"·"));
+      tbody.append(row);
+    }
+    table.append(thead,tbody);card.append(table);types.append(card);
+  }
+  if(!types.childNodes.length)types.append(node("li","No canonical records were found in this effect container.","bind-more"));
+}
 function show(){
   const item=selected();if(!item)return;
   const changed=stageModelId!==item.id;
@@ -1297,8 +1368,8 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
     if(changed)void autoLinkModel(item);
@@ -1307,6 +1378,7 @@ function show(){
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else if(item.kind==="oid")showOID(item);
   else if(item.kind==="shader-set")showG1S(item);
+  else if(item.kind==="effect")showG1E(item);
   else showTexture(item);
   refreshMotionDiscoveryForSelection();
   syncMotionControls();
@@ -1319,7 +1391,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","g1s","ktid","kidsobjdb","oid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -1327,8 +1399,8 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s","g1e"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=ext==="g1s"?estimateG1SBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -2062,7 +2134,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, KTID, kidsobjdb or OID files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb or OID files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });

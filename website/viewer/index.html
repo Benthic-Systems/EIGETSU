@@ -39,7 +39,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -131,6 +131,18 @@
               <tbody id="g1s-rows"></tbody>
             </table>
             <p id="g1s-strings" class="g1s-strings"></p>
+          </div>
+        </div>
+        <div class="bind-wrap" id="g1e-wrap" hidden>
+          <p id="g1e-summary" class="bind-summary"></p>
+          <div id="g1e-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1E effect container listing">
+            <p id="g1e-matrix" class="bind-summary" hidden></p>
+            <table class="bind-table">
+              <caption class="bind-summary">Block chain</caption>
+              <thead><tr><th scope="col">Offset</th><th scope="col">Size</th><th scope="col">Records</th><th scope="col">Word 1</th></tr></thead>
+              <tbody id="g1e-blocks"></tbody>
+            </table>
+            <ol id="g1e-types" class="objdb-records"></ol>
           </div>
         </div>
         <div id="view-error" class="view-error" hidden></div>
@@ -329,6 +341,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb and .oid</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual G1 files</strong><span>.g1m, .g1t, .ktid, .kidsobjdb, .oid and .g1e</span></div></div>
 </body>
 </html>
