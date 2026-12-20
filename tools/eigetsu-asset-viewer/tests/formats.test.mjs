@@ -152,7 +152,7 @@ test("G1T sums BC6H mip chains and slices",()=>{
   assert.equal(decodeTexture(cube).slices,6);
 });
 test("G1T decodes non-planar slices for supported formats",()=>{
-  // Two 4x4 BGRA8 slices: only the first slice is decoded, the count is kept.
+  // Two 4x4 BGRA8 slices: slice 0 is decoded by default, the count is kept.
   const b=Buffer.alloc(2*64);
   b.set([10,20,30,40]); b.set([50,60,70,80],64);
   const p=parseG1T(g1t({format:1,system:2,blocks:b}));
@@ -178,6 +178,47 @@ test("G1T treats cube faces as slices",()=>{
   const p=parseG1T(g1t({format:0x08,system:1,blocks:Buffer.alloc(6*16)}));
   assert.equal(p.textures[0].slices,6);
   assert.equal(decodeTexture(p).slices,6);
+});
+test("G1T decodes the selected face/slice",()=>{
+  // Two 4x4 BGRA8 layers: the second slice starts after the first mip chain.
+  const b=Buffer.alloc(2*64);
+  b.set([10,20,30,40]); b.set([50,60,70,80],64);
+  const p=parseG1T(g1t({format:1,system:2,blocks:b}));
+  const t=p.textures[0];
+  assert.equal(t.slices,2);
+  assert.equal(t.sliceBytes,64);
+  assert.equal(t.dataEnd-t.data,t.slices*t.sliceBytes);
+  assert.deepEqual([...decodeTexture(p,0,0).rgba.slice(0,4)],[30,20,10,40]);
+  assert.deepEqual([...decodeTexture(p,0,1).rgba.slice(0,4)],[70,60,50,80]);
+  assert.equal(decodeTexture(p,0,1).slice,1);
+  // Six cube faces with mip chains: storage is mip-major (D3D11 subresource
+  // order), so every face's mip 0 comes first and face N's mip 0 starts N
+  // mip-0 blocks in.
+  const known=Buffer.from("c3390008070000000000000000000000","hex");
+  const faces=Buffer.alloc(6*48);
+  known.copy(faces,4*16);
+  const cube=parseG1T(g1t({format:0x5e,system:1,mips:3,blocks:faces}));
+  assert.equal(cube.textures[0].slices,6);
+  assert.deepEqual([...decodeTexture(cube,0,3).rgba.slice(0,4)],[0,0,0,255]);
+  assert.deepEqual([...decodeTexture(cube,0,4).rgba.slice(0,4)],[128,0,255,255]);
+  // BC7 blocks are returned for the selected slice only.
+  const bc7=Buffer.alloc(2*16);bc7[16]=0xab;
+  const d=decodeTexture(parseG1T(g1t({format:0x5f,system:3,blocks:bc7})),0,1);
+  assert.equal(d.compressed.length,16);assert.equal(d.compressed[0],0xab);
+});
+test("G1T rejects out-of-range and invalid face/slice indices",()=>{
+  const p=parseG1T(g1t({format:1,system:2,blocks:Buffer.alloc(2*64)}));
+  assert.throws(()=>decodeTexture(p,0,2),/out of range/);
+  assert.throws(()=>decodeTexture(p,0,99),/out of range/);
+  for(const slice of [-1,1.5,NaN,"1",null])assert.throws(()=>decodeTexture(p,0,slice),/non-negative integer/);
+  // A single-face texture only has slice 0.
+  assert.throws(()=>decodeTexture(parseG1T(g1t()),0,1),/out of range/);
+  // Whole-slice validation failures never reach a decode: the documented
+  // reason is reported instead of a crash.
+  const short=parseG1T(g1t({format:1,system:2,blocks:Buffer.alloc(8)}));
+  assert.equal(short.textures[0].slices,0);
+  assert.match(short.textures[0].reason,/truncated/i);
+  assert.throws(()=>decodeTexture(short),/truncated/i);
 });
 test("G1T derives whole non-planar slices across mip chains",()=>{
   // 4x4 + 2x2 + 1x1 BGRA8 levels are 64 + 16 + 4 bytes per slice.

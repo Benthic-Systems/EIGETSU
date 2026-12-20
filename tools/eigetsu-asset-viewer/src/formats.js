@@ -119,7 +119,7 @@ export function parseG1T(input) {
       system !== 0 && !wholeSlices ? "Non-planar texture data does not match whole slices." :
       data + length > stop ? "Texture data is truncated." : "";
     return {index:i, width, height, format, formatName:desc?.[0] ?? hex(format),
-      mips, system, slices, data, length, supported:!reason, reason};
+      mips, system, slices, data, length, sliceBytes, dataEnd:stop, supported:!reason, reason};
   });
   return {kind:"texture", version, platform, textures, view:v};
 }
@@ -631,14 +631,26 @@ function bc6hBlock(v, at) {
 }
 
 // BC7 is decoded by the browser's optional GPU extension in renderer.js.
-export function decodeTexture(parsed, index = 0) {
+// Decodes one stored face/slice of one texture entry. Cube faces, array
+// layers and volume depth slices each store a full mip chain back to back, so
+// the slice offset is slice * sliceBytes. Slice 0 keeps the original behavior;
+// an absent or short slice is a documented error, never a crash.
+export function decodeTexture(parsed, index = 0, slice = 0) {
   const t=parsed.textures[index], v=parsed.view;
   if (!t) throw new Error("Texture index is out of range.");
   if (!t.supported) throw new Error(t.reason);
-  const {width:w,height:h,data:at,format,length,formatName,slices}=t;
-  span(v,at,length);
+  if (!Number.isSafeInteger(slice) || slice < 0) throw new Error("Face/slice index must be a non-negative integer.");
+  const sliceCount=Math.max(1,t.slices);
+  if (slice >= sliceCount) throw new Error("Face/slice "+slice+" is out of range: the texture stores "+sliceCount+" face/slice"+(sliceCount===1?"":"s")+".");
+  const {width:w,height:h,format,length,formatName,slices}=t;
+  // Multi-slice entries are stored mip-major (D3D11 subresource order): every
+  // slice of mip 0 comes first, so the preview's mip 0 of slice s is at
+  // data + s * length (length is the mip 0 size). Slice-major addressing is
+  // only correct when a single mip is stored.
+  const at=t.data+slice*length;
+  span(v,at,length,t.dataEnd);
   if (formatName==="BC7") {
-    return {width:w,height:h,format:formatName,slices, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
+    return {width:w,height:h,format:formatName,slices,slice, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
   }
   const rgba=new Uint8ClampedArray(w*h*4);
   if (formatName==="RGBA8" || formatName==="BGRA8") {
@@ -723,7 +735,7 @@ export function decodeTexture(parsed, index = 0) {
       }
     }
   }
-  return {width:w,height:h,format:formatName,slices,rgba};
+  return {width:w,height:h,format:formatName,slices,slice,rgba};
 }
 
 // ktid bind tables carry no magic or header: just repeating 8-byte
