@@ -32,6 +32,7 @@ export const modules = [
   {file: "g1a.js", mime: JS, browser: true, test: "g1a.test.mjs"},
   {file: "g1co.js", mime: JS, browser: true, test: "g1co.test.mjs"},
   {file: "ktsr.js", mime: JS, browser: true, test: "ktsr.test.mjs"},
+  {file: "dxbc.js", mime: JS, browser: true, test: "dxbc.test.mjs"},
   {file: "g1s.js", mime: JS, browser: true, test: "g1s.test.mjs"},
   {file: "texinfo.js", mime: JS, browser: true, test: "texinfo.test.mjs"},
   {file: "g1e.js", mime: JS, browser: true, test: "g1e.test.mjs"},

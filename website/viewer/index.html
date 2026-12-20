@@ -140,9 +140,18 @@
         </div>
         <div class="bind-wrap" id="g1s-wrap" hidden>
           <p id="g1s-summary" class="bind-summary"></p>
-          <div id="g1s-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1S shader blobs">
+          <div id="g1s-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1S shader-set inspector">
+            <p id="g1s-graph" class="bind-summary"></p>
+            <p id="g1s-issues" class="bind-summary" hidden></p>
             <table class="bind-table">
-              <thead><tr><th scope="col">#</th><th scope="col">Offset</th><th scope="col">Stage</th><th scope="col">Size</th><th scope="col">Chunks (offset/size)</th></tr></thead>
+              <caption class="bind-summary">Index table</caption>
+              <thead><tr><th scope="col">#</th><th scope="col">VS</th><th scope="col">PS</th><th scope="col">HS</th><th scope="col">DS</th><th scope="col">Sampler table</th><th scope="col">Samplers</th><th scope="col">Entry</th></tr></thead>
+              <tbody id="g1s-index-rows"></tbody>
+            </table>
+            <div id="g1s-detail" class="g1s-detail"></div>
+            <table class="bind-table">
+              <caption class="bind-summary">DXBC programs</caption>
+              <thead><tr><th scope="col">#</th><th scope="col">Offset</th><th scope="col">Stage</th><th scope="col">Size</th><th scope="col">Instr.</th><th scope="col">Chunks (offset/size)</th></tr></thead>
               <tbody id="g1s-rows"></tbody>
             </table>
             <p id="g1s-strings" class="g1s-strings"></p>
