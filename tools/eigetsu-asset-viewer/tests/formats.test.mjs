@@ -840,11 +840,12 @@ async function meshGroupHarness(item) {
     append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},
     addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(k,v){this.attrs[k]=String(v);}});
   const $=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id);};
-  const hidden=[];const viewport={setHidden(x){hidden.push(Array.from(x));}};
+  const hidden=[],selections=[];$("submesh").value="-1";
+  const viewport={setHidden(x){hidden.push(Array.from(x));},selectSubmesh(x){selections.push(x);}};
   const node=(tag,text,cls)=>{const n=make();n.tag=tag;n.text=text;n.className=cls;return n;};
   const ctx={$,viewport,selected:()=>item,node,fmt:String,document:{createElement:tag=>{const n=make();n.tag=tag;return n;}}};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
-  return {ui,$,hidden,last:()=>hidden.at(-1)};
+  return {ui,$,hidden,selections,last:()=>hidden.at(-1)};
 }
 
 test("mesh visibility composes group, submesh and isolate state",async()=>{
@@ -869,44 +870,104 @@ test("mesh visibility composes group, submesh and isolate state",async()=>{
     "show all leaves nothing hidden");
 });
 
-test("mesh group controls expand submeshes, hide, isolate and reset",async()=>{
-  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0,material:4},{index:2,sourceIndex:0,material:4},
-    {index:1,sourceIndex:1,material:5},{index:3,sourceIndex:3,material:6}],
+function openMeshTree(group){
+  const tree=group.children[1];
+  tree.open=true;tree.handlers.toggle();
+  return tree.children[1];
+}
+test("group controls synchronize shared sources and restore state after rebuild",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0,material:4},
+    {index:2,sourceIndex:0,material:4},{index:1,sourceIndex:1,material:5}],
     meshGroups:[{name:"A",indices:[0,1]},{name:"A",indices:[1]},{name:"B",indices:[1]}]}};
   const {ui,$,last}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
-  const list=$("mesh-group-list");
-  assert.equal(list.children.length,3,"one toolbar plus two merged tags");
-  const group=index=>list.children[index+1];
+  let content=$("mesh-group-list").children[1];
   const groupBox=g=>g.children[0].children[0];
-  const tree=g=>g.children[1];
-  const subRows=g=>tree(g).children[1].children;
-  const subBox=(g,i)=>subRows(group(g))[i].children[0].children[0];
-  const isolate=(g,i)=>subRows(group(g))[i].children[1];
-  assert.equal(tree(group(0)).children[0].text,"2 submeshes");
-  assert.equal(subRows(group(0)).length,2);
-  assert.equal(subRows(group(0))[0].children[0].children[1].text,"Submesh 0 · Material 4");
-  groupBox(group(0)).checked=false;groupBox(group(0)).handlers.change();
-  assert.deepEqual(last(),[0,2],"hiding a tag hides its submeshes");
+  const a=content.children[0],b=content.children[1],aRows=openMeshTree(a),bRows=openMeshTree(b);
+  groupBox(a).checked=false;groupBox(a).handlers.change();
+  assert.deepEqual(last(),[0,2],"shared source remains visible through B");
+  const subBox=aRows.children[1].children[0].children[0];subBox.checked=false;subBox.handlers.change();
+  assert.equal(bRows.children[0].children[0].children[0].checked,false);
+  assert.deepEqual(last(),[0,2,1]);
+  bRows.children[0].children[1].handlers.click();
+  assert.deepEqual(last(),[0,2],"isolation overrides hidden state");
   ui.buildMeshGroups(item);
-  assert.equal(groupBox(group(0)).checked,false,"tag state survives a rebuild");
-  groupBox(group(0)).checked=true;groupBox(group(0)).handlers.change();
+  content=$("mesh-group-list").children[1];
+  assert.equal(groupBox(content.children[0]).checked,false);
+  const rows=openMeshTree(content.children[1]);
+  assert.equal(rows.children[0].children[1].attrs["aria-pressed"],"true");
+  $("mesh-group-list").children[0].children[0].handlers.click();
   assert.deepEqual(last(),[]);
-  subBox(0,0).checked=false;subBox(0,0).handlers.change();
-  assert.deepEqual(last(),[0,2],"a single submesh hides without its tag");
-  groupBox(group(0)).checked=false;groupBox(group(0)).handlers.change();
-  assert.deepEqual(last(),[0,2],"the hidden tag keeps the individually hidden submesh hidden");
-  groupBox(group(0)).checked=true;groupBox(group(0)).handlers.change();
-  isolate(0,1).handlers.click();
-  assert.deepEqual(last(),[0,2,3],"isolate shows only the chosen submesh");
-  assert.equal(isolate(0,1).attrs["aria-pressed"],"true");
-  assert.equal(isolate(1,0).attrs["aria-pressed"],"true","the same submesh under another tag stays in sync");
-  isolate(1,0).handlers.click();
-  assert.deepEqual(last(),[0,2],"clicking isolate again clears it");
-  isolate(0,0).handlers.click();
-  list.children[0].children[0].handlers.click();
-  assert.deepEqual(last(),[],"show all clears every hide and isolate");
-  assert.equal(groupBox(group(0)).checked,true);
-  assert.equal(subBox(0,0).checked,true);
-  assert.equal(isolate(0,0).attrs["aria-pressed"],"false");
 });
+
+test("models without tags expose individual visibility controls",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:4,sourceIndex:9}],meshGroups:null}};
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  assert.equal($("mesh-groups").hidden,false);
+  const rows=openMeshTree($("mesh-group-list").children[1].children[0]);
+  const box=rows.children[0].children[0].children[0];box.checked=false;box.handlers.change();
+  assert.deepEqual(last(),[4]);
+});
+
+test("visibility actions exit explicit submesh framing before applying visibility",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0},{index:1}],meshGroups:[{name:"A",indices:[0,1]}]}};
+  const {ui,$,last,selections}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  const group=$("mesh-group-list").children[1].children[0],rows=openMeshTree(group);
+  $("submesh").value="1";
+  const box=rows.children[0].children[0].children[0];box.checked=false;box.handlers.change();
+  assert.equal($("submesh").value,"-1");assert.deepEqual(selections,[-1]);assert.deepEqual(last(),[0]);
+  $("submesh").value="0";rows.children[1].children[1].handlers.click();
+  assert.equal($("submesh").value,"-1");assert.deepEqual(selections,[-1,-1]);assert.deepEqual(last(),[0]);
+  $("submesh").value="1";$("mesh-group-list").children[0].children[0].handlers.click();
+  assert.equal($("submesh").value,"-1");assert.deepEqual(selections,[-1,-1,-1]);assert.deepEqual(last(),[]);
+});
+test("mesh controls include ungrouped drawable sources and exclude skipped geometry",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0,material:4},
+    {index:2,sourceIndex:0,material:4},{index:1,sourceIndex:1,material:5},{index:3,sourceIndex:3,material:6}],
+    meshGroups:[{name:"A",indices:[0,2]},{name:"B",indices:[2]}]}};
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  const content=$("mesh-group-list").children[1];
+  assert.equal(content.children.length,2,"skipped-only group is omitted; ungrouped sources are listed");
+  const a=content.children[0],ungrouped=content.children[1];
+  assert.equal(a.children[1].children[1].children.length,0,"collapsed trees do not build rows");
+  const aRows=openMeshTree(a),otherRows=openMeshTree(ungrouped);
+  assert.equal(aRows.children.length,1,"skipped source has no control");
+  assert.equal(otherRows.children.length,2);
+  const box=otherRows.children[0].children[0].children[0];
+  box.checked=false;box.handlers.change();
+  assert.deepEqual(last(),[1],"an ungrouped source can be hidden");
+  otherRows.children[1].children[1].handlers.click();
+  assert.deepEqual(last(),[0,2,1],"an ungrouped source can be isolated");
+  assert.equal(otherRows.children[1].children[1].attrs["aria-pressed"],"true");
+  $("mesh-group-list").children[0].children[0].handlers.click();
+  assert.deepEqual(last(),[],"show all clears ungrouped state and isolation");
+});
+
+test("large group and submesh lists are paged and retain state",async()=>{
+  const item={kind:"model",data:{submeshes:Array.from({length:120},(_,i)=>({index:i,sourceIndex:i})),
+    meshGroups:[{name:"large",indices:Array.from({length:120},(_,i)=>i)},
+      ...Array.from({length:65},(_,i)=>({name:"group"+i,indices:[i]}))]}};
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  const content=$("mesh-group-list").children[1];
+  assert.ok(content.children.length<=51,"group controls are bounded");
+  const first=content.children[0];
+  assert.equal(first.children[1].children[1].children.length,0,"collapsed group is lazy");
+  const rows=openMeshTree(first);
+  assert.ok(rows.children.length<=51,"submesh controls are bounded");
+  const nav=rows.children.at(-1);
+  nav.children[2].handlers.click();
+  assert.equal(rows.children[0].children[0].children[1].text,"Submesh 50");
+  const box=rows.children[0].children[0].children[0];box.checked=false;box.handlers.change();
+  assert.deepEqual(last(),[50]);
+  rows.children.at(-1).children[1].handlers.click();
+  assert.equal(rows.children[0].children[0].children[1].text,"Submesh 0");
+  rows.children.at(-1).children[2].handlers.click();
+  assert.equal(rows.children[0].children[0].children[0].checked,false,"state survives paging");
+  content.children.at(-1).children[2].handlers.click();
+  assert.ok(content.children.length<20,"remaining groups are accessible");
+});
+
