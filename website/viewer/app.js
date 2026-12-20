@@ -2029,17 +2029,33 @@ $("clear").addEventListener("click",()=>{
   current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
 });
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
-// Mesh groups from 0x10009 decide which submeshes are drawn together. A
-// submesh is visible when a checked group lists it, or when no group lists it.
+// Mesh groups from 0x10009 decide which submeshes are drawn together. Each
+// tag is one group checkbox that expands into its submeshes; a submesh can be
+// hidden on its own or isolated (shown alone). Group visibility is a preview
+// setting: exports never read it.
 let meshGroupState=[];
 const meshGroupChecks=new WeakMap();
-function applyMeshGroups(){
-  const meshes=selected()?.data?.submeshes??[];
-  const grouped=new Set(),visible=new Set();
-  for(const group of meshGroupState)for(const index of group.indices){
-    grouped.add(index);if(group.checked)visible.add(index);
+const meshSubmeshChecks=new WeakMap();
+const meshGroupIsolates=new WeakMap();
+const meshSource=mesh=>mesh.sourceIndex??mesh.index;
+// Pure: renderer submesh indices to hide. A submesh hides when every group
+// that lists it is unchecked or when it is hidden on its own; an isolated
+// submesh is the only one shown. Submeshes no group lists stay visible.
+function hiddenSubmeshIndices(submeshes,groups,submeshHidden,isolate=null){
+  const grouped=new Set(),groupVisible=new Set();
+  for(const group of groups)for(const index of group.indices){
+    grouped.add(index);if(group.checked)groupVisible.add(index);
   }
-  viewport?.setHidden(meshes.filter(m=>grouped.has(m.sourceIndex??m.index)&&!visible.has(m.sourceIndex??m.index)).map(m=>m.index));
+  return submeshes.filter(mesh=>{
+    const source=meshSource(mesh);
+    if(isolate!==null)return source!==isolate;
+    return submeshHidden.has(source)||(grouped.has(source)&&!groupVisible.has(source));
+  }).map(mesh=>mesh.index);
+}
+function applyMeshGroups(){
+  const item=selected(),meshes=item?.data?.submeshes??[];
+  viewport?.setHidden(hiddenSubmeshIndices(meshes,meshGroupState,
+    meshSubmeshChecks.get(item)??new Set(),meshGroupIsolates.get(item)??null));
 }
 function buildMeshGroups(item){
   const byName=new Map();
@@ -2050,16 +2066,64 @@ function buildMeshGroups(item){
   }
   let checks=meshGroupChecks.get(item);
   if(!checks){checks=new Map();if(item)meshGroupChecks.set(item,checks);}
+  let submeshHidden=meshSubmeshChecks.get(item);
+  if(!submeshHidden){submeshHidden=new Set();if(item)meshSubmeshChecks.set(item,submeshHidden);}
+  const materialOf=new Map();
+  for(const mesh of item?.kind==="model"?item.data.submeshes??[]:[])
+    if(!materialOf.has(meshSource(mesh)))materialOf.set(meshSource(mesh),mesh.material);
   meshGroupState=[...byName.values()].map(g=>({...g,checked:checks.get(g.name)??true}));
   const wrap=$("mesh-groups"),list=$("mesh-group-list");
   list.replaceChildren();wrap.hidden=!meshGroupState.length;
-  meshGroupState.forEach(group=>{
-    const row=node("label",undefined,"check-row");
+  if(!meshGroupState.length)return applyMeshGroups();
+  const toolbar=node("div",undefined,"mesh-group-toolbar");
+  const showAll=document.createElement("button");showAll.type="button";showAll.textContent="Show all";
+  showAll.addEventListener("click",()=>{
+    for(const group of meshGroupState)group.checked=true;
+    checks.clear();submeshHidden.clear();meshGroupIsolates.delete(item);
+    buildMeshGroups(item);
+  });
+  toolbar.append(showAll);list.append(toolbar);
+  const isolateButtons=[],submeshBoxes=[];
+  const syncIsolate=()=>{
+    const active=meshGroupIsolates.get(item)??null;
+    for(const {source,button} of isolateButtons){
+      const on=source===active;button.setAttribute("aria-pressed",String(on));
+    }
+  };
+  const syncSubmeshes=()=>{for(const {source,box} of submeshBoxes)box.checked=!submeshHidden.has(source);};
+  for(const group of meshGroupState){
+    const host=node("div",undefined,"mesh-group");
+    const row=node("label",undefined,"check-row mesh-group-row");
     const box=document.createElement("input");box.type="checkbox";box.checked=group.checked;
     box.addEventListener("change",()=>{group.checked=box.checked;checks.set(group.name,group.checked);applyMeshGroups();});
-    row.append(box,node("span",(group.name||"Unnamed group")+" · "+fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es")));
-    list.append(row);
-  });
+    row.append(box,node("span",group.name||"Unnamed group"));
+    host.append(row);
+    const tree=document.createElement("details");tree.className="mesh-group-tree";
+    tree.append(node("summary",fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es")));
+    const submeshList=node("div",undefined,"mesh-submesh-list");
+    for(const source of [...group.indices].sort((a,b)=>a-b)){
+      const subRow=node("div",undefined,"check-row mesh-submesh-row");
+      const toggle=node("label",undefined,"mesh-submesh-toggle");
+      const subBox=document.createElement("input");subBox.type="checkbox";subBox.checked=!submeshHidden.has(source);
+      subBox.addEventListener("change",()=>{
+        if(subBox.checked)submeshHidden.delete(source);else submeshHidden.add(source);
+        syncSubmeshes();applyMeshGroups();
+      });
+      const material=materialOf.get(source);
+      toggle.append(subBox,node("span","Submesh "+source+(material===undefined?"":" · Material "+material)));
+      const isolate=document.createElement("button");isolate.type="button";isolate.className="isolate-button";
+      isolate.textContent="Isolate";isolate.setAttribute("aria-pressed","false");
+      isolate.addEventListener("click",()=>{
+        if(meshGroupIsolates.get(item)===source)meshGroupIsolates.delete(item);
+        else if(item)meshGroupIsolates.set(item,source);
+        syncIsolate();applyMeshGroups();
+      });
+      isolateButtons.push({source,button:isolate});submeshBoxes.push({source,box:subBox});
+      subRow.append(toggle,isolate);submeshList.append(subRow);
+    }
+    tree.append(submeshList);host.append(tree);list.append(host);
+  }
+  syncIsolate();
   applyMeshGroups();
 }
 $("ktsr-entry").addEventListener("change",()=>{stopKtsrAudio();ktsrCache=null;

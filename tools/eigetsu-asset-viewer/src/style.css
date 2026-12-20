@@ -319,3 +319,21 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 /* .mtl material binding list */
 #mtl-rows td:first-child{width:auto;font-family:ui-monospace,Consolas,monospace;color:var(--paper)}
 #mtl-rows td:nth-child(2){width:8ch;color:var(--muted);font-variant-numeric:tabular-nums}
+/* 0x10009 mesh groups: one checkbox per tag, expandable into its submeshes. */
+.mesh-group-toolbar{display:flex;justify-content:flex-end;padding:0 0 4px}
+.mesh-group-toolbar button{background:var(--panel-raised);border:1px solid var(--line);color:var(--muted);border-radius:7px;padding:3px 9px;font-size:12px}
+.mesh-group-toolbar button:hover{color:var(--text)}
+.mesh-group{padding:2px 0}
+.mesh-group-row{padding:4px 0}
+.mesh-group-tree{margin:0 0 5px 22px}
+.mesh-group-tree>summary{cursor:pointer;color:var(--muted);font-size:12px;padding:2px 0}
+.mesh-group-tree>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
+.mesh-submesh-list{padding:2px 0 4px 6px}
+.mesh-submesh-row{gap:8px;padding:3px 0}
+.mesh-submesh-toggle{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text);font-size:13px}
+.mesh-submesh-toggle input{flex:none;width:15px;height:15px;accent-color:var(--action)}
+.mesh-submesh-toggle span{overflow-wrap:anywhere}
+.isolate-button{flex:none;background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:2px 8px;font-size:11px}
+.isolate-button:hover{color:var(--text)}
+.isolate-button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+

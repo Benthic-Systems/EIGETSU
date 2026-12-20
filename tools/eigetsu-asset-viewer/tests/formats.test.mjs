@@ -829,20 +829,84 @@ test("oversized mesh group sections fall back to geometry",()=>{
   assert.equal(m.meshGroups,null);assert.equal(m.submeshes.length,1);
   assert.ok(m.warnings.some(w=>/Mesh group count/.test(w)));
 });
-test("group controls handle overlap, split primitives and restored state",async()=>{
+// The mesh group block of app.js is UI code, so it runs in a minimal DOM.
+async function meshGroupHarness(item) {
   const {readFile}=await import("node:fs/promises");const {runInNewContext}=await import("node:vm");
   const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
   const start=app.indexOf("let meshGroupState=[];"),end=app.indexOf('$("wire").addEventListener',start);
-  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:2,sourceIndex:0},{index:1,sourceIndex:1},{index:3,sourceIndex:3}],
-    meshGroups:[{name:"A",indices:[0,1]},{name:"A",indices:[1]},{name:"B",indices:[1]}]}};
-  const elements=new Map(),make=()=>({children:[],append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},addEventListener(_,fn){this.change=fn;}});
+  assert.ok(start>=0&&end>start,"the mesh group block is present in app.js");
+  const elements=new Map();
+  const make=()=>({children:[],attrs:{},handlers:{},classList:{toggle(){}},
+    append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},
+    addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(k,v){this.attrs[k]=String(v);}});
   const $=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id);};
-  let hidden=[];const viewport={setHidden(x){hidden=x;}};
-  const ctx={$,viewport,selected:()=>item,node:()=>make(),fmt:String,document:{createElement:make}};
-  const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups})",ctx);
-  ui.buildMeshGroups(item);assert.equal($("mesh-group-list").children.length,2);
-  const boxes=()=>$("mesh-group-list").children.map(row=>row.children[0]);
-  boxes()[0].checked=false;boxes()[0].change();assert.deepEqual(Array.from(hidden),[0,2]);
-  ui.buildMeshGroups(item);assert.equal(boxes()[0].checked,false);
-  boxes()[1].checked=false;boxes()[1].change();assert.deepEqual(Array.from(hidden),[0,2,1]);
+  const hidden=[];const viewport={setHidden(x){hidden.push(Array.from(x));}};
+  const node=(tag,text,cls)=>{const n=make();n.tag=tag;n.text=text;n.className=cls;return n;};
+  const ctx={$,viewport,selected:()=>item,node,fmt:String,document:{createElement:tag=>{const n=make();n.tag=tag;return n;}}};
+  const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
+  return {ui,$,hidden,last:()=>hidden.at(-1)};
+}
+
+test("mesh visibility composes group, submesh and isolate state",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:2,sourceIndex:0},{index:1,sourceIndex:1},{index:3,sourceIndex:3}],meshGroups:[]}};
+  const {ui}=await meshGroupHarness(item);
+  const meshes=item.data.submeshes,groups=checked=>({name:"A",indices:new Set([0,1]),checked});
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[],new Set()),[],"nothing is hidden by default");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[groups(false)],new Set()),[0,2,1],
+    "a hidden group hides every rendered primitive of its submeshes");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[groups(false)],new Set([1])),[0,2,1],
+    "a submesh checked on its own stays hidden while its group is hidden");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[groups(true)],new Set([1])),[1],
+    "an individually hidden submesh hides while its group is shown");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[groups(false)],new Set([0]),0),[1,3],
+    "isolate shows only its submesh and overrides hidden group and submesh state");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[{name:"A",indices:new Set([0,1]),checked:false},
+    {name:"B",indices:new Set([1]),checked:true}],new Set()),[0,2],
+    "a submesh stays visible while any group listing it is checked");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[groups(false)],new Set([1]),null),[0,2,1],
+    "clearing isolate restores the composed state");
+  assert.deepEqual(ui.hiddenSubmeshIndices(meshes,[groups(true)],new Set(),null),[],
+    "show all leaves nothing hidden");
+});
+
+test("mesh group controls expand submeshes, hide, isolate and reset",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0,material:4},{index:2,sourceIndex:0,material:4},
+    {index:1,sourceIndex:1,material:5},{index:3,sourceIndex:3,material:6}],
+    meshGroups:[{name:"A",indices:[0,1]},{name:"A",indices:[1]},{name:"B",indices:[1]}]}};
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  const list=$("mesh-group-list");
+  assert.equal(list.children.length,3,"one toolbar plus two merged tags");
+  const group=index=>list.children[index+1];
+  const groupBox=g=>g.children[0].children[0];
+  const tree=g=>g.children[1];
+  const subRows=g=>tree(g).children[1].children;
+  const subBox=(g,i)=>subRows(group(g))[i].children[0].children[0];
+  const isolate=(g,i)=>subRows(group(g))[i].children[1];
+  assert.equal(tree(group(0)).children[0].text,"2 submeshes");
+  assert.equal(subRows(group(0)).length,2);
+  assert.equal(subRows(group(0))[0].children[0].children[1].text,"Submesh 0 · Material 4");
+  groupBox(group(0)).checked=false;groupBox(group(0)).handlers.change();
+  assert.deepEqual(last(),[0,2],"hiding a tag hides its submeshes");
+  ui.buildMeshGroups(item);
+  assert.equal(groupBox(group(0)).checked,false,"tag state survives a rebuild");
+  groupBox(group(0)).checked=true;groupBox(group(0)).handlers.change();
+  assert.deepEqual(last(),[]);
+  subBox(0,0).checked=false;subBox(0,0).handlers.change();
+  assert.deepEqual(last(),[0,2],"a single submesh hides without its tag");
+  groupBox(group(0)).checked=false;groupBox(group(0)).handlers.change();
+  assert.deepEqual(last(),[0,2],"the hidden tag keeps the individually hidden submesh hidden");
+  groupBox(group(0)).checked=true;groupBox(group(0)).handlers.change();
+  isolate(0,1).handlers.click();
+  assert.deepEqual(last(),[0,2,3],"isolate shows only the chosen submesh");
+  assert.equal(isolate(0,1).attrs["aria-pressed"],"true");
+  assert.equal(isolate(1,0).attrs["aria-pressed"],"true","the same submesh under another tag stays in sync");
+  isolate(1,0).handlers.click();
+  assert.deepEqual(last(),[0,2],"clicking isolate again clears it");
+  isolate(0,0).handlers.click();
+  list.children[0].children[0].handlers.click();
+  assert.deepEqual(last(),[],"show all clears every hide and isolate");
+  assert.equal(groupBox(group(0)).checked,true);
+  assert.equal(subBox(0,0).checked,true);
+  assert.equal(isolate(0,0).attrs["aria-pressed"],"false");
 });
