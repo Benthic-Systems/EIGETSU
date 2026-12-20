@@ -1720,6 +1720,63 @@ function syncMotionControls(){
   $("motion-blend").value=String(Math.round(motionBlendWeight*100));
   $("motion-blend-label").textContent="Blend "+(canBlend?Math.round(motionBlendWeight*100)+"%":"0%");
 }
+const shortNumber=value=>{const rounded=Number(value.toPrecision(6));return String(rounded===-0?0:rounded);};
+// Unknown G1A blocks are listed read-only for the selected clip. They are
+// opaque: no component is labelled or applied as scale, rotation or translation.
+function renderUnknownMotionTracks(){
+  const host=$("motion-unknown-list"),panel=$("motion-unknown");
+  if(!host||!panel)return;
+  const blocks=currentMotion()?.motion.unknownBlocks??[];
+  host.replaceChildren();panel.hidden=!blocks.length;
+  if(!blocks.length)return;
+  // Limit live DOM size even when a file contains thousands of blocks.
+  let shownBlocks=0;
+  const more=node("button","Show more blocks");
+  more.type="button";
+  function appendPage(){
+    more.remove();
+    const end=Math.min(shownBlocks+32,blocks.length);
+    for(;shownBlocks<end;shownBlocks++) appendBlock(blocks[shownBlocks]);
+    if(shownBlocks<blocks.length)host.append(more);
+  }
+  function appendBlock(block){
+    const details=node("details",undefined,"motion-unknown-track");
+    const hex="0x"+block.opcode.toString(16).padStart(2,"0");
+    const count=block.descriptorCount===null?"components unknown"
+      :block.components?block.descriptorCount+" component"+(block.descriptorCount===1?"":"s")
+      :block.descriptorCount+" descriptor"+(block.descriptorCount===1?"":"s")+", layout not established";
+    details.append(node("summary","Opcode "+hex+" ("+block.opcode+") - "+count+" - semantic unknown - playback unsupported"));
+    // Construct curve details only when the user opens this block.
+    details.addEventListener("toggle",()=>{
+      if(!details.open||details.dataset.loaded)return;
+      details.dataset.loaded="true";
+    details.append(node("p","Bone "+block.boneId+" - "+block.byteLength+" bytes at offset "+block.offset+" - not applied to the skeleton","field-note"));
+    if(!block.components){
+      details.append(node("p",block.descriptorCount===null
+        ?"Layout not established. Only the block location and size are available."
+        :"Descriptor table inferred, but curve data was unavailable. Only block metadata is available.","field-note"));
+      return;
+    }
+    const list=node("ol");
+    block.components.forEach((component,index)=>{
+      const item=node("li","Component "+index+" - "+component.keyCount+" key"+(component.keyCount===1?"":"s"));
+      const shown=Math.min(component.keyCount,3);
+      if(shown){
+        const keys=node("ul");
+        for(let k=0;k<shown;k++)
+          keys.append(node("li","t="+shortNumber(component.times[k])+" s - ["+component.keys[k].map(shortNumber).join(", ")+"] (stored c3, c2, c1, c0)"));
+        if(component.keyCount>shown)keys.append(node("li","..."+(component.keyCount-shown)+" more key"+(component.keyCount-shown===1?"":"s")));
+        item.append(keys);
+      }
+      list.append(item);
+    });
+    details.append(list);
+    });
+    host.append(details);
+  }
+  more.addEventListener("click",appendPage);
+  appendPage();
+}
 // The blend target list mirrors the loaded motions, excluding the primary one.
 function refreshBlendSelect(reset=false){
   const blend=reconcileBlendSelection(motionSelection,motionBlendSelection,motionBlendWeight,motions.length,reset);
@@ -1799,6 +1856,7 @@ async function openMotions(files){
   const select=$("motion-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
   select.value=motionSelection>=0?String(motionSelection):"";
+  renderUnknownMotionTracks();
   if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
   syncMotionControls();
 }
@@ -1919,11 +1977,11 @@ $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("mot
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{
   ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
-  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();
+  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();
 });
 $("motion-select").addEventListener("change",()=>{
   const value=$("motion-select").value;resetMotion();motionSelection=value===""?-1:Number(value);
-  refreshBlendSelect();applyMotionFrame();syncMotionControls();
+  refreshBlendSelect();applyMotionFrame();syncMotionControls();renderUnknownMotionTracks();
 });
 $("motion-play").addEventListener("click",()=>{
   if(motionPlaying){stopMotion();return;}

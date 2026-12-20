@@ -260,6 +260,11 @@
         <label class="field">Blend with<select id="motion-blend-select"><option value="">None</option></select></label>
         <label class="field"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
         <p id="motion-status" class="field-note" role="status"></p>
+        <div id="motion-unknown" class="stage-panel" hidden>
+          <div class="stage-panel-head"><h4>Unknown motion tracks</h4></div>
+          <p class="field-note">Read-only. These blocks have no confirmed meaning and are never applied to the skeleton. Raw values are shown in stored order.</p>
+          <div id="motion-unknown-list"></div>
+        </div>
         <button id="motion-discover" class="secondary" type="button" disabled>Discover motions in opened folder</button>
         <p id="motion-discovery-status" class="field-note" role="status"></p>
         <ol id="motion-discovery-list" class="motion-discovery-list"></ol>

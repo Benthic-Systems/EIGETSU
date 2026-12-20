@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseG1A, normalizeQuaternion} from "../src/g1a.js";
-import {sampleTrack, samplePose, ROTATION, POSITION, SCALE} from "../src/motion.js";
+import {sampleTrack, samplePose, estimateMotionBytes, ROTATION, POSITION, SCALE} from "../src/motion.js";
 
 // Entirely synthetic G1A bytes. No game data is embedded.
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
@@ -103,16 +103,196 @@ test("G1A rejects key counts above the viewer cap", () => {
   assert.throws(() => parseG1A(file), /key limit/);
 });
 
-test("G1A infers op-4 channels and skips unknown opcodes", () => {
+test("G1A infers op-4 channels and preserves unknown opcodes as opaque blocks", () => {
   const zero = constant(0), one = constant(1), big = constant(50);
-  const m = parseG1A(buildG1A({bones: [
+  const file = buildG1A({bones: [
     {boneId: 0, opcode: 4, channels: [[zero, zero, zero, one], [big, big, big]]},
     {boneId: 1, opcode: 102, channels: []}
-  ]}));
+  ]});
+  const m = parseG1A(file);
   assert.equal(m.skippedBlocks, 1);
   assert.equal(m.bones.length, 1);
   assert.deepEqual(m.bones[0].tracks.map(t => t.channel), [ROTATION, POSITION]);
   assert.deepEqual(sampleTrack(m.bones[0].tracks[1], m.length, 0), [50, 50, 50]);
+  // The unknown block is kept for inspection, but with no descriptors there is
+  // no established layout, so only the raw offset and extent are recorded.
+  assert.equal(m.unknownBlocks.length, 1);
+  const record = m.unknownBlocks[0];
+  assert.equal(record.boneId, 1); assert.equal(record.opcode, 102);
+  assert.equal(record.offset, file.length - 16);
+  assert.equal(record.byteLength, 16);
+  assert.equal(record.descriptorCount, null);
+  assert.equal(record.components, null);
+});
+
+test("G1A records unknown-opcode descriptors and raw keys without mapping channels", () => {
+  const c = constant(5, [0, 1]);
+  const file = buildG1A({bones: [
+    {boneId: 3, opcode: 102, channels: Array.from({length: 9}, () => [c])}
+  ]});
+  const m = parseG1A(file);
+  assert.equal(m.skippedBlocks, 1);
+  assert.equal(m.bones.length, 0);
+  assert.equal(m.unknownBlocks.length, 1);
+  const record = m.unknownBlocks[0];
+  assert.equal(record.boneId, 3); assert.equal(record.opcode, 102);
+  assert.equal(record.offset, align16(0x34 + 8));
+  assert.equal(record.byteLength, file.length - record.offset);
+  // The descriptor table is self-consistent: 9 entries end at 76 bytes, which
+  // rounds to the first data offset of 80 (5 * 16).
+  assert.equal(record.descriptorCount, 9);
+  assert.equal(record.components.length, 9);
+  for (const component of record.components) {
+    assert.equal(component.keyCount, 2);
+    assert.deepEqual(component.times, [0, 1]);
+    assert.deepEqual(component.keys, [[0, 0, 0, 5], [0, 0, 0, 5]]);
+  }
+  // No opaque component is ever exposed as a skeletal channel.
+  assert.ok(record.components.every(component => !("channel" in component)));
+});
+
+test("G1A never applies unknown-opcode blocks while known tracks still play", () => {
+  const zero = constant(0), one = constant(1), two = constant(2);
+  const m = parseG1A(buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 6, channels: [
+      [one, one, one], [zero, zero, zero, one], [two, two, two]
+    ]},
+    {boneId: 1, opcode: 102, channels: Array.from({length: 9}, () => [constant(9, [0, 1])])}
+  ]}));
+  assert.equal(m.bones.length, 1);
+  assert.equal(m.unknownBlocks.length, 1);
+  const skeleton = {joints: [{}, {}], mapping: Uint16Array.of(0, 1)};
+  for (const frame of [0, 30, 59]) {
+    const pose = samplePose(m, skeleton, frame);
+    // Bone 0's known channels are posed; the unknown bone 1 contributes nothing.
+    assert.deepEqual([...pose.get(0).translation], [2, 2, 2]);
+    assert.deepEqual([...pose.get(0).scale], [1, 1, 1]);
+    assert.equal(pose.has(1), false);
+  }
+});
+
+test("G1A rejects malformed unknown-opcode layouts without out-of-bounds reads", () => {
+  const c = constant(1, [0, 1]);
+  const file = buildG1A({bones: [
+    {boneId: 0, opcode: 102, channels: Array.from({length: 9}, () => [c])}
+  ]});
+  const blockStart = align16(0x34 + 8);
+  // A data offset beyond the payload breaks the table inference.
+  const badOffset = Buffer.from(file);
+  badOffset.writeUInt32LE(0xFFFFFF, blockStart + 8);
+  const a = parseG1A(badOffset);
+  assert.equal(a.unknownBlocks.length, 1);
+  assert.equal(a.unknownBlocks[0].offset, blockStart);
+  assert.equal(a.unknownBlocks[0].byteLength, badOffset.length - blockStart);
+  assert.equal(a.unknownBlocks[0].descriptorCount, null);
+  assert.equal(a.unknownBlocks[0].components, null);
+  // A payload truncated inside the descriptor table stays raw-only.
+  const b = parseG1A(file.subarray(0, blockStart + 8));
+  assert.equal(b.unknownBlocks.length, 1);
+  assert.equal(b.unknownBlocks[0].descriptorCount, null);
+  assert.equal(b.unknownBlocks[0].components, null);
+  // A key count above the viewer cap keeps the table but rejects the curves.
+  const huge = Buffer.from(file);
+  huge.writeUInt32LE(4097, blockStart + 4);
+  const d = parseG1A(huge);
+  assert.equal(d.unknownBlocks[0].descriptorCount, 9);
+  assert.equal(d.unknownBlocks[0].components, null);
+});
+
+test("G1A opaque keys are included in the motion memory estimate", () => {
+  const c = constant(5, [0, 1]);
+  const m = parseG1A(buildG1A({bones: [
+    {boneId: 0, opcode: 102, channels: Array.from({length: 9}, () => [c])}
+  ]}));
+  const raw = estimateMotionBytes({...m, unknownBlocks: m.unknownBlocks.map(block => ({...block, components: null}))}, 100);
+  const size = estimateMotionBytes(m, 100);
+  assert.ok(size > raw, "opaque keys are counted against the session budget");
+  assert.equal(estimateMotionBytes(m, 200) - size, 100, "source bytes still count once");
+  const key = m.unknownBlocks[0].components[0].keys.pop();
+  assert.ok(estimateMotionBytes(m, 100) < size, "removing an opaque key reduces the estimate");
+  m.unknownBlocks[0].components[0].keys.push(key);
+});
+
+test("G1A bounds an unknown block's extent by the next block start", () => {
+  const c = constant(5, [0, 1]);
+  const file = buildG1A({bones: [
+    {boneId: 1, opcode: 102, channels: Array.from({length: 9}, () => [c])},
+    {boneId: 0, opcode: 2, channels: [[constant(0), constant(0), constant(0), constant(1)]]}
+  ]});
+  const m = parseG1A(file);
+  assert.equal(m.bones.length, 1);
+  const record = m.unknownBlocks[0];
+  assert.equal(record.offset, align16(0x34 + 2 * 8));
+  const blockBytes = align16(4 + 9 * 8) + 9 * align16(2 * 20);
+  assert.equal(record.byteLength, blockBytes);
+  assert.ok(record.offset + record.byteLength < file.length, "extent stops at the next block");
+});
+
+test("G1A rejects inconsistent opaque curves while keeping the block", () => {
+  const cases = [
+    curve([0, 1], [[0, 0, 0, NaN], [0, 0, 0, 1]]), // non-finite coefficient
+    curve([0, 3], [[0, 0, 0, 1], [0, 0, 0, 1]]),   // time beyond the duration
+    curve([1, 0], [[0, 0, 0, 1], [0, 0, 0, 1]])    // unordered times
+  ];
+  for (const bad of cases) {
+    const m = parseG1A(buildG1A({duration: 1, bones: [{boneId: 0, opcode: 102, channels: [[bad]]}]}));
+    assert.equal(m.unknownBlocks.length, 1);
+    assert.equal(m.unknownBlocks[0].descriptorCount, 1);
+    assert.equal(m.unknownBlocks[0].components, null);
+  }
+});
+
+test("G1A keeps zero-key unknown descriptors opaque", () => {
+  const m = parseG1A(buildG1A({bones: [
+    {boneId: 0, opcode: 102, channels: [[constant(0, [])]]}
+  ]}));
+  assert.equal(m.unknownBlocks.length, 1);
+  assert.equal(m.unknownBlocks[0].descriptorCount, null);
+  assert.equal(m.unknownBlocks[0].components, null);
+  assert.ok(m.unknownBlocks[0].byteLength >= 16);
+});
+
+test("G1A bounds opaque work independently of mapped tracks", () => {
+  // Rejected curves still consume the opaque work budget.
+  const times = [0, ...Array(4095).fill(3)];
+  const huge = buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 102, channels: [[constant(1, times)]]}
+  ]});
+  const unknownBlock = huge.subarray(0x40);
+  const known = buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 2, channels: [[constant(0), constant(0), constant(0), constant(1)]]}
+  ]});
+  const knownBlock = known.subarray(0x40);
+  const crafted = aliases => {
+    const count = aliases + 1, blockStart = align16(0x34 + count * 8);
+    const knownStart = blockStart + unknownBlock.length;
+    const file = Buffer.alloc(knownStart + knownBlock.length);
+    huge.copy(file, 0, 0, 0x34);
+    file.writeUInt16LE(count, 0x30);
+    file.writeUInt16LE(aliases, 0x32);
+    for (let i = 0; i < aliases; i++) {
+      file.writeUInt32LE(i, 0x34 + i * 8);
+      file.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + i * 8);
+    }
+    file.writeUInt32LE(aliases, 0x34 + aliases * 8);
+    file.writeUInt32LE((knownStart - 0x30) / 16, 0x38 + aliases * 8);
+    unknownBlock.copy(file, blockStart);
+    knownBlock.copy(file, knownStart);
+    return file;
+  };
+  const m = parseG1A(crafted(65));
+  assert.equal(m.unknownBlocks.length, 65);
+  assert.equal(m.bones.length, 1);
+  assert.equal(m.bones[0].tracks.length, 1);
+  assert.ok(m.unknownBlocks.every(block => block.components === null));
+  // Make the same aliased curve valid. Opaque decoding stops at its own
+  // limit while the mapped block remains available.
+  const dataOffset = huge.readUInt32LE(0x40 + 8) * 16;
+  for (let i = 0; i < 4096; i++) huge.writeFloatLE(0, 0x40 + dataOffset + 4096 * 16 + i * 4);
+  const valid = parseG1A(crafted(65));
+  assert.equal(valid.bones[0].tracks.length, 1);
+  assert.ok(valid.unknownBlocks[0].components);
+  assert.equal(valid.unknownBlocks[64].components, null);
 });
 
 test("G1A normalizes raw quaternions when sampling", () => {

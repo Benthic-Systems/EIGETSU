@@ -34,6 +34,9 @@ const MAX_DECODED_TRACKS = 32768;
 const MAX_DECODED_KEYS = 262144;
 const MAX_COEFFICIENT_CELLS = 4194304;
 const MAX_FRAMES = 0xFFFF;
+// Unknown-opcode blocks are kept opaque. The descriptor count is inferred only
+// when the table is self-consistent, so a bogus table cannot expand forever.
+const MAX_OPAQUE_DESCRIPTORS = 64;
 const FPS = 60;
 
 // Opcode channel layouts. Evidence from the 664 payloads: op 2's four
@@ -41,8 +44,9 @@ const FPS = 60;
 // and 96% of blocks), op 6's components 0-2 stay near 1 (scale in 98% of
 // blocks), its component 6 is the only near-1 middle component (rotation w),
 // and components 7-9 reach large values (translation). Opcode 102 (nine
-// descriptors, seen in 210 single-bone files) has no confirmed semantics and is
-// skipped and counted; opcode 8 was never observed and is not claimed.
+// descriptors, seen in 210 single-bone files) has no confirmed semantics: it is
+// preserved as an opaque block (see readOpaqueBlock) and never mapped to a
+// channel; opcode 8 was never observed and is not claimed.
 const LAYOUTS = new Map([
   [2, [{channel: ROTATION, components: 4}]],
   [4, [{channel: ROTATION, components: 4}, {channel: POSITION, components: 3}]],
@@ -94,6 +98,73 @@ function readCurve(v, block, keyCount, dataOffset, duration, length, budget) {
     frames.push(Math.max(0, Math.min(length, time * FPS)));
   }
   return {frames, rows};
+}
+
+// Unknown-opcode blocks carry no confirmed semantics, so they are never
+// mapped to a skeletal channel. The descriptor count is inferred only when it
+// is self-consistent: every descriptor is in range and the 16-byte-aligned end
+// of the table does not pass the first curve data offset. This reproduces the
+// observed opcode 102 layout (9 descriptors, first data offset 80 = 4+9*8
+// rounded to 16) without assuming it.
+function inferOpaqueDescriptors(v, block, end) {
+  const limit = Math.min(MAX_OPAQUE_DESCRIPTORS, Math.floor((end - block - 4) / ENTRY_BYTES));
+  const descriptors = [];
+  let minData = Infinity, best = null;
+  for (let n = 1; n <= limit; n++) {
+    const at = block + 4 + (n - 1) * ENTRY_BYTES;
+    const keyCount = u32(v, at, end);
+    const dataOffset = u32(v, at + 4, end);
+    if (keyCount > 0) {
+      const dataAt = block + dataOffset * 16;
+      if (dataAt > end) break;
+      if (dataAt < minData) minData = dataAt;
+    }
+    descriptors.push({keyCount, dataOffset});
+    if (minData !== Infinity && block + Math.ceil((4 + n * ENTRY_BYTES) / 16) * 16 <= minData) best = n;
+  }
+  return best === null ? null : descriptors.slice(0, best);
+}
+
+// Decode raw curves only when the inferred table is bounds-checked inside the
+// block and the shared G1A key layout (four f32 coefficients then the time
+// array) stays consistent: finite values, ordered times within the duration.
+// Failure keeps the opaque record without curves; nothing is guessed.
+function readOpaqueComponents(v, block, end, descriptors, duration, budget) {
+  const components = [];
+  for (const {keyCount, dataOffset} of descriptors) {
+    if (keyCount === 0) { components.push({keyCount: 0, times: [], keys: []}); continue; }
+    if (keyCount > MAX_TRACK_KEYS) return null;
+    // Charge every attempted curve, including rejected curves, to a separate
+    // cumulative budget. This bounds repeated malformed aliases without
+    // preventing mapped tracks from using their own decoding budget.
+    if (keyCount > MAX_DECODED_KEYS - budget.keys) return null;
+    budget.keys += keyCount;
+    const base = block + dataOffset * 16;
+    if (keyCount * KEY_BYTES > end - base) return null;
+    const times = [], keys = [];
+    for (let k = 0; k < keyCount; k++) {
+      const at = base + k * 16;
+      const row = [f32(v, at, end), f32(v, at + 4, end), f32(v, at + 8, end), f32(v, at + 12, end)];
+      if (!row.every(Number.isFinite)) return null;
+      const time = f32(v, base + keyCount * 16 + k * 4, end);
+      if (!Number.isFinite(time) || time < 0 || time > duration + 1e-4 || (k && time < times[k - 1])) return null;
+      times.push(time); keys.push(row);
+    }
+    components.push({keyCount, times, keys});
+  }
+  return components;
+}
+
+// Preserve an unmapped bone block as an opaque record. `end` is the next block
+// start or the payload end, so byteLength is an established upper bound rather
+// than a guessed block size.
+function readOpaqueBlock(v, block, end, boneId, opcode, duration, budget) {
+  const record = {boneId, opcode, offset: block, byteLength: end - block, descriptorCount: null, components: null};
+  const descriptors = inferOpaqueDescriptors(v, block, end);
+  if (!descriptors) return record;
+  record.descriptorCount = descriptors.length;
+  record.components = readOpaqueComponents(v, block, end, descriptors, duration, budget);
+  return record;
 }
 
 // G1A keys describe segments ending at their timestamps. Convert them to
@@ -179,17 +250,30 @@ export function parseG1A(input) {
   const boneCount = u16(v, 0x30), maxBone = u16(v, 0x32);
   if (boneCount > MAX_BONES) throw new Error("G1A bone directory exceeds the viewer limit.");
   span(v, DIRECTORY, boneCount * ENTRY_BYTES);
-  const bones = [];
-  let skippedBlocks = 0;
-  const budget = {tracks: 0, keys: 0, cells: 0};
+  const entries = [];
   for (let i = 0; i < boneCount; i++) {
     const entry = DIRECTORY + i * ENTRY_BYTES;
     const boneId = u32(v, entry);
     const block = BLOCK_BASE + u32(v, entry + 4) * 16;
     span(v, block, 4);
+    entries.push({boneId, block});
+  }
+  // A block's extent is bounded by the next block start, or the payload end.
+  const starts = [...new Set(entries.map(entry => entry.block))].sort((a, b) => a - b);
+  const blockEnds = new Map(starts.map((start, i) => [start, i + 1 < starts.length ? starts[i + 1] : v.byteLength]));
+  const bones = [];
+  const unknownBlocks = [];
+  let skippedBlocks = 0;
+  const budget = {tracks: 0, keys: 0, cells: 0};
+  const opaqueBudget = {keys: 0};
+  for (const {boneId, block} of entries) {
     const opcode = u32(v, block);
     const layout = LAYOUTS.get(opcode);
-    if (!layout) { skippedBlocks++; continue; }
+    if (!layout) {
+      skippedBlocks++;
+      unknownBlocks.push(readOpaqueBlock(v, block, blockEnds.get(block), boneId, opcode, duration, opaqueBudget));
+      continue;
+    }
     const tracks = [];
     let cursor = block + 4;
     for (const {channel, components} of layout) {
@@ -204,7 +288,7 @@ export function parseG1A(input) {
     bones.push({boneId, tracks});
   }
   return {kind: "motion", format: "G1A", version, fps: FPS, length, duration, maxBone,
-    bones, skippedBlocks, rotationMode: "quaternion"};
+    bones, skippedBlocks, unknownBlocks, rotationMode: "quaternion"};
 }
 
 // Directory-only bone-ID extraction for motion discovery. Curve data is not
