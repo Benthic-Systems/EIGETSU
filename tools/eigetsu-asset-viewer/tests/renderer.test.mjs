@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {ModelViewport,computeWorlds} from "../src/renderer.js";
+import {ModelViewport,computeWorlds,alphaClass} from "../src/renderer.js";
 import {parseG1M} from "../src/formats.js";
 import {g1m} from "./fixtures.mjs";
 
@@ -473,5 +473,117 @@ test("per-material textures bind per mesh, fall back to the preview texture and 
     else globalThis.devicePixelRatio=original;
   }
   assert.deepEqual(texturedStates,[0],"a mesh without UVs stays untextured");
+});
+
+
+test("hidden mesh indices are skipped while drawing unless selected",()=>{
+  const view=Object.create(ModelViewport.prototype),noop=()=>{};
+  let draws=0;
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    TRIANGLES:6,UNSIGNED_INT:7,ELEMENT_ARRAY_BUFFER:8,TEXTURE0:10,TEXTURE_2D:11,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,bindVertexArray:noop,
+    bindBuffer:noop,uniform1i:noop,drawElements:()=>draws++
+  };
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.loc={};view.request=noop;view.wire=false;view.selected=-1;view.skeleton=null;view.grid=false;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;
+  view.meshes=[{index:0,vao:{},ib:{},count:3},{index:1,vao:{},ib:{},count:3}];
+  view.hidden=new Set([1]);
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.draw();assert.equal(draws,1);
+    view.selected=1;view.draw();assert.equal(draws,2,"selection overrides the hidden group");
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+});
+
+
+test("alphaClass separates opaque, cutout and blended textures",()=>{
+  assert.equal(alphaClass(null),"opaque");
+  assert.equal(alphaClass({rgba:Uint8Array.of(1,2,3,255,4,5,6,255)}),"opaque");
+  assert.equal(alphaClass({rgba:Uint8Array.of(1,2,3,255,4,5,6,0)}),"cutout");
+  assert.equal(alphaClass({rgba:Uint8Array.of(1,2,3,128)}),"blend");
+  assert.equal(alphaClass({rgba:Uint8Array.of(0,0,0,0)}),"cutout","fully transparent stays a cutout");
+});
+
+test("blended materials draw after opaque meshes, back to front, with depth writes off",()=>{
+  const view=Object.create(ModelViewport.prototype),noop=()=>{};
+  const order=[],states=[];
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,BLEND:5,
+    SRC_ALPHA:6,ONE_MINUS_SRC_ALPHA:7,TRIANGLES:8,UNSIGNED_INT:9,ELEMENT_ARRAY_BUFFER:10,
+    TEXTURE0:11,TEXTURE_2D:12,LEQUAL:13,LESS:14,
+    depthFunc:value=>states.push("depthFunc"+value),
+    viewport:noop,clearColor:noop,clear:noop,uniformMatrix4fv:noop,uniform3fv:noop,
+    uniform1f:noop,uniform4fv:noop,uniform1i:noop,bindBuffer:noop,useProgram:noop,
+    activeTexture:noop,bindTexture:noop,
+    enable:kind=>states.push("enable"+kind),disable:kind=>states.push("disable"+kind),
+    blendFunc:()=>states.push("blendFunc"),depthMask:value=>states.push("depthMask"+value),
+    bindVertexArray:vao=>order.push(vao),drawElements:noop
+  };
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.loc={};view.request=noop;view.wire=false;view.selected=-1;view.skeleton=null;view.grid=false;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;
+  view.texture="preview";view.textureAlpha="opaque";
+  view.materialTextures=new Map([[1,{}],[2,{}]]);
+  view.materialAlpha=new Map([[1,"blend"],[2,"blend"]]);
+  view.meshes=[
+    {index:0,material:0,hasUV:true,vao:"opaque",ib:{},count:3,center:[0,0,10]},
+    {index:1,material:1,hasUV:true,vao:"near",ib:{},count:3,center:[0,0,1]},
+    {index:2,material:2,hasUV:true,vao:"far",ib:{},count:3,center:[0,0,20]}
+  ];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(order,["opaque","far","near",null],"opaque first, then blended far to near, then unbind");
+  assert.ok(states.includes("enable5"),"blend enabled for translucent meshes");
+  assert.ok(states.includes("depthMaskfalse"),"depth writes disabled while blending");
+  assert.ok(states.includes("depthFunc13"),"blended meshes use LEQUAL against the opaque depth");
+  assert.deepEqual(states.slice(-3),["disable5","depthMasktrue","depthFunc14"],"state restored after the pass");
+});
+
+
+test("blended meshes sort in the normalized space the camera uses",()=>{
+  // The raw centroids would sort B before A, but after the model center/scale
+  // transform A is nearer to the eye than B.
+  const view=Object.create(ModelViewport.prototype),noop=()=>{};
+  const order=[];
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,BLEND:5,
+    SRC_ALPHA:6,ONE_MINUS_SRC_ALPHA:7,TRIANGLES:8,UNSIGNED_INT:9,ELEMENT_ARRAY_BUFFER:10,
+    TEXTURE0:11,TEXTURE_2D:12,LEQUAL:13,LESS:14,
+    viewport:noop,clearColor:noop,clear:noop,uniformMatrix4fv:noop,uniform3fv:noop,
+    uniform1f:noop,uniform4fv:noop,uniform1i:noop,bindBuffer:noop,useProgram:noop,
+    enable:noop,disable:noop,blendFunc:noop,depthMask:noop,depthFunc:noop,
+    activeTexture:noop,bindTexture:noop,
+    bindVertexArray:vao=>order.push(vao),drawElements:noop
+  };
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.loc={};view.request=noop;view.wire=false;view.selected=-1;view.skeleton=null;view.grid=false;
+  view.box={center:[0,100,0],scale:0.01};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;
+  view.texture="preview";view.textureAlpha="opaque";
+  view.materialTextures=new Map([[1,{}],[2,{}]]);
+  view.materialAlpha=new Map([[1,"blend"],[2,"blend"]]);
+  view.meshes=[
+    {index:1,material:1,hasUV:true,vao:"A",ib:{},count:3,center:[0,100,1]},
+    {index:2,material:2,hasUV:true,vao:"B",ib:{},count:3,center:[0,90,0]}
+  ];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(order,["B","A",null],"the nearer normalized mesh draws last");
 });
 

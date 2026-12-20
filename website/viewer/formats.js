@@ -15,6 +15,8 @@ const MAX_PARAM_RECORDS_TOTAL = 65536;
 const MAX_PARAM_NAME = 256;
 const MAX_PARAM_VALUE = 4096;
 const MAX_MATERIAL_BINDINGS = 65536;
+const MAX_MESH_GROUPS = 4096;
+const MAX_MESH_GROUP_ENTRIES = 1_000_000;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -110,6 +112,7 @@ export function parseG1T(input) {
     const reason =
       !desc ? "Unsupported format " + hex(format) + "." :
       ![0, 1, 10, 16].includes(platform) ? "Unsupported platform " + platform + "." :
+      system > 3 ? "Unsupported texture system " + system + "." :
       system !== 0 && stored < sliceBytes ? "Texture data is truncated." :
       system !== 0 && !wholeSlices ? "Non-planar texture data does not match whole slices." :
       data + length > stop ? "Texture data is truncated." : "";
@@ -465,6 +468,37 @@ export function parseG1MParams(v, s) {
   return groups;
 }
 
+// 0x10009 mesh groups: a ten-word header (the group count is the sum of
+// words 4 and 5), then records of a 12-byte name, three u32 fields and a list
+// of 0x10008 submesh indices. Names are usually hashed tags.
+function parseG1MMeshGroups(v,chunk) {
+  const start=chunk.start,end=chunk.end;
+  span(v,start,0x28,end);
+  const header=Array.from({length:10},(_,i)=>u32(v,start+i*4,end));
+  const count=limited(header[4]+header[5],MAX_MESH_GROUPS,"Mesh group count");
+  let at=start+0x28;
+  const groups=[];let totalEntries=0;
+  for(let i=0;i<count;i++) {
+    span(v,at,28,end);
+    let name="";
+    for(let k=0;k<12;k++) {
+      const code=v.getUint8(at+k);
+      if(!code)break;
+      name+=String.fromCharCode(code);
+    }
+    const kind=u32(v,at+16,end), sentinel=u32(v,at+20,end);
+    const entries=limited(u32(v,at+24,end),65536,"Mesh group entry count");
+    totalEntries=limited(totalEntries+entries,MAX_MESH_GROUP_ENTRIES,"Total mesh group entry count");
+    at+=28;span(v,at,entries*4,end);
+    const indices=[];
+    for(let k=0;k<entries;k++)indices.push(u32(v,at+k*4,end));
+    at+=entries*4;
+    groups.push({name,kind,sentinel,indices});
+  }
+  if(at!==end) throw new Error("Mesh group section has trailing bytes.");
+  return groups;
+}
+
 export function parseG1M(input) {
   const v=viewOf(input);
   span(v,0,24);
@@ -528,6 +562,7 @@ export function parseG1M(input) {
   const materialCount=materials?.length??null;
   const textureStages=materials?.flatMap((m,material)=>m.textures.map(t=>({...t,material})))??null;
   const materialParams=sectionOptional(0x10003,s=>parseG1MParams(v,s));
+  const meshGroups=sectionOptional(0x10009,s=>parseG1MMeshGroups(v,s));
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -556,6 +591,17 @@ export function parseG1M(input) {
     const bytes=bits/8, at=c.pos();c.skip(count*bytes);c.align();indices.push({at,count,bytes});
   }
   c=cursor(0x10008);num=limited(c.u32(),65536,"Submesh count");
+  // Group entries refer to source 0x10008 records, including records whose
+  // geometry may later be skipped. Discard invalid references only after the
+  // source count is known, so skipped geometry does not shift group indices.
+  if(meshGroups){
+    let invalid=0;
+    for(const group of meshGroups){
+      const valid=group.indices.filter(index=>index<num);
+      invalid+=group.indices.length-valid.length;group.indices=valid;
+    }
+    if(invalid)warnings.push(invalid+" out-of-range mesh group submesh reference"+(invalid===1?" was":"s were")+" ignored.");
+  }
   let renderedV=0, renderedI=0, totalPrimitives=0, extraPrimitives=0;
   // Submesh header fields 5 and 6 are the 0x10003 parameter-group index and
   // the material index (verified across the PC corpus). Keep only those two
@@ -728,13 +774,13 @@ export function parseG1M(input) {
       }
       const faces=triangles.subarray(0,written);
       if(!hasNormals) computeNormals(positions,faces,normals);
-      if(faces.length)submeshes.push({index:subIndex,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
+      if(faces.length)submeshes.push({index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
     }
   }
   if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
   if(!submeshes.length) throw new Error("No supported static geometry found.");
   return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,
-    materialBindings:materialBindings.length?materialBindings:null};
+    materialBindings:materialBindings.length?materialBindings:null,meshGroups:meshGroups?.length?meshGroups:null};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {

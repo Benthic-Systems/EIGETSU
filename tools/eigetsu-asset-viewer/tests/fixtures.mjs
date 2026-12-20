@@ -38,7 +38,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   let vertex=b((start+4)*stride);
@@ -84,6 +84,14 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     extra.push(section(0x10006,cat(u32(maps.length),records)));
   }
   if(params!==null)extra.push(section(0x10003,params));
+  if(meshGroups) {
+    const records=meshGroups.map(group=>{
+      const name=b(12);name.write(group.name??"",0,"ascii");
+      const indices=group.indices??[];
+      return cat(name,u32(0),u32(group.kind??0),u32(0xFFFFFFFF),u32(indices.length),indices.map(u32));
+    });
+    extra.push(section(0x10009,cat(u32(1),u32(0),u32(0),u32(0),u32(meshGroups.length),u32(0),u32(0),u32(0),u32(0xFFFFFFFF),u32(0),records)));
+  }
   const idx=b(indices.length*2);indices.forEach((v,i)=>idx.writeUInt16LE(v,i*2));
   const padded=cat(idx,b((4-idx.length%4)%4));
   const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(16),u32(0),padded));
