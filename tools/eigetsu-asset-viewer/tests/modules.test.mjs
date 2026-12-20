@@ -7,10 +7,11 @@ import {modules, excluded, viewerFiles, viewerTests, previewTypes, browserAssets
 const source = new URL("../src/", import.meta.url);
 const tests = new URL("./", import.meta.url);
 
-test("every viewer source file is registered or explicitly excluded", async () => {
-  const entries = (await readdir(source)).sort();
-  const registered = new Map(modules.map(module => [module.file, module]));
-  const excludedFiles = new Map(excluded.map(entry => [entry.file, entry.reason]));
+function assertSourceCoverage(entries, registrations, exclusions) {
+  const registered = new Map(registrations.map(module => [module.file, module]));
+  const excludedFiles = new Map(exclusions.map(entry => [entry.file, entry.reason]));
+  assert.equal(registered.size, registrations.length, "Duplicate registered file");
+  assert.equal(excludedFiles.size, exclusions.length, "Duplicate excluded file");
   for (const name of entries) {
     const reason = excludedFiles.get(name);
     assert.ok(registered.has(name) || reason,
@@ -20,8 +21,23 @@ test("every viewer source file is registered or explicitly excluded", async () =
   for (const name of registered.keys()) assert.ok(entries.includes(name), "Registered src/" + name + " does not exist");
   for (const name of excludedFiles.keys()) {
     assert.ok(entries.includes(name), "Excluded src/" + name + " does not exist");
-    assert.ok(excludedFiles.get(name), "Exclusion src/" + name + " needs a reason");
+    const reason=excludedFiles.get(name);
+    assert.ok(typeof reason==="string" && reason.trim(), "Exclusion src/" + name + " needs a reason");
+    assert.ok(!registered.has(name), "src/" + name + " is both registered and excluded");
   }
+}
+
+test("every viewer source file is registered or explicitly excluded", async () => {
+  assertSourceCoverage(await readdir(source), modules, excluded);
+});
+
+test("exclusions require reasons and cannot overlap registrations", () => {
+  const entries=["a.js","b.js"], registered=[{file:"a.js"}];
+  assert.doesNotThrow(()=>assertSourceCoverage(entries,registered,[{file:"b.js",reason:"Build-only"}]));
+  for(const reason of [undefined,"","   "])
+    assert.throws(()=>assertSourceCoverage(entries,registered,[{file:"b.js",reason}]));
+  assert.throws(()=>assertSourceCoverage(entries,registered,[{file:"a.js",reason:"Overlap"},{file:"b.js",reason:"Build-only"}]));
+  assert.throws(()=>assertSourceCoverage(entries,registered,[{file:"b.js",reason:"One"},{file:"b.js",reason:"Two"}]));
 });
 
 test("every test file is shipped by the source archive", async () => {

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
-import {sourceRoots, viewerFiles as files} from "../tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, fontFiles as fonts, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
 
 const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
@@ -28,7 +28,7 @@ test("landing page links to the viewer and the viewer links home", async () => {
 });
 
 test("published files match the viewer source and include matching GPL source", async () => {
-  assert.deepEqual((await readdir(viewer)).sort(), [...files, "LICENSE.txt", "eigetsu-source.zip"].sort());
+  assert.deepEqual((await readdir(viewer)).sort(), [...files, ...generatedOutputs.map(output=>output.file)].sort());
   for (const name of files) {
     assert.deepEqual(await readFile(new URL(name, viewer)), await readFile(new URL(name, source)), name);
   }
@@ -46,9 +46,6 @@ test("published files match the viewer source and include matching GPL source", 
     offset = start + size;
   }
   assert.equal(zip.readUInt32LE(offset), 0x02014b50);
-  const fonts = ["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf",
-    "Inter-Regular.ttf", "Inter-Bold.ttf", "OFL-Cormorant-Garamond.txt", "OFL-Inter.txt"];
-  const tests = await readdir(new URL("../tests/", import.meta.url));
   const expected = [...sourceRoots, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
     ...fonts.map(n => "fonts/" + n)];
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");

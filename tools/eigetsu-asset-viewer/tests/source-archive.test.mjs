@@ -6,11 +6,14 @@ import {makeSourceZip} from "../source-archive.mjs";
 
 test("standalone preview serves every browser module",async()=>{
   const preview=await readFile(new URL("../preview.mjs",import.meta.url),"utf8");
-  const {previewTypes}=await import("../tools/modules.mjs");
+  const {previewTypes,excluded}=await import("../tools/modules.mjs");
   const source=await readdir(new URL("../src/",import.meta.url));
   assert.match(preview,/from "\.\/tools\/modules\.mjs"/,"Preview must derive its allowlist from the module registry");
-  for(const file of source.filter(name=>name.endsWith(".js")))
-    assert.ok(previewTypes.has(file),"Preview allowlist is missing "+file);
+  const excludedFiles=new Set(excluded.map(entry=>entry.file));
+  for(const file of source.filter(name=>name.endsWith(".js"))){
+    if(excludedFiles.has(file))assert.ok(!previewTypes.has(file),"Excluded file is served: "+file);
+    else assert.ok(previewTypes.has(file),"Preview allowlist is missing "+file);
+  }
 });
 
 test("source ZIP has deterministic stored entries and a valid directory",()=>{
