@@ -16,10 +16,15 @@ const MAX_RESULTS = 100_000;
 const MAX_DECODED = 256 * 1024 * 1024;
 const MAX_PACKED = MAX_DECODED + 16 * 1024 * 1024;
 const MAX_CHUNK = 1024 * 1024;
+// Object-database and bind-table payloads are also indexed: automatic
+// texture linking resolves the model's chain through them. They stay out of
+// the visible asset list; see app.js.
 const TYPES = new Map([
   [0x563bdef1, "g1m"],
   [0xafbec60c, "g1t"],
-  [0xad57ebba, "g1t"]
+  [0xad57ebba, "g1t"],
+  [0x20a6a0bb, "kidsobjdb"],
+  [0x8e39aa37, "ktid"]
 ]);
 
 function validSize(n) { return Number.isSafeInteger(n) && n >= 0; }

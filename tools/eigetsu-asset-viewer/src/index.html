@@ -136,7 +136,7 @@
         </div>
         <details id="params-panel" class="params-panel" hidden>
           <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
-          <p class="field-note">Read-only table from the model's material parameter section. Group order follows the material index, but that association is inferred and the parameter meanings are unknown.</p>
+          <p id="params-help" class="field-note">Read-only table from the model's material parameter section. Material associations and parameter meanings are described when a model is open.</p>
           <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
           <p id="params-note" class="field-note" role="status"></p>
         </details>
@@ -240,6 +240,8 @@
             <button id="auto-assign" class="secondary" type="button" disabled>Auto-assign textures</button>
           </div>
           <p id="stage-note" class="field-note" role="status">Texture stages are matched to loaded G1T entries in load order.</p>
+          <label class="check-row"><span>Auto-link textures from game folder</span><input id="auto-link" type="checkbox" checked></label>
+          <p id="autolink-status" class="field-note" role="status" aria-live="polite"></p>
           <ol id="stage-list" class="stage-list" aria-label="Material texture stages"></ol>
         </div>
         <label class="field">Motion<select id="motion-select"><option value="">None</option></select></label>

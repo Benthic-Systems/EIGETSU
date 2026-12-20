@@ -294,6 +294,7 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .param-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:0 0 4px;font-size:13px;letter-spacing:.02em;font-weight:400}
 .param-material{font-weight:700}
 .param-inferred{color:var(--dim);font-size:11px;font-style:italic}
+.param-verified{color:var(--accent);font-size:11px}
 .param-row{display:grid;grid-template-columns:minmax(9ch,15ch) minmax(10ch,12ch) minmax(0,1fr);gap:2px 10px;padding:4px 0;border-top:1px dotted #46536e88;font-size:12px;line-height:1.45}
 .param-name{color:var(--paper);font-weight:650;overflow-wrap:anywhere}
 .param-type{color:var(--accent);font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}

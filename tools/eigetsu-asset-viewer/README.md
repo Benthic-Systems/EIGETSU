@@ -21,7 +21,7 @@ Select **Open game folder** and choose the Fate/Samurai Remnant installation dir
 
 For a model with a supported skeleton, use **Load motion** to select local G1A or G2A files. Choose a clip, play or pause it, scrub its frame, and toggle looping. **Clear motions** releases the loaded clips. Motion-to-skeleton matching uses global bone IDs. G1A timing and mapping assumptions remain subject to verification on additional files. glTF and COLLADA exports capture the current pose as a static snapshot. OBJ exports raw geometry.
 
-Load G1T files in the order expected by the model to resolve material stage indices. **Auto-assign textures** assigns resolved diffuse stages for export. The preview displays one selected texture at a time. Selecting a surface manually replaces the automatic export assignments. Normal and other non-diffuse stages are available for inspection and are excluded from automatic base-color assignment.
+Load G1T files in the order expected by the model to resolve material stage indices. **Auto-assign textures** resolves diffuse stages per material and draws each material with its own texture in the preview. Selecting a surface manually replaces the automatic assignments and previews one selected texture at a time. Normal and other non-diffuse stages are available for inspection and are excluded from automatic base-color assignment.
 
 Use the **Asset type** filter in Session files or Game folder to show models or textures. Each view remembers its current type filter while the page is open. Catalog searches show models.
 

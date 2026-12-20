@@ -23,7 +23,7 @@ function motionFixture(){
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -1121,6 +1121,26 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await navigateViewer("blocked-local-storage-reload");
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),false);
   await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:noLocalWrites.identifier});
+
+  // Opening a model while a folder is still being read must retry linking
+  // when archive indexing completes.
+  await navigateViewer("autolink-during-restore");
+  await evaluate(`window.Worker=class {constructor(){window.indexWorker=this;}postMessage(){}terminate(){}};
+    window.showDirectoryPicker=async()=>({name:"Delayed game",async *entries(){
+      await new Promise(resolve=>{window.releaseTraversal=resolve;});
+      yield ["data.fdata",{kind:"file",async getFile(){return new File(["fixture"],"data.fdata");}}];
+    }});document.querySelector("#folder-choose").click();true`);
+  await waitFor(()=>evaluate('typeof window.releaseTraversal==="function"'),"delayed folder traversal");
+  const autoModel=g1m().toString("base64");
+  await evaluate(`(()=>{const data=Uint8Array.from(atob(${JSON.stringify(autoModel)}),c=>c.charCodeAt(0));
+    const transfer=new DataTransfer();transfer.items.add(new File([data],"0x11111111.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()`);
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111111.g1m"'),"model before folder restore");
+  assert.match(await evaluate('document.querySelector("#autolink-status").textContent'),/Open a game folder/);
+  await evaluate('window.releaseTraversal();true');
+  await waitFor(()=>evaluate('!!window.indexWorker'),"delayed archive index");
+  await evaluate('window.indexWorker.onmessage({data:{type:"done",done:1,errors:0,truncated:false,failures:[]}});true');
+  await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("No kidsobjdb")'),"retry linking after folder indexing");
 
   // The hosted viewer links to its sibling archive; standalone previews do not.
   const origin="http://127.0.0.1:"+server.address().port;
