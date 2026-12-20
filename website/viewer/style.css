@@ -255,6 +255,9 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .bind-more{color:var(--muted);font-style:italic}
 @media(max-width:600px){.bind-wrap{padding:52px 10px 42px}.bind-table th,.bind-table td{padding:6px 8px}}
 
+/* G1S shader-set listing */
+.g1s-strings{margin:0;padding:10px 12px;border-top:1px solid var(--line);font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.6;color:var(--dim);overflow-wrap:anywhere}
+
 /* kidsobjdb object-record preview */
 .objdb-records{list-style:none;margin:0;padding:0}
 .objdb-record{padding:10px 12px;border-bottom:1px solid var(--line)}

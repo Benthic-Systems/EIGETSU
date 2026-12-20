@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
+import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
@@ -110,7 +111,7 @@ function setLibraryTab(tab){
   if(!folderView)$("folder-more").hidden=true;
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
-  else $("rail-note").textContent="Open individual .g1m or .g1t files. Your session clears when you close this page.";
+  else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s files. Your session clears when you close this page.";
   if(catalog||folderView)list();else {show();focusPreview();}
 }
 // Narrow screens show one workspace panel at a time. Move focus after an
@@ -257,14 +258,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, KTID, kidsobjdb or OID file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, KTID, kidsobjdb or OID file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -303,7 +304,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -325,7 +326,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mt]|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mts]|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -578,19 +579,19 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mta]|g2a|ktid|kidsobjdb)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
-    folder.status=loose.length?"Found "+fmt(loose.length)+" loose model, texture and motion files. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m, .g1t or motion files found. Choose the game installation folder.";
+    folder.status=loose.length?"Found "+fmt(loose.length)+" loose asset, database and motion files. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No supported asset, database, motion or FData files found. Choose the game installation folder.";
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
     folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();return;
@@ -1241,6 +1242,51 @@ function showOID(item){
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
 }
+const G1S_BLOB_PAGE=100;
+function showG1S(item){
+  const data=item.data,blobs=data.blobs;
+  $("kind-label").textContent="Shader set";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SHADER SET"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;
+  $("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the shader listing"));
+  const vs=blobs.filter(b=>b.stage==="vs").length,ps=blobs.filter(b=>b.stage==="ps").length;
+  const chunks=blobs.reduce((n,b)=>n+b.chunks.length,0);
+  details([["Format","G1S shader set"],["Version",data.version],["Permutation",data.name],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["DXBC blobs",fmt(blobs.length)],["VS / PS",fmt(vs)+" / "+fmt(ps)],["Chunk records",fmt(chunks)]]);
+  $("g1s-summary").textContent="Version "+data.version+" · permutation "+data.name+
+    " · "+fmt(blobs.length)+" DXBC blob"+(blobs.length===1?"":"s")+
+    " · metadata "+fmt(data.metadataSize)+" byte"+(data.metadataSize===1?"":"s")+
+    " · "+fmt(data.metadataStrings.length)+" string"+(data.metadataStrings.length===1?"":"s");
+  const rows=$("g1s-rows");rows.replaceChildren();
+  function appendBlob(blob){
+    const row=node("tr");
+    const chunkText=blob.chunks.length?blob.chunks.map(c=>c.type+" 0x"+c.offset.toString(16)+"/"+fmt(c.size)).join(" · "):"(none)";
+    row.append(node("td",fmt(blob.index)),node("td","0x"+blob.offset.toString(16)),
+      node("td",blob.stageLabel??"unknown"),node("td",fmt(blob.size)),node("td",chunkText));
+    rows.append(row);
+  }
+  let shown=0;
+  const moreRow=node("tr"),moreCell=node("td"),more=node("button","Show more shader blobs");
+  moreCell.colSpan=5;more.type="button";moreCell.append(more);moreRow.append(moreCell);
+  function appendPage(){
+    moreRow.remove();
+    const end=Math.min(shown+G1S_BLOB_PAGE,blobs.length);
+    for(;shown<end;shown++)appendBlob(blobs[shown]);
+    if(shown<blobs.length)rows.append(moreRow);
+  }
+  more.addEventListener("click",appendPage);
+  appendPage();
+  if(!blobs.length){
+    const row=node("tr"),cell=node("td","This shader set has no DXBC blobs.","bind-more");
+    cell.colSpan=5;row.append(cell);rows.append(row);
+  }
+  $("g1s-strings").textContent=data.metadataStrings.length?
+    data.metadataStrings.join(" · ")+(data.metadataStringsTruncated?" · …":""):"No printable metadata strings.";
+}
 function show(){
   const item=selected();if(!item)return;
   const changed=stageModelId!==item.id;
@@ -1251,8 +1297,8 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
     if(changed)void autoLinkModel(item);
@@ -1260,6 +1306,7 @@ function show(){
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else if(item.kind==="oid")showOID(item);
+  else if(item.kind==="shader-set")showG1S(item);
   else showTexture(item);
   refreshMotionDiscoveryForSelection();
   syncMotionControls();
@@ -1272,7 +1319,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","ktid","kidsobjdb","oid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","g1s","ktid","kidsobjdb","oid"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -1280,10 +1327,10 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
-      const sha256=ext==="ktid"||ext==="kidsobjdb"||ext==="oid"?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ext==="g1s"?estimateG1SBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;
@@ -2015,7 +2062,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, KTID, kidsobjdb or OID files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, KTID, kidsobjdb or OID files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });

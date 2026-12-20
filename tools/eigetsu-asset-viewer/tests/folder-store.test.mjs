@@ -69,6 +69,18 @@ test("folder traversal includes motion containers and ignores unrelated files",a
   assert.deepEqual(result.files.map(x=>x.name),["a.G1A","b.g2a"]);
 });
 
+test("folder traversal and saved indexes include loose G1S shader sets",async()=>{
+  const root=directory("Game",[["shaders",directory("shaders",[["a.G1S",file("a.G1S")]])],
+    ["b.g1s.bak",file("b.g1s.bak")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/shaders/a.G1S"]);
+  assert.deepEqual(result.files.map(x=>x.name),["a.G1S"]);
+  const shader={key:"shader-1",name:"a.G1S",ext:"g1s",path:result.paths[0],fileId:null};
+  const snapshot=folderSnapshot("Game",[shader],true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,[shader]);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[{...shader,key:"new"}],true),true);
+});
+
 test("version-1 snapshots accept motion entries and older indexes still load",()=>{
   const motion={key:"motion-1",name:"0x12345678.g1a",ext:"g1a",path:"Game/motion",fileId:null};
   const second={key:"motion-2",name:"clip.g2a",ext:"g2a",path:"Game/motion",fileId:null};
