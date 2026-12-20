@@ -1728,19 +1728,34 @@ function renderUnknownMotionTracks(){
   if(!host||!panel)return;
   const blocks=currentMotion()?.motion.unknownBlocks??[];
   host.replaceChildren();panel.hidden=!blocks.length;
-  for(const block of blocks){
+  if(!blocks.length)return;
+  // Limit live DOM size even when a file contains thousands of blocks.
+  let shownBlocks=0;
+  const more=node("button","Show more blocks");
+  more.type="button";
+  function appendPage(){
+    more.remove();
+    const end=Math.min(shownBlocks+32,blocks.length);
+    for(;shownBlocks<end;shownBlocks++) appendBlock(blocks[shownBlocks]);
+    if(shownBlocks<blocks.length)host.append(more);
+  }
+  function appendBlock(block){
     const details=node("details",undefined,"motion-unknown-track");
     const hex="0x"+block.opcode.toString(16).padStart(2,"0");
     const count=block.descriptorCount===null?"components unknown"
       :block.components?block.descriptorCount+" component"+(block.descriptorCount===1?"":"s")
       :block.descriptorCount+" descriptor"+(block.descriptorCount===1?"":"s")+", layout not established";
     details.append(node("summary","Opcode "+hex+" ("+block.opcode+") - "+count+" - semantic unknown - playback unsupported"));
+    // Construct curve details only when the user opens this block.
+    details.addEventListener("toggle",()=>{
+      if(!details.open||details.dataset.loaded)return;
+      details.dataset.loaded="true";
     details.append(node("p","Bone "+block.boneId+" - "+block.byteLength+" bytes at offset "+block.offset+" - not applied to the skeleton","field-note"));
     if(!block.components){
       details.append(node("p",block.descriptorCount===null
-        ?"Layout not established; raw block preserved only."
-        :"Descriptor table inferred, but the curve data was rejected; raw block preserved only.","field-note"));
-      host.append(details);continue;
+        ?"Layout not established. Only the block location and size are available."
+        :"Descriptor table inferred, but curve data was unavailable. Only block metadata is available.","field-note"));
+      return;
     }
     const list=node("ol");
     block.components.forEach((component,index)=>{
@@ -1755,8 +1770,12 @@ function renderUnknownMotionTracks(){
       }
       list.append(item);
     });
-    details.append(list);host.append(details);
+    details.append(list);
+    });
+    host.append(details);
   }
+  more.addEventListener("click",appendPage);
+  appendPage();
 }
 // The blend target list mirrors the loaded motions, excluding the primary one.
 function refreshBlendSelect(reset=false){

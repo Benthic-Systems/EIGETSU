@@ -134,13 +134,11 @@ function readOpaqueComponents(v, block, end, descriptors, duration, budget) {
   for (const {keyCount, dataOffset} of descriptors) {
     if (keyCount === 0) { components.push({keyCount: 0, times: [], keys: []}); continue; }
     if (keyCount > MAX_TRACK_KEYS) return null;
-    // Opaque keys share the viewer key budget with mapped tracks: a crafted
-    // file with many unknown blocks can exhaust it and reject a later mapped
-    // block, where older builds silently skipped the unknown data. That is the
-    // intended DoS bound, not a parsing defect - real-corpus unknown blocks are
-    // small next to the cap - so no separate opaque cap is added.
+    // Charge every attempted curve, including rejected curves, to a separate
+    // cumulative budget. This bounds repeated malformed aliases without
+    // preventing mapped tracks from using their own decoding budget.
+    if (keyCount > MAX_DECODED_KEYS - budget.keys) return null;
     budget.keys += keyCount;
-    if (budget.keys > MAX_DECODED_KEYS) return null;
     const base = block + dataOffset * 16;
     if (keyCount * KEY_BYTES > end - base) return null;
     const times = [], keys = [];
@@ -267,12 +265,13 @@ export function parseG1A(input) {
   const unknownBlocks = [];
   let skippedBlocks = 0;
   const budget = {tracks: 0, keys: 0, cells: 0};
+  const opaqueBudget = {keys: 0};
   for (const {boneId, block} of entries) {
     const opcode = u32(v, block);
     const layout = LAYOUTS.get(opcode);
     if (!layout) {
       skippedBlocks++;
-      unknownBlocks.push(readOpaqueBlock(v, block, blockEnds.get(block), boneId, opcode, duration, budget));
+      unknownBlocks.push(readOpaqueBlock(v, block, blockEnds.get(block), boneId, opcode, duration, opaqueBudget));
       continue;
     }
     const tracks = [];

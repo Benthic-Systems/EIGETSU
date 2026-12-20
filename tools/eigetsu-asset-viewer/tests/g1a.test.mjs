@@ -252,11 +252,8 @@ test("G1A keeps zero-key unknown descriptors opaque", () => {
   assert.ok(m.unknownBlocks[0].byteLength >= 16);
 });
 
-test("G1A shares the key budget with opaque blocks so crafted files stay bounded", () => {
-  // One opaque block whose 4096-key curve is rejected after its key count is
-  // charged (the second key time is beyond the duration), aliased by the
-  // directory. This pins the documented decision: opaque keys share the viewer
-  // key budget rather than getting a separate opaque cap.
+test("G1A bounds opaque work independently of mapped tracks", () => {
+  // Rejected curves still consume the opaque work budget.
   const times = [0, ...Array(4095).fill(3)];
   const huge = buildG1A({duration: 1, bones: [
     {boneId: 0, opcode: 102, channels: [[constant(1, times)]]}
@@ -283,15 +280,19 @@ test("G1A shares the key budget with opaque blocks so crafted files stay bounded
     knownBlock.copy(file, knownStart);
     return file;
   };
-  // 64 * 4096 opaque keys fill the budget exactly, so the known block after
-  // them is rejected explicitly instead of overcommitting memory.
-  assert.throws(() => parseG1A(crafted(64)), /total key limit/);
-  // One fewer alias leaves room for the known block, so the bound is the
-  // budget rather than an unrelated parse failure.
-  const m = parseG1A(crafted(63));
-  assert.equal(m.unknownBlocks.length, 63);
-  assert.equal(m.unknownBlocks[0].byteLength, unknownBlock.length);
+  const m = parseG1A(crafted(65));
+  assert.equal(m.unknownBlocks.length, 65);
   assert.equal(m.bones.length, 1);
+  assert.equal(m.bones[0].tracks.length, 1);
+  assert.ok(m.unknownBlocks.every(block => block.components === null));
+  // Make the same aliased curve valid. Opaque decoding stops at its own
+  // limit while the mapped block remains available.
+  const dataOffset = huge.readUInt32LE(0x40 + 8) * 16;
+  for (let i = 0; i < 4096; i++) huge.writeFloatLE(0, 0x40 + dataOffset + 4096 * 16 + i * 4);
+  const valid = parseG1A(crafted(65));
+  assert.equal(valid.bones[0].tracks.length, 1);
+  assert.ok(valid.unknownBlocks[0].components);
+  assert.equal(valid.unknownBlocks[64].components, null);
 });
 
 test("G1A normalizes raw quaternions when sampling", () => {
