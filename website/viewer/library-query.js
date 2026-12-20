@@ -5,6 +5,7 @@ export function folderAssetKind(extension) {
   switch (String(extension ?? "").toLowerCase()) {
     case "g1m": return "model";
     case "g1t": return "texture";
+    case "g1s": return "shader-set";
     default: return null;
   }
 }

@@ -83,6 +83,7 @@ function metadataStrings(v, start, end) {
     }
     const runLength = at - runStart;
     if (runLength >= MIN_METADATA_STRING) {
+      if (runLength > MAX_METADATA_STRING) truncated = true;
       const length = Math.min(runLength, MAX_METADATA_STRING);
       let text = "";
       for (let i = 0; i < length; i++) text += String.fromCharCode(v.getUint8(runStart + i));
@@ -124,6 +125,9 @@ function parseBlob(v, at, end, index) {
     if (ranges[i][0] < ranges[i - 1][1]) throw new Error("Overlapping DXBC chunks in blob " + index + ".");
   }
   let stage = null, shaderModel = null, stageLabel = null, shexToken = null;
+  if (chunks.filter(chunk => chunk.type === "SHEX").length > 1) {
+    throw new Error("Duplicate DXBC SHEX chunks in blob " + index + ".");
+  }
   const shex = chunks.find(chunk => chunk.type === "SHEX");
   if (shex && shex.size >= 4) {
     shexToken = u32(v, at + shex.offset + 8, stop);
@@ -165,4 +169,17 @@ export function parseG1S(input) {
     metadataOffset: METADATA_START, metadataSize,
     dxbcOffset, dxbcSize, blobs,
     metadataStrings: strings, metadataStringsTruncated: truncated, view: v};
+}
+
+// The source buffer is retained by view. Count it once, then conservatively
+// estimate the decoded JS objects and strings retained alongside it.
+export function estimateG1SBytes(data) {
+  let bytes = (data.view?.byteLength ?? data.fileSize ?? 0) + 512;
+  bytes += (data.name?.length ?? 0) * 2;
+  for (const text of data.metadataStrings ?? []) bytes += 64 + text.length * 2;
+  for (const blob of data.blobs ?? []) {
+    bytes += 512;
+    for (const chunk of blob.chunks ?? []) bytes += 256 + (chunk.type?.length ?? 0) * 2;
+  }
+  return bytes;
 }

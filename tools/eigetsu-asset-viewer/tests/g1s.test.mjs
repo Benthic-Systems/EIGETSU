@@ -2,7 +2,53 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {parseG1S} from "../src/g1s.js";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import {parseG1S, estimateG1SBytes} from "../src/g1s.js";
+
+test("G1S session estimate counts the source once and includes decoded objects", () => {
+  const minimal = {view: new DataView(new ArrayBuffer(1024)), name: "", blobs: [], metadataStrings: []};
+  const base = estimateG1SBytes(minimal);
+  assert.equal(estimateG1SBytes({...minimal, fileSize: 1024}), base);
+  const withBlob = {...minimal, blobs: [{chunks: []}]};
+  const withChunk = {...minimal, blobs: [{chunks: [{type: "SHEX"}]}]};
+  assert.ok(estimateG1SBytes(withBlob) > base);
+  assert.ok(estimateG1SBytes(withChunk) > estimateG1SBytes(withBlob));
+  assert.ok(estimateG1SBytes({...minimal, metadataStrings: ["example"]}) > base);
+  const manyChunks = Array.from({length: 64}, () => ({type: "SHEX"}));
+  assert.ok(estimateG1SBytes({...minimal, blobs: [{chunks: manyChunks}]}) >= base + 64 * 256);
+});
+
+test("G1S listing pages through every shader blob", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const start = app.indexOf("const G1S_BLOB_PAGE=");
+  const end = app.indexOf("function show(){", start);
+  assert.ok(start >= 0 && end > start);
+  class Element {
+    constructor(tag, text) { this.tag = tag; this.text = text; this.children = []; this.handlers = {}; }
+    append(...nodes) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(n => n !== this); }
+    addEventListener(type, fn) { this.handlers[type] = fn; }
+  }
+  const elements = new Map();
+  const $ = id => { if (!elements.has(id)) elements.set(id, new Element(id)); return elements.get(id); };
+  const node = (tag, text) => new Element(tag, text);
+  const show = runInNewContext(app.slice(start, end) + "\nshowG1S", {
+    $, node, document: {createTextNode: text => node("#text", text)},
+    fmt: String, size: String, details() {}, metrics() {}
+  });
+  const blobs = Array.from({length: 250}, (_, index) => ({index, offset: index, size: 32, chunks: []}));
+  show({size: 1, data: {blobs, version: "3000", name: "test", metadataSize: 0, metadataStrings: []}});
+  const rows = $("g1s-rows");
+  const more = () => rows.children.at(-1).children[0].children[0];
+  assert.equal(rows.children.length, 101);
+  more().handlers.click();
+  assert.equal(rows.children.length, 201);
+  more().handlers.click();
+  assert.equal(rows.children.length, 250);
+  assert.equal(rows.children.at(-1).children[0].text, "249");
+});
 
 // Entirely synthetic G1S/DXBC bytes. No game data is embedded.
 const CHUNKS = [["RDEF", 16], ["ISGN", 8], ["OSGN", 4], ["SHEX", 12], ["STAT", 4]];
@@ -112,7 +158,14 @@ test("G1S caps a long printable metadata run at 128 characters", () => {
   assert.equal(g.metadataStrings.length, 1);
   assert.equal(g.metadataStrings[0].length, 128);
   assert.equal(g.metadataStrings[0], "A".repeat(128));
-  assert.equal(g.metadataStringsTruncated, false);
+  assert.equal(g.metadataStringsTruncated, true);
+});
+
+test("G1S marks truncated metadata runs even below the string count cap", () => {
+  const exact = parseG1S(buildG1S({extra: Buffer.from("A".repeat(128) + String.fromCharCode(0))}));
+  assert.equal(exact.metadataStringsTruncated, false);
+  const long = parseG1S(buildG1S({extra: Buffer.from("A".repeat(129) + String.fromCharCode(0))}));
+  assert.equal(long.metadataStringsTruncated, true);
 });
 
 test("G1S scans a 64 MiB printable run in bounded heap", () => {
@@ -185,6 +238,7 @@ test("G1S rejects inconsistent DXBC region offsets", () => {
 });
 
 test("G1S rejects malformed DXBC blobs", () => {
+  assert.throws(() => parseG1S(buildG1S({blobs: [dxbc({chunks: [["SHEX", 4], ["SHEX", 4]]})]})), /Duplicate DXBC SHEX/);
   assert.throws(() => parseG1S(buildG1S({blobs: [Buffer.concat([Buffer.from("NOPE"), Buffer.alloc(60)])]})), /DXBC shader blob/);
   assert.throws(() => parseG1S(buildG1S({blobs: [dxbc({declaredSize: 4})]})), /DXBC shader size/);
   assert.throws(() => parseG1S(buildG1S({blobs: [dxbc({offsetOverride: {index: 0, value: 4}})]})), /chunk offset/);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
-import {parseG1S} from "./g1s.js";
+import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
@@ -258,7 +258,7 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="g1s";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
@@ -326,7 +326,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mt]|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mts]|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -579,19 +579,19 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mta]|g2a|ktid|kidsobjdb)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
-    folder.status=loose.length?"Found "+fmt(loose.length)+" loose model, texture and motion files. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m, .g1t or motion files found. Choose the game installation folder.";
+    folder.status=loose.length?"Found "+fmt(loose.length)+" loose asset, database and motion files. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No supported asset, database, motion or FData files found. Choose the game installation folder.";
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
     folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();return;
@@ -1242,7 +1242,7 @@ function showOID(item){
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
 }
-const G1S_BLOB_LIMIT=2000;
+const G1S_BLOB_PAGE=100;
 function showG1S(item){
   const data=item.data,blobs=data.blobs;
   $("kind-label").textContent="Shader set";
@@ -1262,18 +1262,26 @@ function showG1S(item){
     " · metadata "+fmt(data.metadataSize)+" byte"+(data.metadataSize===1?"":"s")+
     " · "+fmt(data.metadataStrings.length)+" string"+(data.metadataStrings.length===1?"":"s");
   const rows=$("g1s-rows");rows.replaceChildren();
-  for(const blob of blobs.slice(0,G1S_BLOB_LIMIT)){
+  function appendBlob(blob){
     const row=node("tr");
     const chunkText=blob.chunks.length?blob.chunks.map(c=>c.type+" 0x"+c.offset.toString(16)+"/"+fmt(c.size)).join(" · "):"(none)";
     row.append(node("td",fmt(blob.index)),node("td","0x"+blob.offset.toString(16)),
       node("td",blob.stageLabel??"unknown"),node("td",fmt(blob.size)),node("td",chunkText));
     rows.append(row);
   }
+  let shown=0;
+  const moreRow=node("tr"),moreCell=node("td"),more=node("button","Show more shader blobs");
+  moreCell.colSpan=5;more.type="button";moreCell.append(more);moreRow.append(moreCell);
+  function appendPage(){
+    moreRow.remove();
+    const end=Math.min(shown+G1S_BLOB_PAGE,blobs.length);
+    for(;shown<end;shown++)appendBlob(blobs[shown]);
+    if(shown<blobs.length)rows.append(moreRow);
+  }
+  more.addEventListener("click",appendPage);
+  appendPage();
   if(!blobs.length){
     const row=node("tr"),cell=node("td","This shader set has no DXBC blobs.","bind-more");
-    cell.colSpan=5;row.append(cell);rows.append(row);
-  }else if(blobs.length>G1S_BLOB_LIMIT){
-    const row=node("tr"),cell=node("td","Showing the first "+fmt(G1S_BLOB_LIMIT)+" of "+fmt(blobs.length)+" blobs.","bind-more");
     cell.colSpan=5;row.append(cell);rows.append(row);
   }
   $("g1s-strings").textContent=data.metadataStrings.length?
@@ -1322,7 +1330,7 @@ async function openFiles(files,folderKey=null){
       const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ext==="g1s"?estimateG1SBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;
