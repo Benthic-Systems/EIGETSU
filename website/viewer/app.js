@@ -1283,35 +1283,127 @@ function showOID(item){
   }
 }
 const G1S_BLOB_PAGE=100;
+// Semantic signature text: name+index, register and component masks. The
+// chunk header word and component-type numbers stay raw (meaning Unknown).
+function signatureText(signature){
+  if(!signature||!signature.elements.length)return "none";
+  return signature.elements.map(e=>e.name+e.index+" r"+fmt(e.register)+
+    (e.mask?"."+e.mask:"")+(e.usedMask&&e.usedMask!==e.mask?" used "+e.usedMask:"")).join(" · ");
+}
+function resourceTypePrefix(type){
+  return type===0?"cb":type===2?"t":type===3?"s":type===4?"u":type+"#";
+}
+// G1S is a read-only shader-set inspector: the set summary, the metadata
+// graph's index table (each entry -> VS/PS/HS/DS program indices and sampler
+// table) and the DXBC program listing. Selecting an index entry decodes the
+// metadata of its programs; nothing is exported or written.
 function showG1S(item){
-  const data=item.data,blobs=data.blobs;
+  const data=item.data,blobs=data.blobs,graph=data.graph,indexEntries=graph?.indexEntries??[];
   $("kind-label").textContent="Shader set";
-  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SHADER SET"));
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SHADER INSPECTOR"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;
   $("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=false;
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
-  $("view-hint").replaceChildren(node("span","Arrow keys scroll the shader listing"));
-  const vs=blobs.filter(b=>b.stage==="vs").length,ps=blobs.filter(b=>b.stage==="ps").length;
-  const chunks=blobs.reduce((n,b)=>n+b.chunks.length,0);
-  details([["Format","G1S shader set"],["Version",data.version],["Permutation",data.name],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
-  metrics([["DXBC blobs",fmt(blobs.length)],["VS / PS",fmt(vs)+" / "+fmt(ps)],["Chunk records",fmt(chunks)]]);
-  $("g1s-summary").textContent="Version "+data.version+" · permutation "+data.name+
-    " · "+fmt(blobs.length)+" DXBC blob"+(blobs.length===1?"":"s")+
-    " · metadata "+fmt(data.metadataSize)+" byte"+(data.metadataSize===1?"":"s")+
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the shader inspector"));
+  const stageCount=stage=>blobs.filter(blob=>blob.stage===stage).length;
+  details([["Format","G1S shader set"],["Version",data.version],["Shader version",data.shaderVersion||"Unknown"],
+    ["Permutation",data.name],["Source",item.demo?"Synthetic":"Local file"],
+    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["DXBC programs",fmt(blobs.length)],
+    ["VS / PS",fmt(stageCount("vs"))+" / "+fmt(stageCount("ps"))],
+    ["HS / DS / GS / CS",["hs","ds","gs","cs"].map(stage=>fmt(stageCount(stage))).join(" / ")],
+    ["Index entries",fmt(indexEntries.length)]]);
+  const gridText=graph?graph.settings.map(setting=>fmt(setting.count)).join("×"):"unknown";
+  $("g1s-summary").textContent="Version "+data.version+" · shader "+(data.shaderVersion||"Unknown")+
+    " · permutation "+data.name+" · "+fmt(blobs.length)+" DXBC program"+(blobs.length===1?"":"s")+
+    " · grid "+gridText+" · metadata "+fmt(data.metadataSize)+" byte"+(data.metadataSize===1?"":"s")+
     " · "+fmt(data.metadataStrings.length)+" string"+(data.metadataStrings.length===1?"":"s");
+  const shaderTable=(label,table)=>label+" table "+fmt(table.count)+(table.consistent?" (verified)":" (inconsistent)");
+  $("g1s-graph").textContent=!graph?"No metadata graph.":graph.indexTableOffset?
+    "Index table at 0x"+graph.indexTableOffset.toString(16)+" · "+fmt(graph.indexEntryCount)+" of "+fmt(graph.gridSize)+
+    " entries × "+fmt(graph.entrySize)+" bytes"+(graph.indexTruncated?" (truncated)":"")+
+    " · "+fmt(graph.samplerTables.length)+" sampler table"+(graph.samplerTables.length===1?"":"s")+
+    " · "+shaderTable("VS",graph.shaderTables.vs)+" · "+shaderTable("PS",graph.shaderTables.ps):
+    "No index table in the metadata graph.";
+  const issues=graph?.issues??[];
+  $("g1s-issues").hidden=!issues.length;
+  $("g1s-issues").textContent=issues.join(" ");
+  const stageProgram=(stage,index)=>index<0?null:blobs.find(blob=>blob.stage===stage&&blob.stageIndex===index)??null;
+  function programCard(stage,index){
+    const blob=stageProgram(stage,index);
+    const card=node("li",undefined,"objdb-record"),head=node("div",undefined,"objdb-head");
+    head.append(node("span",stage.toUpperCase(),"objdb-kind"),
+      node("span",index<0?"not referenced":"program "+fmt(index)+(blob?" · blob "+fmt(blob.index)+" · "+(blob.stageLabel??"unknown stage"):""),"objdb-count"));
+    card.append(head);
+    if(!blob){
+      if(index>=0)card.append(node("p","Program index is outside the stage table.","field-note"));
+      return card;
+    }
+    const table=node("table",undefined,"objdb-props"),body=node("tbody");
+    const add=(label,value)=>{const row=node("tr");row.append(node("th",label),node("td",value));body.append(row);};
+    add("Instructions",blob.instructionCount===null||blob.instructionCount===undefined?"Unknown":fmt(blob.instructionCount));
+    add("Cbuffers",blob.cbuffers.length?blob.cbuffers.map(c=>c.name+" ("+fmt(c.size)+" B, "+fmt(c.variableCount)+" var"+(c.variableCount===1?"":"s")+")").join(" · "):"none");
+    const resources=type=>blob.resources.filter(resource=>resource.type===type)
+      .map(resource=>resource.name+" ("+resourceTypePrefix(type)+fmt(resource.bindPoint)+")").join(" · ");
+    add("Textures",resources(2)||"none");
+    add("Samplers",resources(3)||"none");
+    add("Inputs",signatureText(blob.inputs));
+    add("Outputs",signatureText(blob.outputs));
+    if(blob.programErrors.length)add("Errors",blob.programErrors.join(" · "));
+    table.append(body);card.append(table);
+    return card;
+  }
+  function renderEntry(entry){
+    const host=$("g1s-detail");host.replaceChildren();
+    host.append(node("p","Entry "+fmt(entry.ordinal)+" · sampler table "+
+      (entry.samplerTableOffset?"0x"+entry.samplerTableOffset.toString(16):"none")+
+      " · "+fmt(entry.samplers.length)+" sampler"+(entry.samplers.length===1?"":"s"),"bind-summary"));
+    if(entry.samplers.length){
+      const table=node("table",undefined,"objdb-props"),body=node("tbody");
+      for(const sampler of entry.samplers){
+        const row=node("tr");
+        row.append(node("th",sampler.usageName+" ("+fmt(sampler.usage)+")"),
+          node("td",sampler.name||"Unknown name"),
+          node("td","sampler s"+fmt(sampler.samplerRegister)+" · texcoord "+fmt(sampler.texCoordSet)));
+        body.append(row);
+      }
+      table.append(body);host.append(table);
+    }
+    const list=node("ol",undefined,"objdb-records");
+    for(const stage of ["vs","ps","hs","ds"])list.append(programCard(stage,entry[stage]));
+    host.append(list);
+  }
+  const indexRows=$("g1s-index-rows");
+  if(indexEntries.length){
+    pagedList(indexRows,indexEntries.length,8,"Show more index entries",i=>{
+      const entry=indexEntries[i],row=node("tr"),ref=value=>value<0?"·":fmt(value);
+      row.append(node("td",fmt(entry.ordinal)),node("td",ref(entry.vs)),node("td",ref(entry.ps)),
+        node("td",ref(entry.hs)),node("td",ref(entry.ds)),
+        node("td",entry.samplerTableOffset?"0x"+entry.samplerTableOffset.toString(16):"·"),
+        node("td",fmt(entry.samplers.length)));
+      const inspect=node("button","Inspect");inspect.type="button";
+      inspect.addEventListener("click",()=>renderEntry(entry));
+      const cell=node("td");cell.append(inspect);row.append(cell);
+      indexRows.append(row);
+    },"This shader set has no index entries.");
+    renderEntry(indexEntries[0]);
+  }else{
+    indexRows.replaceChildren();
+    $("g1s-detail").replaceChildren();
+  }
   const rows=$("g1s-rows");rows.replaceChildren();
   function appendBlob(blob){
     const row=node("tr");
     const chunkText=blob.chunks.length?blob.chunks.map(c=>c.type+" 0x"+c.offset.toString(16)+"/"+fmt(c.size)).join(" · "):"(none)";
+    const instructions=blob.instructionCount===null||blob.instructionCount===undefined?"·":fmt(blob.instructionCount);
     row.append(node("td",fmt(blob.index)),node("td","0x"+blob.offset.toString(16)),
-      node("td",blob.stageLabel??"unknown"),node("td",fmt(blob.size)),node("td",chunkText));
+      node("td",blob.stageLabel??"unknown"),node("td",fmt(blob.size)),node("td",instructions),node("td",chunkText));
     rows.append(row);
   }
   let shown=0;
-  const moreRow=node("tr"),moreCell=node("td"),more=node("button","Show more shader blobs");
-  moreCell.colSpan=5;more.type="button";moreCell.append(more);moreRow.append(moreCell);
+  const moreRow=node("tr"),moreCell=node("td"),more=node("button","Show more shader programs");
+  moreCell.colSpan=6;more.type="button";moreCell.append(more);moreRow.append(moreCell);
   function appendPage(){
     moreRow.remove();
     const end=Math.min(shown+G1S_BLOB_PAGE,blobs.length);
@@ -1321,8 +1413,8 @@ function showG1S(item){
   more.addEventListener("click",appendPage);
   appendPage();
   if(!blobs.length){
-    const row=node("tr"),cell=node("td","This shader set has no DXBC blobs.","bind-more");
-    cell.colSpan=5;row.append(cell);rows.append(row);
+    const row=node("tr"),cell=node("td","This shader set has no DXBC programs.","bind-more");
+    cell.colSpan=6;row.append(cell);rows.append(row);
   }
   $("g1s-strings").textContent=data.metadataStrings.length?
     data.metadataStrings.join(" · ")+(data.metadataStringsTruncated?" · …":""):"No printable metadata strings.";
