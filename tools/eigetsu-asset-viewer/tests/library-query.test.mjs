@@ -8,6 +8,7 @@ test("folder extensions map only supported assets",()=>{
   assert.equal(folderAssetKind("g1t"),"texture");
   assert.equal(folderAssetKind("G1S"),"shader-set");
   assert.equal(folderAssetKind("G1E"),"effect");
+  for(const ext of ["KTSR","srsa","sgcbin","file"])assert.equal(folderAssetKind(ext),"ktsr");
   assert.equal(folderAssetKind("fdata"),null);
   assert.equal(folderAssetKind(null),null);
 });

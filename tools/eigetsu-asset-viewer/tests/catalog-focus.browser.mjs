@@ -8,7 +8,7 @@ import {access, mkdir, mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
-import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
+import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
 
 // Synthetic two-key translation clip for exercising the playback controls.
 function motionFixture(fps=60){
@@ -59,7 +59,7 @@ function g1coFixture(kind = "hull") {
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1co.js","g1s.js","g1e.js","texinfo.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","g1co.js","ktsr.js","g1s.js","g1e.js","texinfo.js","mtl.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","export-fbx.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -667,6 +667,53 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.match(await evaluate('document.querySelector("#g1co-view-note").textContent'),/Unknown/);
     await evaluate('document.querySelector("#collision-overlay").click()');
     assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),false);
+  }
+  // Exercise sound-bank selection, paging and playback lifecycle with a
+  // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.
+  {
+    const bytes=ktsrFixture(105).toString("base64");
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(bytes)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"sample.ktsr"));
+      const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.ktsr"'),"KTSR preview");
+    assert.equal(await evaluate('!document.querySelector("#ktsr-wrap").hidden'),true);
+    assert.equal(await evaluate('document.querySelectorAll("#ktsr-rows tr").length'),101);
+    await evaluate('document.querySelector("#ktsr-entry").value="104";document.querySelector("#ktsr-entry").dispatchEvent(new Event("change"))');
+    assert.match(await evaluate('document.querySelector("#ktsr-rows tr").textContent'),/^100/);
+    await evaluate(`(()=>{
+      window.originalAudioContext=window.AudioContext;window.audioStarts=0;window.audioStops=0;
+      window.AudioContext=class {
+        state="running";destination={};
+        decodeAudioData(bytes){window.decodedMagic=String.fromCharCode(...new Uint8Array(bytes,0,4));
+          return new Promise(resolve=>{window.finishDecode=()=>resolve({duration:1,numberOfChannels:1});});}
+        createBufferSource(){const source={connect(){},start(){window.audioStarts++;},
+          stop(){window.audioStops++;}};window.lastAudioSource=source;return source;}
+      };
+      document.querySelector("#ktsr-play").click();
+    })()`);
+    assert.equal(await evaluate('window.decodedMagic'),"OggS");
+    await evaluate('document.querySelector("#ktsr-entry").value="1";document.querySelector("#ktsr-entry").dispatchEvent(new Event("change"));window.finishDecode()');
+    assert.equal(await evaluate('window.audioStarts'),0,"a superseded decode must not start");
+    await evaluate('document.querySelector("#ktsr-play").click();window.finishDecode()');
+    await waitFor(()=>evaluate('window.audioStarts===1'),"KTSR playback");
+    await evaluate('window.lastAudioSource.onended()');
+    assert.match(await evaluate('document.querySelector("#ktsr-play-status").textContent'),/Finished entry 1/);
+    await evaluate(`(()=>{
+      const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+      URL.createObjectURL=blob=>{window.savedOgg=blob;return create.call(URL,blob);};
+      HTMLAnchorElement.prototype.click=function(){window.savedName=this.download;};
+      document.querySelector("#ktsr-save").click();
+      URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;
+    })()`);
+    assert.equal(await evaluate('window.savedName'),"sample_1.ogg");
+    assert.equal(await evaluate('window.savedOgg.slice(0,4).text()'),"OggS");
+    await evaluate('document.querySelector("#ktsr-play").click();window.finishDecode()');
+    await waitFor(()=>evaluate('window.audioStarts===2'),"second KTSR playback");
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-textures.g1t")).click()');
+    assert.equal(await evaluate('window.audioStops'),1,"changing assets stops playback");
+    await evaluate('window.AudioContext=window.originalAudioContext;delete window.originalAudioContext;delete window.finishDecode;delete window.lastAudioSource');
   }
   await evaluate('document.querySelector("#clear").click();document.querySelector("#folder-tab").click()');
 
