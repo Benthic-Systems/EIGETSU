@@ -114,19 +114,21 @@ export function slerpRotation(a, b, t) {
 const lerpVector = (a, b, t) => a.map((value, axis) => value + ((b[axis] ?? value) - value) * t);
 
 // Blend two poses sampled from the same skeleton. Weight 0 keeps the first
-// pose and 1 the second. A bone absent from one pose blends toward its bind
-// value (identity rotation, zero translation, unit scale), so cross-fading
-// to a motion that does not animate a bone fades it back to the bind pose.
-export function blendPoses(first, second, weight) {
-  const t = Math.max(0, Math.min(1, Number.isFinite(weight) ? weight : 0));
+// pose and 1 the second. A bone absent from one pose blends toward its base
+// entry - the skeleton's bind TRS when supplied, otherwise identity - so
+// cross-fading to a motion that does not animate a bone fades it back to the
+// bind pose instead of collapsing it to the parent origin.
+export function blendPoses(first, second, weight, base = null) {
+  const n = Number(weight);
+  const t = Number.isNaN(n) ? 0 : Math.max(0, Math.min(1, n === Infinity ? 1 : n));
   const out = new Map();
   const keys = new Set([...(first?.keys() ?? []), ...(second?.keys() ?? [])]);
   for (const key of keys) {
-    const a = first?.get(key) ?? {}, b = second?.get(key) ?? {};
+    const a = first?.get(key) ?? {}, b = second?.get(key) ?? {}, bind = base?.get(key) ?? {};
     const entry = {};
-    if (a.rotation || b.rotation) entry.rotation = slerpRotation(a.rotation ?? [0, 0, 0, 1], b.rotation ?? [0, 0, 0, 1], t);
-    if (a.translation || b.translation) entry.translation = lerpVector(a.translation ?? [0, 0, 0], b.translation ?? [0, 0, 0], t);
-    if (a.scale || b.scale) entry.scale = lerpVector(a.scale ?? [1, 1, 1], b.scale ?? [1, 1, 1], t);
+    if (a.rotation || b.rotation) entry.rotation = slerpRotation(a.rotation ?? bind.rotation ?? [0, 0, 0, 1], b.rotation ?? bind.rotation ?? [0, 0, 0, 1], t);
+    if (a.translation || b.translation) entry.translation = lerpVector(a.translation ?? bind.translation ?? [0, 0, 0], b.translation ?? bind.translation ?? [0, 0, 0], t);
+    if (a.scale || b.scale) entry.scale = lerpVector(a.scale ?? bind.scale ?? [1, 1, 1], b.scale ?? bind.scale ?? [1, 1, 1], t);
     out.set(key, entry);
   }
   return out;

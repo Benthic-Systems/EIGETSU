@@ -1588,10 +1588,19 @@ function syncMotionControls(){
 }
 // The blend target list mirrors the loaded motions, excluding the primary one.
 function refreshBlendSelect(){
-  if(motionBlendSelection===motionSelection||!motions[motionBlendSelection])motionBlendSelection=-1;
+  if(motionBlendSelection===motionSelection||!motions[motionBlendSelection]){
+    motionBlendSelection=-1;
+    motionBlendWeight=0;
+  }
   const select=$("motion-blend-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>({m,i})).filter(x=>x.i!==motionSelection).map(x=>option(x.i,x.m.name)));
   select.value=motionBlendSelection>=0?String(motionBlendSelection):"";
+}
+// Bind TRS per local joint, used as the neutral pose when blending.
+function bindPoseMap(skeleton){
+  const map=new Map();
+  skeleton?.joints?.forEach((joint,index)=>map.set(index,{rotation:joint.rotation,translation:joint.translation,scale:joint.scale}));
+  return map;
 }
 function applyMotionFrame(){
   const motion=currentMotion()?.motion,item=selected();
@@ -1602,11 +1611,15 @@ function applyMotionFrame(){
   try{
     const pose=samplePose(motion,item.data.skeleton,motionFrame);
     const blendMotion=motionBlendSelection>=0&&motionBlendSelection!==motionSelection?motions[motionBlendSelection]?.motion:null;
-    const blend=blendMotion&&motionBlendWeight>0;
-    const final=blend?blendPoses(pose,samplePose(blendMotion,item.data.skeleton,motionFrame),motionBlendWeight):pose;
+    const blend=blendMotion&&motionBlendWeight>0?samplePose(blendMotion,item.data.skeleton,motionFrame):null;
+    const final=blend?blendPoses(pose,blend,motionBlendWeight,bindPoseMap(item.data.skeleton)):pose;
     motionMatched=final.size>0;
     motionApplied=viewport.setPose(final);
-    motionStatus(motionMatched?(blend?"Motion blended: "+Math.round(motionBlendWeight*100)+"% of the second clip.":"Motion sampled on matching skeleton joints."):"No motion joints match this skeleton.");
+    const percent=Math.round(motionBlendWeight*100);
+    if(!motionMatched)motionStatus("No motion joints match this skeleton.");
+    else if(blend&&blend.size===0)motionStatus("The second clip matches no skeleton joints; blending at "+percent+"% fades the primary motion toward the bind pose.");
+    else if(blend)motionStatus("Motion blended: "+percent+"% of the second clip.");
+    else motionStatus("Motion sampled on matching skeleton joints.");
     if(!motionMatched&&motionPlaying)stopMotion();
   }catch(error){stopMotion();motionStatus("Could not sample this motion: "+error.message);}
 }
