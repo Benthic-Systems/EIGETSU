@@ -19,6 +19,15 @@ export function estimateMotionBytes(motion, fileBytes = 0) {
       }
     }
   }
+  // Opaque G1A blocks retain decoded raw keys too, so the session budget must
+  // see them even though they never become skeletal tracks.
+  for (const block of motion?.unknownBlocks ?? []) {
+    bytes += 128;
+    for (const component of block.components ?? []) {
+      bytes += 128 + (component.times?.length ?? 0) * 8;
+      for (const row of component.keys ?? []) bytes += 64 + (row?.length ?? 0) * (64 + 8);
+    }
+  }
   return bytes;
 }
 
