@@ -95,6 +95,61 @@ export function normalizeQuaternion(value) {
   return norm > 1e-8 ? [x / norm, y / norm, z / norm, w / norm] : [0, 0, 0, 1];
 }
 
+// Sample both clips at the same elapsed time, holding the target at its end.
+export function blendFrame(frame, primaryFps, targetFps, targetLength) {
+  if (!Number.isFinite(frame) || !Number.isFinite(primaryFps) || primaryFps <= 0 ||
+      !Number.isFinite(targetFps) || targetFps <= 0 ||
+      !Number.isFinite(targetLength) || targetLength < 0) return 0;
+  return Math.max(0, Math.min(targetLength, frame * targetFps / primaryFps));
+}
+
+// Clear stale blend state when either selection is invalid or a new clip loads.
+export function reconcileBlendSelection(primaryIndex, blendIndex, weight, motionCount, reset = false) {
+  const valid = index => Number.isInteger(index) && index >= 0 && index < motionCount;
+  if (reset || !valid(primaryIndex) || !valid(blendIndex) || primaryIndex === blendIndex)
+    return {selection: -1, weight: 0};
+  return {selection: blendIndex, weight: Number.isFinite(weight) ? Math.max(0, Math.min(1, weight)) : 0};
+}
+
+// Shortest-arc quaternion interpolation. Both inputs are expected to be
+// unit quaternions [x, y, z, w]; the result is normalized.
+export function slerpRotation(a, b, t) {
+  let x = b[0], y = b[1], z = b[2], w = b[3];
+  let dot = a[0] * x + a[1] * y + a[2] * z + a[3] * w;
+  if (dot < 0) { x = -x; y = -y; z = -z; w = -w; dot = -dot; }
+  if (dot > 0.9995) {
+    return normalizeQuaternion([a[0] + (x - a[0]) * t, a[1] + (y - a[1]) * t,
+      a[2] + (z - a[2]) * t, a[3] + (w - a[3]) * t]);
+  }
+  const theta = Math.acos(Math.min(1, dot)), sin = Math.sin(theta);
+  const first = Math.sin((1 - t) * theta) / sin, second = Math.sin(t * theta) / sin;
+  return normalizeQuaternion([a[0] * first + x * second, a[1] * first + y * second,
+    a[2] * first + z * second, a[3] * first + w * second]);
+}
+
+const lerpVector = (a, b, t) => a.map((value, axis) => value + ((b[axis] ?? value) - value) * t);
+
+// Blend two poses sampled from the same skeleton. Weight 0 keeps the first
+// pose and 1 the second. A bone absent from one pose blends toward its base
+// entry - the skeleton's bind TRS when supplied, otherwise identity - so
+// cross-fading to a motion that does not animate a bone fades it back to the
+// bind pose instead of collapsing it to the parent origin.
+export function blendPoses(first, second, weight, base = null) {
+  const n = Number(weight);
+  const t = Number.isNaN(n) ? 0 : Math.max(0, Math.min(1, n === Infinity ? 1 : n));
+  const out = new Map();
+  const keys = new Set([...(first?.keys() ?? []), ...(second?.keys() ?? [])]);
+  for (const key of keys) {
+    const a = first?.get(key) ?? {}, b = second?.get(key) ?? {}, bind = base?.get(key) ?? {};
+    const entry = {};
+    if (a.rotation || b.rotation) entry.rotation = slerpRotation(a.rotation ?? bind.rotation ?? [0, 0, 0, 1], b.rotation ?? bind.rotation ?? [0, 0, 0, 1], t);
+    if (a.translation || b.translation) entry.translation = lerpVector(a.translation ?? bind.translation ?? [0, 0, 0], b.translation ?? bind.translation ?? [0, 0, 0], t);
+    if (a.scale || b.scale) entry.scale = lerpVector(a.scale ?? bind.scale ?? [1, 1, 1], b.scale ?? bind.scale ?? [1, 1, 1], t);
+    out.set(key, entry);
+  }
+  return out;
+}
+
 // Resolve a motion onto a G1MS skeleton: global bone IDs index the
 // global-to-local mapping, and 0xFFFF (or an out-of-range ID) is skipped.
 // motion.rotationMode "quaternion" selects G1A's normalized quaternions;

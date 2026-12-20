@@ -10,12 +10,13 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
-import {estimateMotionBytes} from "./motion.js";
+import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
+import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 
@@ -1637,8 +1638,13 @@ $("dae-export").addEventListener("click",exportDAEModel);
 const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.
-let motions=[],motionSelection=-1,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
+let motions=[],motionSelection=-1,motionBlendSelection=-1,motionBlendWeight=0,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
 let motionLoading=false,motionLoadGeneration=0;
+const motionBindPoses=new WeakMap();
+function cachedBindPose(skeleton){
+  if(!motionBindPoses.has(skeleton))motionBindPoses.set(skeleton,bindPoseMap(skeleton));
+  return motionBindPoses.get(skeleton);
+}
 // Motion discovery retains only bone-ID arrays and scores, never file bytes.
 let motionDiscoveryLoading=false,motionDiscoveryGeneration=0,motionDiscoveryResults=[];
 const MOTION_DISCOVERY_LIMIT=500;
@@ -1666,6 +1672,20 @@ function syncMotionControls(){
   $("motion-time").disabled=!canPlay;
   $("motion-load").disabled=motionLoading;
   $("motion-clear").disabled=!motions.length&&!motionLoading;
+  const canBlend=!!motion&&motionBlendSelection>=0&&motionBlendSelection!==motionSelection&&!!motions[motionBlendSelection];
+  $("motion-blend-select").disabled=!motion||motions.length<2;
+  $("motion-blend").disabled=!canBlend;
+  $("motion-blend").value=String(Math.round(motionBlendWeight*100));
+  $("motion-blend-label").textContent="Blend "+(canBlend?Math.round(motionBlendWeight*100)+"%":"0%");
+}
+// The blend target list mirrors the loaded motions, excluding the primary one.
+function refreshBlendSelect(reset=false){
+  const blend=reconcileBlendSelection(motionSelection,motionBlendSelection,motionBlendWeight,motions.length,reset);
+  motionBlendSelection=blend.selection;
+  motionBlendWeight=blend.weight;
+  const select=$("motion-blend-select");
+  select.replaceChildren(option("","None"),...motions.map((m,i)=>({m,i})).filter(x=>x.i!==motionSelection).map(x=>option(x.i,x.m.name)));
+  select.value=motionBlendSelection>=0?String(motionBlendSelection):"";
 }
 function applyMotionFrame(){
   const motion=currentMotion()?.motion,item=selected();
@@ -1675,9 +1695,17 @@ function applyMotionFrame(){
   }
   try{
     const pose=samplePose(motion,item.data.skeleton,motionFrame);
-    motionMatched=pose.size>0;
-    motionApplied=viewport.setPose(pose);
-    motionStatus(motionMatched?"Motion sampled on matching skeleton joints.":"No motion joints match this skeleton.");
+    const blendMotion=motionBlendSelection>=0&&motionBlendSelection!==motionSelection?motions[motionBlendSelection]?.motion:null;
+    const blend=blendMotion&&motionBlendWeight>0?samplePose(blendMotion,item.data.skeleton,
+      blendFrame(motionFrame,motion.fps,blendMotion.fps,blendMotion.length)):null;
+    const final=blend?blendPoses(pose,blend,motionBlendWeight,cachedBindPose(item.data.skeleton)):pose;
+    motionMatched=final.size>0;
+    motionApplied=viewport.setPose(final);
+    const percent=Math.round(motionBlendWeight*100);
+    if(!motionMatched)motionStatus("No motion joints match this skeleton.");
+    else if(blend&&blend.size===0)motionStatus("The second clip matches no skeleton joints; blending at "+percent+"% fades the primary motion toward the bind pose.");
+    else if(blend)motionStatus("Motion blended: "+percent+"% of the second clip.");
+    else motionStatus("Motion sampled on matching skeleton joints.");
     if(!motionMatched&&motionPlaying)stopMotion();
   }catch(error){stopMotion();motionStatus("Could not sample this motion: "+error.message);}
 }
@@ -1724,7 +1752,8 @@ async function openMotions(files){
   if(generation!==motionLoadGeneration)return;
   motionLoading=false;
   motionStatus(last>=0?"Motion loaded. Select a model with a supported skeleton.":motions.length?"Motion selected.":"No motion loaded.");
-  if(last>=0){resetMotion();motionSelection=last;applyMotionFrame();}
+  if(last>=0){resetMotion();motionSelection=last;refreshBlendSelect(true);applyMotionFrame();}
+  else refreshBlendSelect();
   const select=$("motion-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
   select.value=motionSelection>=0?String(motionSelection):"";
@@ -1847,12 +1876,12 @@ $("motion-discover").addEventListener("click",()=>void discoverMotions());
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{
-  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;
-  $("motion-select").replaceChildren(option("","None"));motionStatus("No motion loaded.");syncMotionControls();
+  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
+  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();
 });
 $("motion-select").addEventListener("change",()=>{
   const value=$("motion-select").value;resetMotion();motionSelection=value===""?-1:Number(value);
-  applyMotionFrame();syncMotionControls();
+  refreshBlendSelect();applyMotionFrame();syncMotionControls();
 });
 $("motion-play").addEventListener("click",()=>{
   if(motionPlaying){stopMotion();return;}
@@ -1868,6 +1897,15 @@ $("motion-time").addEventListener("input",()=>{
   applyMotionFrame();syncMotionControls();
 });
 $("motion-loop").addEventListener("change",syncMotionControls);
+$("motion-blend-select").addEventListener("change",()=>{
+  const value=$("motion-blend-select").value;
+  motionBlendSelection=value===""?-1:Number(value);
+  refreshBlendSelect();applyMotionFrame();syncMotionControls();
+});
+$("motion-blend").addEventListener("input",()=>{
+  motionBlendWeight=Number($("motion-blend").value)/100;
+  applyMotionFrame();syncMotionControls();
+});
 let dragDepth=0;
 window.addEventListener("dragenter",e=>{e.preventDefault();if(e.dataTransfer?.types.includes("Files")){$("drop-overlay").hidden=false;dragDepth++;}});
 window.addEventListener("dragover",e=>e.preventDefault());

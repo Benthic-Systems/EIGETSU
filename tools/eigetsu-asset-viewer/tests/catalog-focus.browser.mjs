@@ -11,9 +11,9 @@ import {setTimeout as delay} from "node:timers/promises";
 import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 // Synthetic two-key translation clip for exercising the playback controls.
-function motionFixture(){
+function motionFixture(fps=60){
   const bytes=Buffer.alloc(112);
-  bytes.write("_A2G0400");bytes.writeFloatLE(60,12);
+  bytes.write("_A2G0400");bytes.writeFloatLE(fps,12);
   bytes.writeUInt32LE(((4<<18)|10)>>>0,16);bytes.writeUInt32LE(12,20);
   bytes.writeUInt32LE(1,32);bytes.writeUInt16LE(1,36);bytes.writeUInt16LE(2,38);
   bytes.writeUInt16LE(0,44);bytes.writeUInt16LE(10,46);
@@ -23,7 +23,7 @@ function motionFixture(){
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -361,6 +361,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       gl.getExtension("WEBGL_lose_context")?.loseContext();canvas.remove();
     }
   })()`);
+  if(!graphics.supported)t.diagnostic("WebGL unavailable; rendering and motion-control assertions skipped.");
   if(graphics.supported){
     for(const frame of [graphics.demoLight,graphics.solid,graphics.wire,graphics.focused,graphics.bind,graphics.posed,graphics.wireBind,graphics.wirePosed]){
       assert.ok(frame.opaque>0,"Expected visible geometry");
@@ -520,7 +521,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       window.restorePose=()=>{ModelViewport.prototype.setPose=original;};
     })()`);
     const rig=g1m({blend:true,skeleton:2,palettes:[[0,1]]}).toString("base64");
-    const clip=motionFixture().toString("base64");
+    const clip=motionFixture().toString("base64"),slowClip=motionFixture(30).toString("base64");
     await evaluate(`(()=>{
       const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(rig)}),c=>c.charCodeAt(0));
       transfer.items.add(new File([bytes],"rigged.g1m"));
@@ -528,8 +529,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="rigged.g1m"'),"rigged model");
     await evaluate(`(()=>{
-      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(clip)}),c=>c.charCodeAt(0));
-      for(const name of ["first.g2a","second.g2a"])transfer.items.add(new File([bytes],name));
+      const transfer=new DataTransfer();
+      for(const [name,encoded] of [["first.g2a",${JSON.stringify(clip)}],["second.g2a",${JSON.stringify(slowClip)}]]){
+        const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));transfer.items.add(new File([bytes],name));
+      }
       const input=document.querySelector("#motion-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#motion-select").value==="1"'),"motion selection");
@@ -540,6 +543,37 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),true);
     await evaluate('document.querySelector("#motion-select").value="0";document.querySelector("#motion-select").dispatchEvent(new Event("change"));document.querySelector("#motion-time").value="10";document.querySelector("#motion-time").dispatchEvent(new Event("input"));document.querySelector("#motion-loop").checked=false');
     assert.equal(await evaluate('window.testView.pose.get(0).translation[0]'),2);
+    await evaluate(`(()=>{
+      const select=document.querySelector("#motion-blend-select"),weight=document.querySelector("#motion-blend");
+      select.value="1";select.dispatchEvent(new Event("change"));
+      weight.value="100";weight.dispatchEvent(new Event("input"));
+    })()`);
+    assert.equal(await evaluate('window.testView.pose.get(0).translation[0]'),1.5,
+      "The 30 fps target samples halfway through at the 60 fps primary endpoint");
+    assert.equal(await evaluate('document.querySelector("#motion-blend-label").textContent'),"Blend 100%");
+    await evaluate('document.querySelector("#motion-select").value="";document.querySelector("#motion-select").dispatchEvent(new Event("change"))');
+    assert.deepEqual(await evaluate(`({target:document.querySelector("#motion-blend-select").value,
+      weight:document.querySelector("#motion-blend").value,disabled:document.querySelector("#motion-blend").disabled})`),
+      {target:"",weight:"0",disabled:true});
+    await evaluate(`(()=>{
+      const primary=document.querySelector("#motion-select"),target=document.querySelector("#motion-blend-select"),weight=document.querySelector("#motion-blend");
+      primary.value="0";primary.dispatchEvent(new Event("change"));
+      target.value="1";target.dispatchEvent(new Event("change"));weight.value="65";weight.dispatchEvent(new Event("input"));
+      target.value="";target.dispatchEvent(new Event("change"));
+    })()`);
+    assert.equal(await evaluate('document.querySelector("#motion-blend").value'),"0");
+    await evaluate(`(()=>{
+      const target=document.querySelector("#motion-blend-select"),weight=document.querySelector("#motion-blend");
+      target.value="1";target.dispatchEvent(new Event("change"));weight.value="65";weight.dispatchEvent(new Event("input"));
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(clip)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"third.g2a"));
+      const input=document.querySelector("#motion-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#motion-select").value==="2"'),"new motion selection");
+    assert.deepEqual(await evaluate(`({target:document.querySelector("#motion-blend-select").value,
+      weight:document.querySelector("#motion-blend").value,disabled:document.querySelector("#motion-blend").disabled})`),
+      {target:"",weight:"0",disabled:true});
+    await evaluate('document.querySelector("#motion-select").value="0";document.querySelector("#motion-select").dispatchEvent(new Event("change"));document.querySelector("#motion-time").value="10";document.querySelector("#motion-time").dispatchEvent(new Event("input"))');
     assert.equal(await evaluate('(()=>{document.querySelector("#motion-play").click();return document.querySelector("#motion-time").value;})()'),"0");
     await waitFor(()=>evaluate('document.querySelector("#motion-play").textContent==="Play"'),"motion reaches its end");
     assert.equal(await evaluate('(()=>{document.querySelector("#motion-play").click();return document.querySelector("#motion-time").value;})()'),"0");

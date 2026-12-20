@@ -21,6 +21,15 @@ export function bindRotation(rotation) {
   const [x,y,z,w]=rotation,n=Math.hypot(x,y,z,w);
   return [-x/n,-y/n,-z/n,w/n];
 }
+// Bind TRS per local joint in the same conventions computeWorlds uses. Pose
+// blending needs it as the neutral value, because identity is not the bind pose.
+export function bindPoseMap(skeleton) {
+  const map=new Map();
+  skeleton?.joints?.forEach((joint,index)=>map.set(index,{
+    rotation:bindRotation(joint.rotation),translation:joint.translation,scale:joint.scale
+  }));
+  return map;
+}
 // Accept legacy rotation quaternions and partial TRS overrides.
 export function poseOverride(value) {
   if(!value)return null;
