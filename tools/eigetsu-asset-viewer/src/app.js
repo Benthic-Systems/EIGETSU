@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
+import {parseMTL} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
 import {demoModel,demoTexture} from "./demo.js";
@@ -260,14 +261,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo"||asset.ext==="mtl";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID or TEXINFO file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID, TEXINFO or MTL file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -306,7 +307,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="texinfo"?"TEXINFO table":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -1414,6 +1415,56 @@ function showTexinfo(item){
     cell.colSpan=7;row.append(cell);rows.append(row);
   }
 }
+const MTL_LIST_LIMIT=500,MTL_STAGE_TEXT_LIMIT=64;
+function stageIndexText(stages){
+  const shown=stages.slice(0,MTL_STAGE_TEXT_LIMIT).join(", ");
+  return stages.length?shown+(stages.length>MTL_STAGE_TEXT_LIMIT?" …":""):"None";
+}
+// The header counts are A material records, B total stage indices, and C + D
+// trailing pairs. Only the counts and the record grammar are verified; the
+// hash and pair meanings are not, so nothing is resolved to a name.
+function showMTL(item){
+  const data=item.data;
+  $("kind-label").textContent="Material bindings";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" MATERIAL LIST"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=false;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the material list"));
+  details([["Format","MTL material binding list"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Materials",fmt(data.materialCount)],["Stages",fmt(data.stageCount)],["Trailing pairs",fmt(data.trailingCount)]]);
+  $("mtl-summary").textContent=fmt(data.materialCount)+" material"+(data.materialCount===1?"":"s")+
+    " · "+fmt(data.stageCount)+" stage"+(data.stageCount===1?"":"s")+
+    " · "+fmt(data.trailingCount)+" trailing pair"+(data.trailingCount===1?"":"s")+
+    " ("+fmt(data.trailingFirstCount)+" C + "+fmt(data.trailingSecondCount)+" D)"+
+    (data.trailingTruncated?" · only the first "+fmt(data.trailingPairs.length)+" pairs are listed":"");
+  const rows=$("mtl-rows");rows.replaceChildren();
+  for(const material of data.materials.slice(0,MTL_LIST_LIMIT)){
+    const row=node("tr");
+    row.append(node("td",material.hashHex),node("td",fmt(material.stages.length)),node("td",stageIndexText(material.stages)));
+    rows.append(row);
+  }
+  if(!data.materials.length){
+    const row=node("tr"),cell=node("td","This binding list has no material records.","bind-more");
+    cell.colSpan=3;row.append(cell);rows.append(row);
+  }else if(data.materials.length>MTL_LIST_LIMIT){
+    const row=node("tr"),cell=node("td","Showing the first "+fmt(MTL_LIST_LIMIT)+" of "+fmt(data.materials.length)+" materials.","bind-more");
+    cell.colSpan=3;row.append(cell);rows.append(row);
+  }
+  const trailing=$("mtl-trailing-rows");trailing.replaceChildren();
+  for(const pair of data.trailingPairs){
+    const row=node("tr");
+    row.append(node("td",pair.group),node("td",fmt(pair.first)),node("td","0x"+pair.second.toString(16).padStart(8,"0")));
+    trailing.append(row);
+  }
+  if(!data.trailingPairs.length){
+    const row=node("tr"),cell=node("td","No trailing pairs.","bind-more");
+    cell.colSpan=3;row.append(cell);trailing.append(row);
+  }else if(data.trailingTruncated){
+    const row=node("tr"),cell=node("td","Showing the first "+fmt(data.trailingPairs.length)+" of "+fmt(data.trailingCount)+" trailing pairs.","bind-more");
+    cell.colSpan=3;row.append(cell);trailing.append(row);
+  }
+}
 function show(){
   const item=selected();if(!item)return;
   const changed=stageModelId!==item.id;
@@ -1424,8 +1475,8 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="texinfo"?"Texture info records":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
     if(changed)void autoLinkModel(item);
@@ -1433,6 +1484,7 @@ function show(){
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else if(item.kind==="oid")showOID(item);
+  else if(item.kind==="mtl")showMTL(item);
   else if(item.kind==="shader-set")showG1S(item);
   else if(item.kind==="effect")showG1E(item);
   else if(item.kind==="texinfo")showTexinfo(item);
@@ -1448,7 +1500,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration)return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid","texinfo"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","g1s","g1e","ktid","kidsobjdb","oid","texinfo","mtl"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -1456,8 +1508,8 @@ async function openFiles(files,folderKey=null){
     try{
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration)return;
-      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
       const cost=ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
@@ -2191,7 +2243,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID or TEXINFO files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, KTID, kidsobjdb, OID, TEXINFO or MTL files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
