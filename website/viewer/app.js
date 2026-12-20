@@ -13,9 +13,10 @@ import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
-import {stageAssignments,assignableTargets} from "./materials.js";
+import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {materialRampIndices} from "./ramp.js";
+import {createObjectIndex,resolveModelTextures,AUTOLINK_LIMITS} from "./autolink.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -37,7 +38,13 @@ let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false};
 const MAX_CATALOG_BYTES=256*1024*1024;
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
-let folder={name:"",files:[],archives:[],entries:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+// Automatic texture linking. Linked G1T items are kept apart from the session
+// library so they never consume the user's 32-file budget, but they occupy the
+// same texture-item path as manually loaded G1T files.
+let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkPending=false;
+const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
+const LINKED_TEXTURE_BUDGET=128*1024*1024;
 let folderRenderTimer=null,folderOpening=false;
 const folderStore=createFolderStore();
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=false;
@@ -303,7 +310,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.g1[mt]$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1[mt]|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -314,6 +321,11 @@ function addFolderEntry(entry){
   entry.reference=refs[0]??null;
   entry.searchText=[entry.name,entry.fileId,entry.path,...refs.flatMap(r=>[r.name,r.variant,...r.aliases])].join(" ").toLowerCase();
   folder.entries.push(entry);
+}
+// Database payloads support automatic texture linking. They are kept out of
+// folder.entries so the visible asset list and its counts stay model/texture only.
+function addFolderDatabase(entry){
+  folder.databases.push(entry);
 }
 function folderStatus(){
   $("folder-status").textContent=folder.status;
@@ -356,8 +368,10 @@ function stopFolderWorker(){
 function resetFolder(){
   folderGeneration++;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;
-  folder={name:"",archives:[],entries:[],indexing:false,connected:false,finished:false,complete:false,status:"Choose your game’s installation folder to index supported files and archives."};
+  folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
+  autoLinkToken++;autoLinkIndex=null;autoLinkPending=false;autoLinkKtidCache.clear();
+  linkedTextures=[];linkedBytes=0;
 }
 function queueStorage(operation){
   const next=storageQueue.then(operation);
@@ -467,13 +481,14 @@ async function chooseFolder(files,{name,paths=[],handle=null}={}){
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|ktid|kidsobjdb)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.g1[mt]$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mt]|ktid|kidsobjdb)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
-    addFolderEntry({key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)});
+    const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
+    if(ext==="g1m"||ext==="g1t")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
@@ -481,7 +496,7 @@ async function chooseFolder(files,{name,paths=[],handle=null}={}){
     folder.status=loose.length?"Found "+fmt(loose.length)+" loose models and textures. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m or .g1t files found. Choose the game installation folder.";
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
-    folderStatus();if(folder.finished)await saveCurrentFolder();return;
+    folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();return;
   }
   if(typeof Worker!=="function"||total>30000){
     folder.status=total>30000?"This folder exceeds the 30,000-archive limit.":"This browser cannot run the local indexer. Try a current Chrome, Edge or Firefox.";
@@ -498,8 +513,9 @@ async function chooseFolder(files,{name,paths=[],handle=null}={}){
         const file=folder.archives[m.fileIndex];if(!file)return;
         for(const descriptor of m.entries){
           const fileId=hexId(descriptor.id),name="0x"+fileId+"."+descriptor.ext;
-          addFolderEntry({key:"folder-"+generation+"-archive-"+m.fileIndex+"-"+descriptor.offset,fileIndex:m.fileIndex,descriptor,
-            fileId,name,ext:descriptor.ext,path:localPath(file)});
+          const entry={key:"folder-"+generation+"-archive-"+m.fileIndex+"-"+descriptor.offset,fileIndex:m.fileIndex,descriptor,
+            fileId,name,ext:descriptor.ext,path:localPath(file)};
+          if(descriptor.ext==="ktid"||descriptor.ext==="kidsobjdb")addFolderDatabase(entry);else addFolderEntry(entry);
         }
         scheduleFolderList();
       }else if(m.type==="progress"){
@@ -513,6 +529,7 @@ async function chooseFolder(files,{name,paths=[],handle=null}={}){
         folder.finished=folder.entries.length>0;
         folder.complete=!m.errors&&!m.truncated&&allLoose.length===loose.length;
         folderStatus();scheduleFolderList();if(folder.finished)void saveCurrentFolder();
+        if(autoLinkPending){autoLinkPending=false;if(autoLinkEnabled&&selected()?.kind==="model")void autoLinkModel(selected());}
       }else if(m.type==="error"){
         folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
         pendingFolderMessage(folder.name,"Indexing stopped.");folderStatus();scheduleFolderList();
@@ -540,7 +557,7 @@ async function openFolderEntry(entry){
   try{
     let file=entry.file;
     if(!file){
-      const bytes=await readFDataEntry(folder.archives[entry.fileIndex],entry.descriptor);
+      const bytes=await readFolderEntryBytes(entry);
       file=new File([bytes],entry.name,{type:"application/octet-stream"});
     }
     if(generation!==folderGeneration)return;
@@ -550,6 +567,19 @@ async function openFolderEntry(entry){
     }else if(folder.status===openingStatus)folder.status=prior;
   }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
   finally{if(generation===folderGeneration){folderOpening=false;folderStatus();}}
+}
+// Read one indexed folder entry. Loose files and FData entries share this path
+// so automatic linking reads exactly what opening the asset would read.
+async function readFolderEntryBytes(entry){
+  if(entry.file)return new Uint8Array(await entry.file.arrayBuffer());
+  return new Uint8Array(await readFDataEntry(folder.archives[entry.fileIndex],entry.descriptor));
+}
+function folderAssetMap(){
+  const map=new Map();
+  for(const entry of [...folder.entries,...folder.databases]){
+    if(entry.fileId&&!map.has(entry.fileId))map.set(entry.fileId,entry);
+  }
+  return map;
 }
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
 function getTexture(item,index){
@@ -562,8 +592,10 @@ function ensureViewport(){
   if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
   return viewport;
 }
+function allTextureItems(){return [...linkedTextures,...library.filter(x=>x.kind==="texture")];}
+function textureItem(id){return allTextureItems().find(x=>x.id===id)??null;}
 function surfaceEntryOptions(){
-  const sel=$("surface-entry"),item=library.find(x=>x.id===surface&&x.kind==="texture");
+  const sel=$("surface-entry"),item=textureItem(surface);
   sel.replaceChildren();
   $("surface-entry-label").hidden=!item;
   if(!item){surfaceIndex=-1;return;}
@@ -574,7 +606,7 @@ function surfaceEntryOptions(){
 }
 function surfaceOptions(){
   const sel=$("surface");sel.replaceChildren(option("","None"));
-  for(const t of library.filter(x=>x.kind==="texture")){
+  for(const t of allTextureItems()){
     if(t.data.textures.some(x=>x.supported))sel.append(option(t.id,t.name));
   }
   if(![...sel.options].some(o=>o.value===surface)){surface="";surfaceIndex=-1;}
@@ -589,9 +621,10 @@ function surfaceWarning(message){
   warning.textContent=message||"";warning.hidden=!message;
 }
 function applySurfaceTexture(){
+  if(!viewport)return;
   surfaceWarning("");
-  if(!surface){viewport?.setTexture(null);return;}
-  const item=library.find(x=>x.id===surface&&x.kind==="texture");
+  if(!surface){viewport.setTexture(null);return;}
+  const item=textureItem(surface);
   const texture=item?.data.textures[surfaceIndex];
   if(!texture?.supported){
     viewport?.setTexture(null);
@@ -613,7 +646,7 @@ function applySurfaceTexture(){
   }
   catch(e){viewport.setTexture(null);surfaceWarning(e.message);}
 }
-function textureItems(){return library.filter(x=>x.kind==="texture"&&!x.demo);}
+function textureItems(){return [...linkedTextures,...library.filter(x=>x.kind==="texture"&&!x.demo)];}
 // The toon ramp is experimental. Its row mapping is unverified, and the
 // rampIndex parameter only exists on some materials.
 function refreshToonStatus(){
@@ -626,7 +659,7 @@ function refreshToonStatus(){
 // Manual and automatic assignment share this path, so the renderer always
 // receives the same texture state.
 function setSurface(itemId,index){
-  const item=library.find(x=>x.id===itemId&&x.kind==="texture");
+  const item=textureItem(itemId);
   if(!item?.data.textures[index]?.supported)return false;
   surface=itemId;surfaceIndex=index;
   $("surface").value=surface;surfaceEntryOptions();$("surface-entry").value=String(surfaceIndex);
@@ -646,7 +679,8 @@ function refreshStagePanel(message){
   $("stage-list").replaceChildren();
   if(!rows.length)note.textContent="This model has no texture-stage entries.";
   else if(!textures.length)note.textContent="Load one or more G1T files to resolve stage indices. Entries are concatenated in load order.";
-  else note.textContent="Stage indices address the loaded G1T entries in load order: "+textures.map(x=>x.name).join(", ")+".";
+  else note.textContent="Stage indices address the loaded G1T entries in load order: "+
+    textures.slice(0,5).map(x=>x.name).join(", ")+(textures.length>5?" +"+fmt(textures.length-5)+" more":"")+".";
   if(item?.kind==="model"&&Number.isInteger(item.data.materialCount))
     note.textContent+=" "+fmt(item.data.materialCount)+" materials · "+fmt(rows.length)+" stages.";
   if(message)note.textContent=message;
@@ -689,6 +723,119 @@ function autoAssignTextures(){
   refreshStagePanel(last
     ?"Assigned diffuse textures for "+targets.length+" materials. The preview shows Material "+last.material+". Select a stage to preview it. Exports include the assigned textures."
     :"No diffuse stage indices resolve against the loaded G1T files.");
+}
+// ---- Automatic texture linking ----
+// The object database is scanned once per opened folder and cached. Each
+// resolved G1T is loaded in slot order into linkedTextures; a missing slot is
+// omitted, so later stage indices shift and the status line says so.
+function autolinkStatus(message,state=""){
+  const el=$("autolink-status");if(!el)return;
+  el.textContent=message;el.dataset.state=state;
+}
+function clearLinkedTextures(){
+  if(!linkedTextures.length&&!linkedBytes)return;
+  linkedTextures=[];linkedBytes=0;
+  surfaceOptions();
+}
+async function readKtidTable(fileId,assets,generation){
+  const cached=autoLinkKtidCache.get(fileId);
+  if(cached)return cached;
+  const entry=assets.get(fileId);
+  if(!entry||entry.ext!=="ktid")return null;
+  const bytes=await readFolderEntryBytes(entry);
+  if(generation!==folderGeneration)return null;
+  const table=parseKTID(bytes);
+  autoLinkKtidCache.set(fileId,table);
+  return table;
+}
+async function objectIndex(token){
+  if(autoLinkIndex)return autoLinkIndex;
+  const cap=AUTOLINK_LIMITS,builder=createObjectIndex(cap);
+  const entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
+  let files=0,bytes=0,stopped=false;
+  for(const entry of entries){
+    if(token!==autoLinkToken)return null;
+    if(files>=cap.maxDatabaseFiles){builder.truncate("Object database file cap reached.");break;}
+    const expected=entry.descriptor?.raw??entry.file?.size??0;
+    if(bytes+expected>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
+    try{
+      const data=await readFolderEntryBytes(entry);
+      if(token!==autoLinkToken)return null;
+      const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
+      parseKidsobjdb(data,{maxRecords:cap.maxRecords,valuesHex:false,onRecord:record=>{
+        if(!builder.addRecord(record,view)){stopped=true;throw AUTOLINK_STOP;}
+      }});
+      bytes+=data.byteLength;files++;
+    }catch(error){
+      // An unreadable payload is skipped; the rest of the database can still resolve.
+      if(error!==AUTOLINK_STOP)files++;
+    }
+    if(stopped)break;
+    if(files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
+  }
+  autoLinkIndex=builder.finish();
+  return autoLinkIndex;
+}
+async function loadLinkedTexture(fileId,assets,token){
+  const entry=assets.get(fileId);
+  if(!entry||entry.ext!=="g1t")return false;
+  if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return false;
+  try{
+    const bytes=await readFolderEntryBytes(entry);
+    if(token!==autoLinkToken)return false;
+    if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return false;
+    const data=parseG1T(bytes);
+    linkedTextures.push({id:"linked-"+(nextId++),name:"0x"+fileId.toString(16).padStart(8,"0")+".g1t",
+      size:bytes.byteLength,cost:bytes.byteLength,kind:"texture",data,sha256:null,
+      fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,linked:true});
+    linkedBytes+=bytes.byteLength;
+    return true;
+  }catch{return false;}
+}
+function retryAutoLink(){
+  if(autoLinkEnabled&&selected()?.kind==="model")void autoLinkModel(selected());
+}
+async function autoLinkModel(item){
+  if(!autoLinkEnabled||item.demo)return;
+  const token=++autoLinkToken;
+  if(!folder.connected){autolinkStatus("Open a game folder to link textures automatically.");return;}
+  if(folder.indexing){
+    autoLinkPending=true;
+    autolinkStatus("Waiting for the folder index before linking textures.","busy");
+    return;
+  }
+  if(!folder.databases.some(entry=>entry.ext==="kidsobjdb")){
+    autolinkStatus("No kidsobjdb payloads are indexed in this folder. Re-open the folder to index them.");
+    return;
+  }
+  const g1m=item.fileId?parseInt(item.fileId,16):null;
+  if(!Number.isSafeInteger(g1m)){autolinkStatus("Automatic linking needs a G1M file ID in the file name.");return;}
+  const generation=folderGeneration,assets=folderAssetMap();
+  clearLinkedTextures();
+  autolinkStatus("Resolving textures from the game folder…","busy");
+  try{
+    const objects=await objectIndex(token);
+    if(!objects||token!==autoLinkToken)return;
+    const result=await resolveModelTextures({
+      g1mFileId:g1m,objects,
+      ktid:fileId=>readKtidTable(fileId,assets,generation),
+      g1t:fileId=>assets.get(fileId)?.ext==="g1t"
+    });
+    if(token!==autoLinkToken||selected()?.id!==item.id)return;
+    let failed=0;
+    for(const fileId of result.g1tIds)if(!await loadLinkedTexture(fileId,assets,token))failed++;
+    if(token!==autoLinkToken)return;
+    surfaceOptions();refreshStagePanel();
+    if(stageRows.length)autoAssignTextures();
+    const missing=result.missing.length+failed;
+    let message="Linked "+fmt(linkedTextures.length)+" texture"+(linkedTextures.length===1?"":"s")+", "+fmt(missing)+" missing.";
+    if(missing)message+=" Stage indices after a missing slot are shifted.";
+    if(result.truncated&&result.reason)message+=" "+result.reason;
+    autolinkStatus(message,missing?"warn":"ok");
+  }catch(error){
+    if(token!==autoLinkToken)return;
+    autolinkStatus("Automatic linking failed: "+String(error?.message||error),"error");
+  }
 }
 // Joint panel: bind skeleton rows in parent-first order. The list is the one
 // focusable element; arrow keys move focus between its rows and the detail
@@ -740,9 +887,11 @@ function moveJointFocus(event){
   else return;
   event.preventDefault();jointRowElements[position].focus();
 }
-// Material parameter table: read-only groups ordered like the material list.
-// The association is inferred and the type tags are opaque, so rows show the
-// raw name, tag and value bytes (f32 interpretation alongside hex).
+// Material parameter table: read-only groups from the 0x10003 section. The
+// submesh binding pairs groups with materials when present; without it the
+// group order is only positionally associated with the material list. Type
+// tags are opaque, so rows show the raw name, tag and value bytes (f32
+// interpretation alongside hex).
 const PARAM_GROUP_LIMIT=64,PARAM_ROW_LIMIT=200;
 const f32Text=x=>Number.isFinite(x)?String(Number(x.toPrecision(6))):String(x);
 const hexText=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(" ");
@@ -757,19 +906,39 @@ function paramValueText(values,unknown08){
   parts.push("hex "+(values.length?hexText(values):"(empty)"));
   return parts.join(" · ");
 }
-function renderMaterialParams(groups){
-  const panel=$("params-panel"),list=$("params-list"),note=$("params-note");
+function materialOwnersLabel(materials){
+  const shown=materials.slice(0,4).map(m=>"Material "+m);
+  if(materials.length>4)shown.push("+"+(materials.length-4)+" more");
+  return shown.join(", ");
+}
+function renderMaterialParams(groups,bindings,materialCount){
+  const panel=$("params-panel"),list=$("params-list"),note=$("params-note"),help=$("params-help");
   list.replaceChildren();note.textContent="";
   if(!groups?.length){panel.hidden=true;return;}
   panel.hidden=false;
   const total=groups.reduce((n,g)=>n+g.params.length,0);
+  const materialGroups=materialGroupMap(bindings,{materialCount,groupCount:groups.length});
+  const groupMaterials=groupMaterialMap(materialGroups);
+  const verified=!!materialGroups?.size;
+  help.textContent=verified
+    ? "Read-only table from the model's material parameter section. Each group is labelled with the material bound to it by the verified submesh binding; the parameter meanings are unknown."
+    : "Read-only table from the model's material parameter section. Group order follows the material index, but that association is inferred and the parameter meanings are unknown.";
   $("params-summary").textContent=fmt(groups.length)+" group"+(groups.length===1?"":"s")+" · "+
-    fmt(total)+" parameter"+(total===1?"":"s")+" · read-only · association inferred";
+    fmt(total)+" parameter"+(total===1?"":"s")+" · read-only · "+(verified?"verified binding":"association inferred");
   let shown=0;
   for(const [index,group] of groups.slice(0,PARAM_GROUP_LIMIT).entries()){
     const card=node("section",undefined,"param-group");
     const head=node("h4",undefined,"param-head");
-    head.append(node("span","Material "+index,"param-material"),node("span","association inferred","param-inferred"));
+    if(verified){
+      const owners=groupMaterials.get(index)??[];
+      const ambiguous=owners.find(m=>(materialGroups.get(m)?.length??0)>1);
+      head.append(node("span",owners.length?materialOwnersLabel(owners):"Unbound group "+index,"param-material"),
+        node("span",ambiguous===undefined?"verified binding":"ambiguous · "+materialGroups.get(ambiguous).length+" groups",
+          ambiguous===undefined?"param-verified":"param-inferred"));
+      if(ambiguous!==undefined)head.title="Material "+ambiguous+" is bound to parameter groups "+materialGroups.get(ambiguous).join(", ")+".";
+    }else{
+      head.append(node("span","Material "+index,"param-material"),node("span","association inferred","param-inferred"));
+    }
     card.append(head);
     const rows=group.params.slice(0,Math.max(0,PARAM_ROW_LIMIT-shown));
     for(const param of rows){
@@ -827,7 +996,7 @@ function showModel(item){
   }
   refreshStagePanel();
   renderJoints(model.skeleton);
-  renderMaterialParams(model.materialParams);
+  renderMaterialParams(model.materialParams,model.materialBindings,model.materialCount);
 }
 function drawTexture(item,index){
   const canvas=$("texture-canvas"),image=getTexture(item,index);
@@ -966,15 +1135,20 @@ function showOID(item){
 }
 function show(){
   const item=selected();if(!item)return;
-  if(stageModelId!==item.id){
+  const changed=stageModelId!==item.id;
+  if(changed){
     stageModelId=item.id;autoSurfaces=[];
+    autoLinkToken++;clearLinkedTextures();
     resetMotion();
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;
-  if(item.kind==="model"){showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();}
+  if(item.kind==="model"){
+    showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
+    if(changed)void autoLinkModel(item);
+  }
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else if(item.kind==="oid")showOID(item);
@@ -1052,7 +1226,7 @@ function exportTextures(){
   const targets=surfaceTargets();
   const images=new Map(),exports=[];let pixels=0;
   for(const target of targets){
-    const item=library.find(x=>x.id===target.itemId&&x.kind==="texture"),entry=item?.data.textures[target.index];
+    const item=textureItem(target.itemId),entry=item?.data.textures[target.index];
     if(!entry?.supported)continue;
     const key=target.itemId+":"+target.index;
     if(!images.has(key)){
@@ -1294,6 +1468,7 @@ $("search").addEventListener("input",()=>{
 $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
+  autoLinkToken++;linkedTextures=[];linkedBytes=0;
   rampItemId="";rampTextureIndex=-1;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;}
   $("toon-toggle").checked=false;refreshToonStatus();
@@ -1303,7 +1478,7 @@ $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("su
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
 $("surface").addEventListener("change",()=>{
   autoSurfaces=[];
-  const item=library.find(x=>x.id===$("surface").value&&x.kind==="texture");
+  const item=textureItem($("surface").value);
   const index=item?.data.textures.findIndex(t=>t.supported)??-1;
   if(!item||index<0){
     surface=item?.id??"";surfaceIndex=-1;surfaceEntryOptions();applySurface();return;
@@ -1315,6 +1490,17 @@ $("surface-entry").addEventListener("change",()=>{
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
 $("auto-assign").addEventListener("click",autoAssignTextures);
+$("auto-link").addEventListener("change",()=>{
+  autoLinkEnabled=$("auto-link").checked;
+  autoLinkToken++;
+  if(!autoLinkEnabled){
+    clearLinkedTextures();refreshStagePanel();
+    autolinkStatus("Automatic texture linking is off.");
+  }else{
+    const item=selected();
+    if(item?.kind==="model")void autoLinkModel(item);
+  }
+});
 $("joints-list").addEventListener("keydown",moveJointFocus);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}});

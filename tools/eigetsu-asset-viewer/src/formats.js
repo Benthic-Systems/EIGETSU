@@ -198,12 +198,20 @@ function hexBytes(v, at, length) {
   return Array.from(new Uint8Array(v.buffer, v.byteOffset + at, length),
     b => b.toString(16).padStart(2, "0")).join(" ");
 }
-export function parseKidsobjdb(input) {
+// Real object databases start with a "_DOK0000" header whose u32 at offset 8
+// is the first record offset; bare IDOK/RDOK sequences start at zero. The
+// bounded onRecord visitor lets callers index very large payloads without
+// retaining every record, and valuesHex can skip the debug hex prefix.
+export function parseKidsobjdb(input, {maxRecords = MAX_KIDSOBJDB_RECORDS, onRecord = null, valuesHex = true} = {}) {
   const v = viewOf(input);
   const records = [];
-  let at = 0;
+  let at = 0, recordsRead = 0;
+  if (v.byteLength >= 12 && tag(v, 0) === "_DOK") {
+    at = u32(v, 8);
+    if (at > v.byteLength) throw new Error("Invalid kidsobjdb record offset.");
+  }
   while (at < v.byteLength) {
-    limited(records.length + 1, MAX_KIDSOBJDB_RECORDS, "kidsobjdb record count");
+    limited(++recordsRead, maxRecords, "kidsobjdb record count");
     span(v, at, 8);
     const kind = tag(v, at);
     if (kind !== "IDOK" && kind !== "RDOK") throw new Error("Unknown kidsobjdb record tag " + JSON.stringify(kind) + ".");
@@ -222,10 +230,12 @@ export function parseKidsobjdb(input) {
       properties.push({type: u32(v, p, at + size), count: u32(v, p + 4, at + size), name: u32(v, p + 8, at + size)});
     }
     const valuesAt = descriptors + count * 12, valuesLength = at + size - valuesAt;
-    const shown = Math.min(valuesLength, KIDSOBJDB_VALUE_HEX);
-    records.push({kind, version, object, typeInfo, parent, properties,
+    const shown = valuesHex ? Math.min(valuesLength, KIDSOBJDB_VALUE_HEX) : 0;
+    const record = {kind, version, object, typeInfo, parent, properties,
       values: {offset: valuesAt, length: valuesLength, layout: "UNKNOWN",
-        hex: hexBytes(v, valuesAt, shown), truncated: valuesLength > shown}});
+        hex: shown ? hexBytes(v, valuesAt, shown) : "", truncated: valuesLength > KIDSOBJDB_VALUE_HEX}};
+    if (typeof onRecord === "function") onRecord(record);
+    else records.push(record);
     at += size + (4 - size % 4) % 4;
   }
   return {kind:"kidsobjdb", records, view:v};
