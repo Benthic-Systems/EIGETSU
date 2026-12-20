@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseG1A, normalizeQuaternion} from "../src/g1a.js";
-import {sampleTrack, samplePose, estimateMotionBytes, ROTATION, POSITION, SCALE} from "../src/motion.js";
+import {sampleTrack, samplePose, estimateMotionBytes, ROTATION, POSITION, SCALE,
+  CAMERA, cameraUp, sampleCameraTrack} from "../src/motion.js";
 
 // Entirely synthetic G1A bytes. No game data is embedded.
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
@@ -16,7 +17,7 @@ const curve = (times, keys) => ({times, keys});
 const constant = (value, times = [0, 1]) => curve(times, times.map(() => [0, 0, 0, value]));
 
 // bones: [{boneId, opcode, channels: [[curve per component], ...]}]
-function buildG1A({duration = 1, bones = [], magic = "_A1G", version = "2400", count = bones.length, directoryOffset} = {}) {
+function buildG1A({duration = 1, bones = [], magic = "_A1G", version = "2400", dataType = 0, count = bones.length, directoryOffset} = {}) {
   const headerBytes = 0x34 + 8 * count;
   let at = align16(Math.max(0x40, headerBytes));
   const directory = [], blocks = [];
@@ -41,6 +42,7 @@ function buildG1A({duration = 1, bones = [], magic = "_A1G", version = "2400", c
   const file = Buffer.alloc(at);
   file.write(magic, 0);
   file.write(version, 4);
+  file.writeUInt8(dataType, 0x0C);
   file.writeFloatLE(duration, 0x10);
   file.writeUInt16LE(count, 0x30);
   file.writeUInt16LE(Math.max(0, ...bones.map(b => b.boneId)), 0x32);
@@ -389,4 +391,140 @@ test("G1A bounds total decoded keys when directory entries alias", () => {
     header.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
   }
   assert.throws(() => parseG1A(cat(header, original.subarray(0x40))), /total key limit/);
+});
+
+// Camera blocks: opcode 102 in a dataType-1 payload. All fixtures are synthetic.
+const cameraValues = [1, 2, 3, 4, 5, 6, 0.25, Math.PI / 3, 1];
+const cameraChannels = (values = cameraValues) => values.map(value => [constant(value, [0, 1])]);
+
+test("G1A recognises opcode-102 camera blocks in a dataType-1 payload", () => {
+  const m = parseG1A(buildG1A({dataType: 1, duration: 1, bones: [
+    {boneId: 0, opcode: 102, channels: cameraChannels()}
+  ]}));
+  assert.equal(m.bones.length, 0);
+  assert.equal(m.skippedBlocks, 0);
+  assert.equal(m.unknownBlocks.length, 0);
+  assert.equal(m.cameraTracks.length, 1);
+  const track = m.cameraTracks[0];
+  assert.equal(track.channel, CAMERA);
+  assert.equal(track.boneId, 0);
+  assert.equal(track.channels, 9);
+  assert.equal(track.keyCount, 18);
+  assert.deepEqual(track.componentKeyCounts, Array(9).fill(2));
+  const state = sampleCameraTrack(track, m.length, 0);
+  assert.deepEqual(state.eye, [1, 2, 3]);
+  assert.deepEqual(state.at, [4, 5, 6]);
+  assert.equal(state.roll, 0.25);
+  assert.ok(Math.abs(state.fov - Math.PI / 3) < 1e-6);
+  assert.equal(state.aperture, 1);
+  assert.deepEqual(state.up, cameraUp(state.eye, state.at, 0.25));
+  // The same bytes without the camera dataType stay an opaque block.
+  const opaque = parseG1A(buildG1A({duration: 1, bones: [
+    {boneId: 0, opcode: 102, channels: cameraChannels()}
+  ]}));
+  assert.equal(opaque.cameraTracks.length, 0);
+  assert.equal(opaque.unknownBlocks.length, 1);
+  assert.equal(opaque.skippedBlocks, 1);
+});
+
+test("G1A camera tracks merge per-channel key times and sample them exactly", () => {
+  // eye x ramps 0 -> 1 over the clip; at x is a three-key constant; the rest
+  // are constants. The merged grid must include the 0.5 s middle key.
+  const ramp = curve([0, 1], [[0, 0, 1, 0], [0, 0, 1, 0]]);
+  const stepped = constant(5, [0, 0.5, 1]);
+  const channels = [[ramp], [stepped], ...Array.from({length: 7}, () => [constant(0, [0, 1])])];
+  const m = parseG1A(buildG1A({dataType: 1, duration: 1, bones: [{boneId: 0, opcode: 102, channels}]}));
+  const track = m.cameraTracks[0];
+  assert.deepEqual([...track.frames], [0, 30, 60]);
+  assert.deepEqual(track.componentKeyCounts, [2, 3, 2, 2, 2, 2, 2, 2, 2]);
+  assert.equal(track.keyCount, 19);
+  assert.equal(sampleTrack(track, m.length, 0)[0], 0);
+  assert.ok(Math.abs(sampleTrack(track, m.length, 15)[0] - 0.25) < 1e-6);
+  assert.ok(Math.abs(sampleTrack(track, m.length, 45)[0] - 0.75) < 1e-6);
+  assert.equal(sampleTrack(track, m.length, 45)[1], 5);
+  assert.equal(sampleTrack(track, m.length, 60)[0], 1);
+});
+
+test("G1A keeps model and camera tracks from one file independent", () => {
+  const zero = constant(0), one = constant(1), two = constant(2);
+  const m = parseG1A(buildG1A({dataType: 1, duration: 1, bones: [
+    {boneId: 0, opcode: 6, channels: [[one, one, one], [zero, zero, zero, one], [two, two, two]]},
+    {boneId: 1, opcode: 102, channels: cameraChannels()}
+  ]}));
+  assert.equal(m.bones.length, 1);
+  assert.equal(m.cameraTracks.length, 1);
+  assert.equal(m.unknownBlocks.length, 0);
+  const skeleton = {joints: [{}], mapping: Uint16Array.of(0)};
+  const pose = samplePose(m, skeleton, 0);
+  assert.deepEqual([...pose.get(0).translation], [2, 2, 2]);
+  assert.deepEqual([...pose.get(0).scale], [1, 1, 1]);
+  assert.equal(pose.has(1), false);
+  assert.deepEqual(sampleCameraTrack(m.cameraTracks[0], m.length, 0).eye, [1, 2, 3]);
+});
+
+test("G1A keeps malformed camera blocks opaque without losing model tracks", () => {
+  const file = buildG1A({dataType: 1, duration: 1, bones: [
+    {boneId: 0, opcode: 102, channels: cameraChannels()},
+    {boneId: 1, opcode: 2, channels: [[constant(0), constant(0), constant(0), constant(1)]]}
+  ]});
+  const cameraStart = align16(0x34 + 2 * 8);
+  // A data offset beyond the block breaks the camera table.
+  const badOffset = Buffer.from(file);
+  badOffset.writeUInt32LE(0xFFFFFF, cameraStart + 8);
+  const a = parseG1A(badOffset);
+  assert.equal(a.cameraTracks.length, 0);
+  assert.equal(a.unknownBlocks.length, 1);
+  assert.equal(a.unknownBlocks[0].offset, cameraStart);
+  assert.equal(a.bones.length, 1);
+  // A zero-key channel is not a usable camera track.
+  const zeroKey = Buffer.from(file);
+  zeroKey.writeUInt32LE(0, cameraStart + 4);
+  const b = parseG1A(zeroKey);
+  assert.equal(b.cameraTracks.length, 0);
+  assert.equal(b.unknownBlocks.length, 1);
+  assert.equal(b.bones.length, 1);
+});
+
+test("G1A camera tracks are included in the motion memory estimate", () => {
+  const m = parseG1A(buildG1A({dataType: 1, bones: [
+    {boneId: 0, opcode: 102, channels: cameraChannels()}
+  ]}));
+  const without = estimateMotionBytes({...m, cameraTracks: []}, 100);
+  assert.ok(estimateMotionBytes(m, 100) > without);
+});
+
+test("cameraUp rotates the reference up about the view axis by roll", () => {
+  assert.deepEqual(cameraUp([0, 0, 5], [0, 0, 0], 0), [0, 1, 0]);
+  const turned = cameraUp([0, 0, 5], [0, 0, 0], Math.PI / 2);
+  assert.ok(turned.every((x, i) => Math.abs(x - [-1, 0, 0][i]) < 1e-9));
+  // Degenerate view axis and non-finite roll keep the reference up.
+  assert.deepEqual(cameraUp([1, 2, 3], [1, 2, 3], 1), [0, 1, 0]);
+  assert.deepEqual(cameraUp([0, 0, 5], [0, 0, 0], NaN), [0, 1, 0]);
+});
+
+
+test("Malformed camera aliases cannot exhaust the skeletal decoding budget", () => {
+  const source=buildG1A({dataType:1,bones:[
+    {boneId:0,opcode:102,channels:cameraChannels()},
+    {boneId:1,opcode:2,channels:[[constant(0),constant(0),constant(0),constant(1)]]}
+  ]});
+  const original=0x30+source.readUInt32LE(0x38)*16;
+  const model=0x30+source.readUInt32LE(0x40)*16;
+  const count=3642, start=align16(0x34+count*8);
+  const file=Buffer.alloc(start+source.length-original);
+  source.copy(file,0,0,0x34);file.writeUInt16LE(count,0x30);
+  source.copy(file,start,original);
+  for(let i=0;i<count-1;i++){
+    file.writeUInt32LE(0,0x34+i*8);
+    file.writeUInt32LE((start-0x30)/16,0x38+i*8);
+  }
+  file.writeUInt32LE(1,0x34+(count-1)*8);
+  file.writeUInt32LE((start+model-original-0x30)/16,0x38+(count-1)*8);
+  // Corrupt the last channel after eight valid channels have been decoded.
+  const lastOffset=file.readUInt32LE(start+8+8*8)*16;
+  file.writeFloatLE(NaN,start+lastOffset);
+  const motion=parseG1A(file);
+  assert.equal(motion.cameraTracks.length,0);
+  assert.equal(motion.bones.length,1);
+  assert.equal(motion.bones[0].tracks.length,1);
 });

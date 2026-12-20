@@ -3,22 +3,33 @@
 // sampling and G1MS pose resolution. Containers, timing units and rotation
 // encodings stay in the format modules.
 export const ROTATION = 0, POSITION = 1, SCALE = 2;
+// A camera track is not a skeletal channel. It carries the nine G1A opcode-102
+// components (eye xyz, at xyz, roll, fov, aperture) as one multi-axis track, so
+// the shared cubic sampler can evaluate it like any other track.
+export const CAMERA = 3;
+export const CAMERA_CHANNELS = 9;
+export const CAMERA_CHANNEL_NAMES = ["eye x", "eye y", "eye z", "at x", "at y", "at z", "roll", "fov", "aperture"];
 
 // Conservatively account for decoded arrays as well as the source file.
 // Aliased binary offsets can expand into independent curves in memory.
+function estimateTrackBytes(track) {
+  const frames = track.frames;
+  let bytes = 192 + (frames?.byteLength ?? (frames?.length ?? 0) * 8);
+  for (const key of track.coefs ?? []) {
+    bytes += 64;
+    for (const row of key) bytes += 64 + row.length * 8;
+  }
+  return bytes;
+}
+
 export function estimateMotionBytes(motion, fileBytes = 0) {
   let bytes = fileBytes + 256;
   for (const bone of motion?.bones ?? []) {
     bytes += 128;
-    for (const track of bone.tracks ?? []) {
-      const frames = track.frames;
-      bytes += 192 + (frames?.byteLength ?? (frames?.length ?? 0) * 8);
-      for (const key of track.coefs ?? []) {
-        bytes += 64;
-        for (const row of key) bytes += 64 + row.length * 8;
-      }
-    }
+    for (const track of bone.tracks ?? []) bytes += estimateTrackBytes(track);
   }
+  // Camera tracks hold the same expanded coefficient arrays as skeletal ones.
+  for (const track of motion?.cameraTracks ?? []) bytes += 128 + estimateTrackBytes(track);
   // Opaque G1A blocks retain decoded raw keys too, so the session budget must
   // see them even though they never become skeletal tracks.
   for (const block of motion?.unknownBlocks ?? []) {
@@ -77,6 +88,39 @@ export function sampleTrack(track, clipLength, frame) {
   const coefs = track.coefs?.[seg];
   if (!coefs) return [0, 0, 0];
   return sampleCubic(coefs, t);
+}
+
+// Up vector for an authored camera: the reference up (0, 1, 0) rotated about
+// the view axis (eye - at) by roll radians (right-handed Rodrigues rotation).
+// The up axis is assumed to be the G1M Y-up convention - it is not verified for
+// camera data - and roll's sign convention is likewise unconfirmed. A
+// degenerate view axis or a non-finite roll keeps the reference up.
+export function cameraUp(eye, at, roll) {
+  const axis = [eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]];
+  const length = Math.hypot(...axis);
+  if (!(length > 1e-8) || !Number.isFinite(roll)) return [0, 1, 0];
+  const k = axis.map(x => x / length);
+  const cos = Math.cos(roll), sin = Math.sin(roll), along = k[1];
+  // Rodrigues for v = (0, 1, 0): v cos + (k x v) sin + k (k.v) (1 - cos),
+  // with k x v = (-k[2], 0, k[0]).
+  const cross = [-k[2], 0, k[0]];
+  const up = [0, 1, 2].map(i => (i === 1 ? cos : 0) + cross[i] * sin + k[i] * along * (1 - cos));
+  const norm = Math.hypot(...up);
+  return norm > 1e-8 ? up.map(x => x / norm) : [0, 1, 0];
+}
+
+// Sample a camera track into a viewport camera state. fov stays in radians
+// (the unit stored in the file); the renderer applies it only inside the
+// reference viewer's 0.05-3 rad guard. aperture is informational. Eye and at
+// are world-space points in the file's units; the caller normalizes them into
+// display space together with the model.
+export function sampleCameraTrack(track, clipLength, frame) {
+  if (!track) return null;
+  const value = sampleTrack(track, clipLength, frame);
+  if (!Array.isArray(value) || value.length < CAMERA_CHANNELS) return null;
+  if (!value.every(Number.isFinite)) throw new Error("Camera track produced a non-finite sample.");
+  const eye = value.slice(0, 3), at = value.slice(3, 6);
+  return {eye, at, roll: value[6], fov: value[7], aperture: value[8], up: cameraUp(eye, at, value[6])};
 }
 
 // Rotation vector (axis * angle) -> unit quaternion [x, y, z, w]. G2A encodes

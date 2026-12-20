@@ -105,6 +105,10 @@
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
+        <div id="camera-preview" class="camera-preview" hidden>
+          <canvas id="camera-preview-canvas" aria-label="Camera motion preview grid"></canvas>
+          <span class="camera-preview-label">Camera motion · no model selected</span>
+        </div>
         <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit. Scroll or pinch to zoom. Shift-drag or use two fingers to pan. F resets the view."></canvas>
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
         <div class="bind-wrap" id="bind-wrap" hidden>
@@ -374,11 +378,17 @@
         <div class="motion-actions">
           <button id="motion-play" class="secondary" type="button" aria-pressed="false" disabled>Play</button>
           <label class="check-row"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
+          <label class="check-row"><span>Camera motion</span><input id="motion-camera" type="checkbox" checked></label>
         </div>
         <label class="field">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
         <label class="field">Blend with<select id="motion-blend-select"><option value="">None</option></select></label>
         <label class="field"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
         <p id="motion-status" class="field-note" role="status"></p>
+        <div id="motion-camera-panel" class="stage-panel" hidden>
+          <div class="stage-panel-head"><h4>Camera motion tracks</h4></div>
+          <p class="field-note">Read-only. Opcode 102 camera channels are eye xyz, at xyz, roll, fov (radians) and aperture. Units and the up axis are unverified. The Camera motion checkbox drives the viewport during playback.</p>
+          <div id="motion-camera-list"></div>
+        </div>
         <div id="motion-unknown" class="stage-panel" hidden>
           <div class="stage-panel-head"><h4>Unknown motion tracks</h4></div>
           <p class="field-note">Read-only. These blocks have no confirmed meaning and are never applied to the skeleton. Raw values are shown in stored order.</p>

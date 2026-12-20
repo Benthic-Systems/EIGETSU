@@ -11,6 +11,28 @@ import {setTimeout as delay} from "node:timers/promises";
 import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
+// Synthetic G1A camera clip: dataType 1, one opcode-102 block with nine
+// two-key constant curves (eye 10,20,30 / at 40,50,60 / roll 0 / fov 45 deg).
+function cameraMotionFixture(){
+  const block=Buffer.alloc(80+9*48), values=[10,20,30,40,50,60,0,Math.PI/4,1];
+  block.writeUInt32LE(102,0);
+  values.forEach((value,channel)=>{
+    const at=80+channel*48;
+    block.writeUInt32LE(2,4+channel*8);
+    block.writeUInt32LE(at/16,8+channel*8);
+    for(let key=0;key<2;key++){
+      block.writeFloatLE(0,at+key*16);block.writeFloatLE(0,at+key*16+4);
+      block.writeFloatLE(0,at+key*16+8);block.writeFloatLE(value,at+key*16+12);
+      block.writeFloatLE(key,at+32+key*4);
+    }
+  });
+  const file=Buffer.alloc(0x40+block.length);
+  file.write("_A1G",0);file.write("2400",4);file.writeUInt8(1,0x0C);
+  file.writeFloatLE(1,0x10);file.writeUInt16LE(1,0x30);file.writeUInt32LE(1,0x38);
+  block.copy(file,0x40);
+  return file;
+}
+
 // Synthetic two-key translation clip for exercising the playback controls.
 function motionFixture(fps=60){
   const bytes=Buffer.alloc(112);
@@ -649,6 +671,39 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),true);
     await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("rigged.g1m")).click()');
     assert.equal(await evaluate('window.testView.pose.size'),1);
+    // A camera clip drives the viewport camera while its toggle is on and
+    // restores the orbit when toggled off or deselected.
+    const cameraClip=cameraMotionFixture().toString("base64");
+    await evaluate(`(()=>{
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(cameraClip)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"camera.g1a"));
+      const input=document.querySelector("#motion-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#motion-select").value==="3"'),"camera motion selection");
+    assert.equal(await evaluate('document.querySelector("#motion-camera").disabled'),false);
+    assert.equal(await evaluate('document.querySelector("#motion-camera").checked'),true);
+    assert.deepEqual(await evaluate('window.testView.cameraOverride.eye'),[10,20,30]);
+    assert.deepEqual(await evaluate('window.testView.cameraOverride.at'),[40,50,60]);
+    assert.ok(Math.abs(await evaluate('window.testView.cameraOverride.fov')-Math.PI/4)<1e-6);
+    await evaluate('document.querySelector("#motion-camera").click()');
+    assert.equal(await evaluate('window.testView.cameraOverride'),null);
+    await evaluate('document.querySelector("#motion-camera").click()');
+    assert.deepEqual(await evaluate('window.testView.cameraOverride.eye'),[10,20,30]);
+    await evaluate('document.querySelector("#motion-select").value="";document.querySelector("#motion-select").dispatchEvent(new Event("change"))');
+    assert.equal(await evaluate('window.testView.cameraOverride'),null);
+    // A non-model selection keeps its own preview beneath the camera grid.
+    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
+    await evaluate('document.querySelector("#motion-select").value="3";document.querySelector("#motion-select").dispatchEvent(new Event("change"))');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),false);
+    assert.equal(await evaluate('document.querySelector("#camera-preview-canvas").getClientRects().length>0'),true);
+    assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),false);
+    await evaluate('document.querySelector("#motion-play").click();document.querySelector("#motion-play").click()');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),true);
+    assert.equal(await evaluate('document.querySelector("#texture-wrap").hidden'),false);
+    await evaluate('document.querySelector("#motion-time").value="10";document.querySelector("#motion-time").dispatchEvent(new Event("input"))');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),false);
+    await evaluate('document.querySelector("#motion-camera").click()');
+    assert.equal(await evaluate('document.querySelector("#camera-preview").hidden'),true);
     await evaluate('document.querySelector("#motion-clear").click();window.restorePose();delete window.restorePose;delete window.testView');
     assert.equal(await evaluate('document.querySelector("#motion-select").value'),"");
   }

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded, read-only decoder for little-endian PC G1A motion resources.
 //
-// Verified layout (664 _A1G payloads, version 2400): f32 duration in seconds at
-// 0x10, u16 bone entry count at 0x30, u16 max bone ID at 0x32, then
-// {u32 boneID, u32 blockOffset} directory entries at 0x34. A bone block starts
+// Verified layout (664 _A1G payloads, version 2400): u8 dataType at 0x0C
+// (0 = model, 1 = camera), f32 duration in seconds at 0x10, u16 bone entry
+// count at 0x30, u16 max bone ID at 0x32, then {u32 boneID, u32 blockOffset}
+// directory entries at 0x34. A bone block starts
 // at 0x30 + blockOffset*16 and holds a u32 opcode followed by {u32 keyCount,
 // u32 dataOffset} component descriptors. Curve data starts at
 // block + dataOffset*16 and uses 20 bytes per key: four f32 cubic coefficients
@@ -18,11 +19,13 @@
 // (norm 0.67-1.20 at the 1st/99th percentile); they are normalized when
 // sampled. G1A bone IDs are assumed to be the same global IDs as G2A (likely,
 // unconfirmed), and whether rotation is absolute or bind-relative is unknown.
-import {ROTATION, POSITION, SCALE, samplePose, normalizeQuaternion} from "./motion.js";
+import {ROTATION, POSITION, SCALE, CAMERA, CAMERA_CHANNELS, samplePose, normalizeQuaternion} from "./motion.js";
 export {samplePose, normalizeQuaternion};
 
 const MAGIC = "_A1G";
 const VERSION = "2400";
+const DATA_TYPE = 0x0C;
+const CAMERA_DATA_TYPE = 1;
 const BLOCK_BASE = 0x30;
 const DIRECTORY = 0x34;
 const ENTRY_BYTES = 8;
@@ -44,8 +47,10 @@ const FPS = 60;
 // and 96% of blocks), op 6's components 0-2 stay near 1 (scale in 98% of
 // blocks), its component 6 is the only near-1 middle component (rotation w),
 // and components 7-9 reach large values (translation). Opcode 102 (nine
-// descriptors, seen in 210 single-bone files) has no confirmed semantics: it is
-// preserved as an opaque block (see readOpaqueBlock) and never mapped to a
+// descriptors, seen in 210 single-bone files) is a camera block when the
+// payload's dataType byte is 1 (camera): its nine components are eye xyz,
+// at xyz, roll, fov and aperture (see readCameraTrack). In a dataType-0 payload
+// it stays opaque (see readOpaqueBlock) and is never mapped to a skeletal
 // channel; opcode 8 was never observed and is not claimed.
 const LAYOUTS = new Map([
   [2, [{channel: ROTATION, components: 4}]],
@@ -167,6 +172,44 @@ function readOpaqueBlock(v, block, end, boneId, opcode, duration, budget) {
   return record;
 }
 
+// A camera block is the nine-descriptor opcode-102 block in a dataType-1
+// payload. Components follow the reference camera model: eye xyz (0-2),
+// at xyz (3-5), roll (6), fov in radians (7), aperture (8). Eye and at are
+// world-space points in the file's units, assumed to share the G1M Y-up
+// convention (unverified); aperture is informational. The curve layout is the
+// shared G1A one - cubic-first coefficients over the segment ending at each key
+// time - so readCurve and buildTrack are reused unchanged: interpolation is
+// exact at keys (C0) while the source curves are only approximately C1.
+// A structural failure returns null and the caller keeps the block opaque, so
+// a corrupt camera block cannot break model tracks in the same file.
+function readCameraTrack(v, block, end, boneId, duration, length, budget) {
+  const tableEnd = block + 4 + CAMERA_CHANNELS * ENTRY_BYTES;
+  if (tableEnd > end) return null;
+  const dataStart = block + Math.ceil((tableEnd - block) / 16) * 16;
+  const curves = [];
+  try {
+    for (let c = 0; c < CAMERA_CHANNELS; c++) {
+      const at = block + 4 + c * ENTRY_BYTES;
+      const keyCount = u32(v, at, end), dataOffset = u32(v, at + 4, end);
+      const base = block + dataOffset * 16;
+      // Every camera channel must exist, and its curve must follow the
+      // descriptor table while staying inside this block's extent.
+      if (keyCount === 0 || base < dataStart || keyCount * KEY_BYTES > end - base) return null;
+      curves.push(readCurve(v, block, keyCount, dataOffset, duration, length, budget));
+    }
+    const track = buildTrack(CAMERA, curves, length, budget);
+    if (!track) return null;
+    track.boneId = boneId;
+    track.channels = CAMERA_CHANNELS;
+    track.componentKeyCounts = curves.map(curve => curve.frames.length);
+    track.keyCount = track.componentKeyCounts.reduce((sum, count) => sum + count, 0);
+    return track;
+  } catch {
+    return null;
+  }
+}
+
+
 // G1A keys describe segments ending at their timestamps. Convert them to
 // start-key segments for the shared sampler, then hold the final endpoint.
 function extend(curve, length) {
@@ -243,6 +286,7 @@ export function parseG1A(input) {
   if (tag(v, 0) !== MAGIC) throw new Error("Expected a little-endian PC G1A motion file.");
   const version = tag(v, 4);
   if (version !== VERSION) throw new Error("Unsupported G1A version " + version + ".");
+  const dataType = v.getUint8(DATA_TYPE);
   const duration = f32(v, 0x10);
   if (!Number.isFinite(duration) || duration < 0) throw new Error("Invalid G1A duration.");
   const length = duration * FPS;
@@ -262,14 +306,22 @@ export function parseG1A(input) {
   const starts = [...new Set(entries.map(entry => entry.block))].sort((a, b) => a - b);
   const blockEnds = new Map(starts.map((start, i) => [start, i + 1 < starts.length ? starts[i + 1] : v.byteLength]));
   const bones = [];
+  const cameraTracks = [];
   const unknownBlocks = [];
   let skippedBlocks = 0;
   const budget = {tracks: 0, keys: 0, cells: 0};
+  // Camera attempts have their own bounded budget so malformed camera blocks
+  // cannot exhaust the skeletal decoder budget.
+  const cameraBudget = {tracks: 0, keys: 0, cells: 0};
   const opaqueBudget = {keys: 0};
   for (const {boneId, block} of entries) {
     const opcode = u32(v, block);
     const layout = LAYOUTS.get(opcode);
     if (!layout) {
+      if (dataType === CAMERA_DATA_TYPE && opcode === 102) {
+        const track = readCameraTrack(v, block, blockEnds.get(block), boneId, duration, length, cameraBudget);
+        if (track) { cameraTracks.push(track); continue; }
+      }
       skippedBlocks++;
       unknownBlocks.push(readOpaqueBlock(v, block, blockEnds.get(block), boneId, opcode, duration, opaqueBudget));
       continue;
@@ -288,7 +340,7 @@ export function parseG1A(input) {
     bones.push({boneId, tracks});
   }
   return {kind: "motion", format: "G1A", version, fps: FPS, length, duration, maxBone,
-    bones, skippedBlocks, unknownBlocks, rotationMode: "quaternion"};
+    bones, cameraTracks, skippedBlocks, unknownBlocks, rotationMode: "quaternion"};
 }
 
 // Directory-only bone-ID extraction for motion discovery. Curve data is not

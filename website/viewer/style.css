@@ -337,3 +337,7 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .isolate-button:hover{color:var(--text)}
 .isolate-button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 
+
+/* A camera-only preview preserves the selected asset's own stage view. */
+.camera-preview{position:absolute;inset:0;z-index:3;background:var(--panel-raised)}
+.camera-preview-label{position:absolute;top:15px;left:15px;pointer-events:none;color:var(--paper);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px}
