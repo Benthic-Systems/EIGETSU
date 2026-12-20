@@ -50,3 +50,9 @@ test("folder TEXINFO entries are visible in all and texture info filters",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"atlas","texinfo"),[entries[0]]);
 });
+test("folder MTL entries are visible in material filters",()=>{
+  const entries=[{ext:"mtl",searchText:"binding"},{ext:"g1t",searchText:"texture"}];
+  assert.equal(folderAssetKind("MTL"),"mtl");
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"binding","mtl"),[entries[0]]);
+});
