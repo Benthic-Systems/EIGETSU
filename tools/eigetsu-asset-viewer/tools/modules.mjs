@@ -109,6 +109,8 @@ export const sourceRoots = [
   "preview.mjs",
   "source-archive.mjs",
   "tools/build-catalog.mjs",
+  "tools/browser-harness.mjs",
+  "tools/model-sheet.mjs",
   "tools/modules.mjs"
 ];
 
