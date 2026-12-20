@@ -7,6 +7,7 @@ test("folder extensions map only supported assets",()=>{
   assert.equal(folderAssetKind("G1M"),"model");
   assert.equal(folderAssetKind("g1t"),"texture");
   assert.equal(folderAssetKind("G1S"),"shader-set");
+  assert.equal(folderAssetKind("G1E"),"effect");
   assert.equal(folderAssetKind("fdata"),null);
   assert.equal(folderAssetKind(null),null);
 });
@@ -16,6 +17,12 @@ test("folder shader sets remain visible in all and shader-set filters",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"shader","shader-set"),[entries[0]]);
   assert.deepEqual(filterFolderAssets(entries,"","model"),[entries[1]]);
+});
+
+test("folder effects remain visible in all and effect filters",()=>{
+  const entries=[{ext:"g1e",searchText:"effect"},{ext:"g1s",searchText:"shader"}];
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"","effect"),[entries[0]]);
 });
 
 test("session type and case-insensitive search compose",()=>{

@@ -30,10 +30,12 @@ const DIRECTORY = 0x110;
 // Shortest verified payload: the 108-byte empty-effect template ends at 0x6C.
 const HEADER_END = 0x6C;
 const DIR_SIZES = new Set([16, 32, 48, 64]);
-const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const IDENTITY = Array.from({length: 16}, (_, i) => i % 5 === 0 ? 1 : 0);
 const MAX_GROUPS = 4096;
 const MAX_BLOCKS = 64;
 const MAX_RECORDS = 4096;
+// Bound failed signature probes as well as successful record decoding.
+const MAX_SCAN_STEPS = 1048576;
 const MAX_TYPES_PER_BLOCK = 32;
 const MAX_PREVIEWS_PER_TYPE = 2;
 const MAX_PREVIEW_WORDS = 8;
@@ -90,6 +92,8 @@ function scanBlock(v, block, budget) {
   const types = new Map();
   let recordCount = 0, offset = block.offset;
   while (offset + 16 <= end) {
+    if (budget.steps >= MAX_SCAN_STEPS) { budget.truncated = true; break; }
+    budget.steps++;
     const size = u32(v, offset);
     const zero = u32(v, offset + 4);
     const one = u32(v, offset + 8);
@@ -180,7 +184,7 @@ export function parseG1E(input) {
       throw new Error("G1E directory pointer " + i + " does not match the block chain.");
     }
   }
-  const budget = {records: 0, truncated: false};
+  const budget = {records: 0, steps: 0, truncated: false};
   for (const block of raw) {
     if (budget.truncated) {
       // The record cap stops the scan; later blocks keep their sizes but are
@@ -195,4 +199,18 @@ export function parseG1E(input) {
   }
   result.truncated = budget.truncated;
   return result;
+}
+
+export function estimateG1EBytes(data) {
+  let bytes = (data.size ?? 0) + 1024;
+  for (const block of data.blocks ?? []) {
+    bytes += 256;
+    for (const type of block.types ?? []) {
+      bytes += 256;
+      for (const preview of type.previews ?? []) {
+        bytes += 384 + ((preview.words?.length ?? 0) + (preview.floats?.length ?? 0)) * 80;
+      }
+    }
+  }
+  return bytes;
 }

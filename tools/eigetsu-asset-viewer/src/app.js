@@ -14,7 +14,7 @@ import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from "./motion.js";
 import {parseG1A} from "./g1a.js";
-import {parseG1E} from "./g1e.js";
+import {parseG1E,estimateG1EBytes} from "./g1e.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
@@ -1340,10 +1340,15 @@ function showG1E(item){
   const types=$("g1e-types");types.replaceChildren();
   for(const block of data.blocks){
     if(!block.types.length)continue;
-    const card=node("li",undefined,"objdb-record"),head=node("div",undefined,"objdb-head");
+    const card=node("li",undefined,"objdb-record"),details=node("details"),head=node("summary",undefined,"objdb-head");
     head.append(node("span","Block 0x"+block.offset.toString(16),"objdb-kind"),
       node("span",fmt(block.recordCount)+(block.truncated?" (capped)":"")+" record"+(block.recordCount===1?"":"s")+" · "+fmt(block.size)+" B","objdb-count"));
-    card.append(head);
+    details.append(head);card.append(details);types.append(card);
+    // Build the type table only when requested. Large containers can contain
+    // thousands of distinct block/type pairs.
+    details.addEventListener("toggle",()=>{
+    if(!details.open||details.dataset.loaded)return;
+    details.dataset.loaded="true";
     const table=node("table",undefined,"objdb-props"),thead=node("thead"),headRow=node("tr");
     for(const label of ["Type","Count","Preview"]){const th=node("th",label);th.scope="col";headRow.append(th);}
     thead.append(headRow);
@@ -1354,7 +1359,8 @@ function showG1E(item){
         node("td",type.previews.map(recordPreview).filter(Boolean).join(" ; ")||"·"));
       tbody.append(row);
     }
-    table.append(thead,tbody);card.append(table);types.append(card);
+    table.append(thead,tbody);details.append(table);
+    });
   }
   if(!types.childNodes.length)types.append(node("li","No canonical records were found in this effect container.","bind-more"));
 }
@@ -1402,7 +1408,7 @@ async function openFiles(files,folderKey=null){
       const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=ext==="g1s"?estimateG1SBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;

@@ -1,13 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1E} from "../src/g1e.js";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import {parseG1E, estimateG1EBytes} from "../src/g1e.js";
+
+test("G1E listing defers type tables and reports partial and capped results",()=>{
+  const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
+  const start=app.indexOf("function floatText("),end=app.indexOf("function show(){",start);
+  assert.ok(start>=0&&end>start);
+  class Element{
+    constructor(tag,text){this.tag=tag;this.textContent=text;this.children=[];this.dataset={};this.handlers={};}
+    get childNodes(){return this.children;}
+    append(...nodes){this.children.push(...nodes);}
+    replaceChildren(...nodes){this.children=nodes;}
+    addEventListener(type,fn){this.handlers[type]=fn;}
+  }
+  const elements=new Map(),notices=[];
+  const node=(tag,text)=>new Element(tag,text);
+  const $=id=>{if(!elements.has(id))elements.set(id,node(id));return elements.get(id);};
+  const show=runInNewContext(app.slice(start,end)+"\nshowG1E",{
+    $,node,fmt:String,size:String,details(){},metrics(){},notice:m=>notices.push(m),
+    document:{createTextNode:t=>node("#text",t)}
+  });
+  show({data:{version:"5200",size:100,count:2,dirSize:16,matrixIdentity:true,
+    complete:false,trailingBytes:32,truncated:true,recordCount:1,
+    blocks:[{offset:32,size:64,word1:0,recordCount:1,truncated:true,
+      types:[{typeId:13,count:1,previews:[{count:1,id:2,components:3,floats:[1]}]}]}]}});
+  assert.match(notices[0],/only the first group.*32 bytes/);
+  assert.match(notices[0],/viewer limit/);
+  const details=$("g1e-types").children[0].children[0];
+  assert.equal(details.children.length,1,"only the summary is initially rendered");
+  details.open=true;details.handlers.toggle();
+  assert.equal(details.children.length,2,"type table is built on expansion");
+  details.handlers.toggle();
+  assert.equal(details.children.length,2,"repeated toggles do not duplicate the table");
+});
 
 // Entirely synthetic G1E bytes. No game data is embedded.
 const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
 const f32 = n => { const b = Buffer.alloc(4); b.writeFloatLE(n); return b; };
 const align16 = n => (n + 15) & ~15;
-const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const IDENTITY = Array.from({length: 16}, (_, i) => i % 5 === 0 ? 1 : 0);
 
 // A canonical record: {size, 0, 1, typeId, ...payload words}, padded to 16.
 function record(typeId, payload = []) {
@@ -95,6 +129,20 @@ test("G1E exposes a non-identity transform as a flag", () => {
   assert.equal(parseG1E(buildG1E({blocks: [block(1)]})).matrixIdentity, true);
 });
 
+test("G1E identity detection checks every matrix element", () => {
+  for (let i = 0; i < 16; i++) {
+    const matrix = [...IDENTITY];
+    matrix[i] += 0.5;
+    assert.equal(parseG1E(buildG1E({matrix, blocks: [block(0)]})).matrixIdentity, false);
+  }
+});
+
+test("G1E memory estimate includes decoded previews", () => {
+  const empty = parseG1E(buildG1E({blocks: [block(0)]}));
+  const filled = parseG1E(buildG1E({blocks: [block(0, [record(0, [1, 2, 3])])]}));
+  assert.ok(estimateG1EBytes(filled) - filled.size > estimateG1EBytes(empty) - empty.size);
+});
+
 test("G1E parses the 108-byte empty-effect template", () => {
   const file = Buffer.alloc(0x6C);
   file.write("XF1G", 0); file.write("5200", 4); file.writeUInt32LE(0x6C, 0x08);
@@ -176,6 +224,15 @@ test("G1E caps the record listing", () => {
   assert.equal(e.blocks[0].truncated, true);
   assert.equal(e.blocks[1].recordCount, null);
   assert.equal(e.blocks[1].truncated, true);
+});
+
+test("G1E bounds unsuccessful record probes in large blocks", () => {
+  const large = Buffer.alloc(16 * (1048576 + 2));
+  large.writeUInt32LE(large.length, 0);
+  const result = parseG1E(buildG1E({blocks: [large, block(1)]}));
+  assert.equal(result.truncated, true);
+  assert.equal(result.blocks[0].truncated, true);
+  assert.equal(result.blocks[1].recordCount, null);
 });
 
 test("G1E enforces the block, type and group caps", () => {
