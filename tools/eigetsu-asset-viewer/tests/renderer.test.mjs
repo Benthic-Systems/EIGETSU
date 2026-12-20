@@ -475,3 +475,30 @@ test("per-material textures bind per mesh, fall back to the preview texture and 
   assert.deepEqual(texturedStates,[0],"a mesh without UVs stays untextured");
 });
 
+
+test("hidden mesh indices are skipped while drawing unless selected",()=>{
+  const view=Object.create(ModelViewport.prototype),noop=()=>{};
+  let draws=0;
+  view.gl={
+    COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    TRIANGLES:6,UNSIGNED_INT:7,ELEMENT_ARRAY_BUFFER:8,TEXTURE0:10,TEXTURE_2D:11,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,bindVertexArray:noop,
+    bindBuffer:noop,uniform1i:noop,drawElements:()=>draws++
+  };
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.loc={};view.request=noop;view.wire=false;view.selected=-1;view.skeleton=null;view.grid=false;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;
+  view.meshes=[{index:0,vao:{},ib:{},count:3},{index:1,vao:{},ib:{},count:3}];
+  view.hidden=new Set([1]);
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.draw();assert.equal(draws,1);
+    view.selected=1;view.draw();assert.equal(draws,2,"selection overrides the hidden group");
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+});
+

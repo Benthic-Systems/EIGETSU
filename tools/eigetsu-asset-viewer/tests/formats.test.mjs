@@ -582,3 +582,9 @@ test("G1M rigid submeshes fall back to static geometry for unavailable palettes"
   }
 });
 
+
+test("G1M reads 0x10009 mesh groups",()=>{
+  const m=parseG1M(g1m({meshGroups:[{name:"@ABCDEF12",indices:[0,1]},{name:"DM",indices:[2]}]}));
+  assert.deepEqual(m.meshGroups.map(g=>[g.name,g.indices]),[["@ABCDEF12",[0,1]],["DM",[2]]]);
+  assert.equal(parseG1M(g1m()).meshGroups,null);
+});

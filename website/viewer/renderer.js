@@ -92,7 +92,7 @@ export class ModelViewport {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
-    this.selected=-1;this.texture=null;this.materialTextures=new Map();this.box={center:[0,0,0],scale:1};this.frame=0;
+    this.selected=-1;this.texture=null;this.materialTextures=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
@@ -290,6 +290,9 @@ export class ModelViewport {
     if(this.rampTexture)gl.deleteTexture(this.rampTexture);
     this.rampTexture=next;this.rampHeight=image.height;this.request();
   }
+  // Submesh indices hidden by the mesh-group toggles. A selected submesh is
+  // still drawn so an explicit choice always previews.
+  setHidden(indices) {this.hidden=new Set(indices??[]);this.request();}
   // Raw rampIndex per material parameter group (see ramp.js). The renderer
   // maps each mesh's material index to a row v coordinate at draw time.
   setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
@@ -321,7 +324,8 @@ export class ModelViewport {
     gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
     let maxBoneRows=null,uploadedPalette=null;
     for(const m of this.meshes) {
-      if(this.selected>=0 && m.index!==this.selected)continue;
+      if(this.selected>=0) { if(m.index!==this.selected)continue; }
+      else if(this.hidden?.has(m.index))continue;
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       // Automatic assignment gives each material its own texture; a manual
       // preview selection applies one texture to every mesh instead.

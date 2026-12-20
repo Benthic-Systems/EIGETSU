@@ -400,6 +400,36 @@ export function parseG1MParams(v, s) {
   return groups;
 }
 
+// 0x10009 mesh groups: a ten-word header (the group count is the sum of
+// words 4 and 5), then records of a 12-byte name, three u32 fields and a list
+// of 0x10008 submesh indices. Names are usually hashed tags.
+function parseG1MMeshGroups(v,chunk) {
+  const start=chunk.start,end=chunk.end;
+  span(v,start,0x28,end);
+  const header=Array.from({length:10},(_,i)=>u32(v,start+i*4,end));
+  const count=limited(header[4]+header[5],65536,"Mesh group count");
+  let at=start+0x28;
+  const groups=[];
+  for(let i=0;i<count;i++) {
+    span(v,at,28,end);
+    let name="";
+    for(let k=0;k<12;k++) {
+      const code=v.getUint8(at+k);
+      if(!code)break;
+      name+=String.fromCharCode(code);
+    }
+    const kind=u32(v,at+16,end), sentinel=u32(v,at+20,end);
+    const entries=limited(u32(v,at+24,end),65536,"Mesh group entry count");
+    at+=28;span(v,at,entries*4,end);
+    const indices=[];
+    for(let k=0;k<entries;k++)indices.push(u32(v,at+k*4,end));
+    at+=entries*4;
+    groups.push({name,kind,sentinel,indices});
+  }
+  if(at!==end) throw new Error("Mesh group section has trailing bytes.");
+  return groups;
+}
+
 export function parseG1M(input) {
   const v=viewOf(input);
   span(v,0,24);
@@ -463,6 +493,7 @@ export function parseG1M(input) {
   const materialCount=materials?.length??null;
   const textureStages=materials?.flatMap((m,material)=>m.textures.map(t=>({...t,material})))??null;
   const materialParams=sectionOptional(0x10003,s=>parseG1MParams(v,s));
+  const meshGroups=sectionOptional(0x10009,s=>parseG1MMeshGroups(v,s));
   const buffers=[], layouts=[], indices=[], submeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -669,7 +700,7 @@ export function parseG1M(input) {
   if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
   if(!submeshes.length) throw new Error("No supported static geometry found.");
   return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,
-    materialBindings:materialBindings.length?materialBindings:null};
+    materialBindings:materialBindings.length?materialBindings:null,meshGroups:meshGroups?.length?meshGroups:null};
 }
 
 export function computeNormals(positions,indices,normals=new Float32Array(positions.length)) {
