@@ -2,14 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
+import {sourceRoots, viewerFiles as files, fontFiles as fonts, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
 
 const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
 const viewer = new URL("viewer/", site);
-const files = ["index.html", "style.css", "app.js", "formats.js", "renderer.js", "skeleton.js",
-  "materials.js", "ramp.js", "joints.js", "motion.js", "g2a.js", "g1a.js","g1co.js", "ktsr.js", "g1s.js","texinfo.js", "g1e.js","grp.js","swg.js","g1em.js","kts.js", "mtl.js", "export-gltf.js", "export-dae.js", "export-fbx.js", "png.js",
-  "demo.js", "obj.js", "catalog.js", "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js",
-  "autolink.js", "motion-discovery.js", "FData-GPL-3.0.txt", "third-party-notices.txt"];
 
 test("landing page links to the viewer and the viewer links home", async () => {
   const home = await readFile(new URL("index.html", site), "utf8");
@@ -31,7 +28,7 @@ test("landing page links to the viewer and the viewer links home", async () => {
 });
 
 test("published files match the viewer source and include matching GPL source", async () => {
-  assert.deepEqual((await readdir(viewer)).sort(), [...files, "LICENSE.txt", "eigetsu-source.zip"].sort());
+  assert.deepEqual((await readdir(viewer)).sort(), [...files, ...generatedOutputs.map(output=>output.file)].sort());
   for (const name of files) {
     assert.deepEqual(await readFile(new URL(name, viewer)), await readFile(new URL(name, source)), name);
   }
@@ -49,12 +46,7 @@ test("published files match the viewer source and include matching GPL source", 
     offset = start + size;
   }
   assert.equal(zip.readUInt32LE(offset), 0x02014b50);
-  const fonts = ["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf",
-    "Inter-Regular.ttf", "Inter-Bold.ttf", "OFL-Cormorant-Garamond.txt", "OFL-Inter.txt"];
-  const rootFiles = ["LICENSE", "README.md", "package.json", "build.mjs", "preview.mjs", "source-archive.mjs"];
-  const toolFiles = ["tools/build-catalog.mjs"];
-  const tests = await readdir(new URL("../tests/", import.meta.url));
-  const expected = [...rootFiles, ...toolFiles, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
+  const expected = [...sourceRoots, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
     ...fonts.map(n => "fonts/" + n)];
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
   for (const name of expected) {
