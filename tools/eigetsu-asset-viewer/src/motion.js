@@ -95,6 +95,43 @@ export function normalizeQuaternion(value) {
   return norm > 1e-8 ? [x / norm, y / norm, z / norm, w / norm] : [0, 0, 0, 1];
 }
 
+// Shortest-arc quaternion interpolation. Both inputs are expected to be
+// unit quaternions [x, y, z, w]; the result is normalized.
+export function slerpRotation(a, b, t) {
+  let x = b[0], y = b[1], z = b[2], w = b[3];
+  let dot = a[0] * x + a[1] * y + a[2] * z + a[3] * w;
+  if (dot < 0) { x = -x; y = -y; z = -z; w = -w; dot = -dot; }
+  if (dot > 0.9995) {
+    return normalizeQuaternion([a[0] + (x - a[0]) * t, a[1] + (y - a[1]) * t,
+      a[2] + (z - a[2]) * t, a[3] + (w - a[3]) * t]);
+  }
+  const theta = Math.acos(Math.min(1, dot)), sin = Math.sin(theta);
+  const first = Math.sin((1 - t) * theta) / sin, second = Math.sin(t * theta) / sin;
+  return normalizeQuaternion([a[0] * first + x * second, a[1] * first + y * second,
+    a[2] * first + z * second, a[3] * first + w * second]);
+}
+
+const lerpVector = (a, b, t) => a.map((value, axis) => value + ((b[axis] ?? value) - value) * t);
+
+// Blend two poses sampled from the same skeleton. Weight 0 keeps the first
+// pose and 1 the second. A bone absent from one pose blends toward its bind
+// value (identity rotation, zero translation, unit scale), so cross-fading
+// to a motion that does not animate a bone fades it back to the bind pose.
+export function blendPoses(first, second, weight) {
+  const t = Math.max(0, Math.min(1, Number.isFinite(weight) ? weight : 0));
+  const out = new Map();
+  const keys = new Set([...(first?.keys() ?? []), ...(second?.keys() ?? [])]);
+  for (const key of keys) {
+    const a = first?.get(key) ?? {}, b = second?.get(key) ?? {};
+    const entry = {};
+    if (a.rotation || b.rotation) entry.rotation = slerpRotation(a.rotation ?? [0, 0, 0, 1], b.rotation ?? [0, 0, 0, 1], t);
+    if (a.translation || b.translation) entry.translation = lerpVector(a.translation ?? [0, 0, 0], b.translation ?? [0, 0, 0], t);
+    if (a.scale || b.scale) entry.scale = lerpVector(a.scale ?? [1, 1, 1], b.scale ?? [1, 1, 1], t);
+    out.set(key, entry);
+  }
+  return out;
+}
+
 // Resolve a motion onto a G1MS skeleton: global bone IDs index the
 // global-to-local mapping, and 0xFFFF (or an out-of-range ID) is skipped.
 // motion.rotationMode "quaternion" selects G1A's normalized quaternions;

@@ -253,6 +253,8 @@
           <label class="check-row"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
         </div>
         <label class="field">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
+        <label class="field">Blend with<select id="motion-blend-select"><option value="">None</option></select></label>
+        <label class="field"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
         <p id="motion-status" class="field-note" role="status"></p>
         <button id="motion-discover" class="secondary" type="button" disabled>Discover motions in opened folder</button>
         <p id="motion-discovery-status" class="field-note" role="status"></p>

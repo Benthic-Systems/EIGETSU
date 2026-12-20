@@ -10,7 +10,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
-import {estimateMotionBytes} from "./motion.js";
+import {estimateMotionBytes,blendPoses} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
@@ -1551,7 +1551,7 @@ $("dae-export").addEventListener("click",exportDAEModel);
 const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.showModal());
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.
-let motions=[],motionSelection=-1,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
+let motions=[],motionSelection=-1,motionBlendSelection=-1,motionBlendWeight=0,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
 let motionLoading=false,motionLoadGeneration=0;
 // Motion discovery retains only bone-ID arrays and scores, never file bytes.
 let motionDiscoveryLoading=false,motionDiscoveryGeneration=0,motionDiscoveryResults=[];
@@ -1580,6 +1580,18 @@ function syncMotionControls(){
   $("motion-time").disabled=!canPlay;
   $("motion-load").disabled=motionLoading;
   $("motion-clear").disabled=!motions.length&&!motionLoading;
+  const canBlend=!!motion&&motionBlendSelection>=0&&motionBlendSelection!==motionSelection&&!!motions[motionBlendSelection];
+  $("motion-blend-select").disabled=!motion||motions.length<2;
+  $("motion-blend").disabled=!canBlend;
+  $("motion-blend").value=String(Math.round(motionBlendWeight*100));
+  $("motion-blend-label").textContent="Blend "+(canBlend?Math.round(motionBlendWeight*100)+"%":"0%");
+}
+// The blend target list mirrors the loaded motions, excluding the primary one.
+function refreshBlendSelect(){
+  if(motionBlendSelection===motionSelection||!motions[motionBlendSelection])motionBlendSelection=-1;
+  const select=$("motion-blend-select");
+  select.replaceChildren(option("","None"),...motions.map((m,i)=>({m,i})).filter(x=>x.i!==motionSelection).map(x=>option(x.i,x.m.name)));
+  select.value=motionBlendSelection>=0?String(motionBlendSelection):"";
 }
 function applyMotionFrame(){
   const motion=currentMotion()?.motion,item=selected();
@@ -1589,9 +1601,12 @@ function applyMotionFrame(){
   }
   try{
     const pose=samplePose(motion,item.data.skeleton,motionFrame);
-    motionMatched=pose.size>0;
-    motionApplied=viewport.setPose(pose);
-    motionStatus(motionMatched?"Motion sampled on matching skeleton joints.":"No motion joints match this skeleton.");
+    const blendMotion=motionBlendSelection>=0&&motionBlendSelection!==motionSelection?motions[motionBlendSelection]?.motion:null;
+    const blend=blendMotion&&motionBlendWeight>0;
+    const final=blend?blendPoses(pose,samplePose(blendMotion,item.data.skeleton,motionFrame),motionBlendWeight):pose;
+    motionMatched=final.size>0;
+    motionApplied=viewport.setPose(final);
+    motionStatus(motionMatched?(blend?"Motion blended: "+Math.round(motionBlendWeight*100)+"% of the second clip.":"Motion sampled on matching skeleton joints."):"No motion joints match this skeleton.");
     if(!motionMatched&&motionPlaying)stopMotion();
   }catch(error){stopMotion();motionStatus("Could not sample this motion: "+error.message);}
 }
@@ -1642,6 +1657,7 @@ async function openMotions(files){
   const select=$("motion-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
   select.value=motionSelection>=0?String(motionSelection):"";
+  refreshBlendSelect();
   if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
   syncMotionControls();
 }
@@ -1761,12 +1777,12 @@ $("motion-discover").addEventListener("click",()=>void discoverMotions());
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{
-  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;
-  $("motion-select").replaceChildren(option("","None"));motionStatus("No motion loaded.");syncMotionControls();
+  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
+  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();
 });
 $("motion-select").addEventListener("change",()=>{
   const value=$("motion-select").value;resetMotion();motionSelection=value===""?-1:Number(value);
-  applyMotionFrame();syncMotionControls();
+  refreshBlendSelect();applyMotionFrame();syncMotionControls();
 });
 $("motion-play").addEventListener("click",()=>{
   if(motionPlaying){stopMotion();return;}
@@ -1782,6 +1798,16 @@ $("motion-time").addEventListener("input",()=>{
   applyMotionFrame();syncMotionControls();
 });
 $("motion-loop").addEventListener("change",syncMotionControls);
+$("motion-blend-select").addEventListener("change",()=>{
+  const value=$("motion-blend-select").value;
+  motionBlendSelection=value===""?-1:Number(value);
+  if(motionBlendSelection===motionSelection)motionBlendSelection=-1;
+  applyMotionFrame();syncMotionControls();
+});
+$("motion-blend").addEventListener("input",()=>{
+  motionBlendWeight=Number($("motion-blend").value)/100;
+  applyMotionFrame();syncMotionControls();
+});
 let dragDepth=0;
 window.addEventListener("dragenter",e=>{e.preventDefault();if(e.dataTransfer?.types.includes("Files")){$("drop-overlay").hidden=false;dragDepth++;}});
 window.addEventListener("dragover",e=>e.preventDefault());
