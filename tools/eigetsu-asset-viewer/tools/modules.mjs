@@ -50,6 +50,7 @@ export const modules = [
   {file: "export-fbx.js", mime: JS, browser: true, test: "fbx.test.mjs"},
   {file: "png.js", mime: JS, browser: true},
   {file: "catalog.js", mime: JS, browser: true, test: "catalog.test.mjs"},
+  {file: "model-labels.js", mime: JS, browser: true, test: "model-labels.test.mjs"},
   {file: "fdata.js", mime: JS, browser: true, test: "fdata.test.mjs"},
   {file: "fdata-worker.js", mime: JS, browser: true, test: "fdata-worker.test.mjs"},
   {file: "folder-store.js", mime: JS, browser: true, test: "folder-store.test.mjs"},

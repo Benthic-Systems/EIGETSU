@@ -10,6 +10,7 @@ import {exportDAE} from "./export-dae.js";
 import {exportFBX} from "./export-fbx.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
+import {curatedLabels} from "./model-labels.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
@@ -88,7 +89,7 @@ const initialFolderState=folderStore.initialize(legacyRememberPreference).then(s
   return null;
 });
 let storageQueue=initialFolderState.then(()=>{});
-const catalogEntries=()=>[...referenceEntries,...personal];
+const catalogEntries=()=>[...referenceEntries,...curatedLabels,...personal];
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
@@ -177,7 +178,7 @@ function renderCatalog(){
     "Use Find in game folder to search your installation by file ID, or open an individual G1M. Matching uses SHA-256.";
   $("catalog-open").textContent=opened?"View open model":"Open files";
   $("catalog-folder").hidden=!entry.fileId;
-  $("catalog-remove").hidden=entry.status!=="personal";
+  $("catalog-remove").hidden=entry.status!=="personal"||!!entry.builtin;
   $("catalog-message").textContent="";
 }
 function listCatalog(){
@@ -2088,7 +2089,7 @@ function resetCatalogFilters(){
   $("filter-ext").value="";$("filter-identity").value="";$("filter-duplicates").checked=false;
 }
 function refreshInventoryModel(){
-  if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal,identities:inventory.identities});
+  if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal:[...curatedLabels,...personal],identities:inventory.identities});
 }
 async function loadCatalogFile(file){
   const status=$("catalog-import-status");
