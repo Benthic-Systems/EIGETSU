@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {makePersonalLabel} from "./catalog.js";
 // Curated character labels supplied by the project owner from the model
-// contact sheet (2026-12-20). Names come from the owner; nothing in the game
-// files carries them. One character can own several models (DLC, child or
-// alternate forms), so each row is a separate model but rows that belong to
+// contact sheet (2026-12-20). Names come from the owner; they are not independently verified. One character can own several models (DLC, child or
+// alternate forms), so each row is a separate model. Rows for the same character
 // the same character share a name or alias. Joined to assets by SHA-256.
 export const modelLabelRows = [
   {rank: 12, sha256: "f559e778d4e032216fe63bba7a68568f1f1dc4204ebeccafd5dbb40eefe57818", name: "Saber", aliases: ["Yamato Takeru"]},
@@ -48,8 +47,16 @@ export const curatedLabels = modelLabelRows.map(row => {
       name: row.name,
       aliases: (row.aliases || []).join(","),
       variant: "Contact sheet",
-      evidence: "Character label supplied by the project owner from the model contact sheet (2026-12-20); the game files carry no names.",
+      evidence: "Character label supplied by the project owner from the model contact sheet (2026-12-20); the identity is not independently verified.",
       sha256: row.sha256
     }), builtin: true};
   } catch { return null; }
 }).filter(Boolean);
+
+// A local label takes precedence for the same SHA-256. Removing it reveals
+// the built-in label again. Each hash has one personal label and one ID.
+export function mergePersonalLabels(personal = []) {
+  const labels = new Map(curatedLabels.map(label => [label.sha256, label]));
+  for (const label of personal) labels.set(label.sha256, label);
+  return [...labels.values()];
+}
