@@ -93,6 +93,18 @@ test("folder traversal and saved indexes include loose G1E effects",async()=>{
   assert.equal(matchesFolderSnapshot(snapshot,"Game",[{...effect,key:"new"}],true),true);
 });
 
+test("folder traversal and saved indexes include loose KTS slot tables",async()=>{
+  const root=directory("Game",[["textures",directory("textures",[["a.KTS",file("a.KTS")]])],
+    ["b.kts.bak",file("b.kts.bak")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/textures/a.KTS"]);
+  assert.deepEqual(result.files.map(x=>x.name),["a.KTS"]);
+  const slots={key:"slots-1",name:"a.KTS",ext:"kts",path:result.paths[0],fileId:null};
+  const snapshot=folderSnapshot("Game",[slots],true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,[slots]);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[{...slots,key:"new"}],true),true);
+});
+
 test("version-1 snapshots accept motion entries and older indexes still load",()=>{
   const motion={key:"motion-1",name:"0x12345678.g1a",ext:"g1a",path:"Game/motion",fileId:null};
   const second={key:"motion-2",name:"clip.g2a",ext:"g2a",path:"Game/motion",fileId:null};

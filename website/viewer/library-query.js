@@ -14,6 +14,7 @@ export function folderAssetKind(extension) {
     case "file": return "ktsr";
     case "texinfo": return "texinfo";
     case "mtl": return "mtl";
+    case "kts": return "texture-slots";
     default: return null;
   }
 }

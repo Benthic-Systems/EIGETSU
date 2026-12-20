@@ -9,6 +9,7 @@ test("folder extensions map only supported assets",()=>{
   assert.equal(folderAssetKind("G1S"),"shader-set");
   assert.equal(folderAssetKind("G1E"),"effect");
   for(const ext of ["KTSR","srsa","sgcbin","file"])assert.equal(folderAssetKind(ext),"ktsr");
+  assert.equal(folderAssetKind("KTS"),"texture-slots");
   assert.equal(folderAssetKind("fdata"),null);
   assert.equal(folderAssetKind(null),null);
 });
@@ -24,6 +25,12 @@ test("folder effects remain visible in all and effect filters",()=>{
   const entries=[{ext:"g1e",searchText:"effect"},{ext:"g1s",searchText:"shader"}];
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"","effect"),[entries[0]]);
+});
+
+test("folder slot tables remain visible in all and texture-slot filters",()=>{
+  const entries=[{ext:"kts",searchText:"slots"},{ext:"g1s",searchText:"shader"}];
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"slots","texture-slots"),[entries[0]]);
 });
 
 test("session type and case-insensitive search compose",()=>{
