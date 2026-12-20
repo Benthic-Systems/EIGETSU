@@ -16,5 +16,5 @@ test("browser sources have no upload or remote request APIs",async()=>{
   assert.match(html,/<input\s+id="folder-input"\s+type="file"\s+webkitdirectory\s+multiple\s+hidden>/i);
   assert.doesNotMatch(html,/<form\b[^>]*enctype=["']multipart\/form-data/i);
   const accept=html.match(/<input id="file-input"[^>]*accept="([^"]+)"/)?.[1].split(",");
-  assert.deepEqual(accept,[".g1m",".g1t",".g1s",".g1e",".ktid",".kidsobjdb",".oid",".texinfo",".mtl",".g1co",".kts",".ktsr",".srsa",".sgcbin",".file"]);
+  assert.deepEqual(accept,[".g1m",".g1t",".g1s",".g1e",".grp",".swg",".g1em",".ktid",".kidsobjdb",".oid",".texinfo",".mtl",".g1co",".kts",".ktsr",".srsa",".sgcbin",".file"]);
 });

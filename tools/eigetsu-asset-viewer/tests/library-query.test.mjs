@@ -32,6 +32,16 @@ test("folder slot tables remain visible in all and texture-slot filters",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"slots","texture-slots"),[entries[0]]);
 });
+test("folder GRP, SWG and G1EM entries map to their listing kinds",()=>{
+  assert.equal(folderAssetKind("GRP"),"grp");
+  assert.equal(folderAssetKind("swg"),"shader-params");
+  assert.equal(folderAssetKind("G1EM"),"effect-meta");
+  const entries=[{ext:"grp",searchText:"group"},{ext:"swg",searchText:"shader"},{ext:"g1em",searchText:"effect"}];
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"","grp"),[entries[0]]);
+  assert.deepEqual(filterFolderAssets(entries,"","shader-params"),[entries[1]]);
+  assert.deepEqual(filterFolderAssets(entries,"effect","effect-meta"),[entries[2]]);
+});
 
 test("session type and case-insensitive search compose",()=>{
   const entries=[{name:"Wave pattern",kind:"texture"},{name:"Wave gate",kind:"model"},{name:"Gate",kind:"model"}];
