@@ -234,6 +234,12 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .stage-texture{color:var(--dim);overflow-wrap:anywhere}
 .stage-unresolved{border:1px dashed var(--line);color:var(--muted)}
 
+/* Discovery list: one informational row per indexed motion, with an explicit Load action. */
+.motion-discovery-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;max-height:340px;overflow:auto}
+.motion-discovery-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.35}
+.motion-discovery-text{display:grid;gap:1px;min-width:0}
+.motion-discovery-row .secondary{flex:none;width:auto;padding:6px 9px;font-size:12px}
+
 /* KTID bind-table preview */
 .bind-wrap{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;padding:58px 15px 46px}
 .bind-summary{margin:0;color:var(--muted);font-size:13px;line-height:1.4}

@@ -38,7 +38,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],mixedUV=false}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   let vertex=b((start+4)*stride);
@@ -61,8 +61,8 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const vb=section(0x10004,cat(u32(blend?2:1),vbRecord));
   const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
   const layout=section(0x10005,blend
-    ?cat(u32(1),u32(2),u32(0),u32(1),u32(extraBlend?7:5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,3,1),attr(0,5,2,jointLayer,1),
-      extraBlend?[attr(32,3,1,1),attr(0,5,2,1,1)]:[])
+    ?cat(u32(1),u32(2),u32(0),u32(1),u32(extraBlend?7:5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,weightType,1),attr(0,5,2,jointLayer,1),
+      extraBlend?[attr(32,weightType,1,extraWeightLayer),attr(0,5,2,extraJointLayer,1)]:[])
     :cat(u32(1),u32(1),u32(0),u32(3),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5)));
   const extra=[];
   if(sockets)extra.push(section(0x10001,cat(u32(sockets),b(sockets*64))));

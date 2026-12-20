@@ -9,7 +9,7 @@ const viewer = new URL("viewer/", site);
 const files = ["index.html", "style.css", "app.js", "formats.js", "renderer.js", "skeleton.js",
   "materials.js", "ramp.js", "joints.js", "motion.js", "g2a.js", "g1a.js", "export-gltf.js", "export-dae.js", "png.js",
   "demo.js", "obj.js", "catalog.js", "fdata.js", "fdata-worker.js", "folder-store.js", "library-query.js",
-  "autolink.js", "FData-GPL-3.0.txt", "third-party-notices.txt"];
+  "autolink.js", "motion-discovery.js", "FData-GPL-3.0.txt", "third-party-notices.txt"];
 
 test("landing page links to the viewer and the viewer links home", async () => {
   const home = await readFile(new URL("index.html", site), "utf8");

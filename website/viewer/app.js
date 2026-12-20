@@ -12,6 +12,7 @@ import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes} from "./motion.js";
 import {parseG1A} from "./g1a.js";
+import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
@@ -338,6 +339,7 @@ function folderStatus(){
   $("folder-reconnect").hidden=!savedRecord||!!folder.connected;
   $("folder-forget").hidden=!savedRecord&&!rememberEnabled&&!forgetFailed;
   $("folder-standard").hidden=typeof window.showDirectoryPicker!=="function";
+  updateMotionDiscoveryControls();
 }
 function scheduleFolderList(){
   if(libraryTab!=="folder"||folderRenderTimer!==null)return;
@@ -372,6 +374,8 @@ function resetFolder(){
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkPending=false;autoLinkKtidCache.clear();
   linkedTextures=[];linkedBytes=0;
+  motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryResults=[];
+  renderMotionDiscovery();motionDiscoveryStatus("");
 }
 function queueStorage(operation){
   const next=storageQueue.then(operation);
@@ -481,19 +485,19 @@ async function chooseFolder(files,{name,paths=[],handle=null}={}){
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|ktid|kidsobjdb)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mt]|ktid|kidsobjdb)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mta]|g2a|ktid|kidsobjdb)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
-    folder.status=loose.length?"Found "+fmt(loose.length)+" loose models and textures. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m or .g1t files found. Choose the game installation folder.";
+    folder.status=loose.length?"Found "+fmt(loose.length)+" loose model, texture and motion files. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No .fdata, .g1m, .g1t or motion files found. Choose the game installation folder.";
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
     folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();return;
@@ -1165,6 +1169,7 @@ function show(){
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
   else if(item.kind==="oid")showOID(item);
   else showTexture(item);
+  refreshMotionDiscoveryForSelection();
   syncMotionControls();
 }
 async function openFiles(files,folderKey=null){
@@ -1548,6 +1553,9 @@ for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>di
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.
 let motions=[],motionSelection=-1,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
 let motionLoading=false,motionLoadGeneration=0;
+// Motion discovery retains only bone-ID arrays and scores, never file bytes.
+let motionDiscoveryLoading=false,motionDiscoveryGeneration=0,motionDiscoveryResults=[];
+const MOTION_DISCOVERY_LIMIT=500;
 const currentMotion=()=>motions[motionSelection]??null;
 function motionStatus(message){const el=$("motion-status");if(el.textContent!==(message||""))el.textContent=message||"";}
 function stopMotion(){
@@ -1637,6 +1645,119 @@ async function openMotions(files){
   if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
   syncMotionControls();
 }
+// ---- Motion discovery from the opened folder ----
+// Scans indexed .g1a/.g2a entries with directory-only extractors and scores
+// each against the selected model's skeleton. Scores are heuristic and never
+// load or apply a motion by themselves.
+function motionDiscoveryStatus(message){
+  const el=$("motion-discovery-status");
+  if(el&&el.textContent!==(message||""))el.textContent=message||"";
+}
+function motionDiscoverySkeletonIds(){
+  const item=selected();
+  if(!folder.connected||item?.kind!=="model"||!item.data.skeleton||!viewport?.skeleton)return null;
+  return skeletonGlobalBoneIds(item.data.skeleton);
+}
+function updateMotionDiscoveryControls(){
+  const button=$("motion-discover");
+  if(button)button.disabled=motionDiscoveryLoading||!motionDiscoverySkeletonIds();
+}
+function sortMotionDiscovery(){
+  motionDiscoveryResults.sort((a,b)=>(b.score?.score??-1)-(a.score?.score??-1)||a.name.localeCompare(b.name));
+}
+function renderMotionDiscovery(){
+  const list=$("motion-discovery-list");
+  if(!list)return;
+  list.replaceChildren();
+  for(const result of motionDiscoveryResults.slice(0,MOTION_DISCOVERY_LIMIT)){
+    const li=node("li",undefined,"motion-discovery-row");
+    const text=node("span",undefined,"motion-discovery-text");
+    if(result.error){
+      text.append(node("span",result.name,"asset-name"),
+        node("span","Bone IDs unavailable · "+result.error,"asset-kind"));
+    }else{
+      const score=result.score,pct=Math.round(score.score*100);
+      text.append(node("span",result.name,"asset-name"),
+        node("span",result.format+" · "+(score.motionBoneCount
+          ?"Heuristic: "+fmt(score.matched)+"/"+fmt(score.motionBoneCount)+" motion bones ("+pct+"%)"
+          :"No bone data"),"asset-kind"));
+    }
+    const load=node("button","Load","secondary");
+    load.type="button";load.disabled=!!result.error;
+    load.setAttribute("aria-label","Load motion "+result.name);
+    load.addEventListener("click",()=>void loadDiscoveredMotion(result.entry));
+    li.append(text,load);
+    list.append(li);
+  }
+  if(motionDiscoveryResults.length>MOTION_DISCOVERY_LIMIT)
+    list.append(node("li","Showing the first "+MOTION_DISCOVERY_LIMIT+" of "+fmt(motionDiscoveryResults.length)+" motions.","field-note"));
+}
+async function loadDiscoveredMotion(entry){
+  try{
+    const bytes=await readFolderEntryBytes(entry);
+    if(bytes.byteLength>MAX_FILE){notice(entry.name+": exceeds the 256 MiB limit.");return;}
+    await openMotions([new File([bytes],entry.name,{type:"application/octet-stream"})]);
+  }catch(error){notice("Could not open "+entry.name+": "+error.message);}
+}
+async function discoverMotions(){
+  if(motionDiscoveryLoading)return;
+  const skeletonIds=motionDiscoverySkeletonIds();
+  if(!skeletonIds)return;
+  const entries=folder.entries.filter(entry=>entry.ext==="g1a"||entry.ext==="g2a");
+  if(!entries.length){
+    motionDiscoveryResults=[];renderMotionDiscovery();
+    motionDiscoveryStatus("No motion files (.g1a/.g2a) were found in the opened folder.");
+    return;
+  }
+  const generation=++motionDiscoveryGeneration;
+  motionDiscoveryLoading=true;updateMotionDiscoveryControls();
+  motionDiscoveryStatus("Scanning "+fmt(entries.length)+" motion file"+(entries.length===1?"":"s")+"…");
+  const results=[];let errors=0;
+  for(const entry of entries){
+    if(generation!==motionDiscoveryGeneration)return;
+    const expected=entry.file?.size??entry.descriptor?.raw??0;
+    if(expected>MAX_FILE){
+      results.push({entry,name:entry.name,format:null,boneIds:[],score:null,error:"exceeds the 256 MiB limit"});
+      errors++;continue;
+    }
+    try{
+      const bytes=await readFolderEntryBytes(entry);
+      if(generation!==motionDiscoveryGeneration)return;
+      if(bytes.byteLength>MAX_FILE)throw new Error("exceeds the 256 MiB limit");
+      const extracted=extractMotionBoneIds(bytes);
+      const boneIds=[...new Set(extracted.boneIds)];
+      results.push({entry,name:entry.name,format:extracted.format,boneIds,
+        score:heuristicBoneOverlap(boneIds,skeletonIds),error:null});
+    }catch(error){
+      results.push({entry,name:entry.name,format:null,boneIds:[],score:null,error:String(error?.message||error)});
+      errors++;
+    }
+  }
+  if(generation!==motionDiscoveryGeneration)return;
+  motionDiscoveryLoading=false;motionDiscoveryResults=results;
+  sortMotionDiscovery();renderMotionDiscovery();
+  motionDiscoveryStatus("Scanned "+fmt(entries.length)+" motion file"+(entries.length===1?"":"s")+": "+
+    fmt(results.length-errors)+" scored, "+fmt(errors)+" unreadable."+
+    (results.length>MOTION_DISCOVERY_LIMIT?" The list shows the first "+MOTION_DISCOVERY_LIMIT+".":"")+
+    " Heuristic overlap, not an exact match.");
+  updateMotionDiscoveryControls();
+}
+function refreshMotionDiscoveryForSelection(){
+  if(motionDiscoveryLoading){
+    motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryStatus("");
+  }
+  const skeletonIds=motionDiscoverySkeletonIds();
+  if(!skeletonIds){
+    if(motionDiscoveryResults.length){motionDiscoveryResults=[];renderMotionDiscovery();}
+    motionDiscoveryStatus("");
+  }else if(motionDiscoveryResults.length){
+    for(const result of motionDiscoveryResults)
+      if(!result.error)result.score=heuristicBoneOverlap(result.boneIds,skeletonIds);
+    sortMotionDiscovery();renderMotionDiscovery();
+  }
+  updateMotionDiscoveryControls();
+}
+$("motion-discover").addEventListener("click",()=>void discoverMotions());
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{

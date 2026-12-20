@@ -522,13 +522,19 @@ export function parseG1M(input) {
       const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
       // Rigid submeshes use palette slot zero for every vertex.
       const rigid=!!(a[0]&2);
-      // Each blend layer pairs its own weights and indices. Additional layers
-      // require more influences than this renderer supports.
-      const weightAttr=attrs?.find(a=>a.sem===1 && a.layer===0);
-      const jointAttr=attrs?.find(a=>a.sem===2 && a.layer===0);
-      const extraBlend=!rigid && attrs?.some(a=>(a.sem===1 || a.sem===2) && a.layer!==0);
-      const weightBuffer=weightAttr && buffers[weightAttr.buffer];
-      const jointBuffer=jointAttr && buffers[jointAttr.buffer];
+      // Each blend layer pairs its own weights and indices. Two layers are
+      // merged by weight into the renderer's four influences; more than two
+      // are unsupported.
+      const layerAttrs=sem=>(attrs??[]).filter(a=>a.sem===sem).sort((a,b)=>a.layer-b.layer);
+      const weightAttrs=layerAttrs(1), jointAttrs=layerAttrs(2);
+      const contiguous=list=>list.every((a,i)=>a.layer===i);
+      const weightAttr=weightAttrs[0], jointAttr=jointAttrs[0];
+      const extraBlend=!rigid && (weightAttrs.length>1 || jointAttrs.length>1 ||
+        !contiguous(weightAttrs) || !contiguous(jointAttrs));
+      // Only two contiguous, matching layers are merged; anything else is
+      // reported as unsupported instead of paired by guess.
+      const mergeBlend=extraBlend && weightAttrs.length===2 && jointAttrs.length===2 &&
+        contiguous(weightAttrs) && contiguous(jointAttrs);
       const vb=pos && buffers[pos.buffer];
       const posLayout=pos && vectorLayout(pos.type,3);
       if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
@@ -538,15 +544,31 @@ export function parseG1M(input) {
       const maxFaces=primitive===3?ic:Math.max(0,ic-2)*3;
       renderedV+=vc;renderedI+=maxFaces;
       limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
-      if(extraBlend)warnings.push("Submesh " + subIndex + " has unsupported additional blend layers; skinning is disabled.");
-      const validWeightLayout=weightAttr?.type===3 && weightBuffer && vs+vc<=weightBuffer.count && weightAttr.offset+16<=weightBuffer.stride;
-      const validJointLayout=jointAttr?.type===5 && jointBuffer && vs+vc<=jointBuffer.count && jointAttr.offset+4<=jointBuffer.stride;
-      if(!rigid && !extraBlend && (weightAttr || jointAttr) && (!validWeightLayout || !validJointLayout))
+      if(extraBlend && !mergeBlend)warnings.push("Submesh " + subIndex + " has unsupported additional blend layers; skinning is disabled.");
+      // Weight attributes hold 1-4 float components per layer (type 2 is
+      // three, type 3 is four); joint attributes are always four bytes.
+      const weightWidth=attr=>{
+        const layout=attr ? vectorLayout(attr.type,1) : null;
+        // Only 32-bit float weights are read; half and packed types stay unsupported.
+        return layout && layout.bytes===4 ? Math.min(4,layout.width/4)*4 : 0;
+      };
+      const validWeight=attr=>{
+        const width=weightWidth(attr), buffer=attr && buffers[attr.buffer];
+        return width>0 && !!buffer && vs+vc<=buffer.count && attr.offset+width<=buffer.stride;
+      };
+      const validJoint=attr=>{
+        const buffer=attr && buffers[attr.buffer];
+        return attr?.type===5 && !!buffer && vs+vc<=buffer.count && attr.offset+4<=buffer.stride;
+      };
+      const validWeightLayout=validWeight(weightAttr);
+      const validJointLayout=validJoint(jointAttr);
+      const validExtraBlend=!mergeBlend || (validWeight(weightAttrs[1]) && validJoint(jointAttrs[1]));
+      if(!rigid && (weightAttr || jointAttr) && (!validWeightLayout || !validJointLayout || !validExtraBlend))
         warnings.push("Submesh " + subIndex + " has an incomplete or unsupported blend layout; skinning is disabled.");
       const rigidEntry=palettes?.[a[2]]?.[0];
       const validRigid=rigid && !!skeleton && !!rigidEntry && rigidEntry.joint<skeleton.joints.length;
       if(rigid && !validRigid)warnings.push("Submesh " + subIndex + " has an unavailable rigid palette; skinning is disabled.");
-      let weights=(rigid ? validRigid : !extraBlend && validWeightLayout && validJointLayout) ? new Float32Array(vc*4) : null;
+      let weights=(rigid ? validRigid : (!extraBlend || mergeBlend) && validWeightLayout && validJointLayout && validExtraBlend) ? new Float32Array(vc*4) : null;
       let joints=weights ? new Uint8Array(vc*4) : null;
       const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
       let ok=true, hasNormals=true, hasUV=true, validWeights=true;
@@ -568,16 +590,30 @@ export function parseG1M(input) {
         }
         if(rigid && weights)weights[j*4]=1;
         else if(weights && validWeights) {
-          let sum=0;
-          for(let k=0;k<4;k++) {
-            const w=v.getFloat32(weightBuffer.at+(vs+j)*weightBuffer.stride+weightAttr.offset+k*4,true);
-            if(!Number.isFinite(w) || w<0)validWeights=false;
-            weights[j*4+k]=w;sum+=w;
+          // Gather every blend layer's influences, keep the four strongest and
+          // normalize them. A single layer behaves exactly as before.
+          const influences=[],layers=mergeBlend?2:1;
+          for(let layer=0;layer<layers;layer++) {
+            const wAttr=mergeBlend?weightAttrs[layer]:weightAttr;
+            const jAttr=mergeBlend?jointAttrs[layer]:jointAttr;
+            const wBuffer=buffers[wAttr.buffer], jBuffer=buffers[jAttr.buffer];
+            const components=weightWidth(wAttr)/4;
+            for(let k=0;k<components;k++) {
+              const w=v.getFloat32(wBuffer.at+(vs+j)*wBuffer.stride+wAttr.offset+k*4,true);
+              if(!Number.isFinite(w) || w<0)validWeights=false;
+              if(w>0)influences.push({weight:w,joint:v.getUint8(jBuffer.at+(vs+j)*jBuffer.stride+jAttr.offset+k)});
+            }
           }
+          influences.sort((a,b)=>b.weight-a.weight);
+          let sum=0;
+          for(const influence of influences.slice(0,4))sum+=influence.weight;
           if(!Number.isFinite(sum) || sum<=0)validWeights=false;
-          if(validWeights)for(let k=0;k<4;k++)weights[j*4+k]/=sum;
+          else for(let k=0;k<4;k++) {
+            const influence=influences[k];
+            weights[j*4+k]=influence?influence.weight/sum:0;
+            joints[j*4+k]=influence?influence.joint:0;
+          }
         }
-        if(joints && !rigid)for(let k=0;k<4;k++)joints[j*4+k]=v.getUint8(jointBuffer.at+(vs+j)*jointBuffer.stride+jointAttr.offset+k);
       }
       if(!ok) {warnings.push("Skipped submesh " + subIndex + " with unsupported positions.");continue;}
       if(!validWeights) {
