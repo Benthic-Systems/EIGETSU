@@ -4,10 +4,10 @@ const b=(n)=>Buffer.alloc(n);
 function u32(n){const x=b(4);x.writeUInt32LE(n);return x;}
 function bytes(s){return Buffer.from(s,"ascii");}
 function cat(...x){return Buffer.concat(x.flat());}
-export function g1t({format=0x59,blocks,system=0,version="0600",widthExp=2,heightExp=2,platform=10,extra=0}={}) {
+export function g1t({format=0x59,blocks,system=0,mips=1,version="0600",widthExp=2,heightExp=2,platform=10,extra=0}={}) {
   if(!blocks)blocks=Buffer.from([0x00,0xf8,0xe0,0x07,0,0,0,0]);
   const hdr=b(32);hdr.write("GT1G"+version);hdr.writeUInt32LE(32,12);hdr.writeUInt32LE(1,16);hdr.writeUInt32LE(platform,20);
-  const tex=b(8);tex[0]=0x10|system;tex[1]=format;tex[2]=(heightExp<<4)|widthExp;tex[7]=extra?1:0;
+  const tex=b(8);tex[0]=(mips<<4)|system;tex[1]=format;tex[2]=(heightExp<<4)|widthExp;tex[7]=extra?1:0;
   const ext=extra?b(extra):b(0);if(extra)ext.writeUInt32LE(extra);
   const out=cat(hdr,u32(4),tex,ext,blocks);out.writeUInt32LE(out.length,8);return out;
 }
