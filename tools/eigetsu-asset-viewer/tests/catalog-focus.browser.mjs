@@ -535,6 +535,43 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#catalog-tab").click();document.querySelector("#files-tab").click();document.querySelector("#mobile-inspector-toggle").click()');
   assert.equal(await evaluate('document.querySelector("#surface-warning").getBoundingClientRect().height>0'),true);
   assert.match((await warning()).text,/no texture coordinates/);
+  // A skipped source must never get an isolate button, and untagged
+  // drawable sources remain individually controllable in the real DOM.
+  {
+    const meshBank=g1m({submeshes:[
+      {primitives:[{}]},{primitives:[{}]},{primitives:[{indexCount:0}]}
+    ],meshGroups:[{name:"Tagged",indices:[0,2]}]}).toString("base64");
+    await evaluate(`(async()=>{
+      const {ModelViewport}=await import("./renderer.js"),original=ModelViewport.prototype.setHidden,
+        select=ModelViewport.prototype.selectSubmesh;
+      ModelViewport.prototype.setHidden=function(indices){window.hiddenSources=[...indices];return original.call(this,indices);};
+      ModelViewport.prototype.selectSubmesh=function(index){window.selectedMesh=index;return select.call(this,index);};
+      window.restoreHidden=()=>{ModelViewport.prototype.setHidden=original;ModelViewport.prototype.selectSubmesh=select;};
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(meshBank)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"mesh-controls.g1m"));
+      const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="mesh-controls.g1m"'),"mesh controls model");
+    await evaluate('document.querySelectorAll(".mesh-group-tree")[0].open=true');
+    await waitFor(()=>evaluate('document.querySelectorAll(".mesh-group-tree")[0].querySelectorAll(".mesh-submesh-row").length===1'),"tagged tree populated");
+    assert.equal(await evaluate('!!document.querySelector(\'[aria-label="Isolate submesh 2"]\')'),false);
+    await evaluate('document.querySelectorAll(".mesh-group-tree")[1].open=true');
+    await waitFor(()=>evaluate('!!document.querySelector(\'[aria-label="Isolate submesh 1"]\')'),"ungrouped tree populated");
+    await evaluate('document.querySelector("#submesh").value="0";document.querySelector("#submesh").dispatchEvent(new Event("change"))');
+    await evaluate('document.querySelectorAll(".mesh-group-tree")[1].querySelector("input").click()');
+    assert.equal(await evaluate('document.querySelector("#submesh").value'),"-1","hiding exits explicit framing");
+    if(graphics.supported)assert.equal(await evaluate('window.selectedMesh'),-1);
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[1]);
+    await evaluate('document.querySelector("#submesh").value="1";document.querySelector("#submesh").dispatchEvent(new Event("change"))');
+    await evaluate('document.querySelector(\'[aria-label="Isolate submesh 0"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#submesh").value'),"-1","isolate exits explicit framing");
+    if(graphics.supported)assert.equal(await evaluate('window.selectedMesh'),-1);
+    assert.equal(await evaluate('document.querySelector(\'[aria-label="Isolate submesh 0"]\').getAttribute("aria-pressed")'),"true");
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[1]);
+    await evaluate('document.querySelector(".mesh-group-toolbar button").click()');
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[]);
+    await evaluate('window.restoreHidden();delete window.restoreHidden');
+  }
   await send("Emulation.clearDeviceMetricsOverride");
   await evaluate('document.querySelector("#surface").value="";document.querySelector("#surface").dispatchEvent(new Event("change"))');
   assert.deepEqual(await warning(),{hidden:true,text:""});
