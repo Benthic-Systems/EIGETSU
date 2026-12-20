@@ -15,7 +15,7 @@ import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
-import {parseTexinfo} from "./texinfo.js";
+import {parseTexinfo,estimateTexinfoBytes} from "./texinfo.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
@@ -581,14 +581,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
   folder.connected=true;
   pendingFolderMessage(folder.name);
-  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e)$/i.test(f.name));
+  const relevant=files.filter(f=>/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|texinfo)$/i.test(f.name));
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|texinfo)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
+    if(ext==="g1m"||ext==="g1t"||ext==="g1s"||ext==="g1e"||ext==="texinfo"||ext==="g1a"||ext==="g2a")addFolderEntry(entry);else addFolderDatabase(entry);
   }
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
@@ -1365,7 +1365,7 @@ function showG1E(item){
   }
   if(!types.childNodes.length)types.append(node("li","No canonical records were found in this effect container.","bind-more"));
 }
-const TEXINFO_LIST_LIMIT=2000;
+const TEXINFO_PAGE_SIZE=100;
 const uvText=n=>Number.isFinite(n)?String(Number(n.toFixed(6))):String(n);
 function showTexinfo(item){
   const records=item.data.records;
@@ -1394,17 +1394,23 @@ function showTexinfo(item){
     (invalid?" · "+fmt(invalid)+" non-finite UV value"+(invalid===1?"":"s"):"")+
     (item.data.truncated?" · file declares "+fmt(item.data.declared)+" records; showing the first "+fmt(records.length):"");
   const rows=$("texinfo-rows");rows.replaceChildren();
-  for(const r of records.slice(0,TEXINFO_LIST_LIMIT)){
-    const row=node("tr");
-    row.append(node("td",r.name),node("td",fmt(r.index)),node("td",uvText(r.uv.u0)),node("td",uvText(r.uv.v0)),
-      node("td",uvText(r.uv.u1)),node("td",uvText(r.uv.v1)),node("td",fmt(r.flag)));
-    rows.append(row);
+  let shown=0;
+  const moreRow=node("tr"),moreCell=node("td"),more=node("button","Show more records");
+  moreCell.colSpan=7;more.type="button";moreCell.append(more);moreRow.append(moreCell);
+  function appendPage(){
+    moreRow.remove();
+    const end=Math.min(shown+TEXINFO_PAGE_SIZE,records.length);
+    for(;shown<end;shown++){
+      const r=records[shown],row=node("tr");
+      row.append(node("td",r.name),node("td",fmt(r.index)),node("td",uvText(r.uv.u0)),node("td",uvText(r.uv.v0)),
+        node("td",uvText(r.uv.u1)),node("td",uvText(r.uv.v1)),node("td",fmt(r.flag)));
+      rows.append(row);
+    }
+    if(shown<records.length)rows.append(moreRow);
   }
+  more.addEventListener("click",appendPage);appendPage();
   if(!records.length){
     const row=node("tr"),cell=node("td","This texture info table has no records.","bind-more");
-    cell.colSpan=7;row.append(cell);rows.append(row);
-  }else if(records.length>TEXINFO_LIST_LIMIT){
-    const row=node("tr"),cell=node("td","Showing the first "+fmt(TEXINFO_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more");
     cell.colSpan=7;row.append(cell);rows.append(row);
   }
 }
@@ -1453,7 +1459,7 @@ async function openFiles(files,folderKey=null){
       const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;

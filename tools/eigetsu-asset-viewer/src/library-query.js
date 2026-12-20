@@ -7,6 +7,7 @@ export function folderAssetKind(extension) {
     case "g1t": return "texture";
     case "g1s": return "shader-set";
     case "g1e": return "effect";
+    case "texinfo": return "texinfo";
     default: return null;
   }
 }

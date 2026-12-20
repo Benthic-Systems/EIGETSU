@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseTexinfo, MAX_TEXINFO_RECORDS} from "../src/texinfo.js";
+import {parseTexinfo, estimateTexinfoBytes, MAX_TEXINFO_RECORDS} from "../src/texinfo.js";
 
 // Entirely synthetic TEXINFO bytes. No game data is embedded.
 const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
@@ -118,4 +118,46 @@ test("TEXINFO respects the view bounds and rejects non-binary input", () => {
   assert.equal(parseTexinfo(new Uint8Array(slice)).records[0].name, "window");
   assert.throws(() => parseTexinfo("not bytes"), /Expected a binary buffer/);
   assert.throws(() => parseTexinfo(null), /Expected a binary buffer/);
+});
+
+test("TEXINFO escapes literal backslashes distinctly from non-ASCII bytes", () => {
+  const raw = Buffer.alloc(64);
+  raw.set([0x5c, 0x78, 0x66, 0x66, 0xff]);
+  const file = texinfoFile([cat(raw, u32(0), Array.from({length: 8}, () => f32(0)), u32(0))]);
+  assert.equal(parseTexinfo(file).records[0].name, "\\\\xff\\xff");
+});
+
+test("TEXINFO session estimate includes backing buffer and decoded records", () => {
+  const file = texinfoFile([record({name: "sprite"})]);
+  const backing = new Uint8Array(4096);
+  backing.set(file, 16);
+  const parsed = parseTexinfo(backing.subarray(16, 16 + file.length));
+  assert.ok(estimateTexinfoBytes(parsed) >= backing.buffer.byteLength + 384);
+  assert.ok(estimateTexinfoBytes(parsed) > estimateTexinfoBytes({...parsed, records: []}));
+});
+
+import {readFileSync as readUiSource} from "node:fs";
+import {runInNewContext} from "node:vm";
+test("TEXINFO listing pages through all records and handles an empty table",()=>{
+  const app=readUiSource(new URL("../src/app.js",import.meta.url),"utf8");
+  const start=app.indexOf("const TEXINFO_PAGE_SIZE="),end=app.indexOf("function show(){",start);
+  assert.ok(start>=0&&end>start);
+  class Element{
+    constructor(tag,text){this.tag=tag;this.text=text;this.children=[];this.handlers={};}
+    append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}
+    replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+    remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);}
+    addEventListener(type,fn){this.handlers[type]=fn;}
+  }
+  const elements=new Map(),node=(tag,text)=>new Element(tag,text);
+  const $=id=>{if(!elements.has(id))elements.set(id,node(id));return elements.get(id);};
+  const show=runInNewContext(app.slice(start,end)+"\nshowTexinfo",{ $,node,fmt:String,size:String,details(){},metrics(){},document:{createTextNode:t=>node("#text",t)} });
+  const records=Array.from({length:250},(_,index)=>({name:"atlas"+index,index,uv:{u0:0,v0:0,u1:1,v1:1},flag:1}));
+  show({data:{records}});
+  const rows=$("texinfo-rows"),more=()=>rows.children.at(-1).children[0].children[0];
+  assert.equal(rows.children.length,101);more().handlers.click();
+  assert.equal(rows.children.length,201);more().handlers.click();
+  assert.equal(rows.children.length,250);assert.equal(rows.children.at(-1).children[0].text,"atlas249");
+  show({data:{records:[]}});assert.equal(rows.children.length,1);
+  assert.match(rows.children[0].children[0].text,/no records/);
 });

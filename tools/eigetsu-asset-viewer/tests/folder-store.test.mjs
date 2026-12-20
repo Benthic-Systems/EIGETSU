@@ -105,3 +105,9 @@ test("version-1 snapshots accept motion entries and older indexes still load",()
   const legacy={version:1,name:"Game",complete:true,entries:[{...entry}]};
   assert.deepEqual(readFolderSnapshot(legacy),legacy);
 });
+
+test("TEXINFO survives folder index serialization",()=>{
+  const e={...entry,name:"atlas.TEXINFO",ext:"texinfo"};
+  const snapshot=folderSnapshot("Game",[e],true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,[e]);
+});

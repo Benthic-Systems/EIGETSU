@@ -43,7 +43,7 @@ export function texinfoName(v, at) {
   let text = "";
   for (let i = 0; i < length; i++) {
     const byte = v.getUint8(at + i);
-    text += byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : "\\x" + byte.toString(16).padStart(2, "0");
+    text += byte === 0x5c ? "\\\\" : byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : "\\x" + byte.toString(16).padStart(2, "0");
   }
   return {name: text, terminated: length < NAME_BYTES};
 }
@@ -76,4 +76,12 @@ export function parseTexinfo(input) {
     records.push({name, nameTerminated: terminated, index, uv, flag});
   }
   return {kind: "texinfo", declared, count, records, truncated, view: v};
+}
+
+// The view retains its entire backing buffer, even for a sliced input.
+// Include the decoded record, UV object and bounded name in the session cost.
+export function estimateTexinfoBytes(data) {
+  let bytes = (data.view?.buffer.byteLength ?? 0) + 512;
+  for (const record of data.records ?? []) bytes += 384 + record.name.length * 2;
+  return bytes;
 }

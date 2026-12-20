@@ -43,3 +43,10 @@ test("folder filters use indexed names and IDs without including unsupported ent
   assert.deepEqual(filterFolderAssets(entries,"87654321","texture"),[entries[1]]);
   assert.equal(filterFolderAssets(entries,"","all").length,2);
 });
+
+test("folder TEXINFO entries are visible in all and texture info filters",()=>{
+  const entries=[{ext:"texinfo",searchText:"atlas"},{ext:"g1t",searchText:"texture"}];
+  assert.equal(folderAssetKind("TEXINFO"),"texinfo");
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"atlas","texinfo"),[entries[0]]);
+});
