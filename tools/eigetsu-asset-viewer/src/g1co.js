@@ -106,7 +106,9 @@ function parseHull(v) {
   const warnings = [];
   if (indexOffset !== 0x50) warnings.push("HLP_3 index offset is " + hex32(indexOffset) + " instead of the verified 0x50.");
   if (secondOffset <= vertexOffset) warnings.push("HLP_3 second table offset does not follow the vertex block.");
-  if (indexOffset + triangles * 6 > vertexOffset) warnings.push("HLP_3 index and vertex blocks overlap.");
+  if (indexOffset < vertexOffset + vertices * 16 && vertexOffset < indexOffset + triangles * 6) {
+    throw new Error("HLP_3 index and vertex blocks overlap.");
+  }
 
   const indices = new Uint32Array(triangles * 3);
   let maxIndex = -1;
@@ -116,14 +118,16 @@ function parseHull(v) {
     indices[i] = x;
     if (x > maxIndex) maxIndex = x;
   }
-  const positions = new Float32Array(vertices * 3);
   let nonZeroW = 0;
   for (let i = 0; i < vertices; i++) {
+    if (u32(v, 16 + vertexOffset + i * 16 + 12) !== 0) nonZeroW++;
+  }
+  const positions = nonZeroW ? null : new Float32Array(vertices * 3);
+  for (let i = 0; positions && i < vertices; i++) {
     const at = 16 + vertexOffset + i * 16;
     const xyz = vector(v, at);
     if (!xyz.every(Number.isFinite)) throw new Error("HLP_3 vertex " + i + " has a non-finite coordinate.");
     positions.set(xyz, i * 3);
-    if (u32(v, at + 12) !== 0) nonZeroW++;
   }
   const anomalous = nonZeroW > 0;
   if (anomalous) {
@@ -259,4 +263,15 @@ export function parseG1CO(input) {
     head.family === "HVB_2" ? parseBvh(v) : parsePrimitive(v);
   return {kind: "g1co", format: "G1CO", version: head.version, size: head.size,
     bounds: null, shapes: [], warnings: [], unknown: [], ...body};
+}
+
+// The parser retains decoded geometry, not the source view.
+export function estimateG1COBytes(data) {
+  let bytes = 2048;
+  for (const shape of data.shapes ?? []) {
+    bytes += 1024;
+    bytes += shape.positions?.byteLength ?? 0;
+    bytes += shape.indices?.byteLength ?? 0;
+  }
+  return bytes;
 }

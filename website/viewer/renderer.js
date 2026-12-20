@@ -146,7 +146,11 @@ export function collisionOverlayGeometry(shapes) {
         [p[0] + axis[0] * half, p[1] + axis[1] * half, p[2] + axis[2] * half]);
     }
   }
-  return {positions: new Float32Array(positions), indices: new Uint32Array(indices)};
+  const packed = new Float32Array(positions);
+  // Finite input floats can overflow when box corners or capsule endpoints
+  // are converted back to GPU float32 coordinates.
+  if (!packed.every(Number.isFinite)) throw new Error("Collision geometry exceeds the GPU coordinate range.");
+  return {positions: packed, indices: new Uint32Array(indices)};
 }
 
 export class ModelViewport {
@@ -221,6 +225,7 @@ export class ModelViewport {
     const geometry=collisionOverlayGeometry(shapes);
     if(!geometry.indices.length){this.request();return;}
     const gl=this.gl,vao=gl.createVertexArray(),buffers=[];
+    if(!vao)throw new Error("The GPU could not allocate the collision vertex array.");
     gl.bindVertexArray(vao);
     try {
       const position=this.buffer(gl.ARRAY_BUFFER,geometry.positions);buffers.push(position);

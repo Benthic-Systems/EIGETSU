@@ -3,6 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {ModelViewport,computeWorlds,alphaClass,collisionOverlayGeometry} from "../src/renderer.js";
+
+test("collision geometry rejects coordinates overflowing GPU floats",()=>{
+  assert.throws(()=>collisionOverlayGeometry([{type:"capsule",position:[3e38,0,0],
+    axis:[1,0,0],scalars:[3e38,1]}]),/GPU coordinate range/);
+});
 import {parseG1M} from "../src/formats.js";
 import {g1m} from "./fixtures.mjs";
 

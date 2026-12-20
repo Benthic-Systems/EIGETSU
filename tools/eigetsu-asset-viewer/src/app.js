@@ -17,7 +17,7 @@ import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from 
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
 import {parseTexinfo,estimateTexinfoBytes} from "./texinfo.js";
-import {parseG1CO} from "./g1co.js";
+import {parseG1CO,estimateG1COBytes} from "./g1co.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
@@ -33,7 +33,7 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null;
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1;
@@ -1499,17 +1499,17 @@ function showG1CO(item){
   if(data.warnings.length)notice(data.warnings.join(" "));
   // A standalone 3D view frames hulls and boxes by themselves; the listing in
   // the summary section keeps the per-shape summary for every variant.
-  const standalone=shapes.some(shape=>shape.type==="hull"||shape.type==="box");
+  const standalone=shapes.some(shape=>shape.type==="hull"||shape.type==="box"||shape.type==="capsule");
   if(standalone){
     $("model-canvas").hidden=false;$("g1co-wrap").hidden=true;
     $("view-hint").replaceChildren(node("span","Drag to orbit · scroll to zoom · shift + drag to pan · F resets"));
     try{
       const vp=ensureViewport();
       vp.grid=false;$("grid-button").setAttribute("aria-pressed","false");
-      vp.setModel([]);
+      if(!collisionModelId)vp.setModel([]);
       vp.setCollisionShapes(shapes);
       vp.setCollisionVisible($("collision-overlay").checked);
-      vp.frameCollision();
+      if(!collisionModelId)vp.frameCollision();
     }catch(e){viewError(e.message);}
   }else{
     $("model-canvas").hidden=true;$("g1co-wrap").hidden=false;
@@ -1526,7 +1526,15 @@ function show(){
   const item=selected();if(!item)return;
   const changed=stageModelId!==item.id;
   if(changed){
+    const previous=library.find(x=>x.id===stageModelId);
+    collisionModelId=item.kind==="g1co"?(previous?.kind==="model"?previous.id:collisionModelId):null;
     stageModelId=item.id;autoSurfaces=[];
+    const keepCollision=item.kind==="model"&&!!collisionShapes&&
+      (previous?.kind==="g1co"||previous?.kind==="model");
+    if(!keepCollision){
+      collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);
+      $("collision-controls").hidden=true;
+    }
     autoLinkToken++;clearLinkedTextures();
     resetMotion();
   }
@@ -1576,7 +1584,7 @@ async function openFiles(files,folderKey=null){
       const data=ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co"].includes(ext)?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration)return;
-      const cost=ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;

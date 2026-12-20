@@ -106,6 +106,20 @@ test("HLP_3 bounds-checks the vertex block against the payload",()=>{
   assert.throws(()=>parseG1CO(cut),/outside the payload/);
 });
 
+test("HLP_3 rejects overlapping index and vertex blocks",()=>{
+  const file=hlpFile();
+  file.writeUInt32LE(0x68,0x24);
+  assert.throws(()=>parseG1CO(file),/index and vertex blocks overlap/);
+});
+
+test("HLP_3 does not interpret anomalous vertex layouts as coordinates",()=>{
+  const file=hlpFile({w:i=>i===1?1:0});
+  file.writeFloatLE(NaN,16+0x68);
+  const parsed=parseG1CO(file);
+  assert.equal(parsed.shapes.length,0);
+  assert.match(parsed.warnings.join(" "),/UNKNOWN/);
+});
+
 test("HLP_3 caps the vertex count",()=>{
   const body=Buffer.alloc(0x60);
   body.write("HLP_3",0x00);
@@ -197,4 +211,28 @@ test("G1CO accepts ArrayBuffer and typed-array inputs",()=>{
   const copy=new Uint8Array(bytes);
   assert.equal(parseG1CO(copy.buffer).variant,"HLP_3");
   assert.equal(parseG1CO(new DataView(copy.buffer)).variant,"HLP_3");
+});
+
+test("G1CO capsule selection frames its standalone axis and clears on selection change",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const {runInNewContext}=await import("node:vm");
+  const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
+  const start=app.indexOf("function showG1CO("),end=app.indexOf("function show(){",start);
+  const elements=new Map(),calls=[];
+  const element=()=>({hidden:false,checked:true,classList:{remove(){}},replaceChildren(){},setAttribute(){},append(){}});
+  const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
+  const vp={grid:true,setModel(){calls.push("model-cleared");},setCollisionShapes(s){calls.push(s);},setCollisionVisible(){},frameCollision(){calls.push("framed");}};
+  const context={$,node:element,document:{createTextNode:()=>""},details(){},metrics(){},fmt:String,
+    fmtVector:String,notice(){},viewError(e){throw Error(e);},ensureViewport:()=>vp,
+    collisionShapes:null,collisionItemId:null,collisionModelId:null,viewport:vp};
+  const show=runInNewContext(app.slice(start,end)+"\nshowG1CO",context);
+  const shapes=[{type:"capsule",position:[0,0,0],axis:[1,0,0],scalars:[1,2]}];
+  show({id:"capsule",name:"capsule",data:{variant:"Primitive",subtype:3,counts:{},shapes,warnings:[],unknown:[]}});
+  assert.ok(calls.includes(shapes));
+  assert.ok(calls.includes("framed"));
+  calls.length=0;context.collisionModelId="model";
+  show({id:"capsule",name:"capsule",data:{variant:"Primitive",subtype:3,counts:{},shapes,warnings:[],unknown:[]}});
+  assert.ok(calls.includes(shapes),"collision is attached to the displayed model");
+  assert.ok(!calls.includes("model-cleared")&&!calls.includes("framed"),"model and camera are retained");
+  assert.match(app.slice(end,app.indexOf("async function openFiles",end)),/collisionShapes=null;collisionItemId=null;viewport\?\.setCollisionShapes\(null\)/);
 });
