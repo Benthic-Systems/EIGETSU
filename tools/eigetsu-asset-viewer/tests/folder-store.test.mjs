@@ -81,6 +81,18 @@ test("folder traversal and saved indexes include loose G1S shader sets",async()=
   assert.equal(matchesFolderSnapshot(snapshot,"Game",[{...shader,key:"new"}],true),true);
 });
 
+test("folder traversal and saved indexes include loose G1E effects",async()=>{
+  const root=directory("Game",[["effects",directory("effects",[["a.G1E",file("a.G1E")]])],
+    ["b.g1e.bak",file("b.g1e.bak")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/effects/a.G1E"]);
+  assert.deepEqual(result.files.map(x=>x.name),["a.G1E"]);
+  const effect={key:"effect-1",name:"a.G1E",ext:"g1e",path:result.paths[0],fileId:null};
+  const snapshot=folderSnapshot("Game",[effect],true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,[effect]);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[{...effect,key:"new"}],true),true);
+});
+
 test("version-1 snapshots accept motion entries and older indexes still load",()=>{
   const motion={key:"motion-1",name:"0x12345678.g1a",ext:"g1a",path:"Game/motion",fileId:null};
   const second={key:"motion-2",name:"clip.g2a",ext:"g2a",path:"Game/motion",fileId:null};
