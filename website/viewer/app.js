@@ -10,7 +10,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
-import {estimateMotionBytes,blendPoses} from "./motion.js";
+import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot} from "./folder-store.js";
@@ -18,7 +18,7 @@ import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} fr
 import {jointRows} from "./joints.js";
 import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
-import {createObjectIndex,resolveModelTextures,AUTOLINK_LIMITS} from "./autolink.js";
+import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -44,24 +44,36 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
-let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkPending=false;
+let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null;
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
 const LINKED_TEXTURE_BUDGET=128*1024*1024;
 let folderRenderTimer=null,folderOpening=false;
 const folderStore=createFolderStore();
-let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=false;
-let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false;
-let storageMessage="Optional. Save the index and, when supported, a read-only folder handle in this browser.";
-let folderChannel=null,initialRecord=null;
+let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
+let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
+let storageMessage="Save the folder and its index in this browser.";
+let folderChannel=null,initialRecord=null,lastLocalSave=null;
+let legacyRememberPreference=null;
+try { legacyRememberPreference=localStorage.getItem("eigetsu.remember-folder.v1"); } catch { legacyRememberPreference="unavailable"; }
 try { if(typeof BroadcastChannel==="function")folderChannel=new BroadcastChannel("eigetsu-folder-changes-v1"); } catch {}
-const initialFolderState=folderStore.state().then(state=>{
+const initialFolderState=folderStore.initialize(legacyRememberPreference).then(state=>{
   storageVersion=Math.max(storageVersion??0,state.revision);
-  storageReady=true;initialRecord=state.record;
+  storageReady=true;rememberEnabled=state.remember;initialRecord=state.record;
+  if(!state.remember)storageMessage="Folder remembering is off on this device.";
   // Keep only the revision in the settled promise. The record is consumed
   // during startup so Forget can release the handle and index from memory.
   return state.revision;
-},()=>{
-  storageMessage="Browser storage is unavailable. Folder persistence is disabled.";
+},async()=>{
+  rememberEnabled=false;
+  // A migration write can fail while the old record is still readable.
+  // Keep Forget available in that case and prevent automatic saves.
+  try{
+    const state=await folderStore.state();
+    storageVersion=state.revision;storageRecovery=true;savedRecord=state.record;forgetFailed=true;
+    storageMessage="Could not migrate saved folder settings. Select Forget to remove saved data, or reload to retry.";
+  }catch{
+    storageMessage="Browser storage is unavailable. Reload to retry, or clear this site's data in browser settings.";
+  }
   return null;
 });
 let storageQueue=initialFolderState.then(()=>{});
@@ -335,10 +347,11 @@ function folderStatus(){
   $("folder-clear").hidden=!folder.connected;
   $("folder-choose").textContent=folder.name?"Choose another folder":"Choose game folder";
   $("folder-remember").checked=rememberEnabled;
-  $("folder-remember").disabled=!storageReady;
+  $("folder-remember").disabled=!storageReady||preferencePending;
   $("folder-storage-status").textContent=storageMessage;
-  $("folder-reconnect").hidden=!savedRecord||!!folder.connected;
-  $("folder-forget").hidden=!savedRecord&&!rememberEnabled&&!forgetFailed;
+  $("folder-reconnect").hidden=!storageReady||!savedRecord||!!folder.connected;
+  $("folder-forget").hidden=!savedRecord&&!(rememberEnabled&&folder.connected)&&!forgetFailed;
+  $("folder-forget").disabled=(!storageReady&&!storageRecovery)||preferencePending;
   $("folder-standard").hidden=typeof window.showDirectoryPicker!=="function";
   updateMotionDiscoveryControls();
 }
@@ -373,7 +386,7 @@ function resetFolder(){
   folderPaths=new WeakMap();currentHandle=null;
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
-  autoLinkToken++;autoLinkIndex=null;autoLinkPending=false;autoLinkKtidCache.clear();
+  autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();
   linkedTextures=[];linkedBytes=0;
   motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryResults=[];
   renderMotionDiscovery();motionDiscoveryStatus("");
@@ -388,11 +401,39 @@ function announceFolderChange(revision){
 }
 function invalidateSavedFolder(revision,conflict=false){
   if(!Number.isSafeInteger(revision)||revision<0||(!conflict&&revision<=(storageVersion??-1)))return;
-  storageVersion=revision;storageAuthority++;persistenceRevision++;
-  savedRecord=null;rememberEnabled=false;forgetFailed=false;
-  storageMessage="The saved folder changed in another tab. Reload to see it, or select Remember to save this session.";
+  const authority=++storageAuthority;++persistenceRevision;
+  storageReady=false;savedRecord=null;
+  storageMessage="The saved folder changed in another tab. Checking browser storage.";
   if(!folder.connected)resetFolder();
-  if(libraryTab==="folder")listFolder();else folderStatus();
+  folderStatus();
+  // Refresh the preference as well as the revision. An ordinary save in a
+  // different tab must not silently turn remembering off in this tab.
+  void queueStorage(async()=>{
+    const state=await folderStore.state();
+    if(authority!==storageAuthority)return;
+    if(storageRecovery){
+      storageVersion=state.revision;savedRecord=state.record;forgetFailed=true;
+      storageMessage="Could not migrate saved folder settings. Select Forget to remove saved data, or reload to retry.";
+      folderStatus();return;
+    }
+    storageVersion=state.revision;storageReady=true;rememberEnabled=state.remember;savedRecord=state.record;
+    if(!folder.connected&&savedRecord)restoreCachedFolder(savedRecord);
+    if(!rememberEnabled)forgetFailed=false;
+    storageMessage=forgetConflict?(savedRecord?"The saved folder changed in another tab. The saved folder is "+savedRecord.snapshot.name+". Review it before selecting Forget again.":
+      rememberEnabled?"The folder setting changed in another tab. Review it before selecting Forget again.":"Folder remembering was disabled in another tab."):
+      forgetFailed?"Could not remove saved browser data. Retry Forget or clear this site's storage in browser settings.":
+      conflict&&rememberEnabled&&folder.connected?"This folder was not saved because the saved folder changed in another tab. Choose it again to replace the saved folder.":
+      rememberEnabled?"The saved folder changed in another tab."+
+      (savedRecord?" The saved folder is "+savedRecord.snapshot.name+".":""):
+      "Folder remembering was disabled in another tab.";
+    forgetConflict=false;
+    if(libraryTab==="folder")listFolder();else folderStatus();
+  }).catch(()=>{
+    if(authority!==storageAuthority)return;
+    rememberEnabled=false;storageReady=false;
+    storageMessage="Could not refresh browser storage. Reload to retry folder persistence.";
+    folderStatus();
+  });
 }
 if(folderChannel)folderChannel.onmessage=event=>invalidateSavedFolder(event.data?.revision);
 function pendingFolderMessage(name,reason="Indexing is in progress."){
@@ -401,12 +442,17 @@ function pendingFolderMessage(name,reason="Indexing is in progress."){
     (savedRecord?" The saved folder remains "+savedRecord.snapshot.name+".":"");
 }
 async function saveCurrentFolder(){
-  if(!rememberEnabled||!folder.connected||!folder.finished||!folder.entries.length)return;
+  if(!folder.connected||!folder.finished||!folder.entries.length)return;
   const revision=++persistenceRevision,authority=storageAuthority,selection=folder,handle=currentHandle;
   try{
     await queueStorage(async()=>{
-      if(authority!==storageAuthority)return;
-      if(storageVersion===null)throw new Error("Browser storage is unavailable.");
+      if(authority!==storageAuthority||selection!==folder||!rememberEnabled||!storageReady)return;
+      const expected=selection.storageRevision??await initialFolderState;
+      if(expected===null||storageVersion===null)throw new Error("Browser storage is unavailable.");
+      if(expected!==storageVersion){
+        storageMessage="This folder was not saved because the saved folder changed in another tab. Choose it again to replace the saved folder.";
+        return;
+      }
       // An unchanged reconnect needs no write, but a suspended tab may have
       // missed a Forget notification. Check the stored revision before claiming
       // the index is still remembered.
@@ -421,15 +467,20 @@ async function saveCurrentFolder(){
         return;
       }
       const snapshot=folderSnapshot(selection.name,selection.entries,selection.complete);
-      const result=await folderStore.save(snapshot,handle,storageVersion);
+      const result=await folderStore.save(snapshot,handle,expected);
       if(!result.saved){
         if(authority===storageAuthority)invalidateSavedFolder(result.revision,true);
         return;
       }
+      lastLocalSave={from:expected,to:result.revision};
       storageVersion=Math.max(storageVersion??0,result.revision);
+      selection.storageRevision=result.revision;
       announceFolderChange(result.revision);
       if(authority!==storageAuthority)return;
       savedRecord={snapshot,handle:result.handleSaved?handle:null};
+      // A newer selection in this tab can follow our own completed write.
+      // Changes from other tabs still require a fresh user selection.
+      if(selection!==folder&&folder.storageRevision===expected)folder.storageRevision=result.revision;
       if(revision!==persistenceRevision){
         if(rememberEnabled&&folder.connected)pendingFolderMessage(folder.name,folder.indexing?"Indexing is in progress.":"The current index is not yet saved.");
         return;
@@ -457,30 +508,70 @@ function restoreCachedFolder(record){
 }
 async function forgetFolder(){
   ++persistenceRevision;
-  const authority=++storageAuthority;
-  rememberEnabled=false;savedRecord=null;forgetFailed=false;
+  const authority=++storageAuthority,previousRecord=savedRecord,expected=storageVersion;
+  rememberEnabled=false;savedRecord=null;forgetFailed=false;forgetConflict=false;preferencePending=true;
   storageMessage="Removing saved folder information from this browser.";
   if(!folder.connected)resetFolder();
   folderStatus();if(libraryTab==="folder")listFolder();
   try{
-    await queueStorage(async()=>{
-      const next=await folderStore.clear();
-      storageVersion=Math.max(storageVersion??0,next);
-      announceFolderChange(next);
+    const cleared=await queueStorage(async()=>{
+      try{
+        // A save already in flight in this tab may have committed while
+        // Forget waited in the queue. Other tabs still require a fresh review.
+        const clearRevision=lastLocalSave?.from===expected&&lastLocalSave.to===storageVersion?lastLocalSave.to:expected;
+        const result=await folderStore.clear(clearRevision);
+        if(!result.saved){
+          forgetConflict=true;invalidateSavedFolder(result.revision,true);return false;
+        }
+        storageVersion=Math.max(storageVersion??0,result.revision);
+        announceFolderChange(result.revision);return true;
+      }catch(error){forgetFailed=true;throw error;}
     });
-    if(authority!==storageAuthority||rememberEnabled)return;
+    if(!cleared||authority!==storageAuthority||rememberEnabled)return;
+    storageReady=true;storageRecovery=false;forgetFailed=false;
     storageMessage="Saved folder information was removed from this browser.";
   }catch{
-    if(authority!==storageAuthority)return;
+    if(authority===storageAuthority)savedRecord=previousRecord;
     forgetFailed=true;
     storageMessage="Could not remove saved browser data. Retry Forget or clear this site's storage in browser settings.";
+  }finally{
+    preferencePending=false;folderStatus();
   }
   folderStatus();if(libraryTab==="folder")listFolder();
 }
-async function chooseFolder(files,{name,paths=[],handle=null}={}){
+async function enableRemembering(){
+  const authority=++storageAuthority;
+  ++persistenceRevision;preferencePending=true;folderStatus();
+  let enabled=false;
+  try{
+    await queueStorage(async()=>{
+      if(authority!==storageAuthority||!storageReady)return;
+      const result=await folderStore.enable(storageVersion);
+      if(!result.saved){invalidateSavedFolder(result.revision,true);return;}
+      storageVersion=Math.max(storageVersion??0,result.revision);
+      announceFolderChange(result.revision);
+      if(authority!==storageAuthority)return;
+      rememberEnabled=true;forgetFailed=false;forgetConflict=false;enabled=true;
+      if(folder.connected)folder.storageRevision=result.revision;
+      storageMessage=folder.connected&&!folder.finished?"The index will be saved when indexing finishes.":
+        "The index will be saved after a folder is indexed.";
+      if(savedRecord)storageMessage+=" The saved folder is "+savedRecord.snapshot.name+".";
+    });
+  }catch{
+    if(authority===storageAuthority){
+      rememberEnabled=false;
+      storageMessage="Could not enable folder remembering in browser storage. Retry to enable it.";
+    }
+  }finally{
+    preferencePending=false;folderStatus();
+  }
+  if(enabled)void saveCurrentFolder();
+}
+async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=storageVersion}={}){
   if(!files.length){folder.status="No supported files were selected.";folderStatus();return;}
   ++persistenceRevision;
   resetFolder();const generation=folderGeneration;
+  folder.storageRevision=storageRevision;
   currentHandle=handle;
   for(let i=0;i<files.length;i++)if(paths[i])folderPaths.set(files[i],paths[i]);
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
@@ -534,7 +625,7 @@ async function chooseFolder(files,{name,paths=[],handle=null}={}){
         folder.finished=folder.entries.length>0;
         folder.complete=!m.errors&&!m.truncated&&allLoose.length===loose.length;
         folderStatus();scheduleFolderList();if(folder.finished)void saveCurrentFolder();
-        if(autoLinkPending){autoLinkPending=false;if(autoLinkEnabled&&selected()?.kind==="model")void autoLinkModel(selected());}
+        retryAutoLink();
       }else if(m.type==="error"){
         folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
         pendingFolderMessage(folder.name,"Indexing stopped.");folderStatus();scheduleFolderList();
@@ -580,11 +671,7 @@ async function readFolderEntryBytes(entry){
   return new Uint8Array(await readFDataEntry(folder.archives[entry.fileIndex],entry.descriptor));
 }
 function folderAssetMap(){
-  const map=new Map();
-  for(const entry of [...folder.entries,...folder.databases]){
-    if(entry.fileId&&!map.has(entry.fileId))map.set(entry.fileId,entry);
-  }
-  return map;
+  return indexFolderAssets([...folder.entries,...folder.databases]);
 }
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
 function getTexture(item,index){
@@ -775,14 +862,18 @@ async function objectIndex(token){
     if(files>=cap.maxDatabaseFiles){builder.truncate("Object database file cap reached.");break;}
     const expected=entry.descriptor?.raw??entry.file?.size??0;
     if(bytes+expected>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
+    // Charge attempted reads even when decompression or parsing fails.
+    bytes+=expected;
     try{
       const data=await readFolderEntryBytes(entry);
       if(token!==autoLinkToken)return null;
+      bytes+=Math.max(0,data.byteLength-expected);
+      if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
       const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
       parseKidsobjdb(data,{maxRecords:cap.maxRecords,valuesHex:false,onRecord:record=>{
         if(!builder.addRecord(record,view)){stopped=true;throw AUTOLINK_STOP;}
       }});
-      bytes+=data.byteLength;files++;
+      files++;
     }catch(error){
       // An unreadable payload is skipped; the rest of the database can still resolve.
       if(error!==AUTOLINK_STOP)files++;
@@ -817,7 +908,6 @@ async function autoLinkModel(item){
   const token=++autoLinkToken;
   if(!folder.connected){autolinkStatus("Open a game folder to link textures automatically.");return;}
   if(folder.indexing){
-    autoLinkPending=true;
     autolinkStatus("Waiting for the folder index before linking textures.","busy");
     return;
   }
@@ -1274,12 +1364,12 @@ $("open").addEventListener("click",()=>{requestedCatalogHash=null;$("file-input"
 function standardFolderPicker(){
   $("folder-input").value="";$("folder-input").click();
 }
-async function connectFolderHandle(handle,attempt){
+async function connectFolderHandle(handle,attempt,storageRevision=storageVersion){
   folder.status="Reading the selected folder locally…";folderStatus();
   try{
     const result=await collectFolderFiles(handle,{shouldContinue:()=>attempt===connectAttempt});
     if(attempt!==connectAttempt)return;
-    await chooseFolder(result.files,{name:result.name,paths:result.paths,handle});
+    await chooseFolder(result.files,{name:result.name,paths:result.paths,handle,storageRevision});
   }catch(error){
     if(attempt!==connectAttempt)return;
     folder.status="Could not read the folder: "+error.message+" Try the standard folder picker.";
@@ -1302,12 +1392,12 @@ async function pickFolder(){
 }
 async function reconnectFolder(){
   if(!savedRecord)return;
-  const handle=savedRecord.handle;
+  const handle=savedRecord.handle,storageRevision=storageVersion;
   if(!handle){await pickFolder();return;}
   const attempt=++connectAttempt;
   const permission=await folderPermission(handle,true);
   if(attempt!==connectAttempt)return;
-  if(permission==="granted")await connectFolderHandle(handle,attempt);
+  if(permission==="granted")await connectFolderHandle(handle,attempt,storageRevision);
   else{
     folder.status="Folder access was not granted. Choose the folder again to reconnect.";
     folderStatus();
@@ -1318,7 +1408,7 @@ async function restoreRememberedFolder(){
   try{
     const initialRevision=await initialFolderState,record=initialRecord;
     initialRecord=null;
-    if(revision!==persistenceRevision||attempt!==connectAttempt||!record||initialRevision!==storageVersion)return;
+    if(revision!==persistenceRevision||attempt!==connectAttempt||!rememberEnabled||!record||initialRevision!==storageVersion)return;
     savedRecord=record;rememberEnabled=true;
     storageMessage=record.handle?"Saved folder found. Access may need confirmation.":
       "Saved index found. Select the folder again to open assets.";
@@ -1336,12 +1426,8 @@ $("folder-standard").addEventListener("click",()=>{++connectAttempt;standardFold
 $("folder-reconnect").addEventListener("click",()=>void reconnectFolder());
 $("folder-forget").addEventListener("click",()=>{++connectAttempt;void forgetFolder();});
 $("folder-remember").addEventListener("change",()=>{
-  ++persistenceRevision;rememberEnabled=$("folder-remember").checked;
-  if(!rememberEnabled){++connectAttempt;void forgetFolder();return;}
-  storageMessage=folder.connected&&!folder.finished?"The index will be saved when indexing finishes.":
-    "The index will be saved after a folder is indexed.";
-  if(savedRecord)storageMessage+=" The saved folder is "+savedRecord.snapshot.name+".";
-  folderStatus();void saveCurrentFolder();
+  if(!$("folder-remember").checked){++connectAttempt;void forgetFolder();return;}
+  void enableRemembering();
 });
 $("folder-tab").addEventListener("click",()=>{if(libraryTab!=="folder")setLibraryTab("folder");});
 $("folder-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await chooseFolder(files);});
@@ -1554,6 +1640,11 @@ for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>di
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.
 let motions=[],motionSelection=-1,motionBlendSelection=-1,motionBlendWeight=0,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
 let motionLoading=false,motionLoadGeneration=0;
+const motionBindPoses=new WeakMap();
+function cachedBindPose(skeleton){
+  if(!motionBindPoses.has(skeleton))motionBindPoses.set(skeleton,bindPoseMap(skeleton));
+  return motionBindPoses.get(skeleton);
+}
 // Motion discovery retains only bone-ID arrays and scores, never file bytes.
 let motionDiscoveryLoading=false,motionDiscoveryGeneration=0,motionDiscoveryResults=[];
 const MOTION_DISCOVERY_LIMIT=500;
@@ -1588,11 +1679,10 @@ function syncMotionControls(){
   $("motion-blend-label").textContent="Blend "+(canBlend?Math.round(motionBlendWeight*100)+"%":"0%");
 }
 // The blend target list mirrors the loaded motions, excluding the primary one.
-function refreshBlendSelect(){
-  if(motionBlendSelection===motionSelection||!motions[motionBlendSelection]){
-    motionBlendSelection=-1;
-    motionBlendWeight=0;
-  }
+function refreshBlendSelect(reset=false){
+  const blend=reconcileBlendSelection(motionSelection,motionBlendSelection,motionBlendWeight,motions.length,reset);
+  motionBlendSelection=blend.selection;
+  motionBlendWeight=blend.weight;
   const select=$("motion-blend-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>({m,i})).filter(x=>x.i!==motionSelection).map(x=>option(x.i,x.m.name)));
   select.value=motionBlendSelection>=0?String(motionBlendSelection):"";
@@ -1606,8 +1696,9 @@ function applyMotionFrame(){
   try{
     const pose=samplePose(motion,item.data.skeleton,motionFrame);
     const blendMotion=motionBlendSelection>=0&&motionBlendSelection!==motionSelection?motions[motionBlendSelection]?.motion:null;
-    const blend=blendMotion&&motionBlendWeight>0?samplePose(blendMotion,item.data.skeleton,motionFrame):null;
-    const final=blend?blendPoses(pose,blend,motionBlendWeight,bindPoseMap(item.data.skeleton)):pose;
+    const blend=blendMotion&&motionBlendWeight>0?samplePose(blendMotion,item.data.skeleton,
+      blendFrame(motionFrame,motion.fps,blendMotion.fps,blendMotion.length)):null;
+    const final=blend?blendPoses(pose,blend,motionBlendWeight,cachedBindPose(item.data.skeleton)):pose;
     motionMatched=final.size>0;
     motionApplied=viewport.setPose(final);
     const percent=Math.round(motionBlendWeight*100);
@@ -1661,11 +1752,11 @@ async function openMotions(files){
   if(generation!==motionLoadGeneration)return;
   motionLoading=false;
   motionStatus(last>=0?"Motion loaded. Select a model with a supported skeleton.":motions.length?"Motion selected.":"No motion loaded.");
-  if(last>=0){resetMotion();motionSelection=last;applyMotionFrame();}
+  if(last>=0){resetMotion();motionSelection=last;refreshBlendSelect(true);applyMotionFrame();}
+  else refreshBlendSelect();
   const select=$("motion-select");
   select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
   select.value=motionSelection>=0?String(motionSelection):"";
-  refreshBlendSelect();
   if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
   syncMotionControls();
 }
@@ -1809,9 +1900,7 @@ $("motion-loop").addEventListener("change",syncMotionControls);
 $("motion-blend-select").addEventListener("change",()=>{
   const value=$("motion-blend-select").value;
   motionBlendSelection=value===""?-1:Number(value);
-  if(motionBlendSelection===motionSelection)motionBlendSelection=-1;
-  if(motionBlendSelection<0)motionBlendWeight=0;
-  applyMotionFrame();syncMotionControls();
+  refreshBlendSelect();applyMotionFrame();syncMotionControls();
 });
 $("motion-blend").addEventListener("input",()=>{
   motionBlendWeight=Number($("motion-blend").value)/100;

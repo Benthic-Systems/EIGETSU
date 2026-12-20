@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseKidsobjdb,parseKTID} from "../src/formats.js";
-import {CHAIN,AUTOLINK_LIMITS,normalizeFileId,createObjectIndex,buildKidsobjdbIndex,resolveModelTextures} from "../src/autolink.js";
+import {CHAIN,AUTOLINK_LIMITS,normalizeFileId,indexFolderAssets,createObjectIndex,buildKidsobjdbIndex,resolveModelTextures} from "../src/autolink.js";
 
 // Synthetic fixtures only: no game payloads or resolution data are bundled.
 const G1M=0x11111111,KTID=0x22222222,G1T_A=0x33333333,G1T_B=0x44444444;
@@ -103,6 +103,19 @@ test("happy chain resolves G1T IDs in slot order",async()=>{
   assert.equal(result.missing.length,0);
   assert.equal(result.reason,null);
   assert.equal(result.truncated,false);
+});
+
+test("hexadecimal folder entries resolve numeric KTID and G1T references",async()=>{
+  const entries=[{fileId:"22222222",ext:"ktid",table:bindTable()},
+    {fileId:"0x33333333",ext:"g1t"},{fileId:"44444444",ext:"g1t"},
+    {fileId:"33333333",ext:"g1t",duplicate:true},{fileId:null,ext:"g1t"}];
+  const assets=indexFolderAssets(entries);
+  assert.equal(assets.size,3);
+  assert.equal(assets.get(G1T_A),entries[1],"First duplicate wins");
+  const result=await resolveModelTextures({g1mFileId:G1M,kidsobjdb:[modelDatabase()],
+    ktid:id=>assets.get(id)?.table,g1t:id=>assets.get(id)?.ext==="g1t"});
+  assert.deepEqual(result.g1tIds,[G1T_A,G1T_B]);
+  assert.equal(result.missing.length,0);
 });
 
 test("a missing G1T is reported instead of silently mis-assigning later slots",async()=>{

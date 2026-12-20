@@ -11,9 +11,9 @@ import {setTimeout as delay} from "node:timers/promises";
 import {g1m,g1t,g1tCollection} from "./fixtures.mjs";
 
 // Synthetic two-key translation clip for exercising the playback controls.
-function motionFixture(){
+function motionFixture(fps=60){
   const bytes=Buffer.alloc(112);
-  bytes.write("_A2G0400");bytes.writeFloatLE(60,12);
+  bytes.write("_A2G0400");bytes.writeFloatLE(fps,12);
   bytes.writeUInt32LE(((4<<18)|10)>>>0,16);bytes.writeUInt32LE(12,20);
   bytes.writeUInt32LE(1,32);bytes.writeUInt16LE(1,36);bytes.writeUInt16LE(2,38);
   bytes.writeUInt16LE(0,44);bytes.writeUInt16LE(10,46);
@@ -23,7 +23,7 @@ function motionFixture(){
 
 const assets = new Map([
   ["index.html", "text/html; charset=utf-8"], ["style.css", "text/css; charset=utf-8"],
-  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
+  ...["app.js","formats.js","materials.js","autolink.js","ramp.js","joints.js","motion.js","g2a.js","g1a.js","motion-discovery.js","renderer.js","skeleton.js","demo.js","obj.js","export-gltf.js","export-dae.js","png.js","catalog.js","fdata.js","fdata-worker.js","folder-store.js","library-query.js"].map(name => [name, "text/javascript; charset=utf-8"]),
   ...["CormorantGaramond-Regular.ttf", "CormorantGaramond-Bold.ttf", "Inter-Regular.ttf", "Inter-Bold.ttf"]
     .map(name => ["fonts/" + name, "font/ttf"])
 ]);
@@ -107,6 +107,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-browser-test-"));
   const server = createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    if(req.method==="GET"&&pathname==="/folder-fixture"){
+      res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}).end("<!doctype html><title>Folder fixture</title>");
+      return;
+    }
     const name = (pathname.startsWith("/viewer/") ? pathname.slice(8) : pathname.slice(1)) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
@@ -197,6 +201,42 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     try { return await evaluate('document.querySelector("#folder-tab")?.getAttribute("aria-pressed") === "true"'); }
     catch { return false; }
   }, "viewer initialization");
+
+  // Remembering is enabled on a fresh profile. A real cloneable directory
+  // handle survives navigation without a second picker interaction.
+  await waitFor(()=>evaluate('!document.querySelector("#folder-remember").disabled'),"folder storage ready");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+  assert.equal(await evaluate('document.querySelector("#folder-forget").hidden'),true);
+  const privateDirectory=await evaluate(`(async()=>{
+    if(!navigator.storage?.getDirectory)return false;
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Default game",{create:true});
+    const file=await dir.getFileHandle("sample.g1m",{create:true});
+    const writer=await file.createWritable();await writer.write("fixture");await writer.close();
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  const viewerOrigin="http://127.0.0.1:"+server.address().port;
+  if(privateDirectory){
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("remembered on this device")'),"default folder save");
+    await send("Page.navigate",{url:viewerOrigin+"/?default=1"});
+    await waitFor(async()=>{try{return await evaluate('location.search==="?default=1" && document.querySelector("#folder-status")?.textContent.includes("Found 1 loose")');}catch{return false;}},"default folder restored");
+    assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+    await evaluate('document.querySelector("#folder-forget").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget default folder");
+  }else{
+    await evaluate('document.querySelector("#folder-remember").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"disable remembering");
+  }
+  assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return (await m.createFolderStore().state()).remember;})()`),false);
+  await send("Page.navigate",{url:viewerOrigin+"/?optout=1"});
+  await waitFor(async()=>{try{return await evaluate('location.search==="?optout=1" && !!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled');}catch{return false;}},"opt-out restored");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),false,
+    JSON.stringify(await evaluate('({preference:localStorage.getItem("eigetsu.remember-folder.v1"),status:document.querySelector("#folder-storage-status").textContent})')));
+  assert.equal(await evaluate('document.querySelector("#folder-forget").hidden'),true);
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"enable remembering");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
 
   // Keep headings and a labeled help action easy to find on the opening screen.
   assert.equal(await evaluate('document.querySelector(".library h2").textContent'),"Asset library");
@@ -321,6 +361,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       gl.getExtension("WEBGL_lose_context")?.loseContext();canvas.remove();
     }
   })()`);
+  if(!graphics.supported)t.diagnostic("WebGL unavailable; rendering and motion-control assertions skipped.");
   if(graphics.supported){
     for(const frame of [graphics.demoLight,graphics.solid,graphics.wire,graphics.focused,graphics.bind,graphics.posed,graphics.wireBind,graphics.wirePosed]){
       assert.ok(frame.opaque>0,"Expected visible geometry");
@@ -480,7 +521,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       window.restorePose=()=>{ModelViewport.prototype.setPose=original;};
     })()`);
     const rig=g1m({blend:true,skeleton:2,palettes:[[0,1]]}).toString("base64");
-    const clip=motionFixture().toString("base64");
+    const clip=motionFixture().toString("base64"),slowClip=motionFixture(30).toString("base64");
     await evaluate(`(()=>{
       const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(rig)}),c=>c.charCodeAt(0));
       transfer.items.add(new File([bytes],"rigged.g1m"));
@@ -488,8 +529,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="rigged.g1m"'),"rigged model");
     await evaluate(`(()=>{
-      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(clip)}),c=>c.charCodeAt(0));
-      for(const name of ["first.g2a","second.g2a"])transfer.items.add(new File([bytes],name));
+      const transfer=new DataTransfer();
+      for(const [name,encoded] of [["first.g2a",${JSON.stringify(clip)}],["second.g2a",${JSON.stringify(slowClip)}]]){
+        const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));transfer.items.add(new File([bytes],name));
+      }
       const input=document.querySelector("#motion-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#motion-select").value==="1"'),"motion selection");
@@ -500,6 +543,37 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),true);
     await evaluate('document.querySelector("#motion-select").value="0";document.querySelector("#motion-select").dispatchEvent(new Event("change"));document.querySelector("#motion-time").value="10";document.querySelector("#motion-time").dispatchEvent(new Event("input"));document.querySelector("#motion-loop").checked=false');
     assert.equal(await evaluate('window.testView.pose.get(0).translation[0]'),2);
+    await evaluate(`(()=>{
+      const select=document.querySelector("#motion-blend-select"),weight=document.querySelector("#motion-blend");
+      select.value="1";select.dispatchEvent(new Event("change"));
+      weight.value="100";weight.dispatchEvent(new Event("input"));
+    })()`);
+    assert.equal(await evaluate('window.testView.pose.get(0).translation[0]'),1.5,
+      "The 30 fps target samples halfway through at the 60 fps primary endpoint");
+    assert.equal(await evaluate('document.querySelector("#motion-blend-label").textContent'),"Blend 100%");
+    await evaluate('document.querySelector("#motion-select").value="";document.querySelector("#motion-select").dispatchEvent(new Event("change"))');
+    assert.deepEqual(await evaluate(`({target:document.querySelector("#motion-blend-select").value,
+      weight:document.querySelector("#motion-blend").value,disabled:document.querySelector("#motion-blend").disabled})`),
+      {target:"",weight:"0",disabled:true});
+    await evaluate(`(()=>{
+      const primary=document.querySelector("#motion-select"),target=document.querySelector("#motion-blend-select"),weight=document.querySelector("#motion-blend");
+      primary.value="0";primary.dispatchEvent(new Event("change"));
+      target.value="1";target.dispatchEvent(new Event("change"));weight.value="65";weight.dispatchEvent(new Event("input"));
+      target.value="";target.dispatchEvent(new Event("change"));
+    })()`);
+    assert.equal(await evaluate('document.querySelector("#motion-blend").value'),"0");
+    await evaluate(`(()=>{
+      const target=document.querySelector("#motion-blend-select"),weight=document.querySelector("#motion-blend");
+      target.value="1";target.dispatchEvent(new Event("change"));weight.value="65";weight.dispatchEvent(new Event("input"));
+      const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(clip)}),c=>c.charCodeAt(0));
+      transfer.items.add(new File([bytes],"third.g2a"));
+      const input=document.querySelector("#motion-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#motion-select").value==="2"'),"new motion selection");
+    assert.deepEqual(await evaluate(`({target:document.querySelector("#motion-blend-select").value,
+      weight:document.querySelector("#motion-blend").value,disabled:document.querySelector("#motion-blend").disabled})`),
+      {target:"",weight:"0",disabled:true});
+    await evaluate('document.querySelector("#motion-select").value="0";document.querySelector("#motion-select").dispatchEvent(new Event("change"));document.querySelector("#motion-time").value="10";document.querySelector("#motion-time").dispatchEvent(new Event("input"))');
     assert.equal(await evaluate('(()=>{document.querySelector("#motion-play").click();return document.querySelector("#motion-time").value;})()'),"0");
     await waitFor(()=>evaluate('document.querySelector("#motion-play").textContent==="Play"'),"motion reaches its end");
     assert.equal(await evaluate('(()=>{document.querySelector("#motion-play").click();return document.querySelector("#motion-time").value;})()'),"0");
@@ -722,6 +796,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>await evaluate('!document.querySelector("#folder-remember").checked && document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget saved folder");
   assert.equal(await evaluate('document.querySelector("#folder-reconnect").hidden'),true);
   assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().load()===null;})()`),true);
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"enable after forgetting");
 
   // Origin-private synthetic directory handles can be cloned by supported browsers.
   // This checks handle storage without a native picker or access to a user directory.
@@ -755,6 +831,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     // Both tabs begin indexing the same saved handle. The second tab has no
     // BroadcastChannel, so only the IndexedDB revision check can stop its
     // delayed write after the first tab forgets the folder.
+    await evaluate('document.querySelector("#folder-remember").click();true');
     await evaluate(`(async()=>{
       const m=await import("./folder-store.js"),store=m.createFolderStore();
       const root=await navigator.storage.getDirectory();
@@ -789,12 +866,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       await evaluate('document.querySelector("#folder-forget").click();true');
       await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget in first tab");
       await secondEval('window.pendingIndexer.onmessage({data:{type:"done",done:1,errors:0,truncated:false,failures:[]}});true');
-      await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("changed in another tab")'),"reject stale write");
+      await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("disabled in another tab")'),"reject stale write");
       assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().load()===null;})()`),true);
       assert.equal(await secondEval('document.querySelector("#folder-remember").checked'),false);
 
       // A suspended tab can miss a Forget notification even when its index
       // is unchanged. Delay its directory read until after the first tab forgets.
+      await evaluate('document.querySelector("#folder-remember").click();true');
+      await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"enable unchanged folder");
       await evaluate(`(async()=>{
         const m=await import("./folder-store.js"),store=m.createFolderStore();
         const root=await navigator.storage.getDirectory();
@@ -821,11 +900,282 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       await evaluate('document.querySelector("#folder-forget").click();true');
       await waitFor(async()=>await evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget unchanged folder");
       await secondEval('window.releaseFile();true');
-      await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("changed in another tab")'),"detect stale unchanged index");
+      await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("disabled in another tab")'),"detect stale unchanged index");
       assert.equal(await secondEval('document.querySelector("#folder-remember").checked'),false);
       assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");const store=m.createFolderStore();return await store.load()===null;})()`),true);
     }finally{await cdp.call("Target.closeTarget",{targetId:second.targetId});}
   }
+  // Exercise upgrades from the version-one database, including a previously
+  // forgotten folder and an interrupted legacy opt-out with a surviving index.
+  let fixtureStep=0;
+  const navigateFixture=async()=>{
+    const step=++fixtureStep;
+    await send("Page.navigate",{url:viewerOrigin+"/folder-fixture?step="+step});
+    await waitFor(async()=>{try{return await evaluate(`location.pathname==="/folder-fixture" && location.search==="?step=${step}"`);}catch{return false;}},"folder fixture");
+  };
+  const navigateViewer=async tag=>{
+    await send("Page.navigate",{url:viewerOrigin+"/?persistence="+tag});
+    await waitFor(async()=>{try{return await evaluate(`location.search==="?persistence=${tag}" && !!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"folder viewer "+tag);
+  };
+  const readState=()=>evaluate(`(async()=>{const m=await import("./folder-store.js");return m.createFolderStore().state();})()`);
+  const seedLegacy=async (record,preference)=>{
+    await navigateFixture();
+    await evaluate(`(async()=>{
+      const name="eigetsu-folder-v1";
+      await new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error("blocked deletion"));});
+      const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore("folder");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+      await new Promise((resolve,reject)=>{const tx=db.transaction("folder","readwrite"),s=tx.objectStore("folder");
+        const record=${JSON.stringify(record)};s.put(record,"remembered");s.put(record.revision,"revision");
+        tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});db.close();
+      const preference=${JSON.stringify(preference)};
+      if(preference===null)localStorage.removeItem("eigetsu.remember-folder.v1");
+      else localStorage.setItem("eigetsu.remember-folder.v1",preference);
+      return true;
+    })()`);
+  };
+  const legacySnapshot={version:1,name:"Legacy game",complete:true,entries:[
+    {key:"legacy",name:"sample.g1m",ext:"g1m",path:"Legacy game/sample.g1m",fileId:null}
+  ]};
+  await seedLegacy({revision:4,snapshot:null,handle:null},null);
+  await navigateViewer("legacy-off");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),false);
+  assert.equal((await readState()).remember,false,"A legacy tombstone remains opted out");
+  assert.equal((await readState()).revision,5,"Migration advances the revision");
+  assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js"),s=m.createFolderStore(),r=await s.state();return (await s.save(m.folderSnapshot("New game",[${JSON.stringify(legacySnapshot.entries[0])}]),null,r.revision)).saved;})()`),false,"Saving while opted out is rejected");
+  await navigateViewer("legacy-off-reload");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),false);
+  await seedLegacy({revision:4,snapshot:null,handle:null},"on");
+  // A selection made before a slow migration finishes must respect the
+  // migrated opt-out, even if indexing finishes first.
+  const slowStorage=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    IDBFactory.prototype.open=function(...args){
+      const request=open.apply(this,args);
+      Object.defineProperty(request,"onsuccess",{set(handler){success.set.call(request,event=>setTimeout(()=>handler.call(request,event),350));}});
+      return request;
+    };
+    window.showDirectoryPicker=async()=>({name:"Early game",async *entries(){
+      yield ["sample.g1m",{kind:"file",async getFile(){return new File(["fixture"],"sample.g1m");}}];
+    }});
+    document.addEventListener("DOMContentLoaded",()=>document.querySelector("#folder-choose").click());
+  }`});
+  await navigateViewer("stale-legacy-on");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"early selection");
+  assert.equal((await readState()).remember,false,"A stale legacy on hint cannot override Forget");
+  assert.equal((await readState()).record,null,"Early selection cannot save before migration");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:slowStorage.identifier});
+  await seedLegacy({revision:7,snapshot:legacySnapshot,handle:null},"off");
+  await navigateViewer("interrupted-legacy-forget");
+  const removed=await readState();
+  assert.equal(removed.remember,false);
+  assert.equal(removed.record,null,"An interrupted legacy Forget removes the surviving record");
+  assert.equal(removed.revision,8);
+  await seedLegacy({revision:10,snapshot:legacySnapshot,handle:null},null);
+  const failedMigration=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const put=IDBObjectStore.prototype.put;window.restorePut=()=>{IDBObjectStore.prototype.put=put;};
+    IDBObjectStore.prototype.put=function(value,...args){
+      if(value&&typeof value==="object"&&"remember" in value)throw Error("fixture migration failure");
+      return put.call(this,value,...args);
+    };
+  }`});
+  await send("Page.navigate",{url:viewerOrigin+"/?persistence=migration-failure"});
+  await waitFor(async()=>{try{return await evaluate('location.search==="?persistence=migration-failure" && document.querySelector("#folder-storage-status")?.textContent.includes("Could not migrate")');}catch{return false;}},"migration failure recovery");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").disabled'),true);
+  assert.equal(await evaluate('!document.querySelector("#folder-forget").hidden && !document.querySelector("#folder-forget").disabled'),true);
+  assert.equal((await readState()).record.snapshot.name,"Legacy game");
+  await evaluate('window.restorePut();document.querySelector("#folder-forget").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after failed migration");
+  assert.deepEqual({remember:(await readState()).remember,record:(await readState()).record},{remember:false,record:null});
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:failedMigration.identifier});
+  // An inaccessible legacy preference cannot prove that a surviving index
+  // was opted in. Keep it available for removal without restoring it.
+  await seedLegacy({revision:11,snapshot:legacySnapshot,handle:null},null);
+  const blockedReads=await send("Page.addScriptToEvaluateOnNewDocument",{source:`Storage.prototype.getItem=function(){throw new DOMException("blocked","SecurityError");};`});
+  await send("Page.navigate",{url:viewerOrigin+"/?persistence=blocked-legacy-read"});
+  await waitFor(async()=>{try{return await evaluate('location.search==="?persistence=blocked-legacy-read" && document.querySelector("#folder-storage-status")?.textContent.includes("Could not migrate")');}catch{return false;}},"unverifiable legacy preference");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").disabled && !document.querySelector("#folder-remember").checked'),true);
+  assert.equal(await evaluate('document.querySelector("#folder-reconnect").hidden'),true);
+  await evaluate('document.querySelector("#folder-forget").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget unverifiable legacy index");
+  assert.equal((await readState()).record,null);
+  await navigateFixture();
+  await evaluate(`new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase("eigetsu-folder-v1");
+    r.onsuccess=()=>resolve(true);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error("blocked deletion"));})`);
+  await navigateViewer("fresh-blocked-legacy-read");
+  assert.equal((await readState()).remember,false,"An unverifiable fresh preference starts off");
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"explicit opt-in with blocked reads");
+  await navigateViewer("fresh-blocked-legacy-read-reload");
+  assert.equal((await readState()).remember,true,"The explicit opt-in survives blocked localStorage reads");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:blockedReads.identifier});
+  await seedLegacy({revision:9,snapshot:legacySnapshot,handle:null},null);
+  await navigateViewer("legacy-saved");
+  assert.equal((await readState()).record.snapshot.name,"Legacy game");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+  assert.equal(await evaluate(`new Promise(resolve=>{
+    const r=indexedDB.open("eigetsu-folder-v1",1);
+    r.onsuccess=()=>{r.result.close();resolve("opened");};r.onerror=()=>resolve(r.error.name);
+  })`),"VersionError","Old viewers cannot write after migration");
+
+  // Forget must not delete a newer selection when a tab missed its notification.
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),s=m.createFolderStore(),state=await s.state();
+    const result=await s.save(m.folderSnapshot("Newer game",${JSON.stringify(legacySnapshot.entries)},true),null,state.revision);
+    if(!result.saved)throw Error("fixture save failed");return true;
+  })()`);
+  await evaluate('document.querySelector("#folder-forget").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Newer game") && document.querySelector("#folder-storage-status").textContent.includes("Forget again")'),"reject stale Forget");
+  assert.equal((await readState()).record.snapshot.name,"Newer game");
+  await evaluate('document.querySelector("#folder-forget").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"confirm current Forget");
+  assert.equal((await readState()).record,null);
+
+  // A failed transaction keeps the retry action visible and never claims the
+  // stored data was removed. Retrying commits both the opt-out and deletion.
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"enable after confirmed Forget");
+  await evaluate(`(async()=>{const m=await import("./folder-store.js"),s=m.createFolderStore(),state=await s.state();
+    const result=await s.save(m.folderSnapshot("Legacy game",${JSON.stringify(legacySnapshot.entries)},true),null,state.revision);
+    if(!result.saved)throw Error("fixture save failed");return true;})()`);
+  await navigateViewer("failed-forget");
+  await evaluate(`window.originalPut=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,...args){if(value?.remember===false)throw Error("fixture write failure");return window.originalPut.call(this,value,...args);};
+    document.querySelector("#folder-forget").click();true`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Could not remove")'),"failed deletion reported");
+  assert.equal((await readState()).record.snapshot.name,"Legacy game");
+  assert.equal(await evaluate('document.querySelector("#folder-forget").hidden'),false);
+  await evaluate(`(async()=>{
+    IDBObjectStore.prototype.put=window.originalPut;delete window.originalPut;
+    const m=await import("./folder-store.js"),s=m.createFolderStore(),state=await s.state();
+    const changed=await s.enable(state.revision),channel=new BroadcastChannel("eigetsu-folder-changes-v1");
+    channel.postMessage({revision:changed.revision});channel.close();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && document.querySelector("#folder-storage-status").textContent.includes("Could not remove")'),"failed deletion remains visible after a cross-tab change");
+  await evaluate('document.querySelector("#folder-forget").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"retry deletion");
+  assert.deepEqual({remember:(await readState()).remember,record:(await readState()).record},{remember:false,record:null});
+
+  // An ordinary save in another tab must leave remembering enabled, so a
+  // later selection in that tab can replace the saved folder.
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"enable cross-tab saving");
+  const crossTab=await cdp.call("Target.createTarget",{url:"about:blank"});
+  const crossSession=await cdp.call("Target.attachToTarget",{targetId:crossTab.targetId,flatten:true});
+  const crossSend=(method,params)=>cdp.call(method,params,crossSession.sessionId);
+  const crossEval=async expression=>{
+    const result=await crossSend("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
+    if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+    return result.result.value;
+  };
+  const selectSynthetic=(run,name)=>run(`(async()=>{
+    const name=${JSON.stringify(name)};
+    if(navigator.storage?.getDirectory){
+      const root=await navigator.storage.getDirectory(),dir=await root.getDirectoryHandle(name,{create:true});
+      const file=await dir.getFileHandle("sample.g1m",{create:true}),writer=await file.createWritable();
+      await writer.write("fixture");await writer.close();window.showDirectoryPicker=async()=>dir;
+    }else{
+      window.showDirectoryPicker=async()=>({name,async *entries(){yield ["sample.g1m",{kind:"file",async getFile(){return new File(["fixture"],"sample.g1m");}}];}});
+    }
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  try{
+    await crossSend("Page.enable");
+    await crossSend("Page.navigate",{url:viewerOrigin+"/?cross-tab=2"});
+    await waitFor(async()=>{try{return await crossEval('location.search==="?cross-tab=2" && !!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled');}catch{return false;}},"second tab ready");
+    await selectSynthetic(evaluate,"Cross A");
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Cross A") && document.querySelector("#folder-storage-status").textContent.includes("remembered")'),"save first tab");
+    await waitFor(async()=>await crossEval('document.querySelector("#folder-storage-status").textContent.includes("Cross A") && !document.querySelector("#folder-remember").disabled'),"sync second tab");
+    assert.equal(await crossEval('document.querySelector("#folder-remember").checked'),true);
+    await selectSynthetic(crossEval,"Cross B");
+    await waitFor(async()=>await crossEval('document.querySelector("#folder-storage-status").textContent.includes("Cross B") && document.querySelector("#folder-storage-status").textContent.includes("remembered")'),"save second tab");
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Cross B")'),"sync first tab");
+    assert.equal((await readState()).record.snapshot.name,"Cross B");
+    // A slow index from an earlier selection must not overwrite a later
+    // selection made in another tab when its worker eventually finishes.
+    await evaluate(`window.Worker=class {constructor(){window.slowWorker=this;}postMessage(){}terminate(){}};
+      window.showDirectoryPicker=async()=>({name:"Slow game",async *entries(){
+        for(const name of ["sample.g1m","data.fdata"])yield [name,{kind:"file",async getFile(){return new File(["fixture"],name);}}];
+      }});document.querySelector("#folder-choose").click();true`);
+    await waitFor(()=>evaluate('!!window.slowWorker'),"slow index started");
+    await selectSynthetic(crossEval,"Cross C");
+    await waitFor(async()=>await crossEval('document.querySelector("#folder-storage-status").textContent.includes("Cross C") && document.querySelector("#folder-storage-status").textContent.includes("remembered")'),"save newer selection");
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Cross C")'),"sync newer selection");
+    await evaluate('window.slowWorker.onmessage({data:{type:"done",done:1,errors:0,truncated:false,failures:[]}});true');
+    await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("not saved because")'),"reject delayed older index");
+    assert.equal((await readState()).record.snapshot.name,"Cross C");
+    await navigateViewer("cross-tab-reload");
+    assert.equal((await readState()).record.snapshot.name,"Cross C");
+    assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+  }finally{await cdp.call("Target.closeTarget",{targetId:crossTab.targetId});}
+
+  // A newer selection in this tab should follow an already-started save.
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose") || document.querySelector("#folder-status").textContent.includes("saved index")'),"restore before overlapping saves");
+  await evaluate(`{
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    window.restoreOpen=()=>{IDBFactory.prototype.open=open;};window.holdNextOpen=true;
+    IDBFactory.prototype.open=function(...args){
+      const request=open.apply(this,args);
+      if(window.holdNextOpen){window.holdNextOpen=false;
+        Object.defineProperty(request,"onsuccess",{set(handler){success.set.call(request,event=>{window.releaseSave=()=>handler.call(request,event);});}});
+      }
+      return request;
+    };
+  }`);
+  await selectSynthetic(evaluate,"Same A");
+  await waitFor(()=>evaluate('typeof window.releaseSave==="function"'),"hold first save");
+  await selectSynthetic(evaluate,"Same B");
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Same B")'),"select newer folder");
+  await evaluate('window.restoreOpen();window.releaseSave();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Same B") && document.querySelector("#folder-storage-status").textContent.includes("remembered")'),"save newer same-tab selection");
+  assert.equal((await readState()).record.snapshot.name,"Same B");
+  await evaluate('window.releaseSave=null;window.holdNextOpen=true;true');
+  // Reinstall the held-open hook for a save followed by Forget.
+  await evaluate(`{
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    window.restoreOpen=()=>{IDBFactory.prototype.open=open;};
+    IDBFactory.prototype.open=function(...args){const request=open.apply(this,args);
+      if(window.holdNextOpen){window.holdNextOpen=false;Object.defineProperty(request,"onsuccess",{set(handler){
+        success.set.call(request,event=>{window.releaseSave=()=>handler.call(request,event);});}});}
+      return request;
+    };
+  }`);
+  await selectSynthetic(evaluate,"Same C");
+  await waitFor(()=>evaluate('typeof window.releaseSave==="function"'),"hold save before Forget");
+  await evaluate('document.querySelector("#folder-forget").click();window.restoreOpen();window.releaseSave();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after local save");
+  assert.equal((await readState()).record,null);
+
+  // Preference writes use IndexedDB even when localStorage cannot be written.
+  const noLocalWrites=await send("Page.addScriptToEvaluateOnNewDocument",{source:`Storage.prototype.setItem=function(){throw new DOMException("blocked","QuotaExceededError");};`});
+  await navigateViewer("blocked-local-storage");
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"enable without localStorage writes");
+  await evaluate('document.querySelector("#folder-remember").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"disable without localStorage");
+  await navigateViewer("blocked-local-storage-reload");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),false);
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:noLocalWrites.identifier});
+
+  // Opening a model while a folder is still being read must retry linking
+  // when archive indexing completes.
+  await navigateViewer("autolink-during-restore");
+  await evaluate(`window.Worker=class {constructor(){window.indexWorker=this;}postMessage(){}terminate(){}};
+    window.showDirectoryPicker=async()=>({name:"Delayed game",async *entries(){
+      await new Promise(resolve=>{window.releaseTraversal=resolve;});
+      yield ["data.fdata",{kind:"file",async getFile(){return new File(["fixture"],"data.fdata");}}];
+    }});document.querySelector("#folder-choose").click();true`);
+  await waitFor(()=>evaluate('typeof window.releaseTraversal==="function"'),"delayed folder traversal");
+  const autoModel=g1m().toString("base64");
+  await evaluate(`(()=>{const data=Uint8Array.from(atob(${JSON.stringify(autoModel)}),c=>c.charCodeAt(0));
+    const transfer=new DataTransfer();transfer.items.add(new File([data],"0x11111111.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()`);
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111111.g1m"'),"model before folder restore");
+  assert.match(await evaluate('document.querySelector("#autolink-status").textContent'),/Open a game folder/);
+  await evaluate('window.releaseTraversal();true');
+  await waitFor(()=>evaluate('!!window.indexWorker'),"delayed archive index");
+  await evaluate('window.indexWorker.onmessage({data:{type:"done",done:1,errors:0,truncated:false,failures:[]}});true');
+  await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("No kidsobjdb")'),"retry linking after folder indexing");
+
   // The hosted viewer links to its sibling archive; standalone previews do not.
   const origin="http://127.0.0.1:"+server.address().port;
   await send("Page.navigate",{url:origin+"/viewer/"});

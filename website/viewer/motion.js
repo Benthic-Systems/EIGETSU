@@ -95,6 +95,22 @@ export function normalizeQuaternion(value) {
   return norm > 1e-8 ? [x / norm, y / norm, z / norm, w / norm] : [0, 0, 0, 1];
 }
 
+// Sample both clips at the same elapsed time, holding the target at its end.
+export function blendFrame(frame, primaryFps, targetFps, targetLength) {
+  if (!Number.isFinite(frame) || !Number.isFinite(primaryFps) || primaryFps <= 0 ||
+      !Number.isFinite(targetFps) || targetFps <= 0 ||
+      !Number.isFinite(targetLength) || targetLength < 0) return 0;
+  return Math.max(0, Math.min(targetLength, frame * targetFps / primaryFps));
+}
+
+// Clear stale blend state when either selection is invalid or a new clip loads.
+export function reconcileBlendSelection(primaryIndex, blendIndex, weight, motionCount, reset = false) {
+  const valid = index => Number.isInteger(index) && index >= 0 && index < motionCount;
+  if (reset || !valid(primaryIndex) || !valid(blendIndex) || primaryIndex === blendIndex)
+    return {selection: -1, weight: 0};
+  return {selection: blendIndex, weight: Number.isFinite(weight) ? Math.max(0, Math.min(1, weight)) : 0};
+}
+
 // Shortest-arc quaternion interpolation. Both inputs are expected to be
 // unit quaternions [x, y, z, w]; the result is normalized.
 export function slerpRotation(a, b, t) {
