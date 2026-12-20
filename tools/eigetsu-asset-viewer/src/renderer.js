@@ -71,12 +71,17 @@ const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const norm=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l);};
 const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
-function perspective(aspect) {
-  const f=1/Math.tan(Math.PI/8),n=.02,far=100;
+function perspective(aspect,fov=Math.PI/4,far=100) {
+  const f=1/Math.tan(fov/2),n=.02;
   return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+n)/(n-far),-1, 0,0,2*far*n/(n-far),0]);
 }
-function lookAt(eye,target) {
-  const z=norm(sub(eye,target)),x=norm(cross([0,1,0],z)),y=cross(z,x);
+function lookAt(eye,target,up=[0,1,0]) {
+  const z=norm(sub(eye,target));
+  let x=cross(up,z);
+  // Looking along the up axis leaves the cross product degenerate; pick a
+  // different reference so the view matrix stays orthonormal.
+  if(Math.hypot(...x)<1e-6)x=cross(Math.abs(z[0])<0.9?[1,0,0]:[0,1,0],z);
+  x=norm(x);const y=cross(z,x);
   return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]);
 }
 function bounds(meshes) {
@@ -169,7 +174,11 @@ export class ModelViewport {
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
     this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
     this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
-    this.gridMesh=this.makeGrid();this.collision=null;this.collisionVisible=true;this.reset();this.bind();
+    this.gridMesh=this.makeGrid();this.collision=null;this.collisionVisible=true;
+    // Authored-camera override (G1A camera motion) plus the orbit snapshot
+    // that is restored when it is cleared.
+    this.cameraOverride=null;this.cameraSaved=null;
+    this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
   buffer(target,data) {
@@ -412,6 +421,31 @@ export class ModelViewport {
   // maps each mesh's material index to a row v coordinate at draw time.
   setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
   reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?4.25/1.2:4.25;this.pan=[0,0,0];this.request();}
+  // Drive the viewport from an authored camera track (G1A opcode 102) instead
+  // of the orbit. The orbit state is snapshotted once when an override first
+  // becomes active and restored when it is cleared, so free orbit resumes
+  // exactly where it left off. state = {eye, at, up, fov} is world space with
+  // fov in radians; up defaults to (0, 1, 0). A null state clears the override.
+  setCameraOverride(state) {
+    if(state) {
+      for(const key of ["eye","at"]) {
+        const vector=state[key];
+        if(!vector||vector.length<3||![vector[0],vector[1],vector[2]].every(Number.isFinite))
+          throw new Error("Camera "+key+" must be three finite components.");
+      }
+      if(!Number.isFinite(state.fov))throw new Error("Camera fov must be finite.");
+      if(!this.cameraOverride)this.cameraSaved={yaw:this.yaw,pitch:this.pitch,distance:this.distance,pan:[...this.pan]};
+      this.cameraOverride=state;
+    } else {
+      this.cameraOverride=null;
+      if(this.cameraSaved) {
+        this.yaw=this.cameraSaved.yaw;this.pitch=this.cameraSaved.pitch;
+        this.distance=this.cameraSaved.distance;this.pan=this.cameraSaved.pan;
+        this.cameraSaved=null;
+      }
+    }
+    this.request();
+  }
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
@@ -420,10 +454,27 @@ export class ModelViewport {
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);if(this.cull)gl.enable(gl.CULL_FACE);else gl.disable(gl.CULL_FACE);gl.useProgram(this.prog);
     // Keep the demo in frame on portrait canvases, including after a resize.
-    const distance=this.distance/(this.demoFrame?Math.min(1,w/h):1);
-    const cp=Math.cos(this.pitch),eye=[this.pan[0]+distance*Math.sin(this.yaw)*cp,
-      this.pan[1]+distance*Math.sin(this.pitch),this.pan[2]+distance*Math.cos(this.yaw)*cp];
-    const vp=multiply(perspective(w/h),lookAt(eye,this.pan)),l=this.loc;
+    let eye,target=this.pan,up=[0,1,0],fov=Math.PI/4;
+    if(this.cameraOverride) {
+      // Authored eye/at are world-space, so normalize them with the same
+      // center/scale transform the vertex shader applies to the geometry.
+      const box=this.box,override=this.cameraOverride;
+      eye=override.eye.map((x,i)=>(x-box.center[i])*box.scale);
+      target=override.at.map((x,i)=>(x-box.center[i])*box.scale);
+      up=override.up??up;
+      // Same guard as the reference viewer: keep the default 45 deg otherwise.
+      if(override.fov>0.05&&override.fov<3)fov=override.fov;
+    } else {
+      const distance=this.distance/(this.demoFrame?Math.min(1,w/h):1);
+      const cp=Math.cos(this.pitch);
+      eye=[this.pan[0]+distance*Math.sin(this.yaw)*cp,
+        this.pan[1]+distance*Math.sin(this.pitch),this.pan[2]+distance*Math.cos(this.yaw)*cp];
+    }
+    // Authored cameras can sit far from the framed geometry; extend the far
+    // plane with the view distance so the model stays visible. The clamp keeps
+    // the projection finite and its depth range usable.
+    const far=Math.min(1e5,Math.max(100,Math.hypot(eye[0]-target[0],eye[1]-target[1],eye[2]-target[2])*2+10));
+    const vp=multiply(perspective(w/h,fov,far),lookAt(eye,target,up)),l=this.loc;
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform3fv(l.uEye,eye);gl.uniform1i(l.uDemo,this.demoFrame?1:0);
     // Unit 2 keeps the ramp separate from the diffuse map (0) and bones (1).
     if(this.rampTexture){

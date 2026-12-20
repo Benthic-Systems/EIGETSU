@@ -128,7 +128,7 @@ test("reconcileBlendSelection clears invalid or reset state and preserves valid 
 
 // Exercise the production motion controls with a minimal DOM and synthetic
 // clips. The rest of the viewer requires WebGL and browser file APIs.
-function motionControls(){
+function motionControls(customClips){
   const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
   const start=app.indexOf("// Motion playback:");
   const end=app.indexOf("// ---- Motion discovery",start);
@@ -140,6 +140,7 @@ function motionControls(){
     if(!elements.has(id))elements.set(id,{
       value:"",textContent:"",disabled:false,handlers:new Map(),
       setAttribute(){},replaceChildren(...children){this.children=children;},
+      append(...children){this.children=(this.children??[]).concat(children);},
       addEventListener(type,fn){this.handlers.set(type,fn);}
     });
     return elements.get(id);
@@ -147,8 +148,9 @@ function motionControls(){
   const skeleton={mapping:[0],joints:[{
     parent:-1,rotation:[0,0,0,1],translation:[0,0,0],scale:[1,1,1]
   }]};
-  let pose=null;
-  const viewport={skeleton,setPose(value){pose=value;return true;}};
+  let pose=null,camera=null,raf=null;
+  const viewport={skeleton,setPose(value){pose=value;return true;},
+    setCameraOverride(value){camera=value;}};
   function clip(fps,length){
     const zero=[0,0,0];
     return {fps,length,bones:[{boneId:0,tracks:[{
@@ -157,7 +159,7 @@ function motionControls(){
       ]
     }]}]};
   }
-  const clips=[clip(30,60),clip(60,90),clip(24,48)];
+  const clips=customClips??[clip(30,60),clip(60,90),clip(24,48)];
   function file(index){
     return {name:`${index}.g2a`,size:5,
       async arrayBuffer(){return Uint8Array.from([95,65,50,71,index]).buffer;}};
@@ -165,10 +167,11 @@ function motionControls(){
   const context={...motionTools,bindPoseMap,$,viewport,
     selected:()=>({kind:"model",data:{skeleton}}),
     option:(value,label)=>({value:String(value),label}),
+    node:(tag,text,cls)=>({tag,text,cls,children:[],append(...items){this.children.push(...items);}}),
     parseMotion:bytes=>clips[new Uint8Array(bytes)[4]],
     estimateMotionBytes:()=>1,sessionUsage:()=>0,
     MAX_FILE:1024,MAX_FILES:32,MAX_SESSION:1024,
-    notice:message=>notices.push(message),cancelAnimationFrame(){},requestAnimationFrame:()=>1
+    notice:message=>notices.push(message),cancelAnimationFrame(){},requestAnimationFrame:fn=>{raf=fn;return 1;}
   };
   const controls=runInNewContext(app.slice(start,end)+app.slice(events,eventsEnd)+"\n;({openMotions})",context);
   function input(id,value,type="change"){
@@ -176,7 +179,7 @@ function motionControls(){
     const handler=el.handlers.get(type);assert.ok(handler,`${id} ${type}`);
     handler({target:el});
   }
-  return {$,input,file,open:controls.openMotions,pose:()=>pose,notices};
+  return {$,input,file,open:controls.openMotions,pose:()=>pose,camera:()=>camera,tick:now=>raf?.(now),notices};
 }
 
 test("motion controls sample the second clip at its own frame rate and clamp its end",async()=>{
@@ -217,5 +220,52 @@ test("motion controls clear the target and weight when primary is None or a clip
   assert.equal(ui.$("motion-blend").value,"0");
   ui.input("motion-blend-select",1);
   assert.equal(ui.$("motion-blend").value,"0");
+  assert.deepEqual(ui.notices,[]);
+});
+
+// A synthetic camera track: nine channels, eye x ramps 10 -> 20 over 60 frames.
+function cameraClip(){
+  const first=[10,20,30,40,50,60,0,Math.PI/4,1], zero=first.map(()=>0);
+  const slope=first.map((_,i)=>i===0?10:0);
+  return {fps:60,length:60,duration:1,bones:[],cameraTracks:[{
+    channel:3,frames:Float64Array.of(0,60),
+    coefs:[[first,slope,zero,zero],[first.map((x,i)=>i===0?20:x),zero,zero,zero]],
+    channels:9,keyCount:18,componentKeyCounts:Array(9).fill(2)
+  }]};
+}
+
+test("motion controls drive the viewport camera from a camera track and restore it",async()=>{
+  const ui=motionControls([cameraClip(),{
+    fps:60,length:90,bones:[{boneId:0,tracks:[{channel:1,frames:[0,90],coefs:[
+      [[0,0,0],[90,0,0],[0,0,0],[0,0,0]],[[90,0,0],[0,0,0],[0,0,0],[0,0,0]]
+    ]}]}]
+  }]);
+  await ui.open([ui.file(0)]);
+  assert.deepEqual(ui.camera().eye,[10,20,30]);
+  assert.deepEqual(ui.camera().at,[40,50,60]);
+  assert.equal(ui.camera().fov,Math.PI/4);
+  // The camera clip is listed read-only with channel and key counts.
+  assert.equal(ui.$("motion-camera-panel").hidden,false);
+  assert.match(ui.$("motion-camera-list").children[0].children[0].text,/9 channels/);
+  assert.match(ui.$("motion-camera-list").children[0].children[0].text,/18 keys/);
+  // Toggling the camera motion off restores the orbit.
+  ui.$("motion-camera").checked=false;
+  ui.$("motion-camera").handlers.get("change")();
+  assert.equal(ui.camera(),null);
+  ui.$("motion-camera").checked=true;
+  ui.$("motion-camera").handlers.get("change")();
+  assert.deepEqual(ui.camera().eye,[10,20,30]);
+  // Playback samples the cubic and restores the orbit when the clip ends.
+  ui.$("motion-loop").checked=false;
+  ui.$("motion-play").handlers.get("click")();
+  ui.tick(1);ui.tick(501);
+  assert.deepEqual(ui.camera().eye,[15,20,30]);
+  ui.tick(1001);
+  assert.equal(ui.camera(),null);
+  // Re-selecting previews frame 0 again; clearing the motion restores the orbit.
+  ui.input("motion-select",0);
+  assert.deepEqual(ui.camera().eye,[10,20,30]);
+  ui.input("motion-select","");
+  assert.equal(ui.camera(),null);
   assert.deepEqual(ui.notices,[]);
 });

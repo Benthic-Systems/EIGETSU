@@ -13,7 +13,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
-import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection} from "./motion.js";
+import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection,sampleCameraTrack,CAMERA_CHANNEL_NAMES} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
 import {parseGRP,estimateGRPBytes} from "./grp.js";
@@ -2422,6 +2422,9 @@ const dialog=$("help-dialog");$("help").addEventListener("click",()=>dialog.show
 for(const id of ["close-help","done-help"])$(id).addEventListener("click",()=>dialog.close());
 // Motion playback: G2A/G1A motions attach to the current model's skeleton.
 let motions=[],motionSelection=-1,motionBlendSelection=-1,motionBlendWeight=0,motionPlaying=false,motionApplied=false,motionMatched=false,motionFrame=0,motionLast=0,motionRequest=0;
+// Camera motion (G1A opcode 102) drives the viewport camera while enabled; the
+// orbit state is restored whenever the override is cleared.
+let cameraMotionEnabled=true;
 let motionLoading=false,motionLoadGeneration=0;
 const motionBindPoses=new WeakMap();
 function cachedBindPose(skeleton){
@@ -2432,11 +2435,29 @@ function cachedBindPose(skeleton){
 let motionDiscoveryLoading=false,motionDiscoveryGeneration=0,motionDiscoveryResults=[];
 const MOTION_DISCOVERY_LIMIT=500;
 const currentMotion=()=>motions[motionSelection]??null;
+const currentCameraTrack=()=>currentMotion()?.motion.cameraTracks?.[0]??null;
 function motionStatus(message){const el=$("motion-status");if(el.textContent!==(message||""))el.textContent=message||"";}
+// Apply the selected camera track at the current frame, or clear the override
+// when no camera track is selected, the toggle is off or the sample is invalid.
+function applyCameraFrame(){
+  const motion=currentMotion()?.motion,track=currentCameraTrack();
+  if(!track||!cameraMotionEnabled){viewport?.setCameraOverride?.(null);return false;}
+  try{
+    const state=sampleCameraTrack(track,motion.length,motionFrame);
+    if(!state){viewport?.setCameraOverride?.(null);return false;}
+    (viewport??ensureViewport()).setCameraOverride(state);
+    return true;
+  }catch(error){
+    viewport?.setCameraOverride?.(null);
+    motionStatus("Could not sample the camera motion: "+error.message);
+    return false;
+  }
+}
 function stopMotion(){
   motionPlaying=false;
   if(motionRequest)cancelAnimationFrame(motionRequest);
   motionRequest=0;motionLast=0;
+  viewport?.setCameraOverride?.(null);
   syncMotionControls();
 }
 function resetMotion(){
@@ -2445,7 +2466,10 @@ function resetMotion(){
   motionApplied=false;motionMatched=false;syncMotionControls();
 }
 function syncMotionControls(){
-  const motion=currentMotion(),item=selected(),canPlay=!!motion&&item?.kind==="model"&&!!viewport?.skeleton&&motionMatched;
+  const motion=currentMotion(),item=selected(),camera=!!motion?.motion.cameraTracks?.length;
+  const canPlay=!!motion&&((item?.kind==="model"&&!!viewport?.skeleton&&motionMatched)||(camera&&cameraMotionEnabled));
+  $("motion-camera").checked=cameraMotionEnabled;
+  $("motion-camera").disabled=!camera;
   $("motion-play").disabled=!canPlay||motion.motion.length<=0;
   $("motion-play").textContent=motionPlaying?"Pause":"Play";
   $("motion-play").setAttribute("aria-pressed",String(motionPlaying));
@@ -2518,6 +2542,27 @@ function renderUnknownMotionTracks(){
   more.addEventListener("click",appendPage);
   appendPage();
 }
+// Camera motion tracks are listed read-only: channel count, duration and key
+// count per block, with per-channel key counts. They steer the viewport camera
+// only through the Camera motion toggle and are never applied to the skeleton.
+function renderCameraMotionTracks(){
+  const host=$("motion-camera-list"),panel=$("motion-camera-panel");
+  if(!host||!panel)return;
+  const motion=currentMotion()?.motion,tracks=motion?.cameraTracks??[];
+  host.replaceChildren();panel.hidden=!tracks.length;
+  for(const [index,track] of tracks.entries()){
+    const details=node("details",undefined,"motion-unknown-track");
+    details.append(node("summary","Camera "+(index+1)+" - "+track.channels+" channels - "+
+      shortNumber(motion.duration)+" s - "+track.keyCount+" keys"));
+    details.append(node("p","Bone "+track.boneId+" - sampled at "+motion.fps+
+      " fps - viewport-only, never applied to the skeleton","field-note"));
+    const list=node("ol");
+    track.componentKeyCounts.forEach((count,channel)=>
+      list.append(node("li",CAMERA_CHANNEL_NAMES[channel]+" - "+count+" key"+(count===1?"":"s"))));
+    details.append(list);
+    host.append(details);
+  }
+}
 // The blend target list mirrors the loaded motions, excluding the primary one.
 function refreshBlendSelect(reset=false){
   const blend=reconcileBlendSelection(motionSelection,motionBlendSelection,motionBlendWeight,motions.length,reset);
@@ -2529,9 +2574,12 @@ function refreshBlendSelect(reset=false){
 }
 function applyMotionFrame(){
   const motion=currentMotion()?.motion,item=selected();
+  // Camera tracks apply independently of the skeleton: they preview on load,
+  // on scrubbing and during playback, and never touch the pose.
+  const camera=applyCameraFrame();
   if(!motion||item?.kind!=="model"||!item.data.skeleton||!viewport?.skeleton){
     motionMatched=false;
-    motionStatus(motion?"Select a model with a supported skeleton.":"No motion selected.");return;
+    motionStatus(motion?(camera?"Camera motion sampled.":"Select a model with a supported skeleton."):"No motion selected.");return;
   }
   try{
     const pose=samplePose(motion,item.data.skeleton,motionFrame);
@@ -2542,18 +2590,19 @@ function applyMotionFrame(){
     motionMatched=final.size>0;
     motionApplied=viewport.setPose(final);
     const percent=Math.round(motionBlendWeight*100);
-    if(!motionMatched)motionStatus("No motion joints match this skeleton.");
+    if(!motionMatched)motionStatus(camera?"Camera motion sampled.":"No motion joints match this skeleton.");
     else if(blend&&blend.size===0)motionStatus("The second clip matches no skeleton joints; blending at "+percent+"% fades the primary motion toward the bind pose.");
     else if(blend)motionStatus("Motion blended: "+percent+"% of the second clip.");
     else motionStatus("Motion sampled on matching skeleton joints.");
-    if(!motionMatched&&motionPlaying)stopMotion();
+    if(!motionMatched&&motionPlaying&&!camera)stopMotion();
   }catch(error){stopMotion();motionStatus("Could not sample this motion: "+error.message);}
 }
 function tickMotion(now){
   if(!motionPlaying)return;
   motionRequest=0;
-  const motion=currentMotion()?.motion;
-  if(!motion||selected()?.kind!=="model"||!viewport?.skeleton){stopMotion();return;}
+  const motion=currentMotion()?.motion,item=selected();
+  const camera=!!motion?.cameraTracks?.length&&cameraMotionEnabled;
+  if(!motion||((item?.kind!=="model"||!viewport?.skeleton)&&!camera)){stopMotion();return;}
   if(!motionLast)motionLast=now;
   motionFrame+=(now-motionLast)/1000*motion.fps;
   motionLast=now;
@@ -2562,8 +2611,10 @@ function tickMotion(now){
     else{motionFrame=motion.length;motionPlaying=false;}
   }
   applyMotionFrame();
+  // A clip that reached its end restores the previous viewport camera.
+  if(!motionPlaying){stopMotion();return;}
   syncMotionControls();
-  if(motionPlaying)motionRequest=requestAnimationFrame(tickMotion);
+  motionRequest=requestAnimationFrame(tickMotion);
 }
 async function openMotions(files){
   if(motionLoading)return;
@@ -2591,13 +2642,13 @@ async function openMotions(files){
   }
   if(generation!==motionLoadGeneration)return;
   motionLoading=false;
-  motionStatus(last>=0?"Motion loaded. Select a model with a supported skeleton.":motions.length?"Motion selected.":"No motion loaded.");
+  motionStatus(last>=0?(motions[last]?.motion.cameraTracks?.length?"Camera motion loaded.":"Motion loaded. Select a model with a supported skeleton."):motions.length?"Motion selected.":"No motion loaded.");
   if(last>=0){resetMotion();motionSelection=last;refreshBlendSelect(true);applyMotionFrame();}
   else refreshBlendSelect();
   const select=$("motion-select");
-  select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames")));
+  select.replaceChildren(option("","None"),...motions.map((m,i)=>option(i,m.name+" · "+m.motion.fps+" fps · "+m.motion.length+" frames"+(m.motion.cameraTracks?.length?" · camera":""))));
   select.value=motionSelection>=0?String(motionSelection):"";
-  renderUnknownMotionTracks();
+  renderUnknownMotionTracks();renderCameraMotionTracks();
   if(errors.length)notice(errors.slice(0,3).join(" ")+(errors.length>3?" More motions were skipped.":""));
   syncMotionControls();
 }
@@ -2718,17 +2769,19 @@ $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("mot
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{
   ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
-  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();
+  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
 });
 $("motion-select").addEventListener("change",()=>{
   const value=$("motion-select").value;resetMotion();motionSelection=value===""?-1:Number(value);
-  refreshBlendSelect();applyMotionFrame();syncMotionControls();renderUnknownMotionTracks();
+  refreshBlendSelect();applyMotionFrame();syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
 });
 $("motion-play").addEventListener("click",()=>{
   if(motionPlaying){stopMotion();return;}
   const motion=currentMotion()?.motion,item=selected();
   if(!motion)return;
-  if(item?.kind!=="model"||!viewport?.skeleton){motionStatus("This model has no supported skeleton to bind the motion to.");return;}
+  if((item?.kind!=="model"||!viewport?.skeleton)&&!(motion.cameraTracks?.length&&cameraMotionEnabled)){
+    motionStatus("This model has no supported skeleton to bind the motion to.");return;
+  }
   if(motionFrame>=motion.length)motionFrame=0;
   motionLast=0;motionPlaying=true;
   syncMotionControls();motionRequest=requestAnimationFrame(tickMotion);
@@ -2745,6 +2798,10 @@ $("motion-blend-select").addEventListener("change",()=>{
 });
 $("motion-blend").addEventListener("input",()=>{
   motionBlendWeight=Number($("motion-blend").value)/100;
+  applyMotionFrame();syncMotionControls();
+});
+$("motion-camera").addEventListener("change",()=>{
+  cameraMotionEnabled=$("motion-camera").checked;
   applyMotionFrame();syncMotionControls();
 });
 let dragDepth=0;

@@ -644,3 +644,47 @@ test("blended meshes sort in the normalized space the camera uses",()=>{
   assert.deepEqual(order,["B","A",null],"the nearer normalized mesh draws last");
 });
 
+test("camera override drives the view matrix and restores the orbit",()=>{
+  const view=Object.create(ModelViewport.prototype),matrices=[],eyes=[];
+  const noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:(_,__,m)=>matrices.push([...m]),uniform1i:noop,
+    uniform3fv:(loc,v)=>{if(loc==="uEye")eyes.push([...v]);},uniform1f:noop,bindVertexArray:noop};
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  Object.assign(view,{grid:false,wire:false,selected:-1,meshes:[],loc:{uEye:"uEye"},
+    box:{center:[0,0,0],scale:1},pan:[0,0,0],yaw:.65,pitch:.32,distance:4.25,request:noop,
+    cameraOverride:null,cameraSaved:null});
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.draw();
+    view.setCameraOverride({eye:[0,0,5],at:[0,0,0],up:[0,1,0],fov:Math.PI/4});
+    view.draw();
+    assert.deepEqual([view.yaw,view.pitch,view.distance,view.pan],[.65,.32,4.25,[0,0,0]],
+      "an override leaves the orbit state untouched");
+    assert.notDeepEqual(matrices[1],matrices[0]);
+    assert.deepEqual(eyes[1],[0,0,5]);
+    // Orbit input while overridden is discarded when the override clears.
+    view.yaw=1.2;view.pan=[9,9,9];
+    view.setCameraOverride(null);
+    assert.deepEqual([view.yaw,view.pitch,view.distance,view.pan],[.65,.32,4.25,[0,0,0]]);
+    view.draw();
+    assert.deepEqual(matrices[2],matrices[0]);
+    // The fov guard keeps the default 45 degrees outside 0.05-3 rad.
+    view.setCameraOverride({eye:[0,0,5],at:[0,0,0],up:[0,1,0],fov:0.01});
+    view.draw();
+    view.setCameraOverride({eye:[0,0,5],at:[0,0,0],up:[0,1,0],fov:Math.PI/4});
+    view.draw();
+    assert.deepEqual(matrices[3],matrices[4]);
+    view.setCameraOverride({eye:[0,0,5],at:[0,0,0],up:[0,1,0],fov:Math.PI/3});
+    view.draw();
+    assert.notDeepEqual(matrices[5],matrices[4]);
+    assert.throws(()=>view.setCameraOverride({eye:[0,NaN,0],at:[0,0,0],fov:1}),/finite/);
+    assert.throws(()=>view.setCameraOverride({eye:[0,0,0],at:[0,0,0],fov:NaN}),/fov/);
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+});
+
