@@ -111,6 +111,14 @@ test("folder traversal and saved indexes include loose GRP, SWG and G1EM files",
   assert.deepEqual(result.paths,["Game/bundles/a.GRP","Game/bundles/b.SWG","Game/bundles/c.g1em"]);
   const entries=result.files.map((f,i)=>({key:"listing-"+i,name:f.name,
     ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
+});
+test("folder traversal and saved indexes include loose G1MX, G1P and G1COX files",async()=>{
+  const root=directory("Game",[["breakables",directory("breakables",[["a.G1MX",file("a.G1MX")],
+    ["b.G1P",file("b.G1P")],["c.g1cox",file("c.g1cox")]])]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/breakables/a.G1MX","Game/breakables/b.G1P","Game/breakables/c.g1cox"]);
+  const entries=result.files.map((f,i)=>({key:"breakable-"+i,name:f.name,
+    ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
   const snapshot=folderSnapshot("Game",entries,true);
   assert.deepEqual(readFolderSnapshot(snapshot).entries,entries);
 });

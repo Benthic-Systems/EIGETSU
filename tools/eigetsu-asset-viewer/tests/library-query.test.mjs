@@ -42,6 +42,16 @@ test("folder GRP, SWG and G1EM entries map to their listing kinds",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","shader-params"),[entries[1]]);
   assert.deepEqual(filterFolderAssets(entries,"effect","effect-meta"),[entries[2]]);
 });
+test("folder G1MX, G1P and G1COX entries map to their preview kinds",()=>{
+  assert.equal(folderAssetKind("G1MX"),"model-pack");
+  assert.equal(folderAssetKind("g1p"),"physics");
+  assert.equal(folderAssetKind("G1COX"),"g1cox");
+  const entries=[{ext:"g1mx",searchText:"pack"},{ext:"g1p",searchText:"physics"},{ext:"g1cox",searchText:"compound"}];
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"","model-pack"),[entries[0]]);
+  assert.deepEqual(filterFolderAssets(entries,"","physics"),[entries[1]]);
+  assert.deepEqual(filterFolderAssets(entries,"compound","g1cox"),[entries[2]]);
+});
 
 test("session type and case-insensitive search compose",()=>{
   const entries=[{name:"Wave pattern",kind:"texture"},{name:"Wave gate",kind:"model"},{name:"Gate",kind:"model"}];
