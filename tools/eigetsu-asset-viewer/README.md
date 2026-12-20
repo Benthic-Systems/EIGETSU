@@ -77,7 +77,7 @@ Index limits and unreadable archives can produce a partial saved index. The view
 
 ## Supported formats and limits
 
-- Little-endian PC G1T, planar top mip previews for RGBA/BGRA and BC1–BC5. BC7 requires the browser's optional WebGL BPTC extension.
+- Little-endian PC G1T, top mip previews for RGBA/BGRA, BC1-BC5, RGBA16F, R32F, RGBA32F and RG8. Non-planar cube, array and volume textures preview their first slice. BC7 requires the browser's optional WebGL BPTC extension.
 - Little-endian G1M geometry, common float/half-float vertex layouts and triangle lists or strips. Local indices are preferred, with a warned absolute-index fallback. Supported skeletons use bind-pose skinning and can be posed by locally loaded motions.
 - Little-endian PC G2A versions 0400 and 0500 and G1A version 2400. Unsupported motion blocks may be skipped. Clips are not exported as animations.
 - Cloth, full material effects and automatic LOD selection are omitted. Texture transparency uses a simple cutout. Texture colors and rendering may differ from the game.

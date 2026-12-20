@@ -92,6 +92,44 @@ test("G1T decodes 0x03 as layered RGBA16F",()=>{
   assert.equal(q.textures[0].supported,false);
   assert.match(q.textures[0].reason,/whole slices/);
 });
+test("G1T decodes 0x02 as R32F with clamping",()=>{
+  const b=Buffer.alloc(16*4);
+  [0,0.5,1,1.5,-1,NaN].forEach((x,i)=>b.writeFloatLE(x,i*4));
+  const d=decodeTexture(parseG1T(g1t({format:2,blocks:b})));
+  assert.equal(d.format,"R32F");
+  assert.deepEqual([...d.rgba.slice(0,20)],[0,0,0,255,128,128,128,255,255,255,255,255,255,255,255,255,0,0,0,255]);
+  assert.deepEqual([...d.rgba.slice(20,24)],[0,0,0,255]);
+});
+test("G1T decodes 0x04 as RGBA32F with per-lane clamping",()=>{
+  const b=Buffer.alloc(16*16);
+  [[0.5,0.25,1,1],[2,-1,0,0.5]].forEach((lanes,i)=>lanes.forEach((x,k)=>b.writeFloatLE(x,i*16+k*4)));
+  const d=decodeTexture(parseG1T(g1t({format:4,blocks:b})));
+  assert.equal(d.format,"RGBA32F");
+  assert.deepEqual([...d.rgba.slice(0,8)],[128,64,255,255,255,0,0,128]);
+});
+test("G1T decodes 0x73 as two 8-bit channels",()=>{
+  const b=Buffer.alloc(16*2);b.set([10,20,30,40],0);b.set([0,255],4);
+  const d=decodeTexture(parseG1T(g1t({format:0x73,blocks:b})));
+  assert.equal(d.format,"RG8");
+  assert.deepEqual([...d.rgba.slice(0,8)],[10,20,0,255,30,40,0,255]);
+  assert.deepEqual([...d.rgba.slice(8,12)],[0,255,0,255]);
+});
+test("G1T sums mip chains for 0x02, 0x04 and 0x73 slices and rejects truncated data",()=>{
+  // 4x4 + 2x2 per slice: R32F 64+16, RGBA32F 256+64, RG8 32+8 bytes.
+  for(const [format,sliceBytes] of [[2,80],[4,320],[0x73,40]]) {
+    const p=parseG1T(g1t({format,system:2,mips:2,blocks:Buffer.alloc(2*sliceBytes)}));
+    assert.equal(p.textures[0].slices,2);
+    assert.equal(decodeTexture(p).slices,2);
+    const q=parseG1T(g1t({format,system:2,mips:2,blocks:Buffer.alloc(sliceBytes+8)}));
+    assert.equal(q.textures[0].supported,false);
+    assert.match(q.textures[0].reason,/whole slices/);
+  }
+  for(const [format,texelBytes] of [[2,4],[4,16],[0x73,2]]) {
+    const t=parseG1T(g1t({format,blocks:Buffer.alloc(16*texelBytes-1)})).textures[0];
+    assert.equal(t.supported,false);
+    assert.match(t.reason,/truncated/);
+  }
+});
 test("G1T rejects bad bounds, dimensions and offsets",()=>{
   for(const b of [Buffer.alloc(0),Buffer.from("bad")])assert.throws(()=>parseG1T(b));
   const a=g1t();a.writeUInt32LE(0xffffffff,32);assert.throws(()=>parseG1T(a));

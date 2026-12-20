@@ -39,14 +39,15 @@ function limited(n, limit, label) {
 }
 const hex = n => "0x" + n.toString(16).padStart(2, "0");
 const FORMATS = new Map([
-  [0x00, ["RGBA8", 4]], [0x01, ["BGRA8", 4]], [0x03, ["RGBA16F", 8]],
+  [0x00, ["RGBA8", 4]], [0x01, ["BGRA8", 4]], [0x02, ["R32F", 4]],
+  [0x03, ["RGBA16F", 8]], [0x04, ["RGBA32F", 16]], [0x73, ["RG8", 2]],
   [0x06, ["BC1", 8]], [0x59, ["BC1", 8]],
   [0x07, ["BC2", 16]], [0x08, ["BC3", 16]], [0x5b, ["BC3", 16]],
   [0x5c, ["BC4", 8]], [0x5d, ["BC5", 16]], [0x5f, ["BC7", 16]]
 ]);
 // Uncompressed formats store one texel per entry; every other known format is
 // a 4x4 block format whose block size is the second FORMATS field.
-const TEXEL_BYTES = new Map([[0x00, 4], [0x01, 4], [0x03, 8]]);
+const TEXEL_BYTES = new Map([[0x00, 4], [0x01, 4], [0x02, 4], [0x03, 8], [0x04, 16], [0x73, 2]]);
 
 export function parseG1T(input) {
   const v = viewOf(input);
@@ -173,6 +174,32 @@ export function decodeTexture(parsed, index = 0) {
         const x=half(v.getUint16(p+k*2,true));
         rgba[q+k]=Math.round((Number.isFinite(x)?Math.min(1,Math.max(0,x)):0)*255);
       }
+    }
+  } else if (formatName==="R32F") {
+    // One float32 channel per texel; replicate to grey with opaque alpha,
+    // clamping to [0,1] and mapping non-finite values to zero like RGBA16F.
+    for (let i=0;i<w*h;i++) {
+      const p=at+i*4, q=i*4, x=v.getFloat32(p,true);
+      const c=Math.round((Number.isFinite(x)?Math.min(1,Math.max(0,x)):0)*255);
+      rgba[q]=c; rgba[q+1]=c; rgba[q+2]=c; rgba[q+3]=255;
+    }
+  } else if (formatName==="RGBA32F") {
+    // Four float32 lanes per texel, clamped the same way as RGBA16F.
+    for (let i=0;i<w*h;i++) {
+      const p=at+i*16, q=i*4;
+      for (let k=0;k<4;k++) {
+        const x=v.getFloat32(p+k*4,true);
+        rgba[q+k]=Math.round((Number.isFinite(x)?Math.min(1,Math.max(0,x)):0)*255);
+      }
+    }
+  } else if (formatName==="RG8") {
+    // 16 bpp linear: two 8-bit channels. The channel semantics are UNVERIFIED
+    // (normal XY, luminance + alpha and specular + gloss all fit the corpus),
+    // so show byte 0 as R and byte 1 as G with B=0 and opaque alpha.
+    for (let i=0;i<w*h;i++) {
+      const p=at+i*2, q=i*4;
+      rgba[q]=v.getUint8(p); rgba[q+1]=v.getUint8(p+1);
+      rgba[q+2]=0; rgba[q+3]=255;
     }
   } else {
     const blockBytes=(formatName==="BC1" || formatName==="BC4")?8:16;
