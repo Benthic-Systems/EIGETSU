@@ -2,6 +2,8 @@
 // Entirely synthetic G1 fixtures. No game data is embedded.
 const b=(n)=>Buffer.alloc(n);
 function u32(n){const x=b(4);x.writeUInt32LE(n);return x;}
+function i32(n){const x=b(4);x.writeInt32LE(n);return x;}
+function f32(n){const x=b(4);x.writeFloatLE(n);return x;}
 function bytes(s){return Buffer.from(s,"ascii");}
 function cat(...x){return Buffer.concat(x.flat());}
 export function g1t({format=0x59,blocks,system=0,mips=1,version="0600",widthExp=2,heightExp=2,platform=10,extra=0}={}) {
@@ -38,7 +40,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,coll=null,nuno=null}={}) {
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   let vertex=b((start+4)*stride);
@@ -102,8 +104,35 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   ))));
   const sections=cat(vb,layout,ib,subs,extra),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);
   geo.writeUInt32LE(4+extra.length,44);
-  const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);header.writeUInt32LE(skeleton?2:1,20);
-  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion,jointOverrides):b(0),geo,sections);out.writeUInt32LE(out.length,8);return out;
+  const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);
+  header.writeUInt32LE((skeleton?1:0)+1+(Array.isArray(coll)?coll.length:coll?1:0)+(Array.isArray(nuno)?nuno.length:nuno?1:0),20);
+  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion,jointOverrides):b(0),geo,sections,
+    ...(coll?(Array.isArray(coll)?coll:[coll]):[]).map(c=>Buffer.from(c)),
+    ...(nuno?(Array.isArray(nuno)?nuno:[nuno]):[]).map(c=>Buffer.from(c)));
+  out.writeUInt32LE(out.length,8);return out;
+}
+
+// Synthetic LLOC (COLL) chunk. sets is a list of {usage, entries}; an entry
+// is {type, boneId, scale, matrix, color, childSetId, unknown} with the
+// surveyed defaults. No game data is embedded.
+export function collFixture({sets=[{usage:1,entries:[{}]}],version="4100",objectCount=1,unknown1=0x00020001,dataSize=null}={}) {
+  const body=cat(u32(sets.length),sets.map(set=>cat(u32(set.usage),u32(set.entries.length),
+    set.entries.map(entry=>cat(i32(entry.type??5),i32(entry.boneId??0),i32(entry.childSetId??-1),i32(entry.unknown??0),
+      ...(entry.scale??[1,2,1,0]).map(f32),
+      ...(entry.matrix??[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]).map(f32),
+      u32(entry.color??0x00ff00ff),u32(0),u32(0),u32(0))))));
+  // 24 header bytes before the body: the body starts with the set count.
+  const size=24+body.length;
+  return cat(bytes("LLOC"),bytes(version),u32(size),u32(objectCount),u32(unknown1),u32(dataSize??size-16),body);
+}
+
+// Synthetic ONUN (NUNO) chunk from sections [{type, subs:[Buffer]}].
+export function nunoFixture({version="5300",sections=[]}={}) {
+  const body=cat(sections.map(section=>{
+    const content=cat(section.subs);
+    return cat(u32(section.type),u32(12+content.length),u32(section.subs.length),content);
+  }));
+  return cat(bytes("ONUN"),bytes(version),u32(16+body.length),u32(sections.length),body);
 }
 
 

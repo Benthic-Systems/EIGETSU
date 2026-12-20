@@ -688,3 +688,37 @@ test("camera override drives the view matrix and restores the orbit",()=>{
   }
 });
 
+
+
+test("sphere, polyline and segment shapes extend the collision overlay geometry",()=>{
+  const sphere=collisionOverlayGeometry([{type:"sphere",center:[1,2,3],radius:2}]);
+  assert.equal(sphere.indices.length,3*32*2,"three 32-step great circles");
+  assert.equal(collisionOverlayGeometry([{type:"sphere",center:[0,0,0],radius:0}]).indices.length,0);
+  const polyline=collisionOverlayGeometry([{type:"polyline",points:[[0,0,0],[1,0,0],[1,1,0]]}]);
+  assert.equal(polyline.indices.length,4);
+  const segments=collisionOverlayGeometry([{type:"segments",points:[[0,0,0],[1,0,0],[2,0,0],[3,0,0]]}]);
+  assert.equal(segments.indices.length,4);
+});
+
+test("cloth and NUNO overlays keep their own buffers and toggles",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{},buffers=[],deleted=[];
+  view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,createVertexArray:()=>({}),bindVertexArray:noop,
+    enableVertexAttribArray:noop,vertexAttribPointer:noop,bindBuffer:noop,
+    deleteVertexArray:x=>deleted.push(x),deleteBuffer:x=>deleted.push(x)};
+  view.attrs=[0,1,2];view.request=noop;
+  view.buffer=(target,data)=>{buffers.push({target,data});return {target};};
+  view.setClothOverlay([{type:"sphere",center:[0,0,0],radius:1}]);
+  view.setNunoOverlay([{type:"polyline",points:[[0,0,0],[1,0,0]]}]);
+  assert.equal(buffers.length,4);
+  assert.ok(view.cloth.count>0);
+  assert.equal(view.nuno.count,2);
+  assert.notEqual(view.cloth.vao,view.nuno.vao);
+  view.setClothVisible(false);view.setNunoVisible(false);
+  assert.equal(view.clothVisible,false);assert.equal(view.nunoVisible,false);
+  view.clearClothOverlay();
+  assert.equal(view.cloth,null);
+  assert.ok(view.nuno,"clearing one overlay keeps the other");
+  view.clearNunoOverlay();
+  assert.equal(deleted.length,6);
+});

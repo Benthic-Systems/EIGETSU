@@ -34,6 +34,8 @@ import {jointRows} from "./joints.js";
 import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
+import {collOverlayShapes,collRows} from "./coll.js";
+import {nunoOverlayShapes,nunoRows} from "./nuno.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -1098,6 +1100,59 @@ function renderMaterialParams(groups,bindings,materialCount){
     note.textContent="Showing the first "+fmt(Math.min(groups.length,PARAM_GROUP_LIMIT))+" of "+fmt(groups.length)+
       " groups and "+fmt(shown)+" of "+fmt(total)+" parameters. The rest of the table is not displayed.";
 }
+const CLOTH_COLL_LIST_LIMIT=200;
+// COLL and NUNO listing panels. Every field the survey did not verify keeps an
+// explicit Unknown label; the tables are read-only.
+function renderClothPanels(coll,nuno){
+  $("coll-panel").hidden=!coll;
+  $("nuno-panel").hidden=!nuno;
+  if(coll){
+    const usages=new Set(coll.sets.map(set=>set.usage));
+    const colours=new Set(), unknownWords=new Set();
+    for(const set of coll.sets)for(const primitive of set.primitives){colours.add(primitive.color);if(primitive.unknown)unknownWords.add(primitive.unknown>>>0);}
+    $("coll-summary").textContent=fmt(coll.setCount)+" set"+(coll.setCount===1?"":"s")+" · "+
+      fmt(coll.primitiveCount)+" primitive"+(coll.primitiveCount===1?"":"s")+" · "+
+      fmt(usages.size)+" usage value"+(usages.size===1?"":"s")+" · "+
+      fmt(coll.bones.resolved)+" / "+fmt(coll.primitiveCount)+" bone references resolved · "+
+      "header unknown 0x"+coll.unknown1.toString(16)+" · colour "+[...colours].map(x=>"0x"+x.toString(16).padStart(8,"0")).join("/")+
+      (unknownWords.size?" · primitive unknown "+[...unknownWords].map(x=>"0x"+x.toString(16)).join("/"):"")+
+      " (meanings Unknown)";
+    const tbody=$("coll-rows");tbody.replaceChildren();
+    const rows=collRows(coll);
+    for(const row of rows.slice(0,CLOTH_COLL_LIST_LIMIT)){
+      const tr=node("tr");
+      tr.append(node("td",row.scope+(row.summary?" · "+row.summary:"")),node("td",String(row.usage)),
+        node("td",fmt(row.primitives)),node("td",row.types),node("td",row.bones));
+      tbody.append(tr);
+    }
+    if(!rows.length)tbody.append(emptyRow(5,"This COLL chunk has no sets."));
+    else if(rows.length>CLOTH_COLL_LIST_LIMIT)tbody.append(emptyRow(5,"Showing the first "+fmt(CLOTH_COLL_LIST_LIMIT)+" of "+fmt(rows.length)+" rows."));
+  }
+  if(nuno){
+    $("nuno-summary").textContent=fmt(nuno.sectionCount)+" section"+(nuno.sectionCount===1?"":"s")+" · "+
+      fmt(nuno.controlPointCount)+" control point"+(nuno.controlPointCount===1?"":"s")+" · "+
+      fmt(nuno.collisionCount)+" collision entr"+(nuno.collisionCount===1?"y":"ies")+" · version "+nuno.version;
+    const tbody=$("nuno-rows");tbody.replaceChildren();
+    const rows=nunoRows(nuno);
+    let lastScope=null;
+    for(const row of rows.slice(0,CLOTH_COLL_LIST_LIMIT)){
+      if(row.scope!==lastScope){
+        const tr=node("tr"),head=node("td",row.scope,"bind-more");
+        head.colSpan=2;tr.append(head);tbody.append(tr);lastScope=row.scope;
+      }
+      const tr=node("tr");
+      tr.append(node("td",row.field),node("td",row.value));
+      tbody.append(tr);
+    }
+    if(!rows.length)tbody.append(emptyRow(2,"No NUNO sections in this chunk."));
+    else if(rows.length>CLOTH_COLL_LIST_LIMIT)tbody.append(emptyRow(2,"Showing the first "+fmt(CLOTH_COLL_LIST_LIMIT)+" of "+fmt(rows.length)+" rows."));
+  }
+}
+function emptyRow(columns,text){
+  const row=node("tr"),cell=node("td",text,"bind-more");
+  cell.colSpan=columns;row.append(cell);
+  return row;
+}
 function showModel(item){
   previewModelItem=item;
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
@@ -1134,6 +1189,12 @@ function showModel(item){
     $("collision-controls").hidden=!collisionShapes;
     const collisionOwner=collisionShapes&&collisionItemId!==null?library.find(x=>x.id===collisionItemId):null;
     $("collision-source").textContent=collisionOwner?"Overlay from "+collisionOwner.name+".":"";
+    // COLL and NUNO overlays are independent of the G1CO collision overlay and
+    // of each other; each has its own checkbox.
+    vp.setClothOverlay(collOverlayShapes(model.coll));vp.setClothVisible($("coll-overlay").checked);
+    vp.setNunoOverlay(nunoOverlayShapes(model.nuno));vp.setNunoVisible($("nuno-overlay").checked);
+    renderClothPanels(model.coll,model.nuno);
+    $("cloth-coll-controls").hidden=!model.coll&&!model.nuno;
     vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
   }catch(e){viewError(e.message);}
@@ -2138,11 +2199,17 @@ function show(){
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="grp"?"Group descriptor listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
+  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-coll-controls").hidden=true;
   // The selected G1CO owns the overlay while it stays in the session; any
   // other non-model selection releases it.
   if(item.kind!=="g1co"&&item.kind!=="g1cox"&&item.kind!=="model"&&item.kind!=="model-pack"){
     collisionItemId=null;collisionShapes=null;
     viewport?.setCollisionShapes(null);
+  }
+  // COLL and NUNO overlays belong to the displayed model, so a non-model
+  // selection releases them as well.
+  if(item.kind!=="model"){
+    viewport?.setClothOverlay(null);viewport?.setNunoOverlay(null);
   }
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
@@ -2650,6 +2717,8 @@ $("ktsr-play").addEventListener("click",()=>void playKtsrEntry());
 $("ktsr-save").addEventListener("click",()=>saveKtsrEntry());
 $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
 $("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisible($("collision-overlay").checked);});
+$("coll-overlay").addEventListener("change",()=>{viewport?.setClothVisible($("coll-overlay").checked);});
+$("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nuno-overlay").checked);});
 $("surface").addEventListener("change",()=>{
   autoSurfaces=[];
   const item=textureItem($("surface").value);
