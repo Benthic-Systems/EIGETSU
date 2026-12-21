@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 import {translateShaderPair, linkStageIo} from "../src/dxbc-glsl.js";
 import {parseG1S} from "../src/g1s.js";
 import {
-  dxbcP0Pair, dxbcShader, dxbcInstruction, dxbcRegister, dxbcImmediate,
+  dxbcP0Pair, dxbcP1Pair, dxbcShader, dxbcInstruction, dxbcRegister, dxbcImmediate,
   dxbcOpcode, dxbcRegisterType
 } from "./dxbc-fixtures.mjs";
 
@@ -15,6 +15,12 @@ const P0_PS_ID = "2f2afb805b8702b5b2618a7de1675c4f61c82a8b";
 // Read in place only; the test skips when the extraction is not mounted.
 const P0_G1S = process.env.EIGETSU_P0_G1S ??
   "E:\\FateSR-Private-Extraction-f2daff3\\payloads\\b6e28c40\\0x38f972af\\00008d0d0f70_590740eb.g1s";
+// P1 pair (S2 probe, Verified): VS f5e2ead8... and its partner PS 731539b9...
+// in 00008623af70_1466cda8.g1s (VS table 16, PS table 13).
+const P1_VS_ID = "f5e2ead8cba253b41cc94bebcf35ae3da0036580";
+const P1_PS_ID = "731539b9a8e8fda1757debbf56d6903d604cd5ae";
+const P1_G1S = process.env.EIGETSU_P1_G1S ??
+  "E:\\FateSR-Private-Extraction-f2daff3\\payloads\\b6e28c40\\0x38f972af\\00008623af70_1466cda8.g1s";
 
 const positionElement = (extra = {}) =>
   ({name: "SV_Position", index: 0, systemValue: 1, componentType: 3, register: 0, mask: "xyzw", usedMask: "", ...extra});
@@ -85,7 +91,7 @@ test("constant-buffer operands throw", () => {
     dxbcInstruction(dxbcOpcode.dclInput, dxbcRegister(dxbcRegisterType.input, 0)),
     dxbcInstruction(dxbcOpcode.dclOutputSiv, dxbcRegister(dxbcRegisterType.output, 0), 1),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0),
-      dxbcRegister(dxbcRegisterType.constantBuffer, 0, 0xe4, {swizzle: true})),
+      dxbcRegister(dxbcRegisterType.constantBuffer, 0, 0xe4, {swizzle: true, indexDwords: 2})),
     dxbcInstruction(dxbcOpcode.ret)
   ]});
   assert.throws(() => translateShaderPair({vs, ps}), /constant-buffer source operand/);
@@ -233,3 +239,203 @@ test("vertex input signatures produce valid unique GLSL attributes", () => {
     assert.throws(()=>translateShaderPair({vs,ps}),/vertex input signature/);
   }
 });
+// --- P1: constant buffers, mul/mad/add and the mW2P matrix -----------------
+
+test("P1 pair translates to register-weighted GLSL with an mW2P mat4 uniform", () => {
+  const {vs, ps} = dxbcP1Pair();
+  const result = translateShaderPair({vs, ps});
+  assert.equal(result.vertexShader, [
+    "#version 300 es",
+    "precision highp float;",
+    "precision highp int;",
+    "",
+    "layout(location = 0) in vec4 a_position0;",
+    "",
+    "uniform mat4 mW2P;",
+    "",
+    "void main() {",
+    "  vec4 r0;",
+    "  r0 = a_position0.yyyy * mW2P[1];",
+    "  r0 = a_position0.xxxx * mW2P[0] + r0;",
+    "  r0 = a_position0.zzzz * mW2P[2] + r0;",
+    "  vec4 position = a_position0.wwww * mW2P[3] + r0;",
+    "  gl_Position = vec4(position.x, position.y, 2.0 * position.z - position.w, position.w);",
+    "}",
+    ""
+  ].join("\n"));
+  assert.equal(result.fragmentShader, [
+    "#version 300 es",
+    "precision highp float;",
+    "precision highp int;",
+    "",
+    "layout(location = 0) out vec4 o_target0;",
+    "",
+    "void main() {",
+    "  o_target0 = vec4(0.0, 0.0, 0.0, 1.0);",
+    "}",
+    ""
+  ].join("\n"));
+  assert.equal(result.uniforms.length, 1);
+  const [uniform] = result.uniforms;
+  assert.equal(uniform.name, "mW2P");
+  assert.equal(uniform.glslName, "mW2P");
+  assert.equal(uniform.glslType, "mat4");
+  assert.equal(uniform.class, "MATRIX_ROWS");
+  assert.equal(uniform.classCode, 2);
+  assert.equal(uniform.baseTypeName, "float");
+  assert.equal(uniform.rows, 4);
+  assert.equal(uniform.columns, 4);
+  assert.equal(uniform.offset, 0);
+  assert.equal(uniform.size, 64);
+  assert.equal(uniform.cbuffer, "$Globals");
+  assert.deepEqual(result.constantBuffers.map(buffer => [buffer.name, buffer.bindPoint, buffer.size, buffer.registers]),
+    [["$Globals", 0, 64, 4]]);
+});
+
+test("RDEF matrix reflection keeps MATRIX_ROWS and MATRIX_COLUMNS explicit", () => {
+  assert.equal(translateShaderPair(dxbcP1Pair()).uniforms[0].class, "MATRIX_ROWS");
+  const columns = translateShaderPair(dxbcP1Pair({matrix: {classCode: 3}})).uniforms[0];
+  assert.equal(columns.class, "MATRIX_COLUMNS");
+  assert.equal(columns.classCode, 3);
+  // Both classes declare the same GLSL type: the mat4 columns are the cbuffer
+  // registers either way; only their relation to the source matrix differs
+  // (rows: M_gl = M^T, columns: M_gl = M).
+  assert.equal(columns.glslType, "mat4");
+});
+
+test("the measured mW2P convention is the weighted register form, not the dot form", () => {
+  // The S2 assignment fixture, verified natively: clip (5,7,14,35), z_ndc 0.4.
+  const registers = [[2, 1, 0, 3], [0, 3, 1, 5], [1, 0, 4, 7], [0, 0, 0, 1]];
+  const p = [1, 2, 3, 1];
+  const matVec = (m, v) => [0, 1, 2, 3].map(i => [0, 1, 2, 3].reduce((sum, j) => sum + m[i][j] * v[j], 0));
+  const vecMat = (v, m) => [0, 1, 2, 3].map(j => [0, 1, 2, 3].reduce((sum, i) => sum + v[i] * m[i][j], 0));
+  const weighted = vecMat(p, registers); // x*c0 + y*c1 + z*c2 + w*c3 = p * M in HLSL
+  assert.deepEqual(weighted, [5, 7, 14, 35]);
+  assert.equal(weighted[2] / weighted[3], 0.4);
+  const dotForm = matVec(registers, p); // M * p
+  assert.deepEqual(dotForm, [7, 14, 20, 1]);
+  // A GLSL mat4 with COLUMNS = the four cbuffer registers stores M^T, so its
+  // column-vector product is the measured weighted form and its row-vector
+  // product is the refuted dot form.
+  const columns = [0, 1, 2, 3].map(i => [0, 1, 2, 3].map(j => registers[j][i]));
+  assert.deepEqual(matVec(columns, p), weighted);
+  assert.deepEqual(vecMat(p, columns), dotForm);
+});
+
+test("add and immediate constants translate", () => {
+  const {ps} = dxbcP1Pair();
+  const cbuffer = {name: "$Globals", size: 16, variables: [{name: "mColor", classCode: 1, rows: 1, columns: 4, size: 16}]};
+  const constant = register => dxbcRegister(dxbcRegisterType.constantBuffer, register, 0xe4, {swizzle: true, indexDwords: 2});
+  const vs = dxbcShader({stage: "vs", cbuffers: [cbuffer],
+    inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0}],
+    code: [
+      dxbcInstruction(dxbcOpcode.dclGlobalFlags),
+      dxbcInstruction(dxbcOpcode.dclConstantBuffer, dxbcRegister(dxbcRegisterType.constantBuffer, 0, 0xe4, {swizzle: true}), 1),
+      dxbcInstruction(dxbcOpcode.dclInput, dxbcRegister(dxbcRegisterType.input, 0)),
+      dxbcInstruction(dxbcOpcode.dclOutputSiv, dxbcRegister(dxbcRegisterType.output, 0), 1),
+      dxbcInstruction(dxbcOpcode.dclTemps, 1),
+      dxbcInstruction(dxbcOpcode.add, dxbcRegister(dxbcRegisterType.temp, 0), dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true}), constant(0)),
+      dxbcInstruction(dxbcOpcode.mad, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.temp, 0, 0xe4, {swizzle: true}),
+        dxbcImmediate(0x3f800000, 0x40000000, 0x40400000, 0x40800000), dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true})),
+      dxbcInstruction(dxbcOpcode.ret)
+    ]});
+  const result = translateShaderPair({vs, ps});
+  assert.match(result.vertexShader, /uniform vec4 mColor;/);
+  assert.match(result.vertexShader, /r0 = a_position0 \+ mColor;/);
+  assert.match(result.vertexShader, /vec4 position = r0 \* vec4\(1\.0, 2\.0, 3\.0, 4\.0\) \+ a_position0;/);
+  assert.equal(result.uniforms[0].glslType, "vec4");
+});
+
+test("P1 unsupported forms throw instead of being approximated", () => {
+  const ps = dxbcP1Pair().ps;
+  const constant = (register, options = {}) =>
+    dxbcRegister(dxbcRegisterType.constantBuffer, register, 0xe4, {swizzle: true, indexDwords: 2, ...options});
+  const vertex = (code, {cbuffers, extra = [], bindPoint = 0} = {}) => dxbcShader({
+    stage: "vs",
+    inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0}],
+    cbuffers: cbuffers ?? [{name: "$Globals", size: 64, variables: [{name: "mW2P", offset: 0, size: 64}]}],
+    code: [
+      dxbcInstruction(dxbcOpcode.dclGlobalFlags),
+      dxbcInstruction(dxbcOpcode.dclConstantBuffer, dxbcRegister(dxbcRegisterType.constantBuffer, bindPoint, 0xe4, {swizzle: true}), 4),
+      ...extra,
+      dxbcInstruction(dxbcOpcode.dclInput, dxbcRegister(dxbcRegisterType.input, 0)),
+      dxbcInstruction(dxbcOpcode.dclOutputSiv, dxbcRegister(dxbcRegisterType.output, 0), 1),
+      dxbcInstruction(dxbcOpcode.dclTemps, 1),
+      ...code,
+      dxbcInstruction(dxbcOpcode.ret)
+    ]
+  });
+  const weighted = (matrix) => dxbcInstruction(dxbcOpcode.mad, dxbcRegister(dxbcRegisterType.output, 0),
+    dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true}), matrix, dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true}));
+  // Partial destination write mask.
+  assert.throws(() => translateShaderPair({vs: vertex([
+    dxbcInstruction(dxbcOpcode.mul, dxbcRegister(dxbcRegisterType.temp, 0, 0x3),
+      dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true}), constant(0))
+  ]), ps}), /partial write mask/);
+  // Register outside dcl_constantbuffer's declared size.
+  assert.throws(() => translateShaderPair({vs: vertex([weighted(constant(4))]), ps}), /outside the 4 registers/);
+  // Relative constant-buffer addressing.
+  assert.throws(() => translateShaderPair({vs: vertex([weighted(constant(0, {leading: 5}))]), ps}), /relative constant-buffer/);
+  // Temp read before it is written.
+  assert.throws(() => translateShaderPair({vs: vertex([
+    dxbcInstruction(dxbcOpcode.mad, dxbcRegister(dxbcRegisterType.output, 0),
+      dxbcRegister(dxbcRegisterType.temp, 0, 0xe4, {swizzle: true}), constant(0),
+      dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true}))
+  ]), ps}), /read before it is written/);
+  // A second constant-buffer declaration.
+  assert.throws(() => translateShaderPair({vs: vertex([weighted(constant(0))], {extra: [
+    dxbcInstruction(dxbcOpcode.dclConstantBuffer, dxbcRegister(dxbcRegisterType.constantBuffer, 0, 0xe4, {swizzle: true}), 4)
+  ]}), ps}), /exactly one constant buffer/);
+  // A nonzero bind point.
+  assert.throws(() => translateShaderPair({vs: vertex([weighted(constant(0))], {bindPoint: 1}), ps}), /b1 is unsupported/);
+  // dcl_constantbuffer without a matching RDEF binding.
+  assert.throws(() => translateShaderPair({vs: vertex([weighted(constant(0))], {cbuffers: []}), ps}), /no matching RDEF constant-buffer binding/);
+  // Unsupported reflected types.
+  assert.throws(() => translateShaderPair(dxbcP1Pair({matrix: {baseType: 2}})), /only float variables/);
+  assert.throws(() => translateShaderPair(dxbcP1Pair({matrix: {rows: 4, columns: 3}})), /not a 4x4 matrix/);
+  assert.throws(() => translateShaderPair(dxbcP1Pair({matrix: {offset: 16}})), /exceeds its constant buffer/);
+  // dcl_constantbuffer size disagreeing with RDEF.
+  assert.throws(() => translateShaderPair({vs: vertex([weighted(constant(0))], {cbuffers: [{name: "$Globals", size: 48, variables: [{name: "mW2P", offset: 0, size: 48}]}]}), ps}),
+    /declares 4 registers but RDEF/);
+});
+
+test("the real P1 pair from the extraction translates (skipped when absent)", async t => {
+  let bytes;
+  try {
+    bytes = await readFile(P1_G1S);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) {
+      t.skip("P1 extraction not mounted: " + P1_G1S);
+      return;
+    }
+    throw error;
+  }
+  const set = parseG1S(bytes);
+  const slice = blob => bytes.subarray(blob.offset, blob.offset + blob.size);
+  let vsIndex = -1;
+  set.graph.shaderTables.vs.programIndices.forEach((blobIndex, index) => {
+    if (vsIndex < 0 && createHash("sha1").update(slice(set.blobs[blobIndex])).digest("hex") === P1_VS_ID) vsIndex = index;
+  });
+  assert.ok(vsIndex >= 0, "P1 VS not found in " + P1_G1S);
+  const entry = set.graph.indexEntries.find(item => item.vs === vsIndex);
+  const vs = slice(set.blobs[set.graph.shaderTables.vs.programIndices[vsIndex]]);
+  const ps = slice(set.blobs[set.graph.shaderTables.ps.programIndices[entry.ps]]);
+  assert.equal(createHash("sha1").update(ps).digest("hex"), P1_PS_ID);
+  const result = translateShaderPair({vs, ps});
+  assert.equal(result.uniforms.length, 1);
+  const [uniform] = result.uniforms;
+  assert.equal(uniform.name, "mW2P");
+  assert.equal(uniform.class, "MATRIX_ROWS");
+  assert.equal(uniform.glslType, "mat4");
+  assert.equal(uniform.offset, 0);
+  assert.equal(uniform.size, 64);
+  assert.equal(result.constantBuffers[0].name, "$Globals");
+  assert.equal(result.constantBuffers[0].registers, 4);
+  assert.match(result.vertexShader, /uniform mat4 mW2P;/);
+  assert.match(result.vertexShader, /r0 = a_position0\.yyyy \* mW2P\[1\];/);
+  assert.match(result.vertexShader, /vec4 position = a_position0\.wwww \* mW2P\[3\] \+ r0;/);
+  assert.match(result.fragmentShader, /o_target0 = vec4\(0\.0, 0\.0, 0\.0, 1\.0\);/);
+});
+

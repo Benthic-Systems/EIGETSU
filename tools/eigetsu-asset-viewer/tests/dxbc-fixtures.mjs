@@ -4,16 +4,23 @@
 // are {token, index} DWORD pairs, immediate operands are a token plus one
 // DWORD per selected component, and the operand token carries the register
 // type in bits 12-15. No game data is embedded.
-const OPCODE = {mov: 54, ret: 62, dclInput: 95, dclOutput: 101, dclOutputSiv: 103, dclGlobalFlags: 106};
+const OPCODE = {
+  add: 0, mad: 50, mov: 54, mul: 56, ret: 62,
+  dclConstantBuffer: 89, dclInput: 95, dclOutput: 101, dclOutputSiv: 103,
+  dclTemps: 104, dclGlobalFlags: 106
+};
 const REGISTER = {temp: 0, input: 1, output: 2, immediate32: 4, constantBuffer: 8};
 export const dxbcOpcode = OPCODE;
 export const dxbcRegisterType = REGISTER;
 
-// One register operand: token + register index. The P0 pair's register-file
-// operands carry 0x00100000 and constant buffers 0x00200000 in the upper bits.
-export function dxbcRegister(type, index, selection = 0xf, {swizzle = false} = {}) {
+// One register operand: token + index DWORD(s). The register-file operands
+// carry 0x00100000 and constant buffers 0x00200000 in the upper bits.
+// Constant-buffer SOURCES have two index DWORDs (leading index, register) -
+// the form Verified from the real P1 shader; dcl_constantbuffer keeps one.
+export function dxbcRegister(type, index, selection = 0xf, {swizzle = false, indexDwords = 1, leading = 0} = {}) {
   const space = type === REGISTER.constantBuffer ? 0x00200000 : type === REGISTER.immediate32 ? 0 : 0x00100000;
   const token = (space | (type << 12) | (selection << 4) | (swizzle ? 6 : 2)) >>> 0;
+  if (indexDwords === 2) return [token, leading >>> 0, index >>> 0];
   return [token, index >>> 0];
 }
 
@@ -60,12 +67,71 @@ function dxbcSignature(elements) {
   return data;
 }
 
-// Minimal valid RDEF: no cbuffers, no resources, just the creator string.
-function dxbcRdef() {
+// Synthetic RDEF with the real 28-byte header, 32-byte resource bindings,
+// 24-byte cbuffer records, 40-byte variable records and 20-byte type
+// descriptors (Verified layout, see dxbc-glsl.js). cbuffers: [{name, size,
+// variables: [{name, offset?, size?, classCode?, baseType?, rows?, columns?,
+// elements?, members?}]}]; every cbuffer binds at b0 in these fixtures.
+function dxbcRdef({cbuffers = []} = {}) {
   const creator = "Microsoft (R) HLSL Shader Compiler 6.3.9600.16384";
-  const data = Buffer.alloc(28 + creator.length + 1);
-  data.writeUInt32LE(28, 24);
-  data.write(creator, 28, "latin1");
+  const RES = 32, CB = 24, VAR = 40, TYPE = 20;
+  const resOffset = 28;
+  const cbOffset = resOffset + cbuffers.length * RES;
+  const varBase = cbOffset + cbuffers.length * CB;
+  const totalVars = cbuffers.reduce((n, cbuffer) => n + cbuffer.variables.length, 0);
+  const typeBase = varBase + totalVars * VAR;
+  const nameBase = typeBase + totalVars * TYPE;
+  const strings = [];
+  let nameLength = 0;
+  const nameOffset = text => {
+    const at = nameBase + nameLength;
+    strings.push([text, at]);
+    nameLength += Buffer.byteLength(text) + 1;
+    return at;
+  };
+  const resourceNames = cbuffers.map(cbuffer => nameOffset(cbuffer.name));
+  const cbufferNames = cbuffers.map(cbuffer => nameOffset(cbuffer.name));
+  const variableNames = cbuffers.map(cbuffer => cbuffer.variables.map(variable => nameOffset(variable.name)));
+  const creatorOffset = nameOffset(creator);
+  const data = Buffer.alloc(nameBase + nameLength);
+  data.writeUInt32LE(cbuffers.length, 0);
+  data.writeUInt32LE(cbOffset, 4);
+  data.writeUInt32LE(cbuffers.length, 8);
+  data.writeUInt32LE(resOffset, 12);
+  data.writeUInt32LE(0xfffe0500, 16);
+  data.writeUInt32LE(0x100, 20);
+  data.writeUInt32LE(creatorOffset, 24);
+  cbuffers.forEach((cbuffer, i) => {
+    const at = resOffset + i * RES;
+    data.writeUInt32LE(resourceNames[i], at);
+    data.writeUInt32LE(0, at + 4); // D3D_SIT_CBUFFER
+    data.writeUInt32LE(0, at + 20); // bind point b0
+    data.writeUInt32LE(1, at + 24); // bind count
+  });
+  let variableIndex = 0;
+  cbuffers.forEach((cbuffer, i) => {
+    const at = cbOffset + i * CB;
+    data.writeUInt32LE(cbufferNames[i], at);
+    data.writeUInt32LE(cbuffer.variables.length, at + 4);
+    data.writeUInt32LE(varBase + variableIndex * VAR, at + 8);
+    data.writeUInt32LE(cbuffer.size ?? 0, at + 12);
+    cbuffer.variables.forEach((variable, j) => {
+      const vb = varBase + (variableIndex + j) * VAR, tb = typeBase + (variableIndex + j) * TYPE;
+      data.writeUInt32LE(variableNames[i][j], vb);
+      data.writeUInt32LE(variable.offset ?? j * 16, vb + 4);
+      data.writeUInt32LE(variable.size ?? 16, vb + 8);
+      data.writeUInt32LE(0, vb + 12);
+      data.writeUInt32LE(tb, vb + 16);
+      data.writeUInt16LE(variable.classCode ?? 2, tb);
+      data.writeUInt16LE(variable.baseType ?? 3, tb + 2);
+      data.writeUInt16LE(variable.rows ?? 4, tb + 4);
+      data.writeUInt16LE(variable.columns ?? 4, tb + 6);
+      data.writeUInt16LE(variable.elements ?? 0, tb + 8);
+      data.writeUInt16LE(variable.members ?? 0, tb + 10);
+    });
+    variableIndex += cbuffer.variables.length;
+  });
+  for (const [text, at] of strings) data.write(text, at, "latin1");
   return data;
 }
 
@@ -100,9 +166,9 @@ function dxbcContainer(chunks) {
 
 // One synthetic DXBC program. inputs/outputs describe ISGN/OSGN elements
 // ({name, index, systemValue, componentType, register, mask, usedMask}).
-export function dxbcShader({stage = "vs", code = [], inputs = [], outputs = []}) {
+export function dxbcShader({stage = "vs", code = [], inputs = [], outputs = [], cbuffers = []}) {
   return dxbcContainer([
-    ["RDEF", dxbcRdef()],
+    ["RDEF", dxbcRdef({cbuffers})],
     ["ISGN", dxbcSignature(inputs)],
     ["OSGN", dxbcSignature(outputs)],
     ["SHEX", dxbcShex(stage, code)]
@@ -129,6 +195,40 @@ export function dxbcP0Pair({vsSwizzle = 0xe4, psColor = [0, 0, 0, 0]} = {}) {
   ];
   return {
     vs: dxbcShader({stage: "vs", code: vs,
+      inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}],
+      outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0}]}),
+    ps: dxbcShader({stage: "ps", code: ps,
+      inputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0}],
+      outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}]})
+  };
+}
+
+// The P1 shape: a VS with one $Globals matrix (mW2P) consumed as the weighted
+// register chain out = x*c0 + y*c1 + z*c2 + w*c3, and the constant-colour PS
+// the real P1 partner uses. No game bytes are embedded.
+export function dxbcP1Pair({matrix = {}} = {}) {
+  const cbuffer = {name: "$Globals", size: 64, variables: [{name: "mW2P", offset: 0, size: 64, ...matrix}]};
+  const constant = register => dxbcRegister(REGISTER.constantBuffer, register, 0xe4, {swizzle: true, indexDwords: 2});
+  const vs = [
+    dxbcInstruction(OPCODE.dclGlobalFlags),
+    dxbcInstruction(OPCODE.dclConstantBuffer, dxbcRegister(REGISTER.constantBuffer, 0, 0xe4, {swizzle: true}), 4),
+    dxbcInstruction(OPCODE.dclInput, dxbcRegister(REGISTER.input, 0)),
+    dxbcInstruction(OPCODE.dclOutputSiv, dxbcRegister(REGISTER.output, 0), 1),
+    dxbcInstruction(OPCODE.dclTemps, 1),
+    dxbcInstruction(OPCODE.mul, dxbcRegister(REGISTER.temp, 0), dxbcRegister(REGISTER.input, 0, 0x55, {swizzle: true}), constant(1)),
+    dxbcInstruction(OPCODE.mad, dxbcRegister(REGISTER.temp, 0), dxbcRegister(REGISTER.input, 0, 0x00, {swizzle: true}), constant(0), dxbcRegister(REGISTER.temp, 0, 0xe4, {swizzle: true})),
+    dxbcInstruction(OPCODE.mad, dxbcRegister(REGISTER.temp, 0), dxbcRegister(REGISTER.input, 0, 0xaa, {swizzle: true}), constant(2), dxbcRegister(REGISTER.temp, 0, 0xe4, {swizzle: true})),
+    dxbcInstruction(OPCODE.mad, dxbcRegister(REGISTER.output, 0), dxbcRegister(REGISTER.input, 0, 0xff, {swizzle: true}), constant(3), dxbcRegister(REGISTER.temp, 0, 0xe4, {swizzle: true})),
+    dxbcInstruction(OPCODE.ret)
+  ];
+  const ps = [
+    dxbcInstruction(OPCODE.dclGlobalFlags),
+    dxbcInstruction(OPCODE.dclOutput, dxbcRegister(REGISTER.output, 0)),
+    dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 0), dxbcImmediate(0, 0, 0, 0x3f800000)),
+    dxbcInstruction(OPCODE.ret)
+  ];
+  return {
+    vs: dxbcShader({stage: "vs", code: vs, cbuffers: [cbuffer],
       inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}],
       outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0}]}),
     ps: dxbcShader({stage: "ps", code: ps,
