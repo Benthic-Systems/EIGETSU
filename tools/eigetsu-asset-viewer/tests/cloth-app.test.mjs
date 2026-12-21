@@ -13,7 +13,7 @@ import {nunoFixture} from "./fixtures.mjs";
 
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
 const start=app.indexOf("// ---- T2a cloth dynamics approximation");
-const end=app.indexOf("function showModel(item){");
+const end=app.indexOf("function showModel(item");
 const listenersStart=app.indexOf("// ---- T2a cloth dynamics controls ----");
 const listenersEnd=app.indexOf("// ---- end T2a cloth dynamics controls ----");
 assert.ok(start>=0&&end>start,"the T2a cloth dynamics block is present in app.js");

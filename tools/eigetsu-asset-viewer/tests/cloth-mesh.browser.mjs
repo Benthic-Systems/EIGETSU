@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Browser regression: a NUN cloth solver submesh is listed, is not drawn by
+// default, and a cloth-only asset previews its raw streams only on request.
+// Synthetic G1M fixtures only; no game data.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {g1m} from "./fixtures.mjs";
+import {browserAssets as assets} from "../tools/modules.mjs";
+
+const primitive={primitive:3,vertexStart:0,vertexCount:4,indexStart:0,indexCount:6};
+
+test("cloth solver submeshes are listed and drawn only on request", {timeout:120000}, async t => {
+  const executable = await findChromium();
+  const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-cloth-mesh-"));
+  const mixed = path.join(profile, "mixed.g1m");
+  await writeFile(mixed, g1m({submeshes:[{paletteIndex:0,primitives:[primitive]},{paletteIndex:0,primitives:[primitive]}],
+    meshGroups:[{name:"solver",kind:1,indices:[0]},{name:"body",kind:0,indices:[1]}]}));
+  const clothOnly = path.join(profile, "clothOnly.g1m");
+  await writeFile(clothOnly, g1m({submeshes:[{paletteIndex:0,primitives:[primitive]}],
+    meshGroups:[{name:"solver",kind:1,indices:[0]}]}));
+  const server = createServer(async (req, res) => {
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    const name = pathname.slice(1) || "index.html";
+    if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
+    try {
+      let bytes;
+      if (name.startsWith("fonts/")) {
+        try { bytes = await readFile(new URL("../" + name, import.meta.url)); }
+        catch (error) {
+          if (error.code !== "ENOENT") throw error;
+          bytes = await readFile(new URL("../../../website/" + name, import.meta.url));
+        }
+      } else bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      res.writeHead(200, {"Content-Type":assets.get(name), "Cache-Control":"no-store"}).end(bytes);
+    } catch { res.writeHead(500).end(); }
+  });
+  let launched = null, cdp = null;
+  t.after(async () => {
+    if (cdp) { try { await cdp.call("Browser.close"); } catch {} cdp.close(); }
+    if (launched?.browser && launched.browser.exitCode === null && launched.browser.signalCode === null) launched.browser.kill();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    const actual = await realpath(profile), parent = await realpath(os.tmpdir());
+    if (path.dirname(actual) !== parent || !path.basename(actual).startsWith("eigetsu-cloth-mesh-"))
+      throw new Error("Refusing to remove an unexpected browser profile path.");
+    await rm(actual, {recursive:true, force:true, maxRetries:6, retryDelay:200});
+  });
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+  launched = await launchChromium(executable, profile);
+  cdp = await connectCDP(launched.endpoint);
+  const {targetId} = await cdp.call("Target.createTarget", {url:"about:blank"});
+  const {sessionId} = await cdp.call("Target.attachToTarget", {targetId, flatten:true});
+  const send = (method, params) => cdp.call(method, params, sessionId);
+  const evaluate = async expression => {
+    const response = await send("Runtime.evaluate", {expression, returnByValue:true, awaitPromise:true});
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
+    return response.result.value;
+  };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  const navigation = await send("Page.navigate", {url:"http://127.0.0.1:" + server.address().port + "/"});
+  if (navigation.errorText) throw new Error(navigation.errorText);
+  await waitFor(async () => {
+    try { return await evaluate('document.querySelector("#folder-tab")?.getAttribute("aria-pressed") === "true"'); }
+    catch { return false; }
+  }, "viewer initialization");
+  const input = await send("Runtime.evaluate", {expression:'document.querySelector("#file-input")'});
+  await send("DOM.setFileInputFiles", {files:[mixed], objectId:input.result.objectId});
+  await waitFor(async () => (await evaluate('document.querySelector("#asset-title").textContent')) === "mixed.g1m", "model open");
+  const state = await evaluate(`({
+    notice: document.querySelector("#notice").textContent,
+    clothPanelHidden: document.querySelector("#cloth-mesh-panel").hidden,
+    clothSummary: document.querySelector("#cloth-mesh-summary").textContent,
+    clothRows: document.querySelector("#cloth-mesh-rows").textContent,
+    clothToggleDisabled: document.querySelector("#cloth-mesh-overlay").disabled,
+    submeshOptions: [...document.querySelectorAll("#submesh option")].map(option => option.textContent)
+  })`);
+  assert.match(state.notice, /1 cloth solver submesh is listed but not drawn/);
+  assert.match(state.notice, /attachment is unresolved/);
+  assert.equal(state.clothPanelHidden, false);
+  assert.match(state.clothSummary, /1 submesh/);
+  assert.match(state.clothSummary, /attachment unresolved/);
+  assert.match(state.clothRows, /Submesh 0/);
+  assert.deepEqual(state.submeshOptions, ["All submeshes", "Submesh 1"], "the cloth submesh is not a drawable choice");
+  assert.equal(state.clothToggleDisabled, true, "the raw preview only applies to cloth-only assets");
+
+  // A cloth-only asset: the raw preview is off by default and draws only after
+  // the explicit toggle, so nothing is ever drawn silently.
+  await send("DOM.setFileInputFiles", {files:[clothOnly], objectId:input.result.objectId});
+  await waitFor(async () => (await evaluate('document.querySelector("#asset-title").textContent')) === "clothOnly.g1m", "cloth-only model open");
+  const readClothOnly = () => evaluate(`({
+    notice: document.querySelector("#notice").textContent,
+    checked: document.querySelector("#cloth-mesh-overlay").checked,
+    disabled: document.querySelector("#cloth-mesh-overlay").disabled,
+    summary: document.querySelector("#cloth-mesh-summary").textContent,
+    submeshOptions: [...document.querySelectorAll("#submesh option")].map(option => option.textContent)
+  })`);
+  const before = await readClothOnly();
+  assert.equal(before.checked, false, "the raw cloth preview is off by default");
+  assert.equal(before.disabled, false);
+  assert.match(before.notice, /they are not drawn/);
+  assert.match(before.notice, /enable Cloth solver streams/);
+  assert.match(before.summary, /not drawn/);
+  assert.deepEqual(before.submeshOptions, ["All submeshes"]);
+  await evaluate('document.querySelector("#cloth-mesh-overlay").click()');
+  const after = await readClothOnly();
+  assert.match(after.notice, /raw solver streams are previewed/);
+  assert.match(after.summary, /raw streams previewed/);
+  assert.deepEqual(after.submeshOptions, ["All submeshes", "Submesh 0"]);
+});
