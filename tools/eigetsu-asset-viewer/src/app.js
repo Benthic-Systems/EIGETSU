@@ -1397,15 +1397,27 @@ async function restorePersistedObjectIndex(token){
   return index;
 }
 async function persistObjectIndex(index){
-  if(!folder.connected||!folder.archiveFingerprints)return;
+  if(!folder.connected||!folder.archiveFingerprints||!rememberEnabled)return;
   const serialized=serializeObjectIndex(index);
   if(!serialized)return;
   // Captured synchronously so a later folder change cannot relabel the record.
   const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
     archives:folder.archiveFingerprints,index:serialized,savedAt:Date.now()};
+  const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority;
   try{
     if(JSON.stringify(record).length>OBJECT_INDEX_MAX_BYTES)return;
-    await folderStore.saveObjectIndex(record);
+    // Serialized with the folder writes: a Forget queued after this save still
+    // deletes the record, and the store refuses a save invalidated meanwhile.
+    await queueStorage(async()=>{
+      if(authority!==storageAuthority)return;
+      let result=await folderStore.saveObjectIndex(record,expected);
+      // This tab's own folder save may have advanced the revision while this
+      // write waited in the queue; rebase only onto that save.
+      if(result?.saved===false&&result.reason==="stale"&&
+          lastLocalSave?.from===expected&&lastLocalSave.to===result.revision){
+        await folderStore.saveObjectIndex(record,lastLocalSave.to);
+      }
+    });
   }catch{}
 }
 async function objectIndex(token){

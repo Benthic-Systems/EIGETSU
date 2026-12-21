@@ -637,15 +637,35 @@ export function createFolderStore(factory) {
       }
     });
   }
-  async function objectIndexWrite(value) {
+  // The object index follows the folder record like the session: it is refused
+  // after a Forget tombstone and when the folder revision changed since the
+  // index was captured, so a late save cannot recreate forgotten data.
+  async function objectIndexWrite(value, expectedRevision = null) {
+    const expected = Number.isSafeInteger(expectedRevision) && expectedRevision >= 0 ? expectedRevision : null;
     const db = await open();
     return new Promise((resolve, reject) => {
-      let tx, failure;
+      let tx, failure, result;
       try {
         tx = db.transaction("folder", "readwrite");
-        const request = tx.objectStore("folder").put(value, "object-index");
-        request.onerror = () => { failure = request.error; };
-        tx.oncomplete = () => { db.close(); resolve(true); };
+        const store = tx.objectStore("folder"), folderRead = store.get("remembered");
+        folderRead.onerror = () => { failure = folderRead.error; };
+        folderRead.onsuccess = () => {
+          try {
+            const previous = folderRead.result, revision = revisionOf(previous);
+            if (!remembers(previous)) {
+              result = {saved:false, reason:"forgotten", revision};
+              return;
+            }
+            if (expected !== null && expected !== revision) {
+              result = {saved:false, reason:"stale", revision};
+              return;
+            }
+            const request = store.put(value, "object-index");
+            request.onerror = () => { failure = request.error; };
+            result = {saved:true};
+          } catch (error) { failure = error; try { tx.abort(); } catch {} }
+        };
+        tx.oncomplete = () => { db.close(); resolve(result); };
         tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
       } catch (error) {
         try { tx?.abort(); } catch {}
@@ -693,7 +713,7 @@ export function createFolderStore(factory) {
     async saveSession(record, expectedRevision = null) { return sessionWrite(record, expectedRevision); },
     async clearSession() { return sessionDelete(); },
     async loadObjectIndex() { return objectIndexRead(); },
-    async saveObjectIndex(value) { return objectIndexWrite(value); },
+    async saveObjectIndex(value, expectedRevision = null) { return objectIndexWrite(value, expectedRevision); },
     async clearObjectIndex() { return objectIndexDelete(); },
     async initialize(legacyPreference = null) {
       return change("initialize", null, null, null, ["on", "off", "unavailable"].includes(legacyPreference) ? legacyPreference : null);

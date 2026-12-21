@@ -2441,6 +2441,39 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#folder-forget").click()');
   await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
   assert.equal(await readObjectIndex(),null,"Forget removes the object index");
+  // A save started before Forget cannot recreate the object index: it is held
+  // at its IDB open while Forget runs, then released.
+  const lateSave=await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const record={version:1,folderName:"Race game",archives:[],
+      index:{version:1,records:0,objects:0,files:0,bytes:0,skipped:0,truncated:false,reason:null,data:[]},
+      savedAt:Date.now()};
+    const state=await store.state();
+    await store.enable(state.revision);
+    const enabled=await store.state();
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    let release,heldOnce=false;
+    const held=new Promise(resolve=>{release=resolve;});
+    IDBFactory.prototype.open=function(...args){
+      const request=open.apply(this,args);
+      if(!heldOnce){heldOnce=true;
+        Object.defineProperty(request,"onsuccess",{set(handler){success.set.call(request,event=>{release(()=>handler.call(request,event));});}});
+      }
+      return request;
+    };
+    try{
+      const saving=store.saveObjectIndex(record,enabled.revision);
+      await new Promise(resolve=>setTimeout(resolve,50));
+      const cleared=await store.clear(enabled.revision);
+      (await held)();
+      const saved=await saving;
+      return {cleared,saved,after:!!(await store.loadObjectIndex())};
+    }finally{IDBFactory.prototype.open=open;}
+  })()`);
+  assert.equal(lateSave.cleared.saved,true);
+  assert.equal(lateSave.saved.saved,false,"A save started before Forget is refused");
+  assert.equal(lateSave.saved.reason,"forgotten");
+  assert.equal(lateSave.after,false,"A late save cannot recreate the object index");
   // Decoded textures are cached by stable identity, and a folder change clears
   // the memory-only cache.
   const cacheStats=()=>evaluate(`(async()=>{const {textureCache}=await import("./texture-cache.js");return textureCache.stats();})()`);
