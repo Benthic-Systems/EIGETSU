@@ -170,8 +170,9 @@ still the default.
 geometry at 4x and box downsamples it as ground truth, then presents once so the
 proxy can capture before/after images. `test\compare-bmp.ps1` reports PSNR,
 MAE, block SSIM, edge-mask metrics, and a Laplacian sharpness proxy. Pass
-`-Srgb` to decode the images from sRGB to linear before computing PSNR, MAE
-and SSIM, matching the harness's sRGB swap-chain path.
+`-Srgb` to decode the baseline and output images from sRGB to linear before
+computing PSNR, MAE and SSIM, matching the harness's sRGB swap-chain path; the
+reference is already linear and is not decoded.
 
 ```powershell
 cd build\test

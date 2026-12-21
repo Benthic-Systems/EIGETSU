@@ -49,10 +49,14 @@ namespace
         ID3D11RenderTargetView* renderTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
         ID3D11DepthStencilView* depthStencil = nullptr;
         ID3D11VertexShader* vertexShader = nullptr;
+        ID3D11ClassInstance* vertexInstances[256] = {};
+        UINT vertexInstanceCount = 0;
         ID3D11GeometryShader* geometryShader = nullptr;
-        ID3D11ClassInstance* geometryInstances[64] = {};
+        ID3D11ClassInstance* geometryInstances[256] = {};
         UINT geometryInstanceCount = 0;
         ID3D11PixelShader* pixelShader = nullptr;
+        ID3D11ClassInstance* pixelInstances[256] = {};
+        UINT pixelInstanceCount = 0;
         ID3D11InputLayout* inputLayout = nullptr;
         D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
         ID3D11RasterizerState* rasterizer = nullptr;
@@ -66,6 +70,8 @@ namespace
         ID3D11Buffer* pixelConstantBuffer = nullptr;
 
         ID3D11ComputeShader* computeShader = nullptr;
+        ID3D11ClassInstance* computeInstances[256] = {};
+        UINT computeInstanceCount = 0;
         ID3D11UnorderedAccessView* computeUavs[8] = {};
         ID3D11ShaderResourceView* computeResources[4] = {};
         ID3D11SamplerState* computeSampler = nullptr;
@@ -79,11 +85,17 @@ namespace
             viewports.resize(count);
 
             context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil);
-            context->VSGetShader(&vertexShader, nullptr, nullptr);
-            UINT instanceCount = 64;
+            // Class instances are part of a shader's linkage; restoring a
+            // shader without them can disable a dynamically linked shader.
+            UINT instanceCount = 256;
+            context->VSGetShader(&vertexShader, vertexInstances, &instanceCount);
+            vertexInstanceCount = instanceCount < 256 ? instanceCount : 256;
+            instanceCount = 256;
             context->GSGetShader(&geometryShader, geometryInstances, &instanceCount);
-            geometryInstanceCount = instanceCount < 64 ? instanceCount : 64;
-            context->PSGetShader(&pixelShader, nullptr, nullptr);
+            geometryInstanceCount = instanceCount < 256 ? instanceCount : 256;
+            instanceCount = 256;
+            context->PSGetShader(&pixelShader, pixelInstances, &instanceCount);
+            pixelInstanceCount = instanceCount < 256 ? instanceCount : 256;
             context->IAGetInputLayout(&inputLayout);
             context->IAGetPrimitiveTopology(&topology);
             context->RSGetState(&rasterizer);
@@ -93,7 +105,9 @@ namespace
             context->PSGetSamplers(0, 1, &pixelSampler);
             context->PSGetConstantBuffers(0, 1, &pixelConstantBuffer);
 
-            context->CSGetShader(&computeShader, nullptr, nullptr);
+            instanceCount = 256;
+            context->CSGetShader(&computeShader, computeInstances, &instanceCount);
+            computeInstanceCount = instanceCount < 256 ? instanceCount : 256;
             context->CSGetUnorderedAccessViews(0, 8, computeUavs);
             context->CSGetShaderResources(0, 4, computeResources);
             context->CSGetSamplers(0, 1, &computeSampler);
@@ -105,9 +119,9 @@ namespace
             if (!viewports.empty())
                 context->RSSetViewports(static_cast<UINT>(viewports.size()), viewports.data());
             context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil);
-            context->VSSetShader(vertexShader, nullptr, 0);
+            context->VSSetShader(vertexShader, vertexInstances, vertexInstanceCount);
             context->GSSetShader(geometryShader, geometryInstances, geometryInstanceCount);
-            context->PSSetShader(pixelShader, nullptr, 0);
+            context->PSSetShader(pixelShader, pixelInstances, pixelInstanceCount);
             context->IASetInputLayout(inputLayout);
             context->IASetPrimitiveTopology(topology);
             context->RSSetState(rasterizer);
@@ -117,7 +131,7 @@ namespace
             context->PSSetSamplers(0, 1, &pixelSampler);
             context->PSSetConstantBuffers(0, 1, &pixelConstantBuffer);
 
-            context->CSSetShader(computeShader, nullptr, 0);
+            context->CSSetShader(computeShader, computeInstances, computeInstanceCount);
             context->CSSetUnorderedAccessViews(0, 8, computeUavs, nullptr);
             context->CSSetShaderResources(0, 4, computeResources);
             context->CSSetSamplers(0, 1, &computeSampler);
@@ -127,10 +141,14 @@ namespace
                 SafeRelease(target);
             SafeRelease(depthStencil);
             SafeRelease(vertexShader);
+            for (auto& instance : vertexInstances)
+                SafeRelease(instance);
             SafeRelease(geometryShader);
             for (auto& instance : geometryInstances)
                 SafeRelease(instance);
             SafeRelease(pixelShader);
+            for (auto& instance : pixelInstances)
+                SafeRelease(instance);
             SafeRelease(inputLayout);
             SafeRelease(rasterizer);
             SafeRelease(depthStencilState);
@@ -140,6 +158,8 @@ namespace
             SafeRelease(pixelSampler);
             SafeRelease(pixelConstantBuffer);
             SafeRelease(computeShader);
+            for (auto& instance : computeInstances)
+                SafeRelease(instance);
             for (auto& uav : computeUavs)
                 SafeRelease(uav);
             for (auto& resource : computeResources)

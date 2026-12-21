@@ -22,8 +22,9 @@ The 4x supersampled and box-downsampled ground truth.
 Optional path for a machine-readable summary.
 
 .PARAMETER Srgb
-Decode the images from sRGB to linear before computing PSNR, MAE and SSIM,
-matching the prototype harness's sRGB path.
+Decode the baseline and output images from sRGB to linear before computing
+PSNR, MAE and SSIM, matching the prototype harness's sRGB path. The reference
+is already linear and is not decoded.
 #>
 param(
     [string]$Baseline = (Join-Path $PSScriptRoot 'baseline.bmp'),
@@ -89,7 +90,9 @@ public sealed class BmpImage
             double r = Channel(Rgb[i * 3 + 0], srgb);
             double g = Channel(Rgb[i * 3 + 1], srgb);
             double b = Channel(Rgb[i * 3 + 2], srgb);
-            luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+            double value = 0.299 * r + 0.587 * g + 0.114 * b;
+            // Raw mode keeps the original 8-bit rounding so results stay comparable.
+            luma[i] = srgb ? value : Math.Clamp((int)Math.Round(value), 0, 255);
         }
         return luma;
     }
@@ -120,7 +123,7 @@ public static class BmpCompare
         return 10.0 * Math.Log10((255.0 * 255.0) / mse);
     }
 
-    static double Mae(BmpImage a, BmpImage b, bool[] mask, bool inside, bool srgb)
+    static double Mae(BmpImage a, BmpImage b, bool[] mask, bool inside, bool srgbA, bool srgbB)
     {
         double sum = 0;
         long count = 0;
@@ -129,14 +132,14 @@ public static class BmpCompare
             if (mask != null && (mask[p] != inside)) continue;
             for (int c = 0; c < 3; c++)
             {
-                sum += Math.Abs(BmpImage.Channel(a.Rgb[p * 3 + c], srgb) - BmpImage.Channel(b.Rgb[p * 3 + c], srgb));
+                sum += Math.Abs(BmpImage.Channel(a.Rgb[p * 3 + c], srgbA) - BmpImage.Channel(b.Rgb[p * 3 + c], srgbB));
                 count++;
             }
         }
         return count == 0 ? 0.0 : sum / count;
     }
 
-    static double Mse(BmpImage a, BmpImage b, bool[] mask, bool inside, bool srgb)
+    static double Mse(BmpImage a, BmpImage b, bool[] mask, bool inside, bool srgbA, bool srgbB)
     {
         double sum = 0;
         long count = 0;
@@ -145,7 +148,7 @@ public static class BmpCompare
             if (mask != null && (mask[p] != inside)) continue;
             for (int c = 0; c < 3; c++)
             {
-                double d = BmpImage.Channel(a.Rgb[p * 3 + c], srgb) - BmpImage.Channel(b.Rgb[p * 3 + c], srgb);
+                double d = BmpImage.Channel(a.Rgb[p * 3 + c], srgbA) - BmpImage.Channel(b.Rgb[p * 3 + c], srgbB);
                 sum += d * d;
                 count++;
             }
@@ -153,10 +156,10 @@ public static class BmpCompare
         return count == 0 ? 0.0 : sum / count;
     }
 
-    static double Ssim(BmpImage a, BmpImage b, int block, bool srgb)
+    static double Ssim(BmpImage a, BmpImage b, int block, bool srgbA, bool srgbB)
     {
-        double[] la = a.Luma(srgb);
-        double[] lb = b.Luma(srgb);
+        double[] la = a.Luma(srgbA);
+        double[] lb = b.Luma(srgbB);
         const double c1 = 6.5025;   // (0.01 * 255)^2
         const double c2 = 58.5225;  // (0.03 * 255)^2
         double total = 0.0;
@@ -262,13 +265,15 @@ public static class BmpCompare
         foreach (bool b in mask) if (b) insideCount++;
 
         var rows = new List<MetricRow>();
-        rows.Add(new MetricRow { Name = "PSNR_all", Baseline = Psnr(Mse(baseline, reference, null, true, srgb)), After = Psnr(Mse(after, reference, null, true, srgb)) });
-        rows.Add(new MetricRow { Name = "MAE_all", Baseline = Mae(baseline, reference, null, true, srgb), After = Mae(after, reference, null, true, srgb) });
-        rows.Add(new MetricRow { Name = "SSIM_all", Baseline = Ssim(baseline, reference, 8, srgb), After = Ssim(after, reference, 8, srgb) });
-        rows.Add(new MetricRow { Name = "PSNR_edge", Baseline = Psnr(Mse(baseline, reference, mask, true, srgb)), After = Psnr(Mse(after, reference, mask, true, srgb)) });
-        rows.Add(new MetricRow { Name = "MAE_edge", Baseline = Mae(baseline, reference, mask, true, srgb), After = Mae(after, reference, mask, true, srgb) });
-        rows.Add(new MetricRow { Name = "PSNR_flat", Baseline = Psnr(Mse(baseline, reference, mask, false, srgb)), After = Psnr(Mse(after, reference, mask, false, srgb)) });
-        rows.Add(new MetricRow { Name = "MAE_flat", Baseline = Mae(baseline, reference, mask, false, srgb), After = Mae(after, reference, mask, false, srgb) });
+        // The harness reference is already linear; only the baseline and the
+        // filter output come from the sRGB swap chain.
+        rows.Add(new MetricRow { Name = "PSNR_all", Baseline = Psnr(Mse(baseline, reference, null, true, srgb, false)), After = Psnr(Mse(after, reference, null, true, srgb, false)) });
+        rows.Add(new MetricRow { Name = "MAE_all", Baseline = Mae(baseline, reference, null, true, srgb, false), After = Mae(after, reference, null, true, srgb, false) });
+        rows.Add(new MetricRow { Name = "SSIM_all", Baseline = Ssim(baseline, reference, 8, srgb, false), After = Ssim(after, reference, 8, srgb, false) });
+        rows.Add(new MetricRow { Name = "PSNR_edge", Baseline = Psnr(Mse(baseline, reference, mask, true, srgb, false)), After = Psnr(Mse(after, reference, mask, true, srgb, false)) });
+        rows.Add(new MetricRow { Name = "MAE_edge", Baseline = Mae(baseline, reference, mask, true, srgb, false), After = Mae(after, reference, mask, true, srgb, false) });
+        rows.Add(new MetricRow { Name = "PSNR_flat", Baseline = Psnr(Mse(baseline, reference, mask, false, srgb, false)), After = Psnr(Mse(after, reference, mask, false, srgb, false)) });
+        rows.Add(new MetricRow { Name = "MAE_flat", Baseline = Mae(baseline, reference, mask, false, srgb, false), After = Mae(after, reference, mask, false, srgb, false) });
         rows.Add(new MetricRow { Name = "Sharpness", Baseline = LaplacianSharpness(baseline), After = LaplacianSharpness(after), Reference = LaplacianSharpness(reference) });
         rows.Add(new MetricRow { Name = "EdgeMaskPixels", Baseline = insideCount, After = insideCount, Reference = mask.Length });
         return rows;

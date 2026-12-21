@@ -303,9 +303,12 @@ ships as one DLL plus the INI.
   with a log line, while 3840x2160 needs 43,200 and runs.
 - CMAA2 filters in place: the back buffer is copied into the working texture,
   CMAA2 reads and writes it, and it is copied back.
-- The geometry shader is saved (with its class instances), unbound for the
-  pass, and restored afterwards. A game geometry shader could otherwise
-  suppress the fullscreen draw and leave a black frame.
+- The vertex, geometry, pixel and compute shaders are saved with their
+  class instances and restored afterwards (up to 256 instances each), and
+  the geometry shader is unbound for the pass. A game geometry shader could
+  otherwise suppress the fullscreen draw and leave a black frame, and
+  restoring a dynamically linked shader without its instances can disable
+  it.
 - CMAA2 has no strength, threshold or sharpness parameter, so the INI
   `Strength`, `Threshold` and `Sharpness` values only affect techniques 0-3;
   CMAA2 runs at its upstream HIGH preset settings.
