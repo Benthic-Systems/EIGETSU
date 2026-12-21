@@ -150,13 +150,13 @@ test("DAE export writes COLLADA 1.4.1 geometry, controllers and an embedded text
 
   // One bind pose matrix, checked against the independently built bind world.
   const inverseBind = rowMajor(bindposes.values.slice(0, 16));
-  const product = multiply(inverseBind, worldMatrix([1, 2, 3], [0, 0, -half, half], [2, 2, 2]));
+  const product = multiply(inverseBind, worldMatrix([1, 2, 3], [0, 0, half, half], [2, 2, 2]));
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 4; c++) {
       assert.ok(Math.abs(product[r][c] - (r === c ? 1 : 0)) < 1e-5, "IBM times bind world is identity");
     }
   }
-  assert.ok(Math.abs(inverseBind[0][3] - 1) < 1e-5 && Math.abs(inverseBind[1][3] + 0.5) < 1e-5 &&
+  assert.ok(Math.abs(inverseBind[0][3] + 1) < 1e-5 && Math.abs(inverseBind[1][3] - 0.5) < 1e-5 &&
     Math.abs(inverseBind[2][3] + 1.5) < 1e-5);
 
   // Materials keep the stage label and confidence.

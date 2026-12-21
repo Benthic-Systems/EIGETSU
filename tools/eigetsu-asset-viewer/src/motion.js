@@ -223,10 +223,9 @@ export function samplePose(motion, skeleton, frame) {
       const value = sampleTrack(track, motion.length, frame);
       const entry = pose.get(local) ?? {};
       if (track.channel === ROTATION) {
-        // The reference importer transposes the source quaternion. The viewer
-        // uses active column-vector rotations, so apply its conjugate once.
-        const q = motion.rotationMode === "quaternion" ? normalizeQuaternion(value) : expmapRotation(value);
-        entry.rotation = [q[0] ? -q[0] : 0, q[1] ? -q[1] : 0, q[2] ? -q[2] : 0, q[3]];
+        // G1A and G2A rotations share the active column-vector TRS convention
+        // of G1MS joint rotations, so they are used directly (no conjugation).
+        entry.rotation = motion.rotationMode === "quaternion" ? normalizeQuaternion(value) : expmapRotation(value);
       }
       else if (track.channel === POSITION) entry.translation = value;
       else if (track.channel === SCALE) entry.scale = value;

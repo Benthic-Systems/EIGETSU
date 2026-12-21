@@ -122,10 +122,10 @@ test("skin joints and inverse bind matrices follow the bind pose", () => {
   assert.equal(accessor.type, "MAT4");
   assert.equal(accessor.count, 2);
   const ibm = readFloats(gltf, accessor, 0, 16);
-  const world = worldMatrix([1, 2, 3], [0, 0, -half, half], [2, 2, 2]);
+  const world = worldMatrix([1, 2, 3], [0, 0, half, half], [2, 2, 2]);
   const product = multiply(ibm, world);
   for (let k = 0; k < 16; k++) assert.ok(Math.abs(product[k] - (k % 5 ? 0 : 1)) < 1e-5, "IBM times bind world is identity");
-  assert.ok(Math.abs(ibm[12] - 1) < 1e-5 && Math.abs(ibm[13] + 0.5) < 1e-5 && Math.abs(ibm[14] + 1.5) < 1e-5);
+  assert.ok(Math.abs(ibm[12] + 1) < 1e-5 && Math.abs(ibm[13] - 0.5) < 1e-5 && Math.abs(ibm[14] + 1.5) < 1e-5);
 });
 
 test("a pose Map is baked into joint nodes without touching inverse bind matrices", () => {

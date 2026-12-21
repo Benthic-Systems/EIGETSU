@@ -46,7 +46,7 @@ export const modules = [
   {file: "mtl.js", mime: JS, browser: true, test: "mtl.test.mjs"},
   {file: "motion-discovery.js", mime: JS, browser: true, test: "motion-discovery.test.mjs"},
   {file: "renderer.js", mime: JS, browser: true, test: "renderer.test.mjs"},
-  {file: "skeleton.js", mime: JS, browser: true},
+  {file: "skeleton.js", mime: JS, browser: true, test: "skeleton.test.mjs"},
   {file: "demo.js", mime: JS, browser: true, test: "demo-discovery.test.mjs"},
   {file: "obj.js", mime: JS, browser: true, test: "obj.test.mjs"},
   {file: "export-gltf.js", mime: JS, browser: true, test: "gltf.test.mjs"},

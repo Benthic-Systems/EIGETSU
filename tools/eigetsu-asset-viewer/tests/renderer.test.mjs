@@ -272,13 +272,13 @@ test("inverse bind matrices invert rotated bind poses",()=>{
   const m=view.skinMatrixFor({paletteIndex:0});
   for(let k=0;k<16;k++)assert.ok(Math.abs(m[k]-(k%5?0:1))<1e-5,"rotated bind pose must yield identity skin");
 });
-test("G1MS bind rotations use inverse quaternion orientation and pose overrides use TRS orientation",()=>{
+test("G1MS bind rotations are the local TRS rotation and pose overrides use the same orientation",()=>{
   const half=Math.SQRT1_2,joints=[
     {scale:[1,1,1],parent:-1,rotation:[0,0,half,half],translation:[0,0,0]},
     {scale:[1,1,1],parent:0,rotation:[0,0,0,1],translation:[1,0,0]}
   ];
   const bind=computeWorlds(joints);
-  assert.ok(Math.abs(bind[1][12])<1e-6 && Math.abs(bind[1][13]+1)<1e-6);
+  assert.ok(Math.abs(bind[1][12])<1e-6 && Math.abs(bind[1][13]-1)<1e-6);
   const pose=new Map([[0,{rotation:[0,0,half,half]}],[1,{translation:[2,0,0],scale:[2,1,1]}]]);
   const posed=computeWorlds(joints,pose);
   assert.ok(Math.abs(posed[1][12])<1e-6 && Math.abs(posed[1][13]-2)<1e-6);

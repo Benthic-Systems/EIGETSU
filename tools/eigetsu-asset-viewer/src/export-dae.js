@@ -7,7 +7,7 @@
 // viewer's column-major layout.
 import {stageTypeInfo, materialStageMap} from "./materials.js";
 import {normalizeQuaternion} from "./motion.js";
-import {bindRotation} from "./skeleton.js";
+import {localRotation} from "./skeleton.js";
 import {encodePNG} from "./png.js";
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -287,7 +287,7 @@ export function exportDAE(model, options = {}) {
       jointNames.push(xmlName(typeof joint.name === "string" && joint.name ? joint.name : "Joint " + at, "Joint_" + at));
       bindLocals.push({
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
-        rotation: bindRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
+        rotation: localRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });
     });
