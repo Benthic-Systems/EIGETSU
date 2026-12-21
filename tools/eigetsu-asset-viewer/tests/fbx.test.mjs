@@ -300,7 +300,7 @@ test("skin clusters carry bone-space transforms and weighted vertex indexes", ()
   const {nodes} = readFBX(Buffer.from(exportFBX(model())));
   const clusters = deformerNodes(find(nodes, "Objects"), "Cluster");
   assert.equal(clusters.length, 2);
-  const world0 = worldMatrix([1, 2, 3], [0, 0, -half, half], [2, 2, 2]);
+  const world0 = worldMatrix([1, 2, 3], [0, 0, half, half], [2, 2, 2]);
   const world1 = multiply(world0, worldMatrix([0, 1, 0], [0, 0, 0, 1], [1, 1, 1]));
   [world0, world1].forEach((world, at) => {
     const link = find(clusters[at], "TransformLink").props[0];
@@ -313,6 +313,78 @@ test("skin clusters carry bone-space transforms and weighted vertex indexes", ()
   [0.5, 1, 0.75].forEach((expected, at) => assert.ok(Math.abs(weights[at] - expected) < 1e-6));
   assert.deepEqual(find(clusters[1], "Indexes").props[0], [0, 2]);
   assert.ok(Math.abs(find(clusters[1], "Weights").props[0][1] - 0.25) < 1e-6);
+});
+
+// Three joints with 90-degree rotations about X, Y and Z and one
+// single-influence vertex per joint, for analytic bind-matrix checks.
+function rotatedModel() {
+  const s = Math.SQRT1_2;
+  return {
+    submeshes: [{index: 0, material: 0,
+      positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
+      indices: Uint32Array.of(0, 1, 2),
+      skin: {
+        weights: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0),
+        joints: Uint8Array.of(0, 0, 0, 0, 3, 0, 0, 0, 6, 0, 0, 0)
+      }}],
+    skeleton: {joints: [
+      {translation: [0, 0, 0], rotation: [s, 0, 0, s], scale: [1, 1, 1], parent: -1},
+      {translation: [0, 1, 0], rotation: [0, s, 0, s], scale: [1, 1, 1], parent: 0},
+      {translation: [1, 0, 0], rotation: [0, 0, s, s], scale: [1, 1, 1], parent: 1}
+    ], mapping: Uint16Array.of(0, 1, 2)},
+    palettes: [[{joint: 0}, {joint: 1}, {joint: 2}]],
+    materialCount: 1
+  };
+}
+
+test("bone bind worlds use the stored G1MS rotation directly", () => {
+  const {nodes} = readFBX(Buffer.from(exportFBX(rotatedModel())));
+  const clusters = deformerNodes(find(nodes, "Objects"), "Cluster");
+  assert.equal(clusters.length, 3);
+  // Hand-computed column-major worlds for R = parent R * local R and
+  // t = parent t + parent R * local t: Rx(90), then Ry(90), then Rz(90).
+  const expected = [
+    [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1],
+    [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1],
+    [0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1]
+  ];
+  expected.forEach((world, at) => {
+    const link = find(clusters[at], "TransformLink").props[0];
+    for (let k = 0; k < 16; k++) assert.ok(Math.abs(link[k] - world[k]) < 1e-6, "TransformLink " + at + "[" + k + "]");
+    const product = multiply(find(clusters[at], "Transform").props[0], link);
+    for (let k = 0; k < 16; k++) assert.ok(Math.abs(product[k] - (k % 5 ? 0 : 1)) < 1e-6, "Transform is the inverse bind world " + at);
+  });
+  const bones = findAll(find(nodes, "Objects"), "Model").filter(node => node.props[2] === "LimbNode");
+  const euler = [[90, 0, 0], [0, 90, 0], [0, 0, 90]];
+  bones.forEach((bone, at) => property(bone, "Lcl Rotation").forEach((value, k) =>
+    assert.ok(Math.abs(value - euler[at][k]) < 1e-6, "Lcl Rotation " + at + "[" + k + "]")));
+});
+
+// Consistency check, not a regression test: the pre-fix exporter passes it
+// too, because its Lcl, TransformLink and PoseNode records are all conjugated
+// together. It pins the invariants between the records of one export.
+test("the bind pose is consistent across bone Lcl TRS, cluster links and PoseNode matrices", () => {
+  const {nodes} = readFBX(Buffer.from(exportFBX(rotatedModel())));
+  const objects = find(nodes, "Objects");
+  const bones = findAll(objects, "Model").filter(node => node.props[2] === "LimbNode");
+  const clusters = deformerNodes(objects, "Cluster");
+  const poseNodes = findAll(find(objects, "Pose"), "PoseNode");
+  assert.equal(poseNodes.length, 4, "one mesh node plus one node per bone");
+  const compose = (translation, rotation, scale) => {
+    const m = new Array(16).fill(0);
+    for (let c = 0; c < 3; c++) for (let row = 0; row < 3; row++) m[c * 4 + row] = rotation[c * 4 + row] * scale[c];
+    m[15] = 1; m[12] = translation[0]; m[13] = translation[1]; m[14] = translation[2];
+    return m;
+  };
+  const parents = [-1, 0, 1], worlds = [];
+  bones.forEach((bone, at) => {
+    const local = compose(property(bone, "Lcl Translation"), eulerMatrix(property(bone, "Lcl Rotation")), property(bone, "Lcl Scaling"));
+    worlds[at] = parents[at] < 0 ? local : multiply(worlds[parents[at]], local);
+    const link = find(clusters[at], "TransformLink").props[0];
+    for (let k = 0; k < 16; k++) assert.ok(Math.abs(worlds[at][k] - link[k]) < 1e-6, "Lcl TRS composes to TransformLink " + at + "[" + k + "]");
+    const matrix = find(poseNodes[at + 1], "Matrix").props[0];
+    for (let k = 0; k < 16; k++) assert.ok(Math.abs(matrix[k] - link[k]) < 1e-6, "PoseNode matches TransformLink " + at + "[" + k + "]");
+  });
 });
 
 test("vertices with no influences keep the bind pose on joint 0", () => {
@@ -399,7 +471,7 @@ test("a pose Map is baked into bone local transforms without touching clusters",
   assert.ok(!connections.some(props => props[1] === poseId || props[2] === poseId), "The Pose is not connected (Blender writes none)");
 });
 
-test("gimbal-locked rotations still reconstruct from the Euler fallback", () => {
+test("gimbal-locked rotations reconstruct from Euler angles", () => {
   const cases = [
     ["Y +90", [0, half, 0, half]],
     ["Y -90", [0, -half, 0, half]],
@@ -408,13 +480,53 @@ test("gimbal-locked rotations still reconstruct from the Euler fallback", () => 
   ];
   for (const [label, q] of cases) {
     const source = {submeshes: [{positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: Uint32Array.of(0, 1, 2)}],
-      skeleton: {joints: [{translation: [0, 0, 0], rotation: [-q[0], -q[1], -q[2], q[3]], scale: [1, 1, 1], parent: -1}]}};
+      skeleton: {joints: [{translation: [0, 0, 0], rotation: q, scale: [1, 1, 1], parent: -1}]}};
     const bone = findAll(find(readFBX(Buffer.from(exportFBX(source))).nodes, "Objects"), "Model")[0];
     const euler = property(bone, "Lcl Rotation");
     const got = eulerMatrix(euler), want = worldMatrix([0, 0, 0], q, [1, 1, 1]);
     const error = Math.max(...got.map((value, at) => Math.abs(value - want[at])));
     assert.ok(error < 1e-6, label + " Euler " + JSON.stringify(euler) + " reconstructs the rotation (error " + error + ")");
   }
+});
+
+test("120-degree gimbal rotations reconstruct exactly", () => {
+  // 120 degrees about -(1,1,1)/sqrt 3: m2 is +-1, the ordinary Euler branch is
+  // 0/0, and the fallback must reproduce the twist. The second quaternion is
+  // the stored float32 form from a real G1MS skeleton: it is not unit length,
+  // so this also covers the normalization done before the decomposition.
+  const cases = [
+    ["120 deg gimbal", [-0.5, -0.5, -0.5, 0.5], 1e-9],
+    ["120 deg gimbal, stored float32", [-0.5, -0.4999999701976776, -0.5, 0.5], 1e-6]
+  ];
+  for (const [label, q, tolerance] of cases) {
+    const source = {submeshes: [{positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: Uint32Array.of(0, 1, 2)}],
+      skeleton: {joints: [{translation: [0, 0, 0], rotation: q, scale: [1, 1, 1], parent: -1}]}};
+    const bone = findAll(find(readFBX(Buffer.from(exportFBX(source))).nodes, "Objects"), "Model")[0];
+    const euler = property(bone, "Lcl Rotation");
+    const got = eulerMatrix(euler), want = worldMatrix([0, 0, 0], q, [1, 1, 1]);
+    const error = Math.max(...got.map((value, at) => Math.abs(value - want[at])));
+    assert.ok(error < tolerance, label + " Euler " + JSON.stringify(euler) + " reconstructs the rotation (error " + error + ")");
+  }
+});
+
+test("non-unit bind quaternions are normalized before use", () => {
+  // A stored quaternion with a non-zero vector part and length 2 is not a
+  // rotation until it is normalized: without normalization every matrix
+  // element is wrong, not merely rescaled.
+  const source = {submeshes: [{positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: Uint32Array.of(0, 1, 2),
+      skin: {weights: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), joints: new Uint8Array(12)}}],
+    skeleton: {joints: [{translation: [1, 2, 3], rotation: [0.3, 0.4, 0, 0.5], scale: [1, 1, 1], parent: -1}]},
+    palettes: [[{joint: 0}]]};
+  const {nodes} = readFBX(Buffer.from(exportFBX(source)));
+  const objects = find(nodes, "Objects");
+  const bone = findAll(objects, "Model").find(node => node.props[2] === "LimbNode");
+  const n = Math.hypot(0.3, 0.4, 0.5), q = [0.3 / n, 0.4 / n, 0, 0.5 / n];
+  const expected = rotationMatrix(q), actual = eulerMatrix(property(bone, "Lcl Rotation"));
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    assert.ok(Math.abs(actual[j * 4 + i] - expected[i * 3 + j]) < 1e-9, "Lcl Rotation is the normalized rotation at " + i + "," + j);
+  const link = find(deformerNodes(objects, "Cluster")[0], "TransformLink").props[0];
+  const world = worldMatrix([1, 2, 3], q, [1, 1, 1]);
+  for (let k = 0; k < 16; k++) assert.ok(Math.abs(link[k] - world[k]) < 1e-12, "TransformLink is the normalized bind world " + k);
 });
 
 test("duplicate bone names are made unique", () => {
@@ -463,4 +575,38 @@ test("invalid exports fail with clear errors", () => {
   assert.throws(() => exportFBX(model(), {textures: [{material: 0, texture: {width: 2, height: 2, rgba: new Uint8Array(3)}}]}), /RGBA bytes/);
   assert.throws(() => exportFBX(model(), {pose: new Map([[9, [0, 0, 0, 1]]])}), /outside the skeleton/);
   assert.throws(() => exportFBX(model(), {textures: [{material: 1, texture: {width: 1, height: 1, rgba: Uint8Array.of(0, 0, 0, 255)}}]}), /no UVs/);
+});
+
+test("near-gimbal bind rotations preserve mixed-axis twists", () => {
+  for (const y of [89.999, -89.999, 89.99999, -89.99999]) {
+    const [xHalf, yHalf, zHalf] = [35, y, 20].map(v => v * Math.PI / 360);
+    const [sx, sy, sz] = [xHalf, yHalf, zHalf].map(Math.sin);
+    const [cx, cy, cz] = [xHalf, yHalf, zHalf].map(Math.cos);
+    const q = [sx*cy*cz-cx*sy*sz, cx*sy*cz+sx*cy*sz,
+      cx*cy*sz-sx*sy*cz, cx*cy*cz+sx*sy*sz];
+    const source = {submeshes: [{positions: new Float32Array([0,0,0,1,0,0,0,1,0]), indices: Uint32Array.of(0,1,2)}],
+      skeleton: {joints: [{translation:[0,0,0], rotation:q, scale:[1,1,1], parent:-1}]}};
+    const bone = findAll(find(readFBX(Buffer.from(exportFBX(source))).nodes, "Objects"), "Model")[0];
+    const actual = eulerMatrix(property(bone, "Lcl Rotation"));
+    const expected = worldMatrix([0,0,0], q, [1,1,1]);
+    const error = Math.max(...actual.map((v, i) => Math.abs(v - expected[i])));
+    assert.ok(error < 1e-8, `Y=${y} degrees: matrix error ${error}`);
+  }
+});
+
+test("Euler export reconstructs arbitrary quaternion rotations", () => {
+  let seed = 123456789;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000 * 2 - 1;
+  };
+  for (let i = 0; i < 100; i++) {
+    const q = Array.from({length: 4}, random);
+    const source = {submeshes: [{positions: new Float32Array([0,0,0,1,0,0,0,1,0]), indices: Uint32Array.of(0,1,2)}],
+      skeleton: {joints: [{translation:[0,0,0], rotation:q, scale:[1,1,1], parent:-1}]}};
+    const bone = findAll(find(readFBX(Buffer.from(exportFBX(source))).nodes, "Objects"), "Model")[0];
+    const actual = eulerMatrix(property(bone, "Lcl Rotation"));
+    const expected = worldMatrix([0,0,0], q, [1,1,1]);
+    assert.ok(Math.max(...actual.map((v, k) => Math.abs(v - expected[k]))) < 1e-9, "rotation " + i);
+  }
 });

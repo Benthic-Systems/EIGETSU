@@ -8,7 +8,6 @@
 // matrices.
 import {stageTypeInfo, materialStageMap} from "./materials.js";
 import {normalizeQuaternion} from "./motion.js";
-import {bindRotation} from "./skeleton.js";
 import {encodePNG} from "./png.js";
 
 const VERSION = 7400;
@@ -190,14 +189,18 @@ function invertAffine(m) {
 }
 
 // Quaternion to FBX Euler degrees for R = Rz * Ry * Rx (RotationOrder 0).
-function eulerDegrees(rotation) {
-  const m = quatMatrix(rotation);
-  const y = Math.asin(Math.max(-1, Math.min(1, -m[2])));
-  const x = Math.abs(m[2]) < 1 - 1e-9
-    ? Math.atan2(m[6], m[10])
-    : Math.atan2(m[2] < 0 ? m[4] : -m[4], m[5]);
-  const z = Math.abs(m[2]) < 1 - 1e-9 ? Math.atan2(m[1], m[0]) : 0;
-  return [x, y, z].map(value => {
+// The sums and differences below recover half of (x-z) and (x+z)
+// directly from a unit quaternion. Each pair is scaled by cos(y/2) +/-
+// sin(y/2), so the well-conditioned pair retains the combined twist at
+// gimbal lock. This also avoids discarding a small but nonzero rotation
+// near the singularity.
+function eulerDegrees([x, y, z, w]) {
+  const a = Math.atan2(x - z, w + y);
+  const b = Math.atan2(x + z, w - y);
+  const plus = Math.hypot(x - z, w + y);
+  const minus = Math.hypot(x + z, w - y);
+  const angles = [a + b, 2 * Math.atan2(plus - minus, plus + minus), b - a];
+  return angles.map(value => {
     const degrees = value * 180 / Math.PI;
     return degrees === 0 ? 0 : degrees;
   });
@@ -559,7 +562,10 @@ export function exportFBX(model, options = {}) {
       } else parents.push(-1);
       bindLocals.push({
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
-        rotation: bindRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
+        // G1MS quaternions are stored with limited precision; normalize so
+        // the bind worlds stay orthogonal and the Euler decomposition is
+        // exact (the old bindRotation normalized internally as well).
+        rotation: normalizeQuaternion(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });
     });
