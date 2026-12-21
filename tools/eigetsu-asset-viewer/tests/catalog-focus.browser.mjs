@@ -703,7 +703,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     ktf2.writeUInt32LE(56,12);ktf2.writeUInt32LE(32,28);ktf2.write("_MHK0100",32);
     ktf2.writeUInt32LE(10,40);ktf2.writeUInt32LE(24,44);ktf2.writeUInt16LE(16,48);
     ktf2.writeUInt16LE(16,50);ktf2.writeFloatLE(500,52);
-    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],
+    const sid=Buffer.alloc(12+205*8);sid.writeUInt32LE(2,4);sid.writeUInt32LE(205,8);
+    for(let i=0;i<205;i++){sid.writeUInt32LE(i,12+i*8);sid.writeUInt32LE(i+1000,16+i*8);}
+    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],["binds.133d2c3b",sid],
       ["rigs.RIGBIN",rigbin],["objects.kidsrender",kids],["container.5b2970fc",ktf2]];
     await evaluate(`(()=>{
       const transfer=new DataTransfer();
@@ -713,12 +715,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#folder-input");input.files=transfer.files;
       input.dispatchEvent(new Event("change"));
     })()`);
-    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 6 loose")'),"new loose folder formats");
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 7 loose")'),"new loose folder formats");
     const open=async(name,wrap)=>{
       await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
       await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
       assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
-      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2"].filter(x=>x!==wrap))
+      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid"].filter(x=>x!==wrap))
         assert.equal(await evaluate(`document.querySelector("#${other}-wrap").hidden`),true);
     };
     await open("groups.GRP","grp");
@@ -743,6 +745,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("container.5b2970fc","ktf2");
     assert.match(await evaluate('document.querySelector("#ktf2-summary").textContent'),/Strongly supported/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("binds.133d2c3b","sid");
+    assert.match(await evaluate('document.querySelector("#sid-summary").textContent'),/205 records/);
+    assert.equal(await evaluate('document.querySelectorAll("#sid-rows tr").length'),101);
+    await evaluate('[...document.querySelectorAll("#sid-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#sid-rows tr").textContent'),/^100/);
   }
   // Exercise sound-bank selection, paging and playback lifecycle with a
   // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.
