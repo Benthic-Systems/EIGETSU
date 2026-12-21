@@ -70,6 +70,9 @@ test("the float metric and the hex preview are capped", () => {
 });
 
 test("filler detection stops at the scan cap and does not claim the family", () => {
+  const mixed = parseEFPL(Buffer.from([0xff, 0x00, 0xff]));
+  assert.equal(mixed.filler.scannedBytes, 2, "report the actual number of inspected bytes");
+  assert.equal(mixed.filler.allFF, false);
   const over = parseEFPL(Buffer.alloc(EFPL_LIMITS.fillerScanLimit + 4, 0xff));
   assert.equal(over.filler.allFF, true);
   assert.equal(over.filler.wholeFile, false);
@@ -100,6 +103,9 @@ test("classification boundaries: empty, short, zero-led and other", () => {
   const short20 = parseEFPL(cat(u32(32), u32(32)));
   assert.equal(short20.family.key, "20-led");
   assert.equal(short20.ids, null, "id words need 16 bytes");
+  assert.match(short20.family.note, /header alone does not establish/);
+  assert.match(parseEFPL(cat(u32(32), u32(32), u32(0), u32(0), nan())).family.note,
+    /header alone does not establish/);
   assert.equal(parseEFPL(cat(u32(32), u32(33))).family.key, "other");
   assert.equal(parseEFPL(cat(u32(32), u32(32), Buffer.from([1]))).header.words.length, 2,
     "partial trailing words are not read");

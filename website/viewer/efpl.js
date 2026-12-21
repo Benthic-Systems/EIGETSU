@@ -74,10 +74,13 @@ function hexBytes(v, at, length) {
 // 0xFF filler is only claimed when every byte was scanned. For a file above
 // the scan cap the prefix result is reported but the family is not claimed.
 function scanFiller(v) {
-  const scannedBytes = Math.min(v.byteLength, FILLER_SCAN_LIMIT);
-  const bytes = new Uint8Array(v.buffer, v.byteOffset, scannedBytes);
-  let allFF = scannedBytes > 0;
-  for (let i = 0; i < bytes.length; i++) if (bytes[i] !== 0xff) { allFF = false; break; }
+  const limit = Math.min(v.byteLength, FILLER_SCAN_LIMIT);
+  const bytes = new Uint8Array(v.buffer, v.byteOffset, limit);
+  let scannedBytes = 0, allFF = limit > 0;
+  for (let i = 0; i < bytes.length; i++) {
+    scannedBytes++;
+    if (bytes[i] !== 0xff) { allFF = false; break; }
+  }
   const wholeFile = scannedBytes === v.byteLength;
   return {allFF, scannedBytes, wholeFile,
     // A non-0xFF byte proves the file is not filler; an all-0xFF prefix
@@ -140,13 +143,13 @@ function classify(v, filler) {
     note: "No bytes to classify."};
   if (filler.allFF && filler.wholeFile) return {key: "filler", label: "0xFF filler",
     evidence: EVIDENCE.VERIFIED,
-    note: "Filler/padding blocks, no content (survey: 271 files, all exactly 16,384 B, one sha1)."};
+    note: "Every byte is 0xFF. The survey's 271 filler files were 16,384 B each; padding use is supported by those examples."};
   if (size >= 4 && tag(v, 0) === "_DVS") return {key: "dvs", label: "_DVS header",
     evidence: EVIDENCE.VERIFIED,
-    note: "The _DVS tag and ASCII version are Verified; the record structure is only Strongly supported where the size rule holds, and the trailing data is Unknown."};
+    note: "The _DVS tag is Verified; versions 1000 and 2000 were surveyed. The record structure is only Strongly supported where the size rule holds, and trailing data is Unknown."};
   if (size >= 8 && u32(v, 0) === 32 && u32(v, 4) === 32) return {key: "20-led", label: "0x20-led",
     evidence: EVIDENCE.VERIFIED,
-    note: "First two u32 are 32,32 (60/60 in the survey). The float-dominated content is Strongly supported as parameter/curve tables; the table grammar is Unknown."};
+    note: "First two u32 are 32,32 (60/60 in the survey). Parameter/curve tables are Strongly supported for the surveyed float-dominated examples; this header alone does not establish that interpretation. Table grammar is Unknown."};
   if (size >= 16) {
     let zero = true;
     for (let i = 0; i < 16; i++) if (v.getUint8(i) !== 0) { zero = false; break; }
@@ -195,7 +198,7 @@ export function efplRows(data) {
       : (floats.fraction * 100).toFixed(1) + "% (" + floats.floatWords + "/" + floats.words + " words)",
     EVIDENCE.VERIFIED,
     "Over the first " + floats.prefixBytes + " bytes after offset 16; a word counts when it is a " +
-    floats.predicate + "." + (data.family.key === "20-led" ? " Parameter/curve-table reading: Strongly supported." : ""));
+    floats.predicate + "." + (data.family.key === "20-led" ? " The surveyed float-dominated examples support a parameter/curve-table interpretation." : ""));
   add("0xFF filler", data.filler.allFF ? (data.filler.wholeFile ? "whole file" : "scanned prefix only") : "no",
     data.filler.evidence, "Scanned " + data.filler.scannedBytes + " of " + data.size + " bytes.");
   if (data.dvs) {
