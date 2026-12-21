@@ -44,6 +44,7 @@ import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} fr
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
+import {SAMPLER_POLICY_VERSION,ROLES,UNKNOWN_ENGINE_STATE,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,resolveSamplerPolicy,policySummary,roleLabel} from "./sampler-policy.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS,
   serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "./autolink.js";
@@ -1333,14 +1334,19 @@ function autoAssignTextures(){
   if(last)setSurface(last.itemId,last.index);
   // Upload every material's diffuse texture so the preview draws the model the
   // way the export does instead of one texture over every submesh.
-  const images=new Map();
+  const images=new Map(),roles=new Map();
   for(const target of targets){
     const item=textureItem(target.itemId);
     if(!item)continue;
     try{images.set(target.material,getTexture(item,target.index));}catch{ /* unsupported entries were filtered out */ }
+    // The role comes from the bound stage's decoded usage field only; an
+    // unmapped usage stays Unknown instead of being guessed.
+    const row=stageRows.find(x=>x.material===target.material&&x.entry.itemId===target.itemId&&x.entry.index===target.index);
+    const role=classifyTextureRole({usage:row?.stage?.type}).role;
+    if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
   }
   let uploadError="";
-  try{viewport?.setMaterialTextures(images);}catch(error){uploadError=" "+error.message;}
+  try{viewport?.setMaterialTextures(images);viewport?.setMaterialRoles(roles);}catch(error){uploadError=" "+error.message;}
   refreshStagePanel(last
     ?"Assigned diffuse textures for "+targets.length+" materials. The preview draws each material with its own texture; select a stage to preview one texture everywhere. Exports include the assigned textures."+uploadError
     :"No diffuse stage indices resolve against the loaded G1T files.");
@@ -1663,6 +1669,100 @@ function renderMaterialParams(groups,bindings,materialCount){
     note.textContent="Showing the first "+fmt(Math.min(groups.length,PARAM_GROUP_LIMIT))+" of "+fmt(groups.length)+
       " groups and "+fmt(shown)+" of "+fmt(total)+" parameters. The rest of the table is not displayed.";
 }
+
+// ---- Sampler approximation policy ----
+// No sampler state is recoverable from the static assets, so the preview uses
+// versioned viewer defaults by texture role (see sampler-policy.js). The
+// evidence table keeps Decoded, Attributed and Reconstructed claims separate;
+// there is no single overall confidence score.
+const SAMPLER_MATERIAL_LIMIT=64;
+let samplerOverrides=new Map(),samplerRoles=new Map(),samplerMaterialCount=0;
+// Parameter names are only associated with a material through the verified
+// submesh binding; without that binding the group order is inferred, so the
+// names are not used as evidence.
+function materialParameterNames(model,material){
+  const groups=model?.materialParams,bindings=model?.materialBindings;
+  if(!Array.isArray(groups)||!groups.length||!Array.isArray(bindings)||!bindings.length)return [];
+  const map=materialGroupMap(bindings,{materialCount:model.materialCount,groupCount:groups.length});
+  const names=[];
+  for(const group of map.get(material)??[])for(const param of groups[group]?.params??[])if(param?.name)names.push(param.name);
+  return names;
+}
+function samplerRoleFor(model,material){
+  const stageTypes=(model?.textureStages??[]).filter(stage=>stage.material===material).map(stage=>stage.type);
+  return classifyMaterialRole({stageTypes,parameterNames:materialParameterNames(model,material)});
+}
+function samplerRoleMap(model){
+  const roles=new Map(),count=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
+  for(let material=0;material<count;material++)roles.set(material,samplerRoleFor(model,material));
+  return roles;
+}
+function applySamplerOverrides(){
+  viewport?.setSamplerOverrides(samplerOverrides);
+  renderSamplerRows();
+  const count=samplerOverrides.size;
+  $("sampler-policy-line").textContent="Active preview policy v"+SAMPLER_POLICY_VERSION+" · "+
+    (count?count+" manual override"+(count===1?"":"s"):"viewer defaults")+" · "+UNKNOWN_ENGINE_STATE;
+}
+function setSamplerOverride(material,key,value){
+  const current={...(samplerOverrides.get(material)??{})};
+  if(value)current[key]=value;else delete current[key];
+  if(current.filter||current.address)samplerOverrides.set(material,current);else samplerOverrides.delete(material);
+  applySamplerOverrides();
+}
+function restoreSamplerDefaults(material){
+  if(material===undefined)samplerOverrides.clear();else samplerOverrides.delete(material);
+  applySamplerOverrides();
+}
+function renderSamplerEvidence(){
+  const host=$("sampler-evidence-rows");if(!host)return;
+  host.replaceChildren();
+  for(const row of MATERIAL_EVIDENCE_ROWS){
+    const tr=node("tr");
+    tr.append(node("th",row.layer+" · "+row.label),node("td",row.status+(row.detail?" · "+row.detail:"")));
+    host.append(tr);
+  }
+}
+function renderSamplerRows(){
+  const host=$("sampler-list");if(!host)return;
+  host.replaceChildren();
+  for(let material=0;material<Math.min(samplerMaterialCount,SAMPLER_MATERIAL_LIMIT);material++){
+    const info=samplerRoles.get(material)??{role:ROLES.UNKNOWN,evidence:"Unknown"};
+    const override=samplerOverrides.get(material)??{};
+    const state=resolveSamplerPolicy(info.role,override,{mipmaps:false});
+    const row=node("div",undefined,"sampler-row");
+    row.append(node("span","Material "+material+" · "+roleLabel(info.role)+" ("+info.evidence+")","sampler-material"));
+    const filter=node("select");filter.setAttribute("aria-label","Material "+material+" filter");
+    for(const [value,label] of [["","Viewer default"],["linear","Linear"],["linear-mipmapped","Linear mipmapped"],["nearest","Nearest"]])filter.append(option(value,label));
+    filter.value=override.filter??"";
+    filter.addEventListener("change",()=>setSamplerOverride(material,"filter",filter.value));
+    const address=node("select");address.setAttribute("aria-label","Material "+material+" address mode");
+    for(const [value,label] of [["","Viewer default"],["repeat","Repeat"],["clamp","Clamp"],["mirror","Mirror"]])address.append(option(value,label));
+    address.value=override.address??"";
+    address.addEventListener("change",()=>setSamplerOverride(material,"address",address.value));
+    const restore=node("button","Restore viewer defaults","secondary");restore.type="button";
+    restore.addEventListener("click",()=>restoreSamplerDefaults(material));
+    row.append(filter,address,node("span","Effective: "+policySummary(state),"sampler-effective"),restore);
+    host.append(row);
+  }
+  if(samplerMaterialCount>SAMPLER_MATERIAL_LIMIT)
+    host.append(node("p","Showing the first "+SAMPLER_MATERIAL_LIMIT+" of "+samplerMaterialCount+" materials. Overrides are per material.","field-note"));
+}
+function renderSamplerPolicy(model){
+  samplerOverrides=new Map();
+  samplerRoles=samplerRoleMap(model);
+  samplerMaterialCount=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
+  const panel=$("sampler-panel");
+  if(panel)panel.hidden=!samplerMaterialCount;
+  if(!samplerMaterialCount){viewport?.setSamplerOverrides(samplerOverrides);return;}
+  renderSamplerEvidence();renderSamplerRows();
+  $("sampler-policy-line").textContent="Active preview policy v"+SAMPLER_POLICY_VERSION+" · viewer defaults · "+UNKNOWN_ENGINE_STATE;
+  viewport?.setSamplerOverrides(samplerOverrides);
+  const roles=new Map();
+  for(const [material,info] of samplerRoles)if(info.role!==ROLES.UNKNOWN)roles.set(material,info.role);
+  viewport?.setMaterialRoles(roles);
+}
+// ---- end Sampler approximation policy ----
 const CLOTH_COLL_LIST_LIMIT=200;
 const CLOTH_RECONSTRUCT_BASE=100000;
 // Rest-pose reconstruction of the listed NUN cloth submeshes. Returns null
@@ -2229,6 +2329,7 @@ function showModel(item){
   refreshStagePanel();
   renderJoints(model.skeleton);
   renderMaterialParams(model.materialParams,model.materialBindings,model.materialCount);
+  renderSamplerPolicy(model);
 }
 function drawTexture(item,index,slice=0){
   const canvas=$("texture-canvas"),image=getTexture(item,index,slice);
@@ -4228,6 +4329,9 @@ $("surface-entry").addEventListener("change",()=>{
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
 $("auto-assign").addEventListener("click",autoAssignTextures);
+// ---- Sampler policy controls ----
+$("sampler-restore-all").addEventListener("click",()=>restoreSamplerDefaults());
+// ---- end Sampler policy controls ----
 $("auto-link").addEventListener("change",()=>{
   autoLinkEnabled=$("auto-link").checked;
   autoLinkToken++;

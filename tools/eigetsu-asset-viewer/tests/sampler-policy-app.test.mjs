@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Runs the sampler policy inspector block from app.js in a minimal DOM so the
+// panel, evidence rows, per-material overrides and viewport handoff are checked
+// without a browser. Synthetic material data only; no game data is embedded.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import {materialGroupMap} from "../src/materials.js";
+import {ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,resolveSamplerPolicy,policySummary,roleLabel,SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE} from "../src/sampler-policy.js";
+
+const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
+const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
+const start=app.indexOf("// ---- Sampler approximation policy ----");
+const end=app.indexOf("// ---- end Sampler approximation policy ----");
+const listenersStart=app.indexOf("// ---- Sampler policy controls ----");
+const listenersEnd=app.indexOf("// ---- end Sampler policy controls ----");
+assert.ok(start>=0&&end>start,"the sampler policy block is present in app.js");
+assert.ok(listenersStart>=0&&listenersEnd>listenersStart,"the sampler policy controls are wired in app.js");
+
+function element(){
+  const listeners=new Map();
+  return {hidden:false,disabled:false,value:"",textContent:"",children:[],type:"",className:"",
+    addEventListener(type,fn){listeners.set(type,fn);},
+    dispatch(type){listeners.get(type)?.({type});},
+    replaceChildren(...items){this.children=items;},
+    append(...items){this.children.push(...items);},
+    setAttribute(){},remove(){}};
+}
+function harness(){
+  const elements=new Map(),viewportCalls=[];
+  const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
+  const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
+  const option=(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;};
+  const viewport={
+    setSamplerOverrides(overrides){viewportCalls.push(["overrides",[...overrides]]);},
+    setMaterialRoles(roles){viewportCalls.push(["roles",[...roles]]);}
+  };
+  const context={$,node,option,fmt:String,viewport,materialGroupMap,
+    ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,resolveSamplerPolicy,policySummary,roleLabel,
+    SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
+  const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
+    ";({renderSamplerPolicy,restoreSamplerDefaults,setSamplerOverride,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
+  return {ui,$,viewportCalls};
+}
+const model={materialCount:2,
+  textureStages:[{material:0,type:3},{material:0,type:21},{material:1,type:1}],
+  materialParams:[{params:[{name:"rampIndex"}]}],
+  materialBindings:[{material:1,group:0}]};
+
+test("every sampler panel element exists in index.html",()=>{
+  const ids=new Set([...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]));
+  for(const id of ["sampler-panel","sampler-restore-all","sampler-policy-line","sampler-evidence-rows","sampler-list"])
+    assert.ok(ids.has(id),"missing #"+id);
+  const used=[...app.slice(start,end).matchAll(/\$\("([^"]+)"\)/g)].map(match=>match[1]);
+  for(const id of used)assert.ok(ids.has(id),"app.js references missing #"+id);
+});
+
+test("the inspector keeps Decoded, Attributed and Reconstructed as separate rows",()=>{
+  const {ui,$}=harness();
+  ui.renderSamplerPolicy(model);
+  const rows=$("sampler-evidence-rows").children;
+  assert.equal(rows.length,MATERIAL_EVIDENCE_ROWS.length);
+  const text=rows.map(row=>row.children.map(cell=>cell.textContent).join(" | ")).join("\n");
+  for(const expected of ["Decoded · Geometry","Attributed · Shader family","Attributed · Exact shader set","Reconstructed · Sampler settings",
+    "Verified","Strongly supported","Unknown","Approximation - Hypothesis"])
+    assert.ok(text.includes(expected),expected);
+  assert.doesNotMatch(text,/overall (score|confidence)/i);
+});
+
+test("the active policy line says the original sampler state is Unknown",()=>{
+  const {ui,$}=harness();
+  ui.renderSamplerPolicy(model);
+  assert.match($("sampler-policy-line").textContent,/Active preview policy v1/);
+  assert.match($("sampler-policy-line").textContent,/Original engine sampler state is Unknown/);
+  assert.equal($("sampler-panel").hidden,false);
+});
+
+test("per-material roles come from decoded usage and stay Unknown without evidence",()=>{
+  const {ui,viewportCalls}=harness();
+  ui.renderSamplerPolicy(model);
+  const roles=ui.samplerRoles();
+  assert.equal(roles.get(0).role,ROLES.NORMAL_MAP);
+  assert.equal(roles.get(0).evidence,"Verified");
+  assert.equal(roles.get(1).role,ROLES.BASE_COLOUR);
+  assert.deepEqual(JSON.parse(JSON.stringify(viewportCalls.find(call=>call[0]==="roles")[1])),[[0,"normal-map"],[1,"base-colour"]]);
+  const unknown=harness();
+  unknown.ui.renderSamplerPolicy({materialCount:1,textureStages:[],materialParams:[],materialBindings:null});
+  assert.equal(unknown.ui.samplerRoles().get(0).role,ROLES.UNKNOWN);
+  assert.equal(unknown.ui.samplerRoles().get(0).source,"fallback");
+  assert.equal(unknown.viewportCalls.find(call=>call[0]==="roles")[1].length,0,"an Unknown role is never sent as a guess");
+});
+
+test("manual overrides take precedence and restore returns to defaults",()=>{
+  const {ui,$}=harness();
+  ui.renderSamplerPolicy(model);
+  const row=$("sampler-list").children[0];
+  const [label,filter,address,effective,restore]=row.children;
+  assert.match(label.textContent,/Material 0/);
+  assert.match(effective.textContent,/Effective: Linear mipmapped · Repeat/);
+  filter.value="nearest";filter.dispatch("change");
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.samplerOverrides().get(0))),{filter:"nearest"});
+  assert.match($("sampler-policy-line").textContent,/1 manual override/);
+  assert.match($("sampler-list").children[0].children[3].textContent,/Effective: Nearest · Repeat/);
+  address.value="mirror";address.dispatch("change");
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.samplerOverrides().get(0))),{filter:"nearest",address:"mirror"});
+  assert.match($("sampler-list").children[0].children[3].textContent,/Nearest · Mirror/);
+  restore.dispatch("click");
+  assert.equal(ui.samplerOverrides().size,0);
+  assert.match($("sampler-list").children[0].children[3].textContent,/Effective: Linear mipmapped · Repeat/);
+  filter.value="linear";filter.dispatch("change");
+  $("sampler-restore-all").dispatch("click");
+  assert.equal(ui.samplerOverrides().size,0);
+});
+
+test("a model without materials hides the sampler panel",()=>{
+  const {ui,$}=harness();
+  ui.renderSamplerPolicy({materialCount:null});
+  assert.equal($("sampler-panel").hidden,true);
+  assert.equal($("sampler-list").children.length,0);
+});

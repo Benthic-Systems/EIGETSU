@@ -548,6 +548,19 @@
           <p id="autolink-status" class="field-note" role="status" aria-live="polite"></p>
           <ol id="stage-list" class="stage-list" aria-label="Material texture stages"></ol>
         </div>
+        <div class="stage-panel" id="sampler-panel" hidden>
+          <div class="stage-panel-head">
+            <h4>Sampler policy</h4>
+            <button id="sampler-restore-all" class="secondary" type="button">Restore viewer defaults</button>
+          </div>
+          <p id="sampler-policy-line" class="field-note" role="status">Active preview policy v1 · Original engine sampler state is Unknown.</p>
+          <table class="bind-table" aria-label="Material inspector evidence">
+            <thead><tr><th scope="col">Layer</th><th scope="col">Status</th></tr></thead>
+            <tbody id="sampler-evidence-rows"></tbody>
+          </table>
+          <p class="field-note">Viewer defaults by texture role. Every default is an Approximation - Hypothesis; manual overrides are viewer settings, not recovered engine state. Comparison textures assume the LESS function and normalized depth (the original depth convention is Unknown).</p>
+          <div id="sampler-list" class="sampler-list" tabindex="0" role="region" aria-label="Per-material sampler overrides"></div>
+        </div>
         <label class="field">Motion<select id="motion-select"><option value="">None</option></select></label>
         <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
         <button id="motion-clear" class="secondary" type="button" disabled>Clear motions</button>

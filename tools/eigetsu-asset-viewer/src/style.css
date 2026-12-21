@@ -237,6 +237,14 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .stage-type{color:var(--muted)}
 .stage-texture{color:var(--dim);overflow-wrap:anywhere}
 .stage-unresolved{border:1px dashed var(--line);color:var(--muted)}
+/* Sampler policy: one row per material with a role, two override selects and
+   the resolved effective state. Every value is a viewer approximation. */
+.sampler-list{display:grid;gap:6px;margin-top:8px;max-height:340px;overflow:auto}
+.sampler-row{display:grid;grid-template-columns:minmax(14ch,1fr) repeat(2,minmax(9ch,auto));gap:4px 8px;align-items:center;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.35}
+.sampler-row select{min-width:0}
+.sampler-material{font-weight:700;overflow-wrap:anywhere}
+.sampler-effective{color:var(--dim);grid-column:1 / span 2}
+.sampler-row .secondary{width:auto;padding:4px 8px;font-size:11px}
 
 /* Discovery list: one informational row per indexed motion, with an explicit Load action. */
 .motion-discovery-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;max-height:340px;overflow:auto}
