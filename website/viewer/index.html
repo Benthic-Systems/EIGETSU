@@ -40,7 +40,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -79,6 +79,7 @@
           <option value="rig-table">Rig tables · RIGBIN</option>
           <option value="kids-records">Object records · KIDS</option>
           <option value="ktf2">Containers · KTF2</option>
+          <option value="oneoff">One-off families</option>
         </select>
       </label>
       <div id="catalog-filters" class="catalog-filters" hidden>
@@ -253,6 +254,24 @@
               <tbody id="ktf2-rows"></tbody>
             </table>
           </div>
+        </div>
+        <div class="bind-wrap" id="oneoff-wrap" hidden>
+          <p id="oneoff-summary" class="bind-summary"></p>
+          <p id="oneoff-evidence" class="bind-summary"></p>
+          <div id="oneoff-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="One-off FSR family listing">
+            <table class="bind-table">
+              <caption class="bind-summary">Header fields</caption>
+              <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
+              <tbody id="oneoff-fields"></tbody>
+            </table>
+            <table class="bind-table">
+              <caption id="oneoff-caption" class="bind-summary"></caption>
+              <thead id="oneoff-head"></thead>
+              <tbody id="oneoff-rows"></tbody>
+            </table>
+            <p id="oneoff-unknown" class="field-note"></p>
+          </div>
+          <pre id="oneoff-hex" class="oneoff-hex" tabindex="0" aria-label="Bounded hex preview"></pre>
         </div>
         <div class="bind-wrap" id="texinfo-wrap" hidden>
           <p id="texinfo-summary" class="bind-summary"></p>
@@ -668,6 +687,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file) and one-off FSR families (.2a7f3f74, .g1n, .1a6300fd, .sclshape, .6dbd6ea6)</span></div></div>
 </body>
 </html>
