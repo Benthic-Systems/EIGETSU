@@ -42,6 +42,19 @@ test("folder GRP, SWG and G1EM entries map to their listing kinds",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","shader-params"),[entries[1]]);
   assert.deepEqual(filterFolderAssets(entries,"effect","effect-meta"),[entries[2]]);
 });
+test("folder RIGBIN, KIDS and KTF2 entries map to their inspector kinds",()=>{
+  assert.equal(folderAssetKind("RIGBIN"),"rig-table");
+  assert.equal(folderAssetKind("kidsrender"),"kids-records");
+  assert.equal(folderAssetKind("KIDSTASK"),"kids-records");
+  assert.equal(folderAssetKind("5B2970FC"),"ktf2");
+  const entries=[{ext:"rigbin",searchText:"rig"},{ext:"kidsrender",searchText:"render"},
+    {ext:"kidstask",searchText:"task"},{ext:"5b2970fc",searchText:"container"}];
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"","rig-table"),[entries[0]]);
+  assert.deepEqual(filterFolderAssets(entries,"","kids-records"),[entries[1],entries[2]]);
+  assert.deepEqual(filterFolderAssets(entries,"task","kids-records"),[entries[2]]);
+  assert.deepEqual(filterFolderAssets(entries,"","ktf2"),[entries[3]]);
+});
 test("folder G1MX, G1P and G1COX entries map to their preview kinds",()=>{
   assert.equal(folderAssetKind("G1MX"),"model-pack");
   assert.equal(folderAssetKind("g1p"),"physics");

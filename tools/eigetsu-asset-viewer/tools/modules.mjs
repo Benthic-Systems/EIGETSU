@@ -46,6 +46,9 @@ export const modules = [
   {file: "grp.js", mime: JS, browser: true, test: "grp.test.mjs"},
   {file: "swg.js", mime: JS, browser: true, test: "swg.test.mjs"},
   {file: "g1em.js", mime: JS, browser: true, test: "g1em.test.mjs"},
+  {file: "rigbin.js", mime: JS, browser: true, test: "rigbin.test.mjs"},
+  {file: "kidsdb.js", mime: JS, browser: true, test: "kidsdb.test.mjs"},
+  {file: "ktf2.js", mime: JS, browser: true, test: "ktf2.test.mjs"},
   {file: "kts.js", mime: JS, browser: true, test: "kts.test.mjs"},
   {file: "mtl.js", mime: JS, browser: true, test: "mtl.test.mjs"},
   {file: "motion-discovery.js", mime: JS, browser: true, test: "motion-discovery.test.mjs"},
@@ -73,6 +76,7 @@ export const modules = [
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
   "breakables-app.test.mjs",
+  "unviewed-app.test.mjs",
   "cloth-app.test.mjs",
   "movie-app.test.mjs",
   "modules.test.mjs",

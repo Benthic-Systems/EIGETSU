@@ -40,7 +40,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.swg,.g1em,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -197,6 +197,33 @@
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Key</th><th scope="col">Value</th><th scope="col">Word</th><th scope="col">Note</th></tr></thead>
               <tbody id="g1em-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="rigbin-wrap" hidden>
+          <p id="rigbin-summary" class="bind-summary"></p>
+          <div id="rigbin-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="RIGBIN float4 records">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">x</th><th scope="col">y</th><th scope="col">z</th><th scope="col">w</th><th scope="col">Words</th></tr></thead>
+              <tbody id="rigbin-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="kidsdb-wrap" hidden>
+          <p id="kidsdb-summary" class="bind-summary"></p>
+          <div id="kidsdb-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KIDS object records">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Offset</th><th scope="col">Size</th><th scope="col">Object ID</th><th scope="col">Payload</th></tr></thead>
+              <tbody id="kidsdb-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="ktf2-wrap" hidden>
+          <p id="ktf2-summary" class="bind-summary"></p>
+          <div id="ktf2-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTF2 container fields">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
+              <tbody id="ktf2-rows"></tbody>
             </table>
           </div>
         </div>
