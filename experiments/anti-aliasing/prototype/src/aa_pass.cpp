@@ -48,6 +48,9 @@ namespace
         std::vector<D3D11_VIEWPORT> viewports;
         ID3D11RenderTargetView* renderTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
         ID3D11DepthStencilView* depthStencil = nullptr;
+        ID3D11UnorderedAccessView* outputUavs[D3D11_PS_CS_UAV_REGISTER_COUNT] = {};
+        ID3D11Predicate* predicate = nullptr;
+        BOOL predicateValue = FALSE;
         ID3D11VertexShader* vertexShader = nullptr;
         ID3D11ClassInstance* vertexInstances[256] = {};
         UINT vertexInstanceCount = 0;
@@ -90,7 +93,9 @@ namespace
             context->RSGetViewports(&count, viewports.data());
             viewports.resize(count);
 
-            context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil);
+            context->OMGetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil,
+                                                              0, D3D11_PS_CS_UAV_REGISTER_COUNT, outputUavs);
+            context->GetPredication(&predicate, &predicateValue);
             // Class instances are part of a shader's linkage; restoring a
             // shader without them can disable a dynamically linked shader.
             UINT instanceCount = 256;
@@ -130,7 +135,10 @@ namespace
         {
             if (!viewports.empty())
                 context->RSSetViewports(static_cast<UINT>(viewports.size()), viewports.data());
-            context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil);
+            // A null initial-counts array leaves UAV counters unchanged.
+            context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil,
+                                                               0, D3D11_PS_CS_UAV_REGISTER_COUNT, outputUavs, nullptr);
+            context->SetPredication(predicate, predicateValue);
             context->VSSetShader(vertexShader, vertexInstances, vertexInstanceCount);
             context->HSSetShader(hullShader, hullInstances, hullInstanceCount);
             context->DSSetShader(domainShader, domainInstances, domainInstanceCount);
@@ -154,6 +162,9 @@ namespace
             for (auto& target : renderTargets)
                 SafeRelease(target);
             SafeRelease(depthStencil);
+            for (auto& uav : outputUavs)
+                SafeRelease(uav);
+            SafeRelease(predicate);
             SafeRelease(vertexShader);
             for (auto& instance : vertexInstances)
                 SafeRelease(instance);
@@ -772,6 +783,9 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
     context->HSSetShader(nullptr, nullptr, 0);
     context->DSSetShader(nullptr, nullptr, 0);
     context->GSSetShader(nullptr, nullptr, 0);
+
+    // Predication would silently skip the AA draw and dispatches.
+    context->SetPredication(nullptr, FALSE);
 
     // Unbind the back buffer before it is used as a shader input.
     ID3D11RenderTargetView* nullTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};

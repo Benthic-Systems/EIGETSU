@@ -309,6 +309,9 @@ ships as one DLL plus the INI.
   Any of them could otherwise suppress the fullscreen draw and leave a black
   frame, and restoring a dynamically linked shader without its instances can
   disable it.
+- Active predication is disabled for the pass and restored afterwards, and
+  the output-merger UAV bindings are saved and restored with their counters
+  left unchanged.
 - CMAA2 has no strength, threshold or sharpness parameter, so the INI
   `Strength`, `Threshold` and `Sharpness` values only affect techniques 0-3;
   CMAA2 runs at its upstream HIGH preset settings.
