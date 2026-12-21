@@ -524,4 +524,3 @@ test("NUNO5 does not decode distance records when the pinned rows are Unknown", 
   assert.equal(grid.pinnedRows, null);
   assert.equal(grid.distance, undefined);
 });
-
