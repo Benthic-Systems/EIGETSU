@@ -657,6 +657,23 @@ function parseNuno5(v, q, end, base, mapping, warnings, budget, version) {
   const entries = walkNuno5Entries(v, at, end, base, budget, warnings, mapping);
   const sub = {index: 0, section: "NUNO5", offset: q - base, ...header, words, parentLocal: bone.local, parentState: bone.state,
     points: [], grids, entries, unknownSpans: []};
+  if (entries) {
+    // Both walks are in file order. Match whole grids within a single LOD's
+    // control-point block, including multiple grids in the same block.
+    sub.controlPointCount = entries.reduce((sum, entry) => sum + entry.controlPoints.length, 0);
+    let index = 0;
+    for (const entry of entries) for (const lod of entry.lods) {
+      const endOffset = lod.cpStart + lod.controlPointCount * GRID_NODE_BYTES;
+      while (index < grids.length && grids[index].offset < endOffset) {
+        const grid = grids[index++];
+        if (grid.offset >= lod.cpStart && grid.offset + grid.nodeCount * GRID_NODE_BYTES <= endOffset)
+          grid.parentLocal = entry.parentLocal;
+      }
+    }
+  } else {
+    // Preserve the shared-header fallback only for undecoded sections.
+    for (const grid of grids) grid.parentLocal = sub.parentLocal;
+  }
   // The version-5300 extra header word sits before the entry list: account
   // for it so every byte stays decoded or covered by an Unknown span.
   if (at > q) sub.unknownSpans.push({offset: q - base, length: at - q, reason: "NUNO5 extra header word; meaning Unknown"});
@@ -754,12 +771,13 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
       else sub = parseNuno5(v, q, subEnd, start, mapping, warnings, budget, version);
       sub.index = k;
       section.subs.push(sub);
-      controlPointCount += sub.points.length;
+      controlPointCount += sub.entries ? sub.controlPointCount : sub.points.length;
       distanceLimitCount += sub.distanceLimits?.length ?? 0;
       for (const grid of sub.grids ?? []) { gridCount++; gridNodeCount += grid.nodeCount; gridEdgeCount += grid.edgeCount; }
       q = subEnd;
-      // NUNO3/NUNO5 sub-sections have no stored boundary; the first parse
-      // covers the remainder as Unknown spans, so stop after it.
+      // A successful NUNO5 walk already decoded the entire section.
+      if (sub.entries) break;
+      // Otherwise NUNO3/NUNO5 cover the undecoded remainder as Unknown.
       if (type !== 0x00030004 && subCount > 1) {
         warn(warnings,"NUNO sub-section boundaries are not stored for " + typeName + "; the first sub-section is decoded and the rest is Unknown.");
         break;
@@ -857,6 +875,7 @@ export function clothTopologyShapes(nuno) {
 // Rows for the NUNO listing panel. Unknown-meaning fields are labelled so the
 // panel never presents a guess as verified.
 export function nunoRows(nuno) {
+  const parentLabel = item => item.parentA + (item.parentLocal !== null ? " (joint " + item.parentLocal + ")" : " (" + item.parentState + ")");
   const rows = [];
   for (const section of nuno?.sections ?? []) {
     const head = "Section " + section.index + " · " + (section.typeName ?? hex(section.type)) + " · " + section.subCount + " sub-section" + (section.subCount === 1 ? "" : "s");
@@ -865,8 +884,16 @@ export function nunoRows(nuno) {
       rows.push({scope: head, field: "Unknown span", value: "0x" + spanEntry.offset.toString(16) + " + " + spanEntry.length + " bytes · " + spanEntry.reason});
     }
     for (const sub of section.subs ?? []) {
-      const label = head + " · sub " + sub.index;
-      rows.push({scope: label, field: "Parent bone", value: sub.parentA + (sub.parentLocal !== null ? " (joint " + sub.parentLocal + ")" : " (" + sub.parentState + ")")});
+      const label = sub.entries ? head : head + " · sub " + sub.index;
+      if (sub.entries) {
+        for (const entry of sub.entries) {
+          const scope = head + " · entry " + (entry.index + 1);
+          rows.push({scope, field: "Parent bone", value: parentLabel(entry)});
+          rows.push({scope, field: "LOD0 control points", value: String(entry.controlPoints.length)});
+        }
+      } else {
+        rows.push({scope: label, field: "Parent bone", value: parentLabel(sub)});
+      }
       rows.push({scope: label, field: "Control points", value: String(sub.controlPointCount)});
       if (sub.section === "NUNO3") {
         rows.push({scope: label, field: "Header words", value: sub.words.map(String).join(", ") + " · seek " + sub.seekSize + " · unknown word " + sub.unknownWord + " · meaning Unknown"});

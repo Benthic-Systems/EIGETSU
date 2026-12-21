@@ -1392,7 +1392,7 @@ function renderClothRaw(entry){
   }
   if(!data.length)rows.append(emptyRow(5,"No raw words available for this sub-section."));
 }
-// C2 anchoring: static pins by default, or pins following the sub-section's
+// C2 anchoring: static pins by default, or pins following the grid's
 // stored parent bone through B(t) B(0)^-1. The parent joint comes from the
 // Verified G1MS mapping; the pose comes from the viewport's current worlds.
 function currentAnchorMode(){
@@ -1420,7 +1420,7 @@ function updateClothAnchoring({teleportLimit=4}={}){
     syncClothAnchoringNote();syncClothControls();
   };
   if(mode!=="parent"){setAvailable(true);return;}
-  const parent=currentClothEntry()?.sub?.parentLocal;
+  const parent=currentClothEntry()?.grid?.parentLocal;
   const bindWorld=parent!==null&&parent!==undefined?viewport?.bindWorlds?.[parent]:null;
   const world=parent!==null&&parent!==undefined?viewport?.skinWorlds?.[parent]:null;
   if(!bindWorld||!world){sim.clearParentAnchorMatrix();setAvailable(false);return;}

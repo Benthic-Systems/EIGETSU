@@ -583,6 +583,32 @@ test("NUNO5 entry walk decodes entries, LODs and LOD0 control points", () => {
     [0,1,2,3,4,5].map(i => [i % 2, Math.floor(i / 2), 0]));
 });
 
+test("NUNO5 grids use their own parent across entries and LODs, counting only LOD0 points", () => {
+  const lod = () => cat(u32(6), Buffer.alloc(44), u32(4), gridRecords({w: 2, r: 3}));
+  const entry = (parent, count) => cat(u16(parent), u16(0), u32(0), u32(count), Buffer.alloc(24),
+    Array.from({length: count}, lod));
+  const subs = [entry(1, 1), entry(2, 2), entry(0xffff, 1)];
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs}]}), {mapping: [0, 5, 3]});
+  const sub = parsed.sections[0].subs[0];
+  assert.deepEqual(sub.grids.map(grid => grid.parentLocal), [5, 3, 3, null]);
+  assert.equal(parsed.controlPointCount, 18);
+  assert.equal(sub.controlPointCount, 18);
+  assert.deepEqual(parsed.warnings, []);
+  const rows = nunoRows(parsed);
+  assert.deepEqual(rows.filter(row => row.field === "Parent bone").map(row => row.value),
+    ["1 (joint 5)", "2 (joint 3)", "65535 (absent)"]);
+  assert.equal(rows.find(row => row.field === "Control points").value, "18");
+});
+
+test("NUNO5 undecoded entries retain the shared parent and boundary warning", () => {
+  const subs = [nuno5Sub({parent: 1, body: gridRecords()}), nuno5Sub()];
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs}]}), {mapping: [0, 7]});
+  const sub = parsed.sections[0].subs[0];
+  assert.equal(sub.entries, null);
+  assert.equal(sub.grids[0].parentLocal, 7);
+  assert.ok(parsed.warnings.some(message => message.includes("boundaries")));
+});
+
 test("NUNO5 version-5300 extra header word is kept as an Unknown span", () => {
   const header = cat(u16(3), u16(0), u32(0), u32(0), i32(0), i32(0), i32(0), i32(0), i32(0), u32(0));
   const modern = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [header]}]}));
