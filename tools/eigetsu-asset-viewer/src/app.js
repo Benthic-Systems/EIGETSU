@@ -2341,14 +2341,16 @@ function syncClothControls(){
 function updateModelMeshes(item,vp,keepCamera){
   const model=item.data,meshes=model.submeshes;
   const rawCloth=!meshes.length&&!!model.clothSubmeshes?.length;
-  // The reconstructed cloth surface is a labelled approximation, opt-in and
-  // rest pose only; it is built from the NUNO control points and the stored
-  // cloth streams (see cloth-reconstruct.js).
+  // The reconstructed cloth surface is a labelled approximation, on by
+  // default (MASTER request) and rest pose only; it is built from the NUNO
+  // control points and the stored cloth streams (see cloth-reconstruct.js).
   const enabled=$("cloth-reconstruct-overlay").checked;
   const reconstruction=clothReconstruction(model,enabled);
   const reconstructed=enabled?reconstructedClothMeshes(reconstruction):[];
-  const reconstructOn=!!reconstructed.length;
-  const clothPreview=rawCloth&&!reconstructOn&&$("cloth-mesh-overlay").checked;
+  // Raw solver-stream preview explicitly takes precedence over the
+  // reconstructed surface (the two toggles are kept mutually exclusive).
+  const clothPreview=rawCloth&&$("cloth-mesh-overlay").checked;
+  const reconstructOn=!clothPreview&&!!reconstructed.length;
   const drawMeshes=reconstructOn?[...meshes,...reconstructed]:clothPreview?model.clothSubmeshes:meshes;
   const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
   metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)],
@@ -3019,6 +3021,10 @@ function showG1MXEntry(item,index){
       ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
     return;
   }
+  // Each pack entry is a fresh model view: reset the cloth toggles to their
+  // defaults (the same reset show() applies when the asset changes).
+  $("cloth-mesh-overlay").checked=false;
+  $("cloth-reconstruct-overlay").checked=true;
   showModel(view);
   $("g1mx-entry-label").hidden=false;$("g1mx-entry-note").hidden=false;
   $("label-model").hidden=true;
@@ -3748,7 +3754,7 @@ function show(){
   const changed=stageModelId!==item.id;
   if(changed){
     $("cloth-mesh-overlay").checked=false;
-    $("cloth-reconstruct-overlay").checked=false;
+    $("cloth-reconstruct-overlay").checked=true;
     const previous=library.find(x=>x.id===stageModelId);
     collisionModelId=item.kind==="g1co"||item.kind==="g1cox"?
       (previous?.kind==="model"||previous?.kind==="model-pack"?previous.id:collisionModelId):null;
@@ -4371,8 +4377,14 @@ function refreshClothPreview(){
   try{updateModelMeshes(item,ensureViewport(),true);}
   catch(e){viewError(e.message);}
 }
-$("cloth-mesh-overlay").addEventListener("change",refreshClothPreview);
-$("cloth-reconstruct-overlay").addEventListener("change",refreshClothPreview);
+$("cloth-mesh-overlay").addEventListener("change",()=>{
+  if($("cloth-mesh-overlay").checked)$("cloth-reconstruct-overlay").checked=false;
+  refreshClothPreview();
+});
+$("cloth-reconstruct-overlay").addEventListener("change",()=>{
+  if($("cloth-reconstruct-overlay").checked)$("cloth-mesh-overlay").checked=false;
+  refreshClothPreview();
+});
 // ---- T2a cloth dynamics controls ----
 $("dynamics-overlay").addEventListener("change",()=>{
   const on=$("dynamics-overlay").checked;
