@@ -390,6 +390,118 @@ test("per-node anchoring is refused while its index space is Unknown", () => {
   assert.throws(() => sim.setParentAnchorMatrix([NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), /finite/);
 });
 
+
+// ---- C3 derived constraints and stored-distance tethers ----
+// A synthetic grid carrying stored distance records {node, anchor, d} with
+// d = the column geodesic of a uniform grid. No game data.
+function tetheredGrid({w = 2, r = 6, flagRows = 1, spacing = 1} = {}) {
+  const grid = syntheticGrid({w, r, flagRows, spacing});
+  const V = w * r, count = V - flagRows * w;
+  const node = new Uint32Array(count), anchor = new Uint32Array(count), d = new Float32Array(count);
+  for (let k = 0; k < count; k++) {
+    const n = flagRows * w + k;
+    node[k] = n; anchor[k] = (flagRows - 1) * w + n % w;
+    d[k] = (Math.floor(n / w) - flagRows + 1) * spacing;
+  }
+  grid.distance = {offset: 0, count, node, anchor, d};
+  return grid;
+}
+const tetherRatio = sim => {
+  const records = sim.distanceRecords;
+  let worst = 0;
+  for (let k = 0; k < records.count; k++) {
+    const n = records.node[k] * 3, a = records.anchor[k] * 3;
+    const length = Math.hypot(sim.positions[n] - sim.positions[a], sim.positions[n + 1] - sim.positions[a + 1], sim.positions[n + 2] - sim.positions[a + 2]);
+    worst = Math.max(worst, length / (records.d[k] / sim.scale));
+  }
+  return worst;
+};
+
+test("derived constraints and tethers are independent toggles, off by default", () => {
+  const sim = new ClothSim(tetheredGrid({w: 2, r: 6}));
+  assert.deepEqual(sim.constraintSummary(), {structural: sim.edgeCount, shear: 0, bend: 0, tethers: 0});
+  assert.equal(sim.shearEnabled, false);
+  assert.equal(sim.bendEnabled, false);
+  assert.equal(sim.tethersEnabled, false);
+  assert.equal(sim.derived, null, "nothing is derived while the toggles are off");
+  assert.equal(sim.tethers, null, "stored records do not build tether state by themselves");
+  sim.setShearEnabled(true);
+  assert.deepEqual(sim.constraintSummary(), {structural: sim.edgeCount, shear: 10, bend: 0, tethers: 0});
+  sim.setBendEnabled(true);
+  assert.deepEqual(sim.constraintSummary(), {structural: sim.edgeCount, shear: 10, bend: 8, tethers: 0});
+  sim.setTethersEnabled(true);
+  assert.deepEqual(sim.constraintSummary(), {structural: sim.edgeCount, shear: 10, bend: 8, tethers: 10});
+  sim.setShearEnabled(false);
+  assert.deepEqual(sim.constraintSummary(), {structural: sim.edgeCount, shear: 0, bend: 8, tethers: 10});
+  sim.setBendEnabled(false);
+  assert.deepEqual(sim.constraintSummary(), {structural: sim.edgeCount, shear: 0, bend: 0, tethers: 10});
+  // They are toggles, not stored parameters.
+  assert.throws(() => sim.setParameters({shear: true}), /Unknown cloth parameter/);
+});
+
+test("derived shear and bend come uniformly from the grid, not from stored lists", () => {
+  const plain = new ClothSim(syntheticGrid({w: 3, r: 5}));
+  const stored = new ClothSim(tetheredGrid({w: 3, r: 5}));
+  plain.setShearEnabled(true).setBendEnabled(true);
+  stored.setShearEnabled(true).setBendEnabled(true);
+  assert.deepEqual(plain.constraintSummary(), stored.constraintSummary());
+  assert.equal(plain.constraintSummary().shear, 2 * (3 - 1) * (5 - 1), "both diagonals of every quad");
+  assert.equal(plain.constraintSummary().bend, (3 - 2) * 5 + 3 * (5 - 2), "two-step row and column links");
+  assert.deepEqual([...plain.derived.shearRest], [...stored.derived.shearRest]);
+  assert.deepEqual([...plain.derived.bendRest], [...stored.derived.bendRest]);
+});
+
+test("derived constraints are projected by the solver", () => {
+  const measure = enabled => {
+    const sim = new ClothSim(syntheticGrid({w: 4, r: 10}), {gravity: 50, ...NEAR_RIGID});
+    sim.setShearEnabled(true).setBendEnabled(true);
+    const probe = sim.derived;
+    sim.setShearEnabled(enabled).setBendEnabled(enabled);
+    sim.step(240);
+    let worst = 0;
+    const check = (A, B, rest) => {
+      for (let k = 0; k < A.length; k++) {
+        const a = A[k] * 3, b = B[k] * 3;
+        const length = Math.hypot(sim.positions[b] - sim.positions[a], sim.positions[b + 1] - sim.positions[a + 1], sim.positions[b + 2] - sim.positions[a + 2]);
+        worst = Math.max(worst, Math.abs(length - rest[k]) / rest[k]);
+      }
+    };
+    check(probe.shearA, probe.shearB, probe.shearRest);
+    check(probe.bendA, probe.bendB, probe.bendRest);
+    return worst;
+  };
+  const off = measure(false), on = measure(true);
+  assert.ok(on < off * 0.5, "derived strains shrink when enabled: " + on + " vs " + off);
+});
+
+test("stored-distance tethers become active under stretch and stay off by default", () => {
+  const make = () => new ClothSim(tetheredGrid({w: 2, r: 8}), {gravity: 200, compliance: 1e-4});
+  const off = make();
+  off.step(300);
+  const on = make();
+  on.setTethersEnabled(true);
+  on.step(300);
+  assert.ok(tetherRatio(off) > 1.05, "the load actually violates the stored bounds: " + tetherRatio(off));
+  assert.ok(tetherRatio(on) <= 1.02, "the tethers hold the bound: " + tetherRatio(on));
+});
+
+test("stored distance records never reach the solver while the tether toggle is off", () => {
+  const a = new ClothSim(syntheticGrid({w: 2, r: 6}));
+  const b = new ClothSim(tetheredGrid({w: 2, r: 6}));
+  a.step(120); b.step(120);
+  assert.ok(bitwiseEqual(a.positions, b.positions));
+  assert.ok(bitwiseEqual(a.prev, b.prev));
+});
+
+test("the tether limit is the stored d in normalized units, not a stiffness", () => {
+  const grid = tetheredGrid({w: 2, r: 6, spacing: 2.5});
+  const sim = new ClothSim(grid);
+  sim.setTethersEnabled(true);
+  for (let k = 0; k < grid.distance.count; k++)
+    assert.equal(sim.tethers.limit[k], grid.distance.d[k] / sim.scale);
+  assert.equal(sim.tethers.node.length, grid.distance.count);
+});
+
 test("reset in parent mode restores the whole grid in the current frame",()=>{
   const sim=ClampGrid();
   sim.setAnchorMode("parent");
