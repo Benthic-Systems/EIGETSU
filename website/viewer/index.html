@@ -40,7 +40,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -70,6 +70,7 @@
           <option value="ktsr">Sound banks · KTSR</option>
           <option value="movie">Movies · BIN</option>
           <option value="effect">Effects · G1E</option>
+          <option value="efpl">EFPL payloads · EFPL</option>
           <option value="texture-slots">Texture slots · KTS</option>
           <option value="grp">Group descriptors · GRP</option>
           <option value="sid">Shader bind tables &#183; SID</option>
@@ -203,6 +204,17 @@
               <thead><tr><th scope="col">#</th><th scope="col">ID</th><th scope="col">Code</th><th scope="col">Values (15 f32)</th><th scope="col">Tail</th></tr></thead>
               <tbody id="swg-rows"></tbody>
             </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="efpl-wrap" hidden>
+          <p id="efpl-summary" class="bind-summary"></p>
+          <p id="efpl-note" class="bind-summary"></p>
+          <div id="efpl-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="EFPL classification listing">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th><th scope="col">Note</th></tr></thead>
+              <tbody id="efpl-rows"></tbody>
+            </table>
+            <pre id="efpl-hex" class="efpl-hex" aria-label="Bounded hex preview"></pre>
           </div>
         </div>
         <div class="bind-wrap" id="g1em-wrap" hidden>
@@ -656,6 +668,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
 </body>
 </html>

@@ -729,7 +729,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     kscl.writeUInt32LE(sectionA.length,0x54);kscl.writeUInt32LE(sectionB.length,0x58);
     kscl.writeUInt16LE(8,0x5c);kscl.writeUInt16LE(count,0x5e);kscl.writeUInt32LE(0x1c,0x60);
     sectionA.copy(kscl,0x6c);sectionB.copy(kscl,0x6c+sectionA.length);
-    const files=[["layout.kscl",kscl],["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],["binds.133d2c3b",sid],
+    const efpl=Buffer.alloc(64,0xff);
+    const files=[["payload.efpl",efpl],["layout.kscl",kscl],["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],["binds.133d2c3b",sid],
       ["rigs.RIGBIN",rigbin],["objects.kidsrender",kids],["container.5b2970fc",ktf2]];
     await evaluate(`(()=>{
       const transfer=new DataTransfer();
@@ -739,12 +740,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#folder-input");input.files=transfer.files;
       input.dispatchEvent(new Event("change"));
     })()`);
-    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 8 loose")'),"new loose folder formats");
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 9 loose")'),"new loose folder formats");
     const open=async(name,wrap)=>{
       await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
       await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
       assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
-      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid","kscl"].filter(x=>x!==wrap))
+      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid","kscl","efpl"].filter(x=>x!==wrap))
         assert.equal(await evaluate(`document.querySelector("#${other}-wrap").hidden`),true);
     };
     await open("groups.GRP","grp");
@@ -769,6 +770,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("container.5b2970fc","ktf2");
     assert.match(await evaluate('document.querySelector("#ktf2-summary").textContent'),/Strongly supported/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("payload.efpl","efpl");
+    assert.match(await evaluate('document.querySelector("#efpl-summary").textContent'),/filler/i);
+    assert.ok((await evaluate('document.querySelector("#efpl-hex").textContent')).length>0);
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("layout.kscl","kscl");
     assert.match(await evaluate('document.querySelector("#kscl-summary").textContent'),/205 nodes/);
