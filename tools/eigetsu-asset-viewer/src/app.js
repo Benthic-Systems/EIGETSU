@@ -43,7 +43,8 @@ import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
-import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
+import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS,
+  serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "./autolink.js";
 import {collOverlayShapes,collColliderShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
@@ -1358,10 +1359,54 @@ async function readKtidTable(fileId,assets,generation){
   autoLinkKtidCache.set(fileId,table);
   return table;
 }
+// One persisted object index: metadata only, bounded, keyed by the folder
+// name, the archive fingerprints and the index version.
+const OBJECT_INDEX_MAX_BYTES=32*1024*1024;
+function sameArchiveFingerprints(a,b){
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+  const byPath=new Map(b.map(archive=>[archive.path,archive]));
+  for(const archive of a){
+    const other=byPath.get(archive.path);
+    if(!other||other.size!==archive.size||other.lastModified!==archive.lastModified)return false;
+  }
+  return true;
+}
+async function restorePersistedObjectIndex(token){
+  if(!folder.connected||!folder.archiveFingerprints)return null;
+  let record=null;
+  try{record=await folderStore.loadObjectIndex();}catch{return null;}
+  if(token!==autoLinkToken)return null;
+  // Stale data is never served: the version, folder identity and archive
+  // fingerprints must all match the current selection.
+  if(!record||record.version!==OBJECT_INDEX_VERSION||record.folderName!==folder.name||
+      !sameArchiveFingerprints(record.archives,folder.archiveFingerprints))return null;
+  const index=restoreObjectIndex(record.index);
+  if(!index)return null;
+  autolinkStatus("Restored the object database index from this device.","ok");
+  // Kept on the element so the outcome stays visible after later status text.
+  const status=$("autolink-status");if(status)status.dataset.objectIndex="restored";
+  return index;
+}
+async function persistObjectIndex(index){
+  if(!folder.connected||!folder.archiveFingerprints)return;
+  const serialized=serializeObjectIndex(index);
+  if(!serialized)return;
+  // Captured synchronously so a later folder change cannot relabel the record.
+  const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
+    archives:folder.archiveFingerprints,index:serialized,savedAt:Date.now()};
+  try{
+    if(JSON.stringify(record).length>OBJECT_INDEX_MAX_BYTES)return;
+    await folderStore.saveObjectIndex(record);
+  }catch{}
+}
 async function objectIndex(token){
   if(autoLinkIndex)return autoLinkIndex;
+  const restored=await restorePersistedObjectIndex(token);
+  if(restored){autoLinkIndex=restored;return autoLinkIndex;}
+  if(token!==autoLinkToken)return null;
   const cap=AUTOLINK_LIMITS,builder=createObjectIndex(cap);
   const entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
+  autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
   let files=0,bytes=0,stopped=false;
   for(const entry of entries){
     if(token!==autoLinkToken)return null;
@@ -1388,6 +1433,8 @@ async function objectIndex(token){
     if(files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
   }
   autoLinkIndex=builder.finish();
+  const status=$("autolink-status");if(status)status.dataset.objectIndex="indexed";
+  void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
 async function loadLinkedTexture(fileId,assets,token){

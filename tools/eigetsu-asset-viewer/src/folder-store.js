@@ -507,10 +507,13 @@ export function createFolderStore(factory) {
               savedHandle = savedSnapshot ? previous?.handle ?? null : null;
             } else if (operation === "clear") {
               remember = false; savedSnapshot = null; savedHandle = null;
-              // Forget removes the saved session atomically with the index so a
-              // later reload cannot restore an asset from a forgotten folder.
-              const sessionDelete = store.delete("session");
-              sessionDelete.onerror = () => { failure = sessionDelete.error; };
+              // Forget removes the saved session and object index atomically with
+              // the folder index so a later reload cannot restore data from a
+              // forgotten folder.
+              for (const key of ["session", "object-index"]) {
+                const deleted = store.delete(key);
+                deleted.onerror = () => { failure = deleted.error; };
+              }
             } else if (operation === "enable") {
               remember = true; savedSnapshot = remembers(previous) ? readFolderSnapshot(previous?.snapshot) : null;
               savedHandle = savedSnapshot ? previous?.handle ?? null : null;
@@ -615,6 +618,57 @@ export function createFolderStore(factory) {
       }
     });
   }
+  // The object index is a metadata-only cache beside the folder record. It is
+  // keyed and validated by the app; the store only persists it atomically.
+  async function objectIndexRead() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, value, failure;
+      try {
+        tx = db.transaction("folder", "readonly");
+        const request = tx.objectStore("folder").get("object-index");
+        request.onsuccess = () => { value = request.result; };
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(value ?? null); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage read failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  async function objectIndexWrite(value) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, failure;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const request = tx.objectStore("folder").put(value, "object-index");
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(true); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  async function objectIndexDelete() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, failure;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const request = tx.objectStore("folder").delete("object-index");
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(true); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
   async function sessionDelete() {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -638,6 +692,9 @@ export function createFolderStore(factory) {
     async loadSession() { return sessionRead(); },
     async saveSession(record, expectedRevision = null) { return sessionWrite(record, expectedRevision); },
     async clearSession() { return sessionDelete(); },
+    async loadObjectIndex() { return objectIndexRead(); },
+    async saveObjectIndex(value) { return objectIndexWrite(value); },
+    async clearObjectIndex() { return objectIndexDelete(); },
     async initialize(legacyPreference = null) {
       return change("initialize", null, null, null, ["on", "off", "unavailable"].includes(legacyPreference) ? legacyPreference : null);
     },

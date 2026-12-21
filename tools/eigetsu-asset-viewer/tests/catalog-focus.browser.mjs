@@ -2375,6 +2375,48 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>{try{return (await readSnapshot())?.version===3&&(await readSnapshot())?.databases?.length===3;}catch{return false;}},"migrated snapshot saved");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the migration");
+  // The object index is persisted, restored on reload, invalidated by the
+  // archive fingerprints and removed with the folder data.
+  const readObjectIndex=()=>evaluate(`(async()=>{
+    const db=await new Promise((res,rej)=>{const r=indexedDB.open("eigetsu-folder-v1",3);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+    const value=await new Promise((res,rej)=>{const tx=db.transaction("folder","readonly");const q=tx.objectStore("folder").get("object-index");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});
+    db.close();
+    return value?{version:value.version,folderName:value.folderName,archives:value.archives,objects:value.index?.objects??null,bytes:JSON.stringify(value).length}:null;
+  })()`);
+  const objectSource=()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex??null');
+  const objectRecord=await readObjectIndex();
+  assert.ok(objectRecord,"The object index is persisted");
+  assert.equal(objectRecord.folderName,"Database game");
+  assert.equal(objectRecord.version,1);
+  assert.ok(objectRecord.objects>0&&objectRecord.bytes>0);
+  const revisionWithObjectIndex=await readRevision();
+  await navigateQuery("?databases=3");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111111.g1m"'),"object index asset restored");
+  await waitFor(async()=>{try{return await objectSource()==="restored";}catch{return false;}},"object index restored from storage");
+  assert.equal(await readRevision(),revisionWithObjectIndex,"A restore does not rewrite the folder record");
+  // A changed archive invalidates the stored index and it is rebuilt.
+  const kidsobjdbPayload2=Buffer.concat([kidsobjdbPayload,
+    dokRecord("IDOK",{object:0xD0000005,typeInfo:CHAIN.typeModel,props:[{type:4,name:CHAIN.modelData,values:[0xDEADBEEF]}]})]);
+  const databaseArchive2=fdataArchive([
+    {payload:kidsobjdbPayload2,id:0x44444444,type:0x20a6a0bb},
+    {payload:ktidTable({slot:0,object:databaseTextureObjectB}),id:databaseKtid,type:0x8e39aa37}
+  ]);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("data.fdata");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(databaseArchive2.toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await evaluate('window.showDirectoryPicker=async()=>window.databaseDir;document.querySelector("#folder-reconnect").click();true');
+  await waitFor(folderSettled,"changed database archive indexed");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index rebuilt after an archive change");
+  await waitFor(async()=>{try{const r=await readObjectIndex();return r&&r.archives[0].size!==objectRecord.archives[0].size;}catch{return false;}},"object index record follows the new archive");
+  // Forget removes it with the folder data.
+  await evaluate('document.querySelector("#folder-forget").click()');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
+  assert.equal(await readObjectIndex(),null,"Forget removes the object index");
 
   // No-picker branch (Brave by default): labels say re-selection, the
   // explanation names the limitation, and one viewer click opens the dialog.
