@@ -1001,7 +1001,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
   await evaluate('document.querySelector(".asset-row").click()');
   assert.equal(await evaluate('document.activeElement.id'),"folder-reconnect");
-  assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Reconnect/);
+  // The saved record has no handle, so the action is re-selection, not reconnection.
+  assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Re-select/);
   await evaluate(`window.showDirectoryPicker=undefined;
     document.querySelector("#folder-input").click=()=>{window.standardPickerUsed=true;};
     document.querySelector("#folder-reconnect").click(); true`);
@@ -1089,7 +1090,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       constructor(){window.pendingIndexer=this;}
       postMessage(){} terminate(){}
     };`;
-    await send("Page.addScriptToEvaluateOnNewDocument",{source:delayWorker});
+    const delayWorkerScript=await send("Page.addScriptToEvaluateOnNewDocument",{source:delayWorker});
     await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?race=first"});
     await waitFor(async()=>{try{return await evaluate('location.search==="?race=first" && !!window.pendingIndexer');}catch{return false;}},"first delayed indexer");
     const second=await cdp.call("Target.createTarget",{url:"about:blank"});
@@ -1145,7 +1146,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       await waitFor(async()=>await secondEval('document.querySelector("#folder-storage-status").textContent.includes("disabled in another tab")'),"detect stale unchanged index");
       assert.equal(await secondEval('document.querySelector("#folder-remember").checked'),false);
       assert.equal(await evaluate(`(async()=>{const m=await import("./folder-store.js");const store=m.createFolderStore();return await store.load()===null;})()`),true);
-    }finally{await cdp.call("Target.closeTarget",{targetId:second.targetId});}
+    }finally{
+      await cdp.call("Target.closeTarget",{targetId:second.targetId});
+      // Later sections use the real indexer again.
+      await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:delayWorkerScript.identifier});
+    }
   }
   // Exercise upgrades from the version-one database, including a previously
   // forgotten folder and an interrupted legacy opt-out with a surviving index.
@@ -1324,6 +1329,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await crossSend("Page.enable");
     await crossSend("Page.navigate",{url:viewerOrigin+"/?cross-tab=2"});
     await waitFor(async()=>{try{return await crossEval('location.search==="?cross-tab=2" && !!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled');}catch{return false;}},"second tab ready");
+    await crossEval(`(async()=>{const m=await import("./folder-store.js");await m.createFolderStore().saveSession({version:1,
+      folderName:"Cross B",asset:null,camera:null,motion:null,texture:null,panel:null,workspace:null,
+      restoreEnabled:true,savedAt:Date.now()});return true;})()`);
     await selectSynthetic(evaluate,"Cross A");
     await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Cross A") && document.querySelector("#folder-storage-status").textContent.includes("remembered")'),"save first tab");
     await waitFor(async()=>await crossEval('document.querySelector("#folder-storage-status").textContent.includes("Cross A") && !document.querySelector("#folder-remember").disabled'),"sync second tab");
@@ -1332,6 +1340,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await waitFor(async()=>await crossEval('document.querySelector("#folder-storage-status").textContent.includes("Cross B") && document.querySelector("#folder-storage-status").textContent.includes("remembered")'),"save second tab");
     await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("Cross B")'),"sync first tab");
     assert.equal((await readState()).record.snapshot.name,"Cross B");
+    assert.equal(await crossEval('(async()=>{const m=await import("./folder-store.js");return (await m.createFolderStore().loadSession())?.folderName??null;})()'),
+      "Cross B","A save in tab A never overwrites tab B's session");
     // A slow index from an earlier selection must not overwrite a later
     // selection made in another tab when its worker eventually finishes.
     await evaluate(`window.Worker=class {constructor(){window.slowWorker=this;}postMessage(){}terminate(){}};
@@ -1502,4 +1512,241 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.ok(bands.left[2]>bands.left[0]&&bands.right[0]>bands.right[2],
       "Different key-light responses sample different ramp colors: "+JSON.stringify(bands));
   }
+  // ---- Phase 1: session restore, saved-index reuse and no-picker labels ----
+  const navigateQuery=async query=>{
+    await send("Page.navigate",{url:viewerOrigin+"/"+query});
+    // Wait for initialization, not just the static markup: the folder
+    // listeners are attached by the module and storage has settled when the
+    // Remember checkbox is no longer disabled. A session restore may switch
+    // to the files tab, so the tab state is not a readiness signal.
+    await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
+  };
+  const folderSettled=()=>evaluate('document.querySelector("#folder-cancel").hidden && document.querySelector("#folder-status").textContent.includes("models and textures")');
+  const readSession=()=>evaluate(`(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().loadSession();})()`);
+  const readSnapshot=()=>evaluate(`(async()=>{const m=await import("./folder-store.js");const s=await m.createFolderStore().state();return s.record?.snapshot??null;})()`);
+  const readRevision=()=>evaluate(`(async()=>{const m=await import("./folder-store.js");return (await m.createFolderStore().state()).revision;})()`);
+  // Earlier sections may leave remembering off; these scenarios need saves.
+  const ensureRemembering=async()=>{
+    // The checkbox starts checked in the markup and follows storage once it
+    // initializes, so wait for the settled disabled state first.
+    await waitFor(()=>evaluate('!document.querySelector("#folder-remember").disabled'),"folder storage ready");
+    if(await evaluate('document.querySelector("#folder-remember").checked'))return;
+    await evaluate('document.querySelector("#folder-remember").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#folder-remember").checked && !document.querySelector("#folder-remember").disabled'),"remembering enabled");
+  };
+  // Minimal valid FData archive with one uncompressed G1M entry.
+  const fdataFixture=(payload,id)=>{
+    const header=Buffer.alloc(16+48);
+    header.write("IDRK",16);header.write("0000",20);
+    header.writeBigUInt64LE(BigInt(48+payload.length),24);
+    header.writeBigUInt64LE(BigInt(payload.length),32);
+    header.writeBigUInt64LE(BigInt(payload.length),40);
+    header.writeUInt32LE(1,48);header.writeUInt32LE(id,52);
+    header.writeUInt32LE(0x563bdef1,56);header.writeUInt32LE(0,60);
+    return Buffer.concat([header,payload]);
+  };
+
+  // A version 2 database must survive the version 3 upgrade untouched.
+  // Seed it from the blank fixture page so no live viewer holds the database.
+  await navigateFixture();
+  await evaluate(`(async()=>{
+    await new Promise((resolve,reject)=>{
+      const r=indexedDB.deleteDatabase("eigetsu-folder-v1");
+      r.onsuccess=()=>resolve();r.onerror=()=>reject(r.error);r.onblocked=()=>{};
+    });
+    const db=await new Promise((resolve,reject)=>{
+      const r=indexedDB.open("eigetsu-folder-v1",2);
+      r.onupgradeneeded=()=>r.result.createObjectStore("folder");
+      r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+    });
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction("folder","readwrite"),store=tx.objectStore("folder");
+      store.put({snapshot:{version:1,name:"Upgrade game",complete:true,
+        entries:[{key:"u1",name:"u.g1m",ext:"g1m",path:"Upgrade game/u.g1m",fileId:null}]}},"remembered");
+      store.put(5,"revision");
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+    });
+    db.close();
+    localStorage.removeItem("eigetsu.remember-folder.v1");
+    return true;
+  })()`);
+  await navigateQuery("?upgrade=1");
+  assert.equal((await readSnapshot()).name,"Upgrade game");
+  assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
+  // Session restore: the last asset, camera and motion settings return after
+  // the folder reconnects, and the persisted record stays metadata-only.
+  await navigateQuery("?session=1");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Session game",{create:true});
+    const file=await dir.getFileHandle("sample.g1m",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.sessionDir=dir;
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"session folder indexed");
+  // Seed the session directly: the restore path is what this section proves,
+  // and a direct seed cannot race the viewer's own queued save.
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    await store.saveSession({version:1,folderName:"Session game",
+      asset:{path:"Session game/sample.g1m",name:"sample.g1m",ext:"g1m",fileId:null},
+      camera:{yaw:1.1,pitch:.4,distance:6,pan:[.5,.25,0]},
+      motion:{clip:"clip.g1a",source:"file",frame:5,blendWeight:.5,loop:false,camera:true},
+      texture:{index:0,slice:0,surface:""},panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
+    return true;
+  })()`);
+  const folderRevisionWithSession=await readRevision();
+  await navigateQuery("?session=2");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"session asset restored");
+  assert.equal(await readRevision(),folderRevisionWithSession,"Session saves never rewrite the folder record");
+  await waitFor(async()=>{try{return (await readSession())?.camera?.yaw===1.1;}catch{return false;}},"session camera restored");
+  assert.deepEqual((await readSession()).camera,{yaw:1.1,pitch:.4,distance:6,pan:[.5,.25,0]});
+  assert.equal(await evaluate('document.querySelector("#motion-loop").checked'),false);
+  assert.equal(await evaluate('document.querySelector("#motion-camera").checked'),true);
+  assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/Load the motion file again to resume playback/);
+  assert.match(await evaluate('document.querySelector("#session-status").textContent'),/Restored the last session/);
+
+  // AC8: the stored session is plain bounded metadata, never a File or buffer.
+  const sessionShape=await evaluate(`new Promise((resolve,reject)=>{
+    const open=indexedDB.open("eigetsu-folder-v1",3);
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction("folder","readonly");
+      const request=tx.objectStore("folder").get("session");
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const raw=request.result,problems=[];
+        const walk=(value,label,depth)=>{
+          if(value===null||["string","number","boolean"].includes(typeof value))return;
+          if(depth>8){problems.push(label+": too deep");return;}
+          if(Array.isArray(value)){value.forEach((x,i)=>walk(x,label+"["+i+"]",depth+1));return;}
+          if(Object.getPrototypeOf(value)===Object.prototype){
+            for(const [key,x] of Object.entries(value))walk(x,label+"."+key,depth+1);return;
+          }
+          problems.push(label+": "+Object.prototype.toString.call(value));
+        };
+        walk(raw,"session",0);
+        resolve({problems,keys:Object.keys(raw??{}),bytes:JSON.stringify(raw).length});
+        db.close();
+      };
+    };
+  })`);
+  assert.deepEqual(sessionShape.problems,[]);
+  assert.deepEqual(sessionShape.keys.sort(),["asset","camera","folderName","motion","panel","restoreEnabled","savedAt","texture","version","workspace"]);
+  assert.ok(sessionShape.bytes<8192,"The session record stays small: "+sessionShape.bytes);
+
+  // The preference toggle stops restoring without deleting the record.
+  await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off")');
+  await navigateQuery("?session=3");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"reconnect with restore off");
+  assert.equal(await evaluate('document.querySelector("#session-restore").checked'),false);
+  assert.notEqual(await evaluate('document.querySelector("#asset-title").textContent'),"sample.g1m");
+  assert.ok(await readSession(),"Turning restore off keeps the saved session");
+  await evaluate('localStorage.setItem("eigetsu.session-restore.v1","on")');
+  await navigateQuery("?session=4");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"restore after enabling again");
+  // Camera changes are captured after an interaction, not on every frame.
+  const distanceBefore=(await readSession()).camera.distance;
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await waitFor(async()=>{try{return (await readSession()).camera.distance!==distanceBefore;}catch{return false;}},"camera captured after zoom");
+  await evaluate('document.querySelector("#session-reset").click()');
+  await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Session reset")'),"reset session");
+  assert.equal(await readSession(),null);
+
+  // AC9: Forget removes the folder record and the session record together.
+  await evaluate(`(async()=>{const m=await import("./folder-store.js");await m.createFolderStore().saveSession({version:1,
+    folderName:"Session game",asset:null,camera:null,motion:null,texture:null,panel:null,workspace:null,
+    restoreEnabled:true,savedAt:Date.now()});return true;})()`);
+  await evaluate('document.querySelector("#folder-forget").click()');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget folder and session");
+  assert.equal(await readSession(),null);
+
+  // Saved-index reuse: unchanged archives keep their saved descriptors and are
+  // not sent through the worker again.
+  const reuseModel=g1m(), archiveA=fdataFixture(reuseModel,0x11111111), archiveB=fdataFixture(reuseModel,0x22222222);
+  await navigateQuery("?reuse=1");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Reuse game",{create:true});
+    const put=async(name,base64)=>{
+      const file=await dir.getFileHandle(name,{create:true});
+      const writer=await file.createWritable();
+      await writer.write(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));
+      await writer.close();
+    };
+    await put("a.fdata",${JSON.stringify(archiveA.toString("base64"))});
+    await put("b.fdata",${JSON.stringify(archiveB.toString("base64"))});
+    await put("loose.g1m",${JSON.stringify(reuseModel.toString("base64"))});
+    window.reuseDir=dir;
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"reuse folder indexed");
+  const firstSnapshot=await readSnapshot();
+  assert.equal(firstSnapshot.version,2);
+  assert.equal(firstSnapshot.archives.length,2);
+  assert.equal(firstSnapshot.entries.filter(entry=>entry.descriptor).length,2);
+  assert.equal(firstSnapshot.entries.filter(entry=>!entry.descriptor&&Number.isSafeInteger(entry.size)).length,1);
+  const revisionBefore=await readRevision();
+  await evaluate('window.showDirectoryPicker=async()=>window.reuseDir;document.querySelector("#folder-reconnect").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 2 archives; no archives changed")'),"unchanged reuse");
+  assert.equal(await readRevision(),revisionBefore,"An unchanged re-selection must not rewrite the index");
+  // A rewritten archive is fingerprinted as changed and only it is indexed.
+  const archiveA2=fdataFixture(g1m({skeleton:2}),0x11111111);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Reuse game");
+    const file=await dir.getFileHandle("a.fdata");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(archiveA2.toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await evaluate('window.showDirectoryPicker=async()=>window.reuseDir;document.querySelector("#folder-reconnect").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; indexed 1 changed archives")'),"changed archive reuse");
+  // A removed archive is dropped from the saved index.
+  await evaluate(`(async()=>{const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Reuse game");await dir.removeEntry("b.fdata");return true;})()`);
+  await evaluate('window.showDirectoryPicker=async()=>window.reuseDir;document.querySelector("#folder-reconnect").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed")'),"removed archive reuse");
+
+  // No-picker branch (Brave by default): labels say re-selection, the
+  // explanation names the limitation, and one viewer click opens the dialog.
+  await navigateQuery("?nopicker=seed");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const state=await store.state();
+    const result=await store.save(m.folderSnapshot("Brave game",[
+      {key:"saved-1",name:"0x12345678.g1m",ext:"g1m",path:"Brave game/data.fdata",fileId:"12345678"}
+    ],true,[]),null,state.revision);
+    if(!result.saved)throw Error("seed failed");return true;
+  })()`);
+  // Shadow the prototype property: a plain assignment can fail silently.
+  const noPicker=await send("Page.addScriptToEvaluateOnNewDocument",{source:'Object.defineProperty(window,"showDirectoryPicker",{value:undefined,configurable:true});'});
+  await navigateQuery("?nopicker=1");
+  assert.equal(await evaluate('document.querySelector("#folder-reconnect").textContent'),"Re-select game folder");
+  assert.match(await evaluate('document.querySelector("#folder-storage-status").textContent'),/cannot keep folder access/);
+  assert.match(await evaluate('document.querySelector("#folder-why-text").textContent'),/brave:\/\/flags\/#file-system-access-api/);
+  assert.equal(await evaluate('document.querySelector("#folder-standard").hidden'),true);
+  await waitFor(()=>evaluate('document.querySelector("#library-count").textContent==="1"'),"saved index listed");
+  await evaluate('window.pickerClicks=0;document.querySelector("#folder-input").click=()=>{window.pickerClicks++;};document.querySelector("#folder-reconnect").click();true');
+  assert.equal(await evaluate("window.pickerClicks"),1,"Exactly one viewer click before the folder dialog");
+  // The standard input path always saves the index without a directory handle.
+  await evaluate(`(()=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0))],"sample.g1m"));
+    const input=document.querySelector("#folder-input");input.files=transfer.files;
+    input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("cannot keep folder access")'),"handle-less save message");
+  const handleless=await evaluate(`(async()=>{const m=await import("./folder-store.js");const s=await m.createFolderStore().state();return {handle:s.record?.handle??null,remember:s.remember,version:s.record?.snapshot?.version??null};})()`);
+  assert.deepEqual(handleless,{handle:null,remember:true,version:2});
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:noPicker.identifier});
 });

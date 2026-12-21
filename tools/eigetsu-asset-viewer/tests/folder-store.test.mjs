@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore,matchesFolderSnapshot} from "../src/folder-store.js";
+import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore,matchesFolderSnapshot,planFolderReuse,readSessionRecord} from "../src/folder-store.js";
 
 const entry={key:"archive-1",name:"0x12345678.g1m",ext:"g1m",path:"Game/data.fdata",fileId:"12345678"};
 test("saved snapshots contain only bounded index metadata",()=>{
@@ -179,4 +179,113 @@ test("folder traversal indexes sound banks and filters unrelated generic contain
   assert.deepEqual(result.paths,["Game/a.KTSR","Game/b.srsa","Game/c.sgcbin","Game/d.file"]);
   const entries=["ktsr","srsa","sgcbin","file"].map((ext,i)=>({key:String(i),name:"a."+ext,ext,path:"Game",fileId:null}));
   assert.deepEqual(readFolderSnapshot(folderSnapshot("Game",entries,true)).entries,entries);
+});
+
+// A saved descriptor is only the entry's byte range; it is re-checked against
+// the archive when opened, and never carries payload bytes.
+const descriptor={offset:16,payload:80,packed:100,raw:64,kind:1,id:0x12345678,type:0x563bdef1,flags:0};
+const archiveEntry={...entry,key:"archive-1",path:"Game/data.fdata",descriptor};
+const looseEntry={key:"loose-1",name:"sample.g1m",ext:"g1m",path:"Game/sample.g1m",fileId:null,size:10,lastModified:1000};
+test("version 2 snapshots round-trip descriptors and archive fingerprints",()=>{
+  const archives=[{path:"Game/data.fdata",size:1000,lastModified:2000}];
+  const snapshot=folderSnapshot("Game",[archiveEntry,looseEntry],true,archives);
+  assert.equal(snapshot.version,2);
+  assert.deepEqual(readFolderSnapshot(snapshot),snapshot);
+  // Version 1 indexes keep their original shape and still load.
+  const legacy=folderSnapshot("Game",[entry],true);
+  assert.equal(legacy.version,1);
+  assert.deepEqual(readFolderSnapshot(legacy),legacy);
+  assert.equal(readFolderSnapshot({...snapshot,archives:undefined}),null);
+  for(const bad of [
+    {...snapshot,entries:[{...archiveEntry,descriptor:{...descriptor,offset:-1}}]},
+    {...snapshot,entries:[{...archiveEntry,descriptor:{...descriptor,flags:2**32}}]},
+    {...snapshot,entries:[{...archiveEntry,descriptor:{...descriptor,payload:8}}]},
+    {...snapshot,entries:[{...looseEntry,size:-1}]},
+    {...snapshot,entries:[{...looseEntry,lastModified:NaN}]},
+    {...snapshot,archives:[{path:"Game/data.fdata",size:-1,lastModified:1}]},
+    {...snapshot,archives:[{path:"",size:1,lastModified:1}]}
+  ]) assert.equal(readFolderSnapshot(bad),null);
+});
+function listingFile(name,size,lastModified){return {name,size,lastModified};}
+function listing(name,pairs){
+  return {name,files:pairs.map(([file])=>file),paths:pairs.map(([,path])=>path)};
+}
+test("incremental reuse keeps unchanged archives and loose entries",()=>{
+  const saved=folderSnapshot("Game",[archiveEntry,looseEntry],true,[
+    {path:"Game/data.fdata",size:1000,lastModified:2000}
+  ]);
+  const unchanged=planFolderReuse(saved,listing("Game",[
+    [listingFile("data.fdata",1000,2000),"Game/data.fdata"],
+    [listingFile("sample.g1m",10,1000),"Game/sample.g1m"]
+  ]));
+  assert.equal(unchanged.reusedArchives,1);
+  assert.deepEqual(unchanged.newArchives,[]);
+  assert.deepEqual(unchanged.reusedArchiveEntries.map(e=>e.key),["archive-1"]);
+  assert.deepEqual(unchanged.reusedLoose.map(x=>x.entry.key),["loose-1"]);
+  assert.deepEqual(unchanged.newLoose,[]);
+  assert.equal(unchanged.dropped,0);
+});
+test("incremental reuse re-indexes changed and new archives and drops removed ones",()=>{
+  const saved=folderSnapshot("Game",[archiveEntry,looseEntry],true,[
+    {path:"Game/data.fdata",size:1000,lastModified:2000}
+  ]);
+  const changed=planFolderReuse(saved,listing("Game",[
+    [listingFile("data.fdata",1001,2000),"Game/data.fdata"]
+  ]));
+  assert.equal(changed.reusedArchives,0);
+  assert.deepEqual(changed.newArchives.map(x=>[x.path,x.index]),[["Game/data.fdata",0]]);
+  assert.deepEqual(changed.reusedArchiveEntries,[]);
+  assert.equal(changed.dropped,2,"The changed archive and removed loose file are not reused");
+  const added=planFolderReuse(saved,listing("Game",[
+    [listingFile("data.fdata",1000,2000),"Game/data.fdata"],
+    [listingFile("extra.fdata",5,6),"Game/extra.fdata"],
+    [listingFile("sample.g1m",10,1000),"Game/sample.g1m"]
+  ]));
+  assert.deepEqual(added.newArchives.map(x=>[x.path,x.index]),[["Game/extra.fdata",1]]);
+  assert.equal(added.reusedArchives,1);
+  assert.equal(added.dropped,0);
+});
+test("incremental reuse falls back on identity mismatch, version 1 and partial indexes",()=>{
+  const pairs=[[listingFile("data.fdata",1000,2000),"Game/data.fdata"]];
+  const saved=folderSnapshot("Game",[archiveEntry],true,[{path:"Game/data.fdata",size:1000,lastModified:2000}]);
+  assert.equal(planFolderReuse(saved,listing("Other",pairs)),null,"A different folder name is not trusted");
+  const legacy=folderSnapshot("Game",[entry],true);
+  assert.equal(planFolderReuse(legacy,listing("Game",pairs)),null,"Version 1 snapshots have no fingerprints");
+  const partial=folderSnapshot("Game",[archiveEntry],false,[{path:"Game/data.fdata",size:1000,lastModified:2000}]);
+  assert.equal(planFolderReuse(partial,listing("Game",pairs)),null,"A partial index cannot be verified");
+  assert.equal(planFolderReuse(saved,{name:"Game",files:[],paths:[]}).dropped,1,"An empty listing drops every saved entry");
+});
+test("version 2 snapshots keep movie metadata beside fingerprints",()=>{
+  const movie={container:"webm",playable:true,durationSeconds:12.345,width:1920,height:1080,
+    codecId:"V_VP9",trackCount:1,videoTrackCount:1,audioTrackCount:0};
+  const bin={key:"movie-1",name:"4bce0ba6.bin",ext:"bin",path:"Game/movies/4bce0ba6.bin",fileId:"4bce0ba6",
+    movie,size:362000000,lastModified:1700000000000};
+  const snapshot=folderSnapshot("Game",[bin,archiveEntry],true,[{path:"Game/data.fdata",size:1000,lastModified:2000}]);
+  assert.equal(snapshot.version,2);
+  const read=readFolderSnapshot(snapshot);
+  assert.deepEqual(read.entries.find(e=>e.ext==="bin").movie,movie);
+  assert.equal(read.entries.find(e=>e.ext==="bin").size,362000000);
+  // A version 1 movie snapshot still reads and keeps its metadata.
+  const legacy=folderSnapshot("Game",[bin],true);
+  assert.equal(legacy.version,1);
+  assert.deepEqual(readFolderSnapshot(legacy).entries[0].movie,movie);
+});
+test("session records are validated and keep only bounded metadata",()=>{
+  const record={version:1,folderName:"Game",
+    asset:{path:"Game/data.fdata",name:"0x12345678.g1m",ext:"g1m",fileId:"12345678"},
+    camera:{yaw:.5,pitch:.2,distance:4,pan:[1,2,3]},
+    motion:{clip:"a.g1a",source:"file",frame:3,blendWeight:.5,loop:true,camera:false},
+    texture:{index:1,slice:0,surface:"file-3"},panel:null,workspace:null,
+    restoreEnabled:true,savedAt:1234};
+  assert.deepEqual(readSessionRecord(record),record);
+  // Extra fields - including binary content - are never part of the record.
+  const dirty={...record,file:new Uint8Array([1,2]),buffer:new ArrayBuffer(4),bytes:new Uint8Array(2)};
+  assert.deepEqual(readSessionRecord(dirty),record);
+  for(const bad of [null,{...record,version:2},{...record,restoreEnabled:"yes"},
+    {...record,asset:{...record.asset,ext:"exe"}},{...record,asset:{...record.asset,path:""}},
+    {...record,camera:{...record.camera,pan:[1,2]}},{...record,camera:{...record.camera,pitch:3}},
+    {...record,motion:{...record.motion,blendWeight:2}},{...record,motion:{...record.motion,source:"memory"}},
+    {...record,texture:{...record.texture,index:-1}},{...record,texture:{...record.texture,surface:5}},
+    {...record,panel:{width:-1,height:2}},{...record,savedAt:-1}])
+    assert.equal(readSessionRecord(bad),null);
 });
