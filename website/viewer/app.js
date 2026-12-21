@@ -554,8 +554,8 @@ async function saveCurrentFolder(){
       // An unchanged reconnect needs no write, but a suspended tab may have
       // missed a Forget notification. Check the stored revision before claiming
       // the index is still remembered.
-      if(handle&&handle===savedRecord?.handle&&
-          matchesFolderSnapshot(savedRecord.snapshot,selection.name,selection.entries,selection.complete,selection.archiveFingerprints)){
+      if(!selection.databaseMigration&&handle&&handle===savedRecord?.handle&&
+          matchesFolderSnapshot(savedRecord.snapshot,selection.name,selection.entries,selection.complete,selection.archiveFingerprints,selection.databases)){
         const actual=await folderStore.revision();
         if(authority!==storageAuthority)return;
         if(actual!==storageVersion){invalidateSavedFolder(actual,true);return;}
@@ -564,7 +564,9 @@ async function saveCurrentFolder(){
         if(!selection.complete)storageMessage+=" The saved index is partial.";
         return;
       }
-      const snapshot=folderSnapshot(selection.name,selection.entries,selection.complete,selection.archiveFingerprints??null);
+      // Database entries are saved beside the assets so a reuse keeps the
+      // ktid/kidsobjdb payloads automatic linking needs.
+      const snapshot=folderSnapshot(selection.name,selection.entries,selection.complete,selection.archiveFingerprints??null,selection.databases);
       const result=await folderStore.save(snapshot,handle,expected);
       if(!result.saved){
         if(authority===storageAuthority)invalidateSavedFolder(result.revision,true);
@@ -602,6 +604,8 @@ function restoreCachedFolder(record){
   folder.complete=record.snapshot.complete;
   folder.archiveFingerprints=record.snapshot.archives??null;
   for(const entry of record.snapshot.entries)addFolderEntry({...entry});
+  // Database payloads keep texture linking available after the index restore.
+  for(const entry of record.snapshot.databases??[])addFolderDatabase({...entry});
   folder.status="Showing "+fmt(folder.entries.length)+" saved index entries"+(folder.complete?"":" (partial index)")+
     ". "+(record.handle?"Reconnect the folder to open assets.":"Re-select the folder to open assets.");
   if(libraryTab==="folder")listFolder();else folderStatus();
@@ -962,9 +966,17 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   // .bin files are excluded from reuse and classified on every selection.
   const reuseLoose=loose.filter(f=>!/\.bin$/i.test(f.name));
   const savedSnapshot=savedRecord?.snapshot??null;
-  const plan=savedSnapshot?planFolderReuse(savedSnapshot,{name:folder.name,
+  let plan=savedSnapshot?planFolderReuse(savedSnapshot,{name:folder.name,
     files:[...folder.archives,...reuseLoose],
     paths:[...folder.archives.map(localPath),...reuseLoose.map(localPath)]}):null;
+  // A version 2 snapshot predates database persistence. Its ktid/kidsobjdb
+  // entries cannot be reconstructed without reading every archive header, so
+  // one full index rewrites the snapshot as version 3 (after that, reuse is
+  // incremental again).
+  const migrateDatabases=plan!==null&&savedSnapshot.version<3;
+  if(migrateDatabases)plan=null;
+  // The migration must rewrite the snapshot even though the entries match.
+  folder.databaseMigration=migrateDatabases;
   const archiveIndexByPath=new Map(folder.archives.map((f,index)=>[localPath(f),index]));
   let looseCounter=0;
   const addLooseEntry=async f=>{
@@ -987,6 +999,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
       const fileIndex=archiveIndexByPath.get(entry.path);
       if(fileIndex===undefined)continue;
       addFolderEntry({...entry,key:"folder-"+generation+"-reused-archive-"+(reused++),fileIndex});
+    }
+    // Saved database payloads are routed to the database list, never to the
+    // visible asset list, and point at the full archive list.
+    let reusedDatabase=0;
+    for(const entry of plan.reusedDatabaseEntries){
+      const fileIndex=archiveIndexByPath.get(entry.path);
+      if(fileIndex===undefined)continue;
+      addFolderDatabase({...entry,key:"folder-"+generation+"-reused-db-"+(reusedDatabase++),fileIndex});
     }
     for(const {file} of plan.newLoose) await addLooseEntry(file);
     for(const file of loose) if(/\.bin$/i.test(file.name)) await addLooseEntry(file);
@@ -1029,7 +1049,8 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folderStatus();return;
   }
   folder.indexing=true;
-  folder.status=plan?"Reused "+fmt(plan.reusedArchives)+" archives; indexing "+fmt(plan.newArchives.length)+" changed archives…":
+  folder.status=migrateDatabases?"The saved index has no texture database entries; indexing once to update it…":
+    plan?"Reused "+fmt(plan.reusedArchives)+" archives; indexing "+fmt(plan.newArchives.length)+" changed archives…":
     "Indexing "+fmt(total)+" local archives…";
   folderStatus();
   try{
@@ -1384,9 +1405,7 @@ async function autoLinkModel(item){
     return;
   }
   if(!folder.databases.some(entry=>entry.ext==="kidsobjdb")){
-    autolinkStatus("No kidsobjdb payloads are indexed in this folder."+(folder.reuse?
-      " Reused archives keep their saved entry list, so texture databases require a full re-index.":
-      " Re-open the folder to index them."));
+    autolinkStatus("No kidsobjdb payloads are indexed in this folder. Re-open the folder to index them.");
     return;
   }
   const g1m=item.fileId?parseInt(item.fileId,16):null;

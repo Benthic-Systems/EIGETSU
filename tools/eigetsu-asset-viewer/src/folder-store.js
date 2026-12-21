@@ -81,34 +81,48 @@ function savedArchive(value) {
   return {path:value.path, size:value.size, lastModified:value.lastModified};
 }
 
-export function folderSnapshot(name, entries, complete = false, archives = null) {
+// An indexed entry keeps its identity plus the descriptor or loose-file
+// fingerprint needed to reopen it after a saved-index reuse.
+function snapshotIndexEntry(entry) {
+  const saved = snapshotEntry(entry);
+  if (entry.descriptor) saved.descriptor = entry.descriptor;
+  else if (entry.size !== undefined) { saved.size = entry.size; saved.lastModified = entry.lastModified; }
+  return saved;
+}
+
+export function folderSnapshot(name, entries, complete = false, archives = null, databases = null) {
   if (!boundedText(name, 256) || !Array.isArray(entries) || entries.length > MAX_SAVED_ENTRIES ||
-      (archives !== null && (!Array.isArray(archives) || archives.length > MAX_SAVED_ENTRIES))) {
+      (archives !== null && (!Array.isArray(archives) || archives.length > MAX_SAVED_ENTRIES)) ||
+      (databases !== null && (!Array.isArray(databases) || databases.length > MAX_SAVED_ENTRIES))) {
     throw new Error("The folder index is too large or invalid to remember.");
   }
+  // Databases are FData entries, so they only exist beside archive fingerprints.
+  if (databases !== null && archives === null) throw new Error("The folder index is too large or invalid to remember.");
   // Version 2 carries per-entry descriptors and archive fingerprints for
-  // incremental reuse. A plain metadata index keeps the version 1 shape.
-  const version = archives !== null ? 2 : 1;
+  // incremental reuse. Version 3 adds the ktid/kidsobjdb entries so texture
+  // databases survive a reuse. A plain metadata index keeps the version 1 shape.
+  const version = databases !== null ? 3 : archives !== null ? 2 : 1;
   let result;
   if (version === 1) {
     result = {version:1, name, complete:complete === true, entries: entries.map(snapshotEntry)};
+  } else if (version === 2) {
+    result = {version:2, name, complete:complete === true, entries: entries.map(snapshotIndexEntry),
+      archives: archives.map(archive => ({path:archive.path, size:archive.size, lastModified:archive.lastModified}))};
   } else {
-    result = {version:2, name, complete:complete === true, entries: entries.map(entry => {
-      const saved = snapshotEntry(entry);
-      if (entry.descriptor) saved.descriptor = entry.descriptor;
-      else if (entry.size !== undefined) { saved.size = entry.size; saved.lastModified = entry.lastModified; }
-      return saved;
-    }), archives: (archives ?? []).map(archive => ({path:archive.path, size:archive.size, lastModified:archive.lastModified}))};
+    result = {version:3, name, complete:complete === true, entries: entries.map(snapshotIndexEntry),
+      databases: databases.map(snapshotIndexEntry),
+      archives: archives.map(archive => ({path:archive.path, size:archive.size, lastModified:archive.lastModified}))};
   }
   if (!readFolderSnapshot(result)) throw new Error("The folder index contains invalid metadata.");
   return result;
 }
 
 export function readFolderSnapshot(value) {
-  if (!value || (value.version !== 1 && value.version !== 2) || !boundedText(value.name, 256) ||
+  if (!value || ![1, 2, 3].includes(value.version) || !boundedText(value.name, 256) ||
       typeof value.complete !== "boolean" || !Array.isArray(value.entries) ||
       value.entries.length > MAX_SAVED_ENTRIES) return null;
-  if (value.version === 2 && (!Array.isArray(value.archives) || value.archives.length > MAX_SAVED_ENTRIES)) return null;
+  if (value.version >= 2 && (!Array.isArray(value.archives) || value.archives.length > MAX_SAVED_ENTRIES)) return null;
+  if (value.version === 3 && (!Array.isArray(value.databases) || value.databases.length > MAX_SAVED_ENTRIES)) return null;
   const entries = [];
   for (const e of value.entries) {
     const entry = savedEntry(e);
@@ -122,11 +136,35 @@ export function readFolderSnapshot(value) {
     if (!archive) return null;
     archives.push(archive);
   }
-  return {version:2, name:value.name, complete:value.complete, entries, archives};
+  if (value.version === 2) return {version:2, name:value.name, complete:value.complete, entries, archives};
+  const databases = [];
+  for (const d of value.databases) {
+    const entry = savedEntry(d);
+    // Only the database payloads automatic linking needs may be saved here.
+    if (!entry || !["ktid", "kidsobjdb"].includes(entry.ext)) return null;
+    databases.push(entry);
+  }
+  return {version:3, name:value.name, complete:value.complete, entries, archives, databases};
 }
 
 // Compare index metadata without relying on per-session result keys or traversal order.
-export function matchesFolderSnapshot(snapshot, name, entries, complete, archives = null) {
+function sameIndexEntries(saved, entries) {
+  const same = (a, b) => a.name === b.name && a.ext === b.ext && a.path === b.path &&
+    (a.fileId ?? null) === (b.fileId ?? null);
+  if (entries.every((entry, index) => same(entry, saved[index]))) return true;
+  const key = e => JSON.stringify([e.name, e.ext, e.path, e.fileId ?? null]);
+  const counts = new Map();
+  for (const entry of saved) {
+    const id = key(entry); counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  for (const entry of entries) {
+    const id = key(entry), count = counts.get(id) ?? 0;
+    if (!count) return false;
+    counts.set(id, count - 1);
+  }
+  return true;
+}
+export function matchesFolderSnapshot(snapshot, name, entries, complete, archives = null, databases = null) {
   if (!snapshot || snapshot.name !== name || snapshot.complete !== complete ||
       !Array.isArray(entries) || snapshot.entries.length !== entries.length) return false;
   if (snapshot.archives != null) {
@@ -137,20 +175,10 @@ export function matchesFolderSnapshot(snapshot, name, entries, complete, archive
       if (!prior || prior.size !== archive.size || prior.lastModified !== archive.lastModified) return false;
     }
   }
-  const same = (a, b) => a.name === b.name && a.ext === b.ext && a.path === b.path &&
-    (a.fileId ?? null) === (b.fileId ?? null);
-  if (entries.every((entry, index) => same(entry, snapshot.entries[index]))) return true;
-  const key = e => JSON.stringify([e.name, e.ext, e.path, e.fileId ?? null]);
-  const counts = new Map();
-  for (const entry of snapshot.entries) {
-    const id = key(entry); counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  for (const entry of entries) {
-    const id = key(entry), count = counts.get(id) ?? 0;
-    if (!count) return false;
-    counts.set(id, count - 1);
-  }
-  return true;
+  if (snapshot.databases != null &&
+      (!Array.isArray(databases) || databases.length !== snapshot.databases.length ||
+        !sameIndexEntries(snapshot.databases, databases))) return false;
+  return sameIndexEntries(snapshot.entries, entries);
 }
 
 // Plan incremental reuse between a saved version 2 snapshot and a newly
@@ -162,20 +190,28 @@ export function matchesFolderSnapshot(snapshot, name, entries, complete, archive
 // omissions cannot be verified) or a malformed listing. Removed or changed
 // files contribute no reused descriptors and are counted in dropped.
 export function planFolderReuse(saved, listing) {
-  if (!saved || saved.version !== 2 || !Array.isArray(saved.entries) || !Array.isArray(saved.archives) ||
-      saved.complete !== true || !listing || !boundedText(listing.name, 256) || saved.name !== listing.name) return null;
+  if (!saved || (saved.version !== 2 && saved.version !== 3) || !Array.isArray(saved.entries) ||
+      !Array.isArray(saved.archives) || saved.complete !== true || !listing ||
+      !boundedText(listing.name, 256) || saved.name !== listing.name) return null;
   const files = listing.files ?? [], paths = listing.paths ?? [];
   if (!Array.isArray(files) || !Array.isArray(paths) || files.length !== paths.length) return null;
   const archiveByPath = new Map(saved.archives.map(archive => [archive.path, archive]));
-  const archiveEntries = new Map(), looseByPath = new Map();
+  const archiveEntries = new Map(), archiveDatabases = new Map(), looseByPath = new Map();
   for (const entry of saved.entries) {
     if (entry.descriptor) {
       if (!archiveEntries.has(entry.path)) archiveEntries.set(entry.path, []);
       archiveEntries.get(entry.path).push(entry);
     } else looseByPath.set(entry.path + "\u0000" + entry.name, entry);
   }
-  const plan = {reusedArchives:0, newArchives:[], reusedArchiveEntries:[], reusedLoose:[], newLoose:[], dropped:0, removedArchives:0};
-  const kept = new Set(), seenArchives = new Set();
+  // Database entries are archive entries too: they follow their archive.
+  for (const entry of saved.databases ?? []) {
+    if (!entry.descriptor) continue;
+    if (!archiveDatabases.has(entry.path)) archiveDatabases.set(entry.path, []);
+    archiveDatabases.get(entry.path).push(entry);
+  }
+  const plan = {reusedArchives:0, newArchives:[], reusedArchiveEntries:[], reusedDatabaseEntries:[],
+    reusedLoose:[], newLoose:[], dropped:0, droppedDatabases:0, removedArchives:0};
+  const kept = new Set(), keptDatabases = new Set(), seenArchives = new Set();
   let archiveIndex = 0;
   for (let index = 0; index < files.length; index++) {
     const file = files[index], path = paths[index];
@@ -185,6 +221,7 @@ export function planFolderReuse(saved, listing) {
       if (prior && prior.size === file.size && prior.lastModified === file.lastModified) {
         plan.reusedArchives++;
         for (const entry of archiveEntries.get(path) ?? []) { plan.reusedArchiveEntries.push(entry); kept.add(entry); }
+        for (const entry of archiveDatabases.get(path) ?? []) { plan.reusedDatabaseEntries.push(entry); keptDatabases.add(entry); }
       } else plan.newArchives.push({file, path, index:archiveIndex});
       archiveIndex++;
     } else {
@@ -196,6 +233,7 @@ export function planFolderReuse(saved, listing) {
     }
   }
   for (const entry of saved.entries) if (!kept.has(entry)) plan.dropped++;
+  for (const entry of saved.databases ?? []) if (!keptDatabases.has(entry)) plan.droppedDatabases++;
   plan.removedArchives = saved.archives.filter(archive => !seenArchives.has(archive.path)).length;
   return plan;
 }
