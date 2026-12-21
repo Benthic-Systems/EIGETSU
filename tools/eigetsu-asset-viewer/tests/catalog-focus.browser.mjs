@@ -2255,8 +2255,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed (1 removed)")'),"removed archive reuse");
   // Database entries survive a reuse-only reconnect: automatic linking works
   // without a worker pass.
-  const databaseModel=0x11111111,databaseKtid=0x22222222,databaseG1t=0x33333333;
-  const databaseModelObject=0xA0000001,databaseTexturesObject=0xB0000002,databaseTextureObject=0xC0000003;
+  const databaseModel=0x11111111,databaseKtid=0x22222222,databaseG1t=0x33333333,databaseG1tB=0x44444444;
+  const databaseModelObject=0xA0000001,databaseTexturesObject=0xB0000002,databaseTextureObject=0xC0000003,databaseTextureObjectB=0xC0000004;
   const kidsobjdbPayload=dokDatabase(
     dokRecord("IDOK",{object:databaseModelObject,typeInfo:CHAIN.typeModel,props:[
       {type:4,name:CHAIN.modelData,values:[databaseModel]},
@@ -2264,10 +2264,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     dokRecord("IDOK",{object:databaseTexturesObject,typeInfo:CHAIN.typeTextures,props:[
       {type:4,name:CHAIN.bindTable,values:[databaseKtid]}]}),
     dokRecord("IDOK",{object:databaseTextureObject,typeInfo:CHAIN.typeTextureStatic,props:[
-      {type:4,name:CHAIN.texContext,values:[databaseG1t]}]}));
+      {type:4,name:CHAIN.texContext,values:[databaseG1t]}]}),
+    dokRecord("IDOK",{object:databaseTextureObjectB,typeInfo:CHAIN.typeTextureStatic,props:[
+      {type:4,name:CHAIN.texContext,values:[databaseG1tB]}]}));
+  // The archived KTID table points at texture B; the loose KTID below points
+  // at texture A with the same file ID, so only the order decides.
   const databaseArchive=fdataArchive([
     {payload:kidsobjdbPayload,id:0x44444444,type:0x20a6a0bb},
-    {payload:ktidTable({slot:0,object:databaseTextureObject}),id:databaseKtid,type:0x8e39aa37}
+    {payload:ktidTable({slot:0,object:databaseTextureObjectB}),id:databaseKtid,type:0x8e39aa37}
   ]);
   await navigateQuery("?databases=1");
   await ensureRemembering();
@@ -2283,15 +2287,22 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await put("data.fdata",${JSON.stringify(databaseArchive.toString("base64"))});
     await put("0x11111111.g1m",${JSON.stringify(g1m().toString("base64"))});
     await put("0x33333333.g1t",${JSON.stringify(g1t({format:0,blocks:red}).toString("base64"))});
+    await put("0x44444444.g1t",${JSON.stringify(g1t({format:0,blocks:blue}).toString("base64"))});
+    // A loose KTID with the same file ID as the archived one.
+    await put("0x22222222.ktid",${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject}).toString("base64"))});
     window.databaseDir=dir;window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(folderSettled,"database folder indexed");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
+  const surfaceNames=()=>evaluate('[...document.querySelectorAll("#surface option")].map(o=>o.textContent).join(",")');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the full index");
-  await waitFor(async()=>{try{const s=await readSnapshot();return s?.version===3&&s.databases?.length===2;}catch{return false;}},"database snapshot saved");
+  assert.match(await surfaceNames(),/0x33333333\.g1t/,"The loose KTID wins in a fresh index");
+  assert.doesNotMatch(await surfaceNames(),/0x44444444\.g1t/);
+  await waitFor(async()=>{try{const s=await readSnapshot();return s?.version===3&&s.databases?.length===3;}catch{return false;}},"database snapshot saved");
   const databaseSnapshot=await readSnapshot();
-  assert.ok(databaseSnapshot.databases.every(entry=>entry.descriptor),"Database entries keep their descriptors");
+  assert.equal(databaseSnapshot.databases.filter(entry=>entry.descriptor).length,2,"Archive database entries keep their descriptors");
+  assert.equal(databaseSnapshot.databases[0].descriptor,undefined,"Loose databases come first in the snapshot");
   const revisionWithDatabases=await readRevision();
   // Re-select unchanged: reuse only, no worker pass, databases from the snapshot.
   await evaluate('document.querySelector("#autolink-status").textContent="";true');
@@ -2299,6 +2310,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed")'),"database reuse");
   assert.equal(await readRevision(),revisionWithDatabases,"Database reuse does not rewrite the index");
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after reuse");
+  assert.match(await surfaceNames(),/0x33333333\.g1t/,"A reopen resolves the same KTID table as a fresh index");
+  assert.doesNotMatch(await surfaceNames(),/0x44444444\.g1t/);
 
   // A version 2 snapshot without databases is upgraded once with a full index.
   await evaluate(`(async()=>{
@@ -2310,7 +2323,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     return true;
   })()`);
   await navigateQuery("?databases=2");
-  await waitFor(async()=>{try{return (await readSnapshot())?.version===3&&(await readSnapshot())?.databases?.length===2;}catch{return false;}},"migrated snapshot saved");
+  await waitFor(async()=>{try{return (await readSnapshot())?.version===3&&(await readSnapshot())?.databases?.length===3;}catch{return false;}},"migrated snapshot saved");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the migration");
 

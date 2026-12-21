@@ -405,6 +405,16 @@ function addFolderEntry(entry){
 function addFolderDatabase(entry){
   folder.databases.push(entry);
 }
+// Canonical database order: loose entries first (enumeration order), then
+// archive entries by archive index and descriptor offset. Texture lookup takes
+// the first match for a file ID, so a fresh index and a reuse-only reopen of
+// the same folder content must produce the same order.
+function sortFolderDatabases(){
+  const loose=folder.databases.filter(entry=>!entry.descriptor);
+  const archived=folder.databases.filter(entry=>entry.descriptor);
+  archived.sort((a,b)=>(a.fileIndex??-1)-(b.fileIndex??-1)||a.descriptor.offset-b.descriptor.offset);
+  folder.databases=[...loose,...archived];
+}
 function pickerAvailable(){return typeof window.showDirectoryPicker==="function";}
 // The button names the action it performs: re-selecting is not reconnecting.
 function reconnectLabel(){
@@ -1032,6 +1042,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   }
   if(plan&&!plan.newArchives.length){
     // Every archive was reused: no worker pass is needed.
+    sortFolderDatabases();
     folder.finished=folder.entries.length>0;
     folder.complete=allLoose.length===loose.length;
     const removed=plan.removedArchives??0;
@@ -1075,6 +1086,8 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
         if(m.done%25===0||m.done===m.total)folderStatus();
       }else if(m.type==="done"){
         folder.indexing=false;stopFolderWorker();
+        // Normalize the database order before anything reads or saves it.
+        sortFolderDatabases();
         folder.status=plan?
           "Found "+fmt(folder.entries.length)+" models and textures. Reused "+fmt(folder.reuse.reusedArchives)+" archives; indexed "+fmt(m.done)+" changed archives.":
           "Found "+fmt(folder.entries.length)+" models and textures across "+fmt(m.done)+" archives.";
