@@ -997,6 +997,51 @@ function parseG1MMeshGroups(v,chunk) {
   return groups;
 }
 
+// NUN cloth submesh (0x10009 mesh kind 1) reconstruction streams. The
+// attribute roles are the prior-art reading (Project-G1M, read for
+// understanding only, never ported) and match the FSR layout structurally:
+//   Position (sem 0)            -> control-point weights set 1 ("horizontal")
+//   JointWeight (sem 1)         -> centre-of-mass weights set 1 ("vertical")
+//   Binormal (sem 7)            -> control-point weights set 2
+//   Color layer 1 (sem 10/L1)   -> centre-of-mass weights set 2
+//   JointIndex layer 0 (sem 2)  -> control-point relative indices 1
+//   PSize (sem 4)              -> control-point relative indices 2
+//   Fog (sem 11)               -> control-point relative indices 3
+//   UV layer 5 (sem 5/L5)      -> control-point relative indices 4
+//   Normal (sem 3)             -> normal frame coords + extrusion depth in w
+// Returns null instead of partial data when any stream is missing.
+function readClothStreams(v, buffers, attrs, vs, vc) {
+  const find=(sem,layer)=>attrs?.find(attr=>attr.sem===sem&&attr.layer===layer);
+  const readFloats=attr=>{
+    const buffer=attr&&buffers[attr.buffer], layout=attr&&vectorLayout(attr.type,4);
+    if(!buffer||!layout||layout.bytes!==4||vs+vc>buffer.count||attr.offset+layout.width>buffer.stride)return null;
+    const out=new Float32Array(vc*4);
+    for(let j=0;j<vc;j++)for(let k=0;k<4;k++)
+      out[j*4+k]=v.getFloat32(buffer.at+(vs+j)*buffer.stride+attr.offset+k*4,true);
+    return out;
+  };
+  const readBytes=attr=>{
+    const buffer=attr&&buffers[attr.buffer];
+    if(!buffer||attr.type!==5||vs+vc>buffer.count||attr.offset+4>buffer.stride)return null;
+    const out=new Uint8Array(vc*4);
+    for(let j=0;j<vc;j++)for(let k=0;k<4;k++)
+      out[j*4+k]=v.getUint8(buffer.at+(vs+j)*buffer.stride+attr.offset+k);
+    return out;
+  };
+  const controlWeights=readFloats(find(0,0)), centerWeights=readFloats(find(1,0));
+  const controlWeights2=readFloats(find(7,0)), centerWeights2=readFloats(find(10,1));
+  const indexLayers=[readBytes(find(2,0)),readBytes(find(4,0)),readBytes(find(11,0)),readBytes(find(5,5))];
+  const depthBuffer=(()=>{const attr=find(3,0);return attr&&buffers[attr.buffer]?{attr,buffer:buffers[attr.buffer]}:null;})();
+  const depthLayout=depthBuffer&&vectorLayout(depthBuffer.attr.type,4);
+  if(!controlWeights||!centerWeights||!controlWeights2||!centerWeights2||
+     indexLayers.some(layer=>!layer)||!depthBuffer||!depthLayout||depthLayout.bytes!==4||
+     vs+vc>depthBuffer.buffer.count||depthBuffer.attr.offset+depthLayout.width>depthBuffer.buffer.stride)return null;
+  const depth=new Float32Array(vc);
+  for(let j=0;j<vc;j++)
+    depth[j]=v.getFloat32(depthBuffer.buffer.at+(vs+j)*depthBuffer.buffer.stride+depthBuffer.attr.offset+12,true);
+  return {controlWeights,centerWeights,controlWeights2,centerWeights2,indexLayers,depth};
+}
+
 export function parseG1M(input) {
   const v=viewOf(input);
   span(v,0,24);
@@ -1088,14 +1133,22 @@ export function parseG1M(input) {
   // list instead (attachment unresolved, reported by the viewer).
   const meshTypeOf=new Map();
   const conflictingMeshTypes=new Set();
+  // The 0x10009 record's third word is the mesh's external id (the field the
+  // public G1M tools call externalID). For NUN cloth submeshes the low digits
+  // select the cloth entry inside the NUNO chunk (see cloth-reconstruct.js).
+  const externalIDOf=new Map();
+  const conflictingExternalIDs=new Set();
   if(meshGroups)for(const group of meshGroups)for(const index of group.indices) {
     const type=group.kind&0xffff;
     if(!meshTypeOf.has(index))meshTypeOf.set(index,type);
     else if(meshTypeOf.get(index)!==type)conflictingMeshTypes.add(index);
+    if(!externalIDOf.has(index))externalIDOf.set(index,group.sentinel);
+    else if(externalIDOf.get(index)!==group.sentinel)conflictingExternalIDs.add(index);
   }
   // Conflicting group references cannot establish that a source is cloth.
   // Keep it drawable regardless of the order of the groups.
   for(const index of conflictingMeshTypes)meshTypeOf.set(index,0);
+  for(const index of conflictingExternalIDs)externalIDOf.set(index,null);
   const buffers=[], layouts=[], indices=[], submeshes=[], clothSubmeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -1310,8 +1363,11 @@ export function parseG1M(input) {
       const faces=triangles.subarray(0,written);
       if(!hasNormals) computeNormals(positions,faces,normals);
       if(faces.length) {
+        const meshType=meshTypeOf.get(i)??0;
         const record={index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],
-          paletteIndex:a[2],meshType:meshTypeOf.get(i)??0,skin:weights||joints?{weights,joints}:null};
+          paletteIndex:a[2],meshType,externalID:externalIDOf.get(i)??null,
+          cloth:meshType===1?readClothStreams(v,buffers,attrs,vs,vc):null,
+          skin:weights||joints?{weights,joints}:null};
         // Cloth solver meshes are not drawable geometry (see the mesh-kind note
         // above); they stay parsed and listed but never enter the model mesh.
         if(record.meshType===1)clothSubmeshes.push(record); else submeshes.push(record);
@@ -1344,6 +1400,11 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
 // Decoded preview allocations retained in addition to the source buffer.
 export function estimateG1MPreviewBytes(model) {
   let bytes=[...(model.submeshes??[]),...(model.clothSubmeshes??[])].reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+  // Cloth reconstruction streams kept next to the cloth submeshes.
+  for(const m of model.clothSubmeshes??[]) if(m.cloth)
+    bytes+=m.cloth.controlWeights.byteLength+m.cloth.centerWeights.byteLength+
+      m.cloth.controlWeights2.byteLength+m.cloth.centerWeights2.byteLength+
+      m.cloth.depth.byteLength+m.cloth.indexLayers.reduce((n,layer)=>n+layer.byteLength,0);
   for(const set of model.coll?.sets??[]) {
     bytes+=128;
     for(const p of set.primitives) bytes+=256+p.matrix.byteLength+(p.world?.byteLength??0);
@@ -1353,6 +1414,9 @@ export function estimateG1MPreviewBytes(model) {
     for(const sub of section.subs??[]) {
       bytes+=256+(sub.points?.length??0)*128+(sub.influences?.length??0)*96+
         (sub.distanceLimits?.length??0)*64+(sub.params?.length??0)*8;
+      // The NUNO5 walk retains separate LOD descriptors and xyz arrays.
+      for(const entry of sub.entries??[])
+        bytes+=256+entry.lods.length*128+entry.controlPoints.length*96;
       for(const block of sub.typedBlocks??[]) bytes+=64+block.entries.length*64;
     }
   }

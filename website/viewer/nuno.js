@@ -26,7 +26,11 @@
 //     {pos[3], w, f4, fraction, length} (fraction and length are Verified), then
 //     typed blocks {u16 3, u16 declaredSize, u32 4, u32 count, count x (u32, f32)}
 //     whose declared size is 4 larger than the stored bytes (writer quirk).
-//   0x00030005 - the shared prefix plus cloth solver grid objects. A grid is a
+//   0x00030005 - the shared prefix plus cloth solver grid objects. For version
+//     5300 the entries start 4 bytes after the shared prefix (one extra header
+//     word), and each entry carries its own parent-bone pair, an entry id, a
+//     subset flag and a LOD count. The LOD0 control-point records double as the
+//     cloth control points the NUN mesh submeshes index. A grid is a
 //     w x r rectangle of 44-byte node records
 //     {f32 pos[3], f32 normal[3], i32 left, right, down, up, i32 flag}
 //     (link arithmetic Verified over 1,268 corpus grids). Each node block is
@@ -559,15 +563,120 @@ function decodeGridArrays(v, from, to, grid, base) {
   return spans;
 }
 
-function parseNuno5(v, q, end, base, mapping, warnings, budget) {
-  const header = subHeader(v, q, end);
-  span(v, q, 32, end);
-  const words = Array.from({length: 5}, (_, i) => i32(v, q + 12 + i * 4, end));
+// 0x00030005 entries start 4 bytes after the shared sub-header for version
+// 5300: the section header of that version carries one extra word after the
+// sub-section count. Re-derived from the FSR corpus: with this shift the
+// entry/LOD walk consumes every NUNO5 section in the extraction exactly
+// (121 distinct section contents; 126 counting G1M copies). The extra word's
+// meaning is Unknown and is kept as an Unknown span.
+function nuno5EntryShift(version) {
+  return version.charCodeAt(0) >= 0x35 ? 4 : 0;
+}
+
+// Walk the NUNO5 entry list: per entry a header (parent bone pair, an entry id,
+// a subset flag and the LOD count), then per LOD a block
+//   {cpc, flags, skip1..skip9, useSkip10, [skip10 size, count], cpOffset}
+// followed by cpc 44-byte control-point records and the flag-gated arrays.
+// Only the LOD0 control-point positions are kept (the index layers of the
+// cloth submeshes stay inside LOD0 in the corpus). The walk is accepted only
+// when it consumes the section exactly; otherwise it reports nothing and the
+// section remains covered by Unknown spans.
+function walkNuno5Entries(v, at, end, base, budget, warnings, mapping) {
+  const entries = [];
+  let p = at, total = 0;
+  try {
+    while (p + 0x24 <= end) {
+      if (entries.length >= MAX_TOTAL_SUBS) throw new Error("entry count exceeds the viewer limit");
+      const parentA = u16(v, p, end), parentB = u16(v, p + 2, end);
+      const entryID = u16(v, p + 20, end), subsetFlag = u16(v, p + 22, end);
+      const lodCount = u32(v, p + 8, end);
+      if (lodCount < 1 || lodCount > 64) throw new Error("implausible LOD count " + lodCount);
+      let q = p + 0x24;
+      const lods = [];
+      for (let l = 0; l < lodCount; l++) {
+        span(v, q, 0x30, end);
+        const controlPointCount = u32(v, q, end), flags = u32(v, q + 4, end);
+        const skip = Array.from({length: 9}, (_, i) => u32(v, q + 8 + i * 4, end));
+        const useSkip10 = u32(v, q + 44, end);
+        let h = q + 0x30, skip10Size = 0, skip10Count = 0;
+        if (useSkip10) {
+          span(v, h, 8, end);
+          skip10Size = u32(v, h, end); skip10Count = u32(v, h + 4, end); h += 8;
+        }
+        const cpOffset = u32(v, h, end);
+        h += cpOffset;
+        span(v, h, controlPointCount * GRID_NODE_BYTES, end);
+        const cpStart = h;
+        h += controlPointCount * GRID_NODE_BYTES;
+        if (flags & 1) h += 0x20 * controlPointCount;
+        if (flags & 2) h += 0x18 * controlPointCount;
+        h += skip[0] * 4 + skip[1] * 12 + skip[2] * 16 + skip[3] * 12 + skip[4] * 8 +
+          skip[5] * 0x30 + skip[6] * 0x48 + skip[7] * 0x20;
+        if (flags & 4) h += 4 * controlPointCount;
+        for (let u = 0; u < skip[8]; u++) {
+          span(v, h, 4, end);
+          const tempCount = u32(v, h, end);
+          h += tempCount * 4 + 0x10;
+        }
+        h += skip10Count * skip10Size;
+        if (h > end) throw new Error("LOD block overruns the section");
+        lods.push({index: l, controlPointCount, flags, cpStart: cpStart - base, lodStart: q - base, lodEnd: h - base});
+        q = h;
+      }
+      const first = lods[0];
+      total = limited(total + first.controlPointCount, MAX_TOTAL_GRID_NODES, "NUNO total entry control point count");
+      const bone = resolveBone(parentA, mapping);
+      const controlPoints = [];
+      for (let i = 0; i < first.controlPointCount; i++) {
+        const cpAt = base + first.cpStart + i * GRID_NODE_BYTES;
+        controlPoints.push([f32(v, cpAt, end), f32(v, cpAt + 4, end), f32(v, cpAt + 8, end)]);
+      }
+      entries.push({index: entries.length, offset: p - base, end: q - base, parentA, parentB,
+        parentLocal: bone.local, parentState: bone.state, entryID, subsetFlag, lodCount, lods, controlPoints});
+      p = q;
+    }
+  } catch (error) {
+    warn(warnings, "NUNO5 entry list not decoded: " + error.message + ".");
+    return null;
+  }
+  if (p !== end) {
+    warn(warnings, "NUNO5 entry list leaves " + (end - p) + " byte(s); entries are not exposed.");
+    return null;
+  }
+  return entries;
+}
+
+function parseNuno5(v, q, end, base, mapping, warnings, budget, version) {
+  const at = q + nuno5EntryShift(version);
+  const header = subHeader(v, at, end);
+  span(v, at, 32, end);
+  const words = Array.from({length: 5}, (_, i) => i32(v, at + 12 + i * 4, end));
   const bone = resolveBone(header.parentA, mapping);
-  const bodyAt = q + 32;
+  const bodyAt = at + 32;
   const grids = scanGrids(v, bodyAt, end, base, budget, warnings);
+  const entries = walkNuno5Entries(v, at, end, base, budget, warnings, mapping);
   const sub = {index: 0, section: "NUNO5", offset: q - base, ...header, words, parentLocal: bone.local, parentState: bone.state,
-    points: [], grids, unknownSpans: []};
+    points: [], grids, entries, unknownSpans: []};
+  if (entries) {
+    // Both walks are in file order. Match whole grids within a single LOD's
+    // control-point block, including multiple grids in the same block.
+    sub.controlPointCount = entries.reduce((sum, entry) => sum + entry.controlPoints.length, 0);
+    let index = 0;
+    for (const entry of entries) for (const lod of entry.lods) {
+      const endOffset = lod.cpStart + lod.controlPointCount * GRID_NODE_BYTES;
+      while (index < grids.length && grids[index].offset < endOffset) {
+        const grid = grids[index++];
+        if (grid.offset >= lod.cpStart && grid.offset + grid.nodeCount * GRID_NODE_BYTES <= endOffset)
+          grid.parentLocal = entry.parentLocal;
+      }
+    }
+  } else {
+    // Preserve the shared-header fallback only for undecoded sections.
+    for (const grid of grids) grid.parentLocal = sub.parentLocal;
+  }
+  // The version-5300 extra header word sits before the entry list: account
+  // for it so every byte stays decoded or covered by an Unknown span.
+  if (at > q) sub.unknownSpans.push({offset: q - base, length: at - q, reason: "NUNO5 extra header word; meaning Unknown"});
   // Every byte is either decoded or covered by an explicit Unknown span. The
   // object arrays after the per-node records are decoded where they validate
   // against the grid arithmetic (decodeGridArrays); the rest stays Unknown.
@@ -659,15 +768,16 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
       let sub;
       if (type === 0x00030003) sub = parseNuno3(v, q, subEnd, start, mapping, warnings);
       else if (type === 0x00030004) sub = parseNuno4(v, q, subEnd, start, mapping, warnings, budget);
-      else sub = parseNuno5(v, q, subEnd, start, mapping, warnings, budget);
+      else sub = parseNuno5(v, q, subEnd, start, mapping, warnings, budget, version);
       sub.index = k;
       section.subs.push(sub);
-      controlPointCount += sub.points.length;
+      controlPointCount += sub.entries ? sub.controlPointCount : sub.points.length;
       distanceLimitCount += sub.distanceLimits?.length ?? 0;
       for (const grid of sub.grids ?? []) { gridCount++; gridNodeCount += grid.nodeCount; gridEdgeCount += grid.edgeCount; }
       q = subEnd;
-      // NUNO3/NUNO5 sub-sections have no stored boundary; the first parse
-      // covers the remainder as Unknown spans, so stop after it.
+      // A successful NUNO5 walk already decoded the entire section.
+      if (sub.entries) break;
+      // Otherwise NUNO3/NUNO5 cover the undecoded remainder as Unknown.
       if (type !== 0x00030004 && subCount > 1) {
         warn(warnings,"NUNO sub-section boundaries are not stored for " + typeName + "; the first sub-section is decoded and the rest is Unknown.");
         break;
@@ -765,6 +875,7 @@ export function clothTopologyShapes(nuno) {
 // Rows for the NUNO listing panel. Unknown-meaning fields are labelled so the
 // panel never presents a guess as verified.
 export function nunoRows(nuno) {
+  const parentLabel = item => item.parentA + (item.parentLocal !== null ? " (joint " + item.parentLocal + ")" : " (" + item.parentState + ")");
   const rows = [];
   for (const section of nuno?.sections ?? []) {
     const head = "Section " + section.index + " · " + (section.typeName ?? hex(section.type)) + " · " + section.subCount + " sub-section" + (section.subCount === 1 ? "" : "s");
@@ -773,8 +884,16 @@ export function nunoRows(nuno) {
       rows.push({scope: head, field: "Unknown span", value: "0x" + spanEntry.offset.toString(16) + " + " + spanEntry.length + " bytes · " + spanEntry.reason});
     }
     for (const sub of section.subs ?? []) {
-      const label = head + " · sub " + sub.index;
-      rows.push({scope: label, field: "Parent bone", value: sub.parentA + (sub.parentLocal !== null ? " (joint " + sub.parentLocal + ")" : " (" + sub.parentState + ")")});
+      const label = sub.entries ? head : head + " · sub " + sub.index;
+      if (sub.entries) {
+        for (const entry of sub.entries) {
+          const scope = head + " · entry " + (entry.index + 1);
+          rows.push({scope, field: "Parent bone", value: parentLabel(entry)});
+          rows.push({scope, field: "LOD0 control points", value: String(entry.controlPoints.length)});
+        }
+      } else {
+        rows.push({scope: label, field: "Parent bone", value: parentLabel(sub)});
+      }
       rows.push({scope: label, field: "Control points", value: String(sub.controlPointCount)});
       if (sub.section === "NUNO3") {
         rows.push({scope: label, field: "Header words", value: sub.words.map(String).join(", ") + " · seek " + sub.seekSize + " · unknown word " + sub.unknownWord + " · meaning Unknown"});

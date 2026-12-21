@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture} from "./formats.js";
+import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7} from "./renderer.js";
@@ -40,7 +40,7 @@ import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,mat
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
-import {bindPoseMap} from "./skeleton.js";
+import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
@@ -48,6 +48,7 @@ import {collOverlayShapes,collColliderShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
+import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -1537,9 +1538,55 @@ function renderMaterialParams(groups,bindings,materialCount){
       " groups and "+fmt(shown)+" of "+fmt(total)+" parameters. The rest of the table is not displayed.";
 }
 const CLOTH_COLL_LIST_LIMIT=200;
+const CLOTH_RECONSTRUCT_BASE=100000;
+// Rest-pose reconstruction of the listed NUN cloth submeshes. Returns null
+// when there is nothing to reconstruct; otherwise one result per cloth
+// submesh with explicit labels (the evidence is in cloth-reconstruct.js).
+function clothReconstruction(model,enabled){
+  if(!model?.clothSubmeshes?.length||!model.nuno)return null;
+  const {entries,complete}=clothControlPointEntries(model.nuno);
+  if(!entries.length&&complete)return null;
+  const worlds=enabled&&model.skeleton?computeWorlds(model.skeleton.joints):null;
+  const results=[];
+  for(const mesh of model.clothSubmeshes){
+    const entryIndex=Number.isInteger(mesh.externalID)&&mesh.externalID!==0xffffffff?mesh.externalID%10000:null;
+    const entry=entryIndex===null?null:entries[entryIndex];
+    if(!entry){
+      results.push({mesh,ok:false,reason:entryIndex===null?"no mesh external id":"no cloth entry "+fmt(entryIndex+1)+" (the chunk has "+fmt(entries.length)+")"});
+      continue;
+    }
+    if(!mesh.cloth||!entry.controlPoints.length){
+      results.push({mesh,ok:false,reason:mesh.cloth?"no control points":"no reconstruction streams"});
+      continue;
+    }
+    if(!enabled){
+      results.push({mesh,entryIndex,available:true});
+      continue;
+    }
+    const parentMatrix=entry.parentLocal!==null&&worlds?worlds[entry.parentLocal]:null;
+    const result=reconstructClothMesh(mesh,entry,{parentMatrix});
+    results.push({mesh,available:true,entryIndex,parentLocal:entry.parentLocal,anchored:!!parentMatrix,ok:!!result.positions,...result});
+  }
+  return {results,enabled,complete};
+}
+// Drawable records for the reconstructed surfaces. They are ordinary mesh
+// records with skin null, so they never enter the export paths (which read
+// model.submeshes) and never animate: rest pose only.
+function reconstructedClothMeshes(reconstruction){
+  const out=[];
+  for(const result of reconstruction?.results??[]){
+    if(!result.ok)continue;
+    const mesh=result.mesh;
+    out.push({index:CLOTH_RECONSTRUCT_BASE+mesh.index,label:"Cloth "+mesh.index+" (reconstructed)",
+      positions:result.positions,normals:computeNormals(result.positions,mesh.indices),
+      uvs:mesh.uvs,indices:mesh.indices,hasUV:mesh.hasUV,material:mesh.material,
+      paletteIndex:mesh.paletteIndex,meshType:1,skin:null,reconstructed:true,sourceIndex:mesh.index});
+  }
+  return out;
+}
 // COLL and NUNO listing panels. Every field the survey did not verify keeps an
 // explicit Unknown label; the tables are read-only.
-function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false){
+function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false,reconstruction=null){
   $("coll-panel").hidden=!coll;
   $("nuno-panel").hidden=!nuno;
   // NUN cloth submeshes carry solver reconstruction streams instead of plain
@@ -1550,20 +1597,42 @@ function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false){
   if(clothMeshes.length){
     const verts=clothMeshes.reduce((n,mesh)=>n+mesh.positions.length/3,0);
     const tris=clothMeshes.reduce((n,mesh)=>n+mesh.indices.length/3,0);
-    const preview=rawCloth&&!!$("cloth-mesh-overlay")?.checked;
+    const resultOf=new Map((reconstruction?.results??[]).map(result=>[result.mesh.index,result]));
+    const reconstructed=[...resultOf.values()].filter(result=>reconstruction.enabled?result.ok:result.available).length;
+    const drawn=reconstructed&&reconstruction.enabled;
+    const preview=rawCloth&&!drawn&&!!$("cloth-mesh-overlay")?.checked;
     $("cloth-mesh-summary").textContent=fmt(clothMeshes.length)+" submesh"+(clothMeshes.length===1?"":"es")+
-      " · "+fmt(verts)+" vertices · "+fmt(tris)+" triangles · NUN mesh kind 1 · attachment unresolved · "+
-      (preview?"raw streams previewed (not model geometry)":"not drawn");
+      " · "+fmt(verts)+" vertices · "+fmt(tris)+" triangles · NUN mesh kind 1 · "+
+      (reconstructed?(drawn?fmt(reconstructed)+" reconstructed (approximate rest pose), "+fmt(clothMeshes.length-reconstructed)+" unresolved":"reconstruction available for "+fmt(reconstructed)+" of "+fmt(clothMeshes.length)+" (toggle Cloth surface)"):"attachment unresolved")+
+      (preview?" · raw streams previewed (not model geometry)":drawn?"":" · not drawn");
     const tbody=$("cloth-mesh-rows");tbody.replaceChildren();
     for(const mesh of clothMeshes.slice(0,CLOTH_COLL_LIST_LIMIT)){
-      const tr=node("tr");
+      const tr=node("tr"),result=resultOf.get(mesh.index);
       tr.append(node("td","Submesh "+mesh.index),node("td",fmt(mesh.positions.length/3)),
         node("td",fmt(mesh.indices.length/3)),
-        node("td","Unresolved · solver-driven geometry (Strongly supported); ordinary skinning "+(mesh.skin?"present but not valid for this layout":"absent")));
+        node("td",result?.available&&!reconstruction.enabled?
+          "Reconstruction available for entry "+fmt(result.entryIndex+1):
+          result?.ok?
+          "Reconstructed (approximate) · entry "+fmt(result.entryIndex+1)+" · parent joint "+(result.parentLocal??"none")+(result.anchored?"":" (no parent transform)")+" · rest pose":
+          "Unresolved · solver-driven geometry (Strongly supported)"+(result?.reason?" · "+result.reason:"")+"; ordinary skinning "+(mesh.skin?"present but not valid for this layout":"absent")));
       tbody.append(tr);
     }
     if(clothMeshes.length>CLOTH_COLL_LIST_LIMIT)
       tbody.append(emptyRow(4,"Showing the first "+fmt(CLOTH_COLL_LIST_LIMIT)+" of "+fmt(clothMeshes.length)+" rows."));
+    // Evidence rows for the approximate reconstruction: every claim keeps its
+    // label, and the viewer-defined parts are named as such.
+    const evidence=$("cloth-reconstruct-evidence");
+    evidence.replaceChildren();
+    if(reconstruction){
+      evidence.append(node("p","Cloth surface reconstruction evidence (rest pose, approximate):","field-note"));
+      for(const row of CLOTH_RECONSTRUCTION_EVIDENCE){
+        const line=node("p",undefined,"field-note");
+        line.append(node("strong",row.label+": "),document.createTextNode(row.value));
+        evidence.append(line);
+      }
+      if(!reconstruction.complete)
+        evidence.append(node("p","Some NUNO sub-sections could not be parsed, so the control-point list is incomplete and entries may be missing.","field-note"));
+    }
   }
   if(coll){
     const usages=new Set(coll.sets.map(set=>set.usage));
@@ -1725,7 +1794,7 @@ function renderClothRaw(entry){
   }
   if(!data.length)rows.append(emptyRow(5,"No raw words available for this sub-section."));
 }
-// C2 anchoring: static pins by default, or pins following the sub-section's
+// C2 anchoring: static pins by default, or pins following the grid's
 // stored parent bone through B(t) B(0)^-1. The parent joint comes from the
 // Verified G1MS mapping; the pose comes from the viewport's current worlds.
 function currentAnchorMode(){
@@ -1753,7 +1822,7 @@ function updateClothAnchoring({teleportLimit=4}={}){
     syncClothAnchoringNote();syncClothControls();
   };
   if(mode!=="parent"){setAvailable(true);return;}
-  const parent=currentClothEntry()?.sub?.parentLocal;
+  const parent=currentClothEntry()?.grid?.parentLocal;
   const bindWorld=parent!==null&&parent!==undefined?viewport?.bindWorlds?.[parent]:null;
   const world=parent!==null&&parent!==undefined?viewport?.skinWorlds?.[parent]:null;
   if(!bindWorld||!world){sim.clearParentAnchorMatrix();setAvailable(false);return;}
@@ -1933,20 +2002,63 @@ function syncClothControls(){
     (sim.collisionEnabled?" · colliders "+fmt(sim.colliderCount)+" · "+(sim.collisionContacts?fmt(sim.collisionContacts)+" contacts":"no contacts"):"")+
     " · max strain "+(strain.max*100).toFixed(2)+"%";
 }
-function showModel(item,{keepCamera=false}={}){
+// Refresh only the displayed geometry. Keep pack navigation, motion,
+// materials and the running solver intact when either cloth toggle changes.
+function updateModelMeshes(item,vp,keepCamera){
+  const model=item.data,meshes=model.submeshes;
+  const rawCloth=!meshes.length&&!!model.clothSubmeshes?.length;
+  // The reconstructed cloth surface is a labelled approximation, opt-in and
+  // rest pose only; it is built from the NUNO control points and the stored
+  // cloth streams (see cloth-reconstruct.js).
+  const enabled=$("cloth-reconstruct-overlay").checked;
+  const reconstruction=clothReconstruction(model,enabled);
+  const reconstructed=enabled?reconstructedClothMeshes(reconstruction):[];
+  const reconstructOn=!!reconstructed.length;
+  const clothPreview=rawCloth&&!reconstructOn&&$("cloth-mesh-overlay").checked;
+  const drawMeshes=reconstructOn?[...meshes,...reconstructed]:clothPreview?model.clothSubmeshes:meshes;
+  const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
+  metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)],
+    ...(model.clothSubmeshes?.length?[["Cloth solver meshes",fmt(model.clothSubmeshes.length)]]:[]),
+    ...(rawCloth?[["Cloth stream preview",clothPreview?"on (raw solver streams)":"off"]]:[])]);
+  const select=$("submesh");select.replaceChildren(option(-1,"All submeshes"));
+  for(const m of drawMeshes)select.append(option(m.index,m.label??("Submesh "+m.index)));
+  vp.setModel(drawMeshes,{demo:!!item.demo,keepCamera});
+  vp.setRampIndices(materialRampIndices(model));
+  select.value=String(vp.selected);
+  const available=reconstruction?.results.some(result=>result.available);
+  renderClothPanels(model.coll,model.nuno,model.clothSubmeshes,rawCloth,reconstruction);
+  $("cloth-coll-controls").hidden=!model.coll&&!model.nuno&&!model.clothSubmeshes?.length;
+  $("cloth-mesh-overlay").disabled=!rawCloth;
+  $("cloth-mesh-overlay").title=rawCloth?"":"Only used when an asset has no ordinary geometry.";
+  $("cloth-reconstruct-overlay").disabled=!available;
+  $("cloth-reconstruct-overlay").title=available?"":"No cloth submesh of this asset could be reconstructed.";
+  const invalidSkeleton=!item.demo&&model.skeleton&&!vp.skeleton;
+  const previewWarnings=[...(model.warnings??[]),...(model.coll?.warnings??[]),...(model.nuno?.warnings??[])];
+  if(previewWarnings.length)notice(previewWarnings.slice(0,3).join(" ") +(previewWarnings.length>3?" Additional warnings omitted.":""));
+  if(!item.demo){
+    const matches=matchCatalog(catalogEntries(),item.sha256);
+    const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
+    const clothNote=model.clothSubmeshes?.length?(reconstructOn?
+      fmt(reconstructed.length)+" of "+fmt(model.clothSubmeshes.length)+" cloth solver submesh"+(model.clothSubmeshes.length===1?"":"es")+" drawn as a reconstructed rest-pose approximation (control-point blend plus depth extrusion; the index base is Strongly supported, the formula is approximate). ":
+      available&&!enabled&&!clothPreview?
+      "Cloth surface reconstruction is available. Enable Cloth surface to preview the approximate rest pose. ":
+      rawCloth?
+      (clothPreview?
+        "Only cloth solver submeshes are present; their raw solver streams are previewed and the NUN attachment is unresolved. ":
+        "Only cloth solver submeshes are present; they are not drawn (enable Cloth solver streams to preview the raw data) and the NUN attachment is unresolved. "):
+      fmt(model.clothSubmeshes.length)+" cloth solver submesh"+(model.clothSubmeshes.length===1?" is":"es are")+" listed but not drawn: the NUN attachment is unresolved. "):"";
+    notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+clothNote+
+      (meshes.length?(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. "):"")+
+      "Cloth and material effects are not applied."+labels);
+  }
+}
+function showModel(item){
   previewModelItem=item;
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
   const model=item.data,meshes=model.submeshes;
-  // When an asset has no ordinary geometry, the raw solver streams are the only
-  // preview available. They are solver inputs, not positions (95.4% of sampled
-  // vertices are weight-like, 4.6% position-like), so the preview is opt-in and
-  // explicitly labelled, never drawn silently.
-  const rawCloth=!meshes.length&&!!model.clothSubmeshes?.length;
   // Raw cloth streams are never exportable, including while previewed.
   for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])
     $(id).disabled=!meshes.length;
-  const clothPreview=rawCloth&&$("cloth-mesh-overlay").checked;
-  const drawMeshes=clothPreview?model.clothSubmeshes:meshes;
   $("viewport").classList.toggle("demo-preview",!!item.demo);
   $("label-model").hidden=!!item.demo;
   $("label-model").disabled=!item.sha256;
@@ -1962,32 +2074,22 @@ function showModel(item,{keepCamera=false}={}){
     s.append(document.createTextNode(label));$("view-hint").append(s);
   }
   if(item.demo)$("view-hint").append(node("span","F to reset","desktop-hint"));
-  const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
   details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
-  metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)],
-    ...(model.clothSubmeshes?.length?[["Cloth solver meshes",fmt(model.clothSubmeshes.length)]]:[]),
-    ...(rawCloth?[["Cloth stream preview",clothPreview?"on (raw solver streams)":"off"]]:[])]);
-  const select=$("submesh");select.replaceChildren(option(-1,"All submeshes"));
-  for(const m of drawMeshes)select.append(option(m.index,"Submesh "+m.index));
-  select.value="-1";$("wire").checked=false;surfaceOptions();buildMeshGroups(item);
-  let invalidSkeleton=false;
+  $("wire").checked=false;surfaceOptions();buildMeshGroups(item);
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
-    const validSkeleton=vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
-    vp.setModel(drawMeshes,{demo:!!item.demo,keepCamera});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
+    vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
+    updateModelMeshes(item,vp,false);
+    vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
     vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
     $("collision-controls").hidden=!collisionShapes;
     const collisionOwner=collisionShapes&&collisionItemId!==null?library.find(x=>x.id===collisionItemId):null;
     $("collision-source").textContent=collisionOwner?"Overlay from "+collisionOwner.name+".":"";
     // COLL and NUNO overlays are independent of the G1CO collision overlay and
     // of each other; each has its own checkbox.
-    renderClothPanels(model.coll,model.nuno,model.clothSubmeshes,rawCloth);
-    $("cloth-coll-controls").hidden=!model.coll&&!model.nuno&&!model.clothSubmeshes?.length;
-    $("cloth-mesh-overlay").disabled=!rawCloth;
-    $("cloth-mesh-overlay").title=rawCloth?"":"Only used when an asset has no ordinary geometry.";
     setupClothDynamics(model.nuno,model.coll);
     for(const [data,build,clear,set,visible,toggle] of [
       [model.coll,collOverlayShapes,"clearClothOverlay","setClothOverlay","setClothVisible","coll-overlay"],
@@ -1997,22 +2099,7 @@ function showModel(item,{keepCamera=false}={}){
       catch(e){vp[clear]();viewError((toggle==="coll-overlay"?"COLL":toggle==="nuno-overlay"?"NUNO":"cloth topology")+" overlay: "+e.message);}
     }
     vp.request();
-    invalidSkeleton=hasSkeleton&&!validSkeleton;
   }catch(e){viewError(e.message);}
-  const previewWarnings=[...(model.warnings??[]),...(model.coll?.warnings??[]),...(model.nuno?.warnings??[])];
-  if(previewWarnings.length)notice(previewWarnings.slice(0,3).join(" ") +(previewWarnings.length>3?" Additional warnings omitted.":""));
-  if(!item.demo){
-    const matches=matchCatalog(catalogEntries(),item.sha256);
-    const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
-    const clothNote=model.clothSubmeshes?.length?(rawCloth?
-      (clothPreview?
-        "Only cloth solver submeshes are present; their raw solver streams are previewed and the NUN attachment is unresolved. ":
-        "Only cloth solver submeshes are present; they are not drawn (enable Cloth solver streams to preview the raw data) and the NUN attachment is unresolved. "):
-      fmt(model.clothSubmeshes.length)+" cloth solver submesh"+(model.clothSubmeshes.length===1?" is":"es are")+" listed but not drawn: the NUN attachment is unresolved. "):"";
-    notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+clothNote+
-      (meshes.length?(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. "):"")+
-      "Cloth and material effects are not applied."+labels);
-  }
   refreshStagePanel();
   renderJoints(model.skeleton);
   renderMaterialParams(model.materialParams,model.materialBindings,model.materialCount);
@@ -3320,6 +3407,7 @@ function show(){
   const changed=stageModelId!==item.id;
   if(changed){
     $("cloth-mesh-overlay").checked=false;
+    $("cloth-reconstruct-overlay").checked=false;
     const previous=library.find(x=>x.id===stageModelId);
     collisionModelId=item.kind==="g1co"||item.kind==="g1cox"?
       (previous?.kind==="model"||previous?.kind==="model-pack"?previous.id:collisionModelId):null;
@@ -3936,13 +4024,14 @@ $("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisi
 $("coll-overlay").addEventListener("change",()=>{viewport?.setClothVisible($("coll-overlay").checked);});
 $("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nuno-overlay").checked);});
 $("topology-overlay").addEventListener("change",()=>{viewport?.setTopologyVisible($("topology-overlay").checked);});
-$("cloth-mesh-overlay").addEventListener("change",()=>{
+function refreshClothPreview(){
   const item=previewModelItem;
-  if(item?.kind==="model"&&!item.data.submeshes.length&&item.data.clothSubmeshes?.length){
-    showModel(item,{keepCamera:true});
-    if(currentMotion()||motionApplied)applyMotionFrame();
-  }
-});
+  if(item?.kind!=="model"||!item.data.clothSubmeshes?.length)return;
+  try{updateModelMeshes(item,ensureViewport(),true);}
+  catch(e){viewError(e.message);}
+}
+$("cloth-mesh-overlay").addEventListener("change",refreshClothPreview);
+$("cloth-reconstruct-overlay").addEventListener("change",refreshClothPreview);
 // ---- T2a cloth dynamics controls ----
 $("dynamics-overlay").addEventListener("change",()=>{
   const on=$("dynamics-overlay").checked;

@@ -3,35 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseG1MX,estimateG1MXBytes} from "../src/g1mx.js";
 import {parseG1M} from "../src/formats.js";
-import {g1m} from "./fixtures.mjs";
-
-// Entirely synthetic G1MX bytes built from the surveyed layout. No game data.
-const u32=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n>>>0);return b;};
-const cat=(...parts)=>Buffer.concat(parts.flat(Infinity));
-const align16=n=>(n+15)&~15;
-const PATH="Plugins\\FieldEditor4\\LAND\\s999-cmn-gim\\MHE_TMD4\\set\\obj-cmn.g1mx";
-
-function outer(pathText=PATH,{magic="M1GK",version=0x03030303,headerSize=16,textLength=null}={}){
-  const text=Buffer.from(pathText,"ascii");
-  return cat(Buffer.from(magic),u32(version),u32(headerSize),u32(textLength??text.length),text);
-}
-// Build a pack from complete G1M model byte strings. Every structural field can
-// be overridden so one invariant can be broken per test.
-function g1mx(models,{pathText=PATH,vertexBytes=0,unknown10=0,reserved14=0,outer:outerOptions={},
-  blockSize=null,fxmgSize=0x18,fxmgVersion="1000",mxmgVersion="0000",mxmgSize=null,
-  offsets=null,count=null,trailing=Buffer.alloc(0)}={}){
-  const head=outer(pathText,outerOptions), pad=align16(head.length)-head.length;
-  const dataOffset=head.length+pad;
-  const n=count??models.length, tableEnd=16+4*n;
-  const real=[];let at=tableEnd;
-  for(const model of models){real.push(at);at+=model.length;}
-  const table=offsets??real;
-  const mxmgBody=cat(Buffer.from("MXMG"+mxmgVersion),u32(mxmgSize??at),u32(n),...table.slice(0,n).map(u32),...models);
-  const fxm=cat(Buffer.from("FXMG"+fxmgVersion),u32(fxmgSize),u32(vertexBytes),u32(unknown10),u32(reserved14));
-  const xm=cat(Buffer.from("XM1G2000"),u32(blockSize??(16+fxm.length+mxmgBody.length)),u32(0x10),fxm,mxmgBody,trailing);
-  const file=cat(head,Buffer.alloc(pad),xm);
-  return {bytes:file,dataOffset,mxmgOffset:dataOffset+16+fxm.length,offsets:table};
-}
+import {g1m,g1mx,G1MX_PATH} from "./fixtures.mjs";
 
 test("G1MX lists embedded G1M models that the G1M parser accepts",()=>{
   const first=g1m(),second=g1m({start:1,indices:[0,1,2]});
@@ -41,7 +13,7 @@ test("G1MX lists embedded G1M models that the G1M parser accepts",()=>{
   assert.equal(parsed.format,"G1MX");
   assert.equal(parsed.version,0x03030303);
   assert.equal(parsed.headerSize,16);
-  assert.equal(parsed.path,PATH);
+  assert.equal(parsed.path,G1MX_PATH);
   assert.equal(parsed.pathTerminated,false);
   assert.equal(parsed.modelCount,2);
   assert.deepEqual(parsed.models.map(m=>m.size),[first.length,second.length]);

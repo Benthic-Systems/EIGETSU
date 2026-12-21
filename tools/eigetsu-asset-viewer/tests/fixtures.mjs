@@ -40,12 +40,19 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,coll=null,nuno=null}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,coll=null,nuno=null,clothStreams=false}={}) {
+  if(clothStreams){
+    positionType=3;
+    normalOffset=16;
+    uvOffset=32;
+    stride=104;
+  }
   if(blend && stride<48)stride=48;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   let vertex=b((start+4)*stride);
   pts.forEach((p,i)=>{const at=(i+start)*stride;
     p.forEach((v,j)=>{if(positionType===11)vertex.writeUInt16LE(v?0x3c00:0,at+2*j);else vertex.writeFloatLE(v,at+4*j);});
+    if(clothStreams)vertex.writeFloatLE(1,at+12); // Anchor with zero second control weights.
     if(normalOffset+12<=stride)vertex.writeFloatLE(1,at+normalOffset+8);
     if(uvOffset+8<=stride){vertex.writeFloatLE(p[0],at+uvOffset);vertex.writeFloatLE(p[1],at+uvOffset+4);}
     if(blend)for(let k=0;k<4;k++)vertex.writeFloatLE(weightValues[k],at+32+k*4);
@@ -62,7 +69,10 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     :cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex);
   const vb=section(0x10004,cat(u32(blend?2:1),vbRecord));
   const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
-  const layout=section(0x10005,blend
+  const layout=section(0x10005,clothStreams
+    ?cat(u32(1),u32(1),u32(0),u32(10),attr(0,3,0),attr(16,3,3),attr(32,1,5),
+      attr(40,3,1),attr(56,3,7),attr(72,3,10,1),attr(88,5,2),attr(92,5,4),attr(96,5,11),attr(100,5,5,5))
+    :blend
     ?cat(u32(1),u32(2),u32(0),u32(1),u32(extraBlend?7:5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,weightType,1),attr(0,5,2,jointLayer,1),
       extraBlend?[attr(32,weightType,1,extraWeightLayer),attr(0,5,2,extraJointLayer,1)]:[])
     :cat(u32(1),u32(1),u32(0),u32(3),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5)));
@@ -90,7 +100,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     const records=meshGroups.map(group=>{
       const name=b(12);name.write(group.name??"",0,"ascii");
       const indices=group.indices??[];
-      return cat(name,u32(0),u32(group.kind??0),u32(0xFFFFFFFF),u32(indices.length),indices.map(u32));
+      return cat(name,u32(0),u32(group.kind??0),u32(group.externalID??0xFFFFFFFF),u32(indices.length),indices.map(u32));
     });
     extra.push(section(0x10009,cat(u32(1),u32(0),u32(0),u32(0),u32(meshGroups.length),u32(0),u32(0),u32(0),u32(0xFFFFFFFF),u32(0),records)));
   }
@@ -130,7 +140,11 @@ export function collFixture({sets=[{usage:1,entries:[{}]}],version="4100",object
 export function nunoFixture({version="5300",sections=[]}={}) {
   const body=cat(sections.map(section=>{
     const content=cat(section.subs);
-    return cat(u32(section.type),u32(12+content.length),u32(section.subs.length),content);
+    // Version 5300 NUNO5 sections carry one extra header word after the
+    // sub-section count before the first entry (verified on the FSR corpus:
+    // the entry walk tiles all 126 NUNO5 sections exactly with it).
+    const extra=section.type===0x00030005&&version.charCodeAt(0)>=0x35?u32(0):Buffer.alloc(0);
+    return cat(u32(section.type),u32(12+extra.length+content.length),u32(section.subs.length),extra,content);
   }));
   return cat(bytes("ONUN"),bytes(version),u32(16+body.length),u32(sections.length),body);
 }
@@ -178,3 +192,28 @@ export function ktsrFixture(count=1){
   return Buffer.concat([header,...parts]);
 }
 
+
+const align16=n=>(n+15)&~15;
+export const G1MX_PATH="Plugins\\FieldEditor4\\LAND\\s999-cmn-gim\\MHE_TMD4\\set\\obj-cmn.g1mx";
+
+function outer(pathText=G1MX_PATH,{magic="M1GK",version=0x03030303,headerSize=16,textLength=null}={}){
+  const text=Buffer.from(pathText,"ascii");
+  return cat(Buffer.from(magic),u32(version),u32(headerSize),u32(textLength??text.length),text);
+}
+// Build a pack from complete G1M model byte strings. Every structural field can
+// be overridden so one invariant can be broken per test.
+export function g1mx(models,{pathText=G1MX_PATH,vertexBytes=0,unknown10=0,reserved14=0,outer:outerOptions={},
+  blockSize=null,fxmgSize=0x18,fxmgVersion="1000",mxmgVersion="0000",mxmgSize=null,
+  offsets=null,count=null,trailing=Buffer.alloc(0)}={}){
+  const head=outer(pathText,outerOptions), pad=align16(head.length)-head.length;
+  const dataOffset=head.length+pad;
+  const n=count??models.length, tableEnd=16+4*n;
+  const real=[];let at=tableEnd;
+  for(const model of models){real.push(at);at+=model.length;}
+  const table=offsets??real;
+  const mxmgBody=cat(Buffer.from("MXMG"+mxmgVersion),u32(mxmgSize??at),u32(n),...table.slice(0,n).map(u32),...models);
+  const fxm=cat(Buffer.from("FXMG"+fxmgVersion),u32(fxmgSize),u32(vertexBytes),u32(unknown10),u32(reserved14));
+  const xm=cat(Buffer.from("XM1G2000"),u32(blockSize??(16+fxm.length+mxmgBody.length)),u32(0x10),fxm,mxmgBody,trailing);
+  const file=cat(head,Buffer.alloc(pad),xm);
+  return {bytes:file,dataOffset,mxmgOffset:dataOffset+16+fxm.length,offsets:table};
+}

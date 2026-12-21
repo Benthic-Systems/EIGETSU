@@ -36,6 +36,7 @@ export const modules = [
   {file: "nuno.js", mime: JS, browser: true, test: "nuno.test.mjs"},
   {file: "cloth-sim.js", mime: JS, browser: true, test: "cloth-sim.test.mjs"},
   {file: "cloth-anchor.js", mime: JS, browser: true, test: "cloth-anchor.test.mjs"},
+  {file: "cloth-reconstruct.js", mime: JS, browser: true, test: "cloth-reconstruct.test.mjs"},
   {file: "ktsr.js", mime: JS, browser: true, test: "ktsr.test.mjs"},
   {file: "movie.js", mime: JS, browser: true, test: "movie.test.mjs"},
   {file: "dxbc.js", mime: JS, browser: true, test: "dxbc.test.mjs"},
