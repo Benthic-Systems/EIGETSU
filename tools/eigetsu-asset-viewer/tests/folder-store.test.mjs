@@ -178,6 +178,13 @@ test("folder traversal and saved indexes include MTL files",async()=>{
   assert.deepEqual(readFolderSnapshot(snapshot).entries,[entry]);
 });
 
+test("folder traversal and saved indexes include SID bind tables",async()=>{
+  const root=directory("Game",[["a.133d2c3b",file("a.133d2c3b")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/a.133d2c3b"]);
+  const entry={key:"sid-1",name:"a.133d2c3b",ext:"133d2c3b",path:"Game/a.133d2c3b",fileId:null};
+  assert.deepEqual(readFolderSnapshot(folderSnapshot("Game",[entry],true)).entries,[entry]);
+});
 test("folder traversal indexes sound banks and filters unrelated generic containers",async()=>{
   const raw=Buffer.alloc(76);raw.write("IDRK");raw.write("TSRS",56);raw.write("KTSR",72);
   const generic=(name,bytes)=>({kind:"file",async getFile(){return {name,
