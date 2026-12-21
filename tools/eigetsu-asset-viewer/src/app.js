@@ -655,8 +655,12 @@ async function restoreSurface(saved){
   const entry=folderSurfaceEntry(saved);
   if(!entry)return null;
   if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return null;
+  // Capture the folder identity before the asynchronous read. A folder switch
+  // or reset while it is pending must neither store nor apply this texture.
+  const generation=folderGeneration,authority=sessionAuthority;
   try{
     const bytes=await readFolderEntryBytes(entry);
+    if(generation!==folderGeneration||authority!==sessionAuthority)return null;
     if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
     const data=parseG1T(bytes);
     const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
@@ -779,7 +783,7 @@ async function restoreSession(){
       // saved texture entry index. A texture loaded separately is reopened from
       // the folder index when possible.
       const surfaceItem=await restoreSurface(saved.texture.surface);
-      if(!live())return;
+      if(!live()||generation!==folderGeneration)return;
       if(surfaceItem){
         const textures=surfaceItem.data.textures;
         let index=Number.isSafeInteger(saved.texture.surface.index)?saved.texture.surface.index:0;

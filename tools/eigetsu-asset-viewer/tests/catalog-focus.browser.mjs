@@ -1647,6 +1647,51 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#surface").value'),"","A surface from another folder is not applied");
   await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("could not be reopened")'),"foreign surface reported");
   assert.equal((await readSession()).texture,null,"The unusable surface identity is dropped");
+  // A folder switch while the texture read is pending must neither apply nor
+  // save that texture.
+  const holdTexture=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const arrayBuffer=Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer=async function(...args){
+      if(window.holdTextureRead&&typeof this.name==="string"&&this.name==="surface.g1t")
+        await new Promise(resolve=>{window.releaseTextureRead=resolve;});
+      return arrayBuffer.apply(this,args);
+    };
+    window.holdTextureRead=true;
+  }`});
+  await seedSession({clip:"clip.g1a",source:"folder",path:"Session game/clip.g1a",blend:null,frame:0,blendWeight:0,loop:true,camera:true},
+    {index:0,slice:0,surface:{path:"Session game/surface.g1t",name:"surface.g1t",fileId:null,index:1,slice:0}});
+  await send("Page.navigate",{url:viewerOrigin+"/?session=race"});
+  await waitFor(async()=>{try{return await evaluate('typeof window.releaseTextureRead==="function"');}catch{return false;}},"held texture read");
+  // Switch folders while the read is pending.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Switch game",{create:true});
+    const file=await dir.getFileHandle("switch.g1m",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.switchDir=dir;
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"switched folder indexed");
+  await evaluate('window.releaseTextureRead();true');
+  await delay(500);
+  assert.equal(await evaluate('document.querySelector("#surface").value'),"","The pending texture is not applied after a folder switch");
+  assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"","The surface entry select stays empty");
+  // A later save in the new folder must not contain the foreign texture.
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await waitFor(async()=>{try{return (await readSession())?.folderName==="Switch game";}catch{return false;}},"session saved for the switched folder");
+  assert.equal((await readSession()).texture,null,"The foreign texture is not saved into the new session");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:holdTexture.identifier});
+  // Reconnect the session folder for the scenarios that follow.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Session game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"back to the session folder");
 
   // AC8: the stored session is plain bounded metadata, never a File or buffer.
   const sessionShape=await evaluate(`new Promise((resolve,reject)=>{
