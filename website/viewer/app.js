@@ -2247,18 +2247,15 @@ function showKSCL(item){
     "size (w,h) = word [10] u16 pair (Strongly supported) · "+
     "node count = header @0x14 low u16 = record count = name-table count (Verified) · "+
     "names are inline in section B (Verified).";
-  const rows=$("kscl-rows");rows.replaceChildren();
-  for(const n of data.nodes){
-    const row=node("tr");
-    row.append(node("td",fmt(n.ordinal)),node("td","\u00a0\u00a0".repeat(n.depth)+(n.name??"")),
+  // Bound both DOM size and indentation for deeply nested layouts.
+  pagedList($("kscl-rows"),data.nodes.length,5,"Show more nodes",i=>{
+    const n=data.nodes[i],row=node("tr");
+    const indent="\u00a0\u00a0".repeat(Math.min(n.depth,16))+(n.depth>16?"… ":"");
+    row.append(node("td",fmt(n.ordinal)),node("td",indent+(n.name??"")),
       node("td",fmt(n.depth)),node("td",fmt(n.childCount)),
       node("td",n.size?"("+fmt(n.size[0])+", "+fmt(n.size[1])+")":"Unknown"));
-    rows.append(row);
-  }
-  if(!data.nodes.length){
-    const row=node("tr"),cell=node("td","This file has no decodable nodes.");
-    cell.colSpan=5;row.append(cell);rows.append(row);
-  }
+    $("kscl-rows").append(row);
+  },"This file has no decodable nodes.");
   if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
 }
 const KTSR_LIST_LIMIT=100;

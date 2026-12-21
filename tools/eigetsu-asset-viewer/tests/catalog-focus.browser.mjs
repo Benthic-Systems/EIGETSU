@@ -705,7 +705,31 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     ktf2.writeUInt16LE(16,50);ktf2.writeFloatLE(500,52);
     const sid=Buffer.alloc(12+205*8);sid.writeUInt32LE(2,4);sid.writeUInt32LE(205,8);
     for(let i=0;i<205;i++){sid.writeUInt32LE(i,12+i*8);sid.writeUInt32LE(i+1000,16+i*8);}
-    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],["binds.133d2c3b",sid],
+    // Synthetic KSCL node table with a root and 204 children.
+    const count=205, names=Array.from({length:count},(_,i)=>Buffer.from("node"+i));
+    const nameBytes=names.reduce((n,b)=>n+4+b.length,0);
+    const nameBlock=8+4*(count-1)+nameBytes+8;
+    const sectionA=Buffer.alloc(count*22*4),sectionB=Buffer.alloc(nameBlock+4);
+    for(let i=0;i<count;i++){
+      const at=i*22*4;sectionA.writeUInt32LE(1,at);
+      sectionA.writeUInt32LE((i===0?count-1:0)<<16,at+12*4);
+      sectionA.writeUInt32LE(((i+1)<<16)|(i+1),at+21*4);
+    }
+    sectionB.writeUInt32LE(count,0);sectionB.writeUInt32LE(nameBlock,4);
+    let offset=12+4*(count-1),cumulative=0;
+    names.forEach((b,i)=>{
+      if(i>0)sectionB.writeUInt32LE(cumulative,12+(i-1)*4);
+      sectionB.writeUInt32LE(b.length,offset);b.copy(sectionB,offset+4);
+      offset+=4+b.length;cumulative+=4+b.length;
+    });
+    sectionB.writeUInt32LE(5,offset);
+    const kscl=Buffer.alloc(0x50+0x1c+sectionA.length+sectionB.length);
+    kscl.write("LCSK1600");kscl.writeUInt32LE(kscl.length,8);kscl.writeUInt32LE(1,12);
+    kscl.writeUInt32LE(count,0x14);kscl.writeUInt32LE(0x1c+sectionA.length+sectionB.length,0x50);
+    kscl.writeUInt32LE(sectionA.length,0x54);kscl.writeUInt32LE(sectionB.length,0x58);
+    kscl.writeUInt16LE(8,0x5c);kscl.writeUInt16LE(count,0x5e);kscl.writeUInt32LE(0x1c,0x60);
+    sectionA.copy(kscl,0x6c);sectionB.copy(kscl,0x6c+sectionA.length);
+    const files=[["layout.kscl",kscl],["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],["binds.133d2c3b",sid],
       ["rigs.RIGBIN",rigbin],["objects.kidsrender",kids],["container.5b2970fc",ktf2]];
     await evaluate(`(()=>{
       const transfer=new DataTransfer();
@@ -715,12 +739,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#folder-input");input.files=transfer.files;
       input.dispatchEvent(new Event("change"));
     })()`);
-    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 7 loose")'),"new loose folder formats");
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 8 loose")'),"new loose folder formats");
     const open=async(name,wrap)=>{
       await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
       await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
       assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
-      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid"].filter(x=>x!==wrap))
+      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid","kscl"].filter(x=>x!==wrap))
         assert.equal(await evaluate(`document.querySelector("#${other}-wrap").hidden`),true);
     };
     await open("groups.GRP","grp");
@@ -745,6 +769,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("container.5b2970fc","ktf2");
     assert.match(await evaluate('document.querySelector("#ktf2-summary").textContent'),/Strongly supported/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("layout.kscl","kscl");
+    assert.match(await evaluate('document.querySelector("#kscl-summary").textContent'),/205 nodes/);
+    assert.equal(await evaluate('document.querySelectorAll("#kscl-rows tr").length'),101);
+    await evaluate('[...document.querySelectorAll("#kscl-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#kscl-rows tr").textContent'),/^101/);
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("binds.133d2c3b","sid");
     assert.match(await evaluate('document.querySelector("#sid-summary").textContent'),/205 records/);

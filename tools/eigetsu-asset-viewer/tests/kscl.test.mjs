@@ -25,7 +25,7 @@ function nameTable(names,{count=null,blockSize=null,offsets=null,reserved=null,t
   const realOffsets=[];let cumulative=0;
   for(let i=1;i<names.length;i++){cumulative+=4+encoded[i-1].length;realOffsets.push(cumulative);}
   const body=cat(encoded.map(bytes=>cat(u32(bytes.length),bytes)));
-  const realBlockSize=8+4*(names.length-1)+body.length+8;
+  const realBlockSize=8+4*Math.max(0,names.length-1)+body.length+8;
   return cat(u32(count??names.length),u32(blockSize??realBlockSize),u32(reserved??0),
     ...(offsets??realOffsets).slice(0,Math.max(0,names.length-1)).map(u32),body,u32(terminator[0]),u32(terminator[1]));
 }
@@ -198,6 +198,16 @@ test("KSCL rejects a name section shorter than its block",()=>{
   assert.throws(()=>parseKSCL(short),/name section ends before its terminator/);
 });
 
+test("KSCL handles an empty name table and rejects names extending beyond section B",()=>{
+  const empty=parseKSCL(ksclFile({names:[],childCounts:[]}).bytes);
+  assert.deepEqual(empty.nodeTable.names,[]);
+  assert.deepEqual(empty.nodeTable.nameTerminator,[5,0]);
+  assert.deepEqual(empty.warnings,[]);
+  const file=ksclFile({names:["a"],childCounts:[0]});
+  const tooLong=patched(file.bytes,file.sectionBOffset+12,0xffffffff);
+  assert.throws(()=>parseKSCL(tooLong),/name 0 runs past the name section/);
+});
+
 test("KSCL tree validation warns instead of throwing",()=>{
   const valid=parseKSCL(ksclFile({names:["a","b","c"],childCounts:[2,0,0]}).bytes);
   assert.equal(valid.roots.length,1);
@@ -226,6 +236,19 @@ test("KSCL exposes only evidence-backed node fields",()=>{
 test("KSCL estimate counts the source buffer and node cores",()=>{
   const parsed=parseKSCL(ksclFile({names:["a","b"],childCounts:[1,0]}).bytes);
   assert.ok(estimateKSCLBytes(parsed)>=parsed.view.byteLength);
+  const backing=new ArrayBuffer(parsed.view.byteLength+8192);
+  const slice=new Uint8Array(backing,128,parsed.view.byteLength);
+  slice.set(new Uint8Array(parsed.view.buffer,parsed.view.byteOffset,parsed.view.byteLength));
+  assert.ok(estimateKSCLBytes(parseKSCL(slice))>=backing.byteLength);
+});
+
+test("KSCL reads unsigned self-index words for ordinals above 32767",()=>{
+  const count=32769;
+  const parsed=parseKSCL(ksclFile({names:Array(count).fill("n"),
+    childCounts:[count-1,...Array(count-1).fill(0)]}).bytes);
+  assert.equal(parsed.nodes.length,count);
+  assert.equal(parsed.nodes[32767].selfIndex,true);
+  assert.deepEqual(parsed.warnings,[]);
 });
 
 // --- panel rendering (app.js showKSCL in a minimal DOM) -----------------
@@ -245,7 +268,12 @@ function panel(){
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
   const context={$,node,document:{createTextNode:t=>({text:String(t)}),createElement:tag=>node(tag)},
-    details(){},metrics(){},fmt:n=>String(n),size:n=>String(n)+" B",notice:message=>notices.push(message)};
+    details(){},metrics(){},fmt:n=>String(n),size:n=>String(n)+" B",notice:message=>notices.push(message),
+    pagedList(host,total,colspan,label,append,empty){
+      host.replaceChildren();
+      if(!total){const row=node("tr"),cell=node("td",empty);row.append(cell);host.append(row);return;}
+      for(let i=0;i<total;i++)append(i);
+    }};
   const ui=runInNewContext(app.slice(start,end)+";({showKSCL})",context);
   return {ui,$,notices};
 }
@@ -277,6 +305,15 @@ test("KSCL panel reports parser warnings and an empty tree",()=>{
   ui.showKSCL({name:"empty.kscl",size:empty.view.byteLength,data:empty});
   assert.equal($("kscl-rows").children.length,1);
   assert.match($("kscl-rows").children[0].children[0].textContent,/no decodable nodes/);
+});
+
+test("KSCL panel caps indentation for deep trees",()=>{
+  const {ui,$}=panel();
+  const count=25;
+  const data=parseKSCL(ksclFile({names:Array(count).fill("n"),childCounts:[...Array(count-1).fill(1),0]}).bytes);
+  ui.showKSCL({name:"deep.kscl",data});
+  const label=$("kscl-rows").children[24].children[1].textContent;
+  assert.equal(label,"\u00a0".repeat(32)+"… n");
 });
 
 test("KSCL panel only uses element ids that exist in index.html",()=>{

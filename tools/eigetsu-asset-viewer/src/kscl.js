@@ -130,7 +130,7 @@ export function parseKSCL(input) {
   let at = 0, leftover = 0;
   while (nodes.length < nodeRecord.count && at < words) {
     const ordinal = nodes.length + 1;
-    const expected = (ordinal << 16) | ordinal;
+    const expected = ((ordinal << 16) | ordinal) >>> 0;
     const remaining = words - at;
     let end = -1, selfIndex = false;
     if (ordinal < nodeRecord.count) {
@@ -178,7 +178,8 @@ export function parseKSCL(input) {
   const offsets = [];
   let q = sectionB + 12;
   for (let i = 0; i < nameCount - 1; i++) offsets.push(u32(v, q + i * 4, sectionB + sectionBSize));
-  q += (nameCount - 1) * 4;
+  const offsetCount = Math.max(0, nameCount - 1);
+  q += offsetCount * 4;
   const names = [];
   let cumulative = 0, printable = true;
   for (let i = 0; i < nameCount; i++) {
@@ -197,7 +198,7 @@ export function parseKSCL(input) {
   }
   if (q + 8 > sectionB + sectionBSize) throw new Error("KSCL name section ends before its terminator.");
   const terminator = [u32(v, q, sectionB + sectionBSize), u32(v, q + 4, sectionB + sectionBSize)];
-  const formula = 8 + 4 * (nameCount - 1) + cumulative + 8;
+  const formula = 8 + 4 * offsetCount + cumulative + 8;
   if (blockSize !== formula) {
     throw new Error("KSCL name block size " + blockSize + " does not match the decoded formula " + formula + ".");
   }
@@ -230,7 +231,7 @@ export function parseKSCL(input) {
     childSum += node.childCount;
     stack.push({index: node.index, node, remaining: node.childCount});
   }
-  const expectedSum = nodes.length - 1;
+  const expectedSum = Math.max(0, nodes.length - 1);
   if (childSum !== expectedSum) {
     warnings.push("Node child counts sum to " + childSum + ", expected " + expectedSum + " for " + nodes.length +
       " nodes; the preorder tree is inconsistent (likely a truncated tail).");
@@ -252,7 +253,10 @@ export function parseKSCL(input) {
 
 // The source buffer is retained by view; each node keeps its 22-word core.
 export function estimateKSCLBytes(data) {
-  return (data.view?.byteLength ?? 0) + 512 +
-    (data.nodes?.length ?? 0) * CORE_WORDS * 4 +
-    (data.nodeTable?.names ?? []).reduce((total, name) => total + name.length, 0);
+  return (data.view?.buffer?.byteLength ?? 0) + 512 +
+    (data.records?.length ?? 0) * 160 +
+    // Account for node objects, typed-array cores, child arrays and references.
+    (data.nodes?.length ?? 0) * (CORE_WORDS * 4 + 640) +
+    (data.nodeTable?.names ?? []).reduce((total, name) => total + 64 + name.length * 2, 0) +
+    (data.nodeTable?.nameOffsets?.length ?? 0) * 8;
 }
