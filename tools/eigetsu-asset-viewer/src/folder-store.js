@@ -226,15 +226,23 @@ export function readSessionRecord(value) {
         !Array.isArray(c.pan) || c.pan.length !== 3 || !c.pan.every(n => inRange(n, -1e6, 1e6))) return null;
     camera = {yaw:c.yaw, pitch:c.pitch, distance:c.distance, pan:[...c.pan]};
   }
+  // A clip reference is a name plus where it came from; path is only a
+  // folder-relative locator, never file contents.
+  const readClip = value => {
+    if (value === null || value === undefined) return null;
+    if (!value || !boundedText(value.clip, 512) || !["folder", "file"].includes(value.source) ||
+        !(value.path === null || value.path === undefined || boundedText(value.path))) return undefined;
+    return {clip:value.clip, source:value.source, path:value.path ?? null};
+  };
   let motion = null;
   if (value.motion !== null && value.motion !== undefined) {
-    const m = value.motion;
+    const m = value.motion, blend = readClip(m?.blend);
     if (!m || !boundedText(m.clip, 512) || !["folder", "file"].includes(m.source) ||
-        !(m.path === null || m.path === undefined || boundedText(m.path)) ||
+        !(m.path === null || m.path === undefined || boundedText(m.path)) || blend === undefined ||
         !inRange(m.frame, 0, 1e9) || !inRange(m.blendWeight, 0, 1) ||
         typeof m.loop !== "boolean" || typeof m.camera !== "boolean") return null;
-    // path identifies a folder clip for automatic reload; it is never a file's contents.
-    motion = {clip:m.clip, source:m.source, path:m.path ?? null, frame:m.frame, blendWeight:m.blendWeight, loop:m.loop, camera:m.camera};
+    motion = {clip:m.clip, source:m.source, path:m.path ?? null, blend,
+      frame:m.frame, blendWeight:m.blendWeight, loop:m.loop, camera:m.camera};
   }
   let texture = null;
   if (value.texture !== null && value.texture !== undefined) {

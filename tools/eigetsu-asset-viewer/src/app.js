@@ -79,9 +79,9 @@ let folderChannel=null,initialRecord=null,lastLocalSave=null,savedPermission=nul
 const SESSION_PREFERENCE_KEY="eigetsu.session-restore.v1";
 let sessionRestoreEnabled=true,sessionPreferenceStored=false,initialSession=null;
 let sessionAuthority=0,sessionRevision=0,sessionSaveTimer=null,sessionRestoreFor="",sessionNotice="";
-// The last motion identity survives a reload even when its clip cannot be
-// reloaded, so a restore re-save never erases the motion settings.
-let pendingMotion=null;
+// The last motion identities survive a reload even when their clips cannot
+// be reloaded, so a restore re-save never erases the motion settings.
+let pendingMotion=null,pendingBlend=null;
 try {
   const preference=localStorage.getItem(SESSION_PREFERENCE_KEY);
   sessionPreferenceStored=true;
@@ -467,6 +467,8 @@ function stopFolderWorker(){
 function resetFolder(){
   folderGeneration++;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
+  // Pending session identities belong to the previous folder.
+  pendingMotion=null;pendingBlend=null;
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();
@@ -616,9 +618,14 @@ function sessionRecord(){
   const asset=sessionAsset;
   const camera=viewport?{yaw:viewport.yaw,pitch:viewport.pitch,distance:viewport.distance,pan:[...viewport.pan]}:null;
   const clip=currentMotion();
-  const motion=clip?{clip:clip.name,source:clip.source??"file",path:clip.folderPath??null,frame:motionFrame,
-    blendWeight:motionBlendWeight,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:
-    pendingMotion?{...pendingMotion,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:null;
+  const blendTarget=motionBlendSelection>=0&&motionBlendSelection!==motionSelection?motions[motionBlendSelection]:null;
+  const blend=blendTarget?{clip:blendTarget.name,source:blendTarget.source??"file",path:blendTarget.folderPath??null}:
+    pendingBlend?{clip:pendingBlend.clip,source:pendingBlend.source,path:pendingBlend.path}:null;
+  // A blend target that could not be reloaded keeps its stored weight.
+  const blendWeight=blendTarget?motionBlendWeight:pendingBlend?.weight??motionBlendWeight;
+  const motion=clip?{clip:clip.name,source:clip.source??"file",path:clip.folderPath??null,blend,
+    blendWeight,frame:motionFrame,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:
+    pendingMotion?{...pendingMotion,blend,blendWeight,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:null;
   // Panel size and workspace mode are reserved for a later phase.
   return {version:1,folderName:folder.name,asset,camera,motion,
     texture:item&&(item.kind==="texture"||surface)?{index:textureIndex,slice:textureSlice,surface}:null,
@@ -697,34 +704,41 @@ async function restoreSession(){
     if(saved.motion){
       $("motion-loop").checked=saved.motion.loop;
       cameraMotionEnabled=saved.motion.camera;
-      // Keep the identity until a clip is actually loaded, so the re-save at
+      // Keep the identities until clips are actually loaded, so the re-save at
       // the end of this restore does not erase the motion settings.
       pendingMotion=saved.motion;
+      pendingBlend=saved.motion.blend?{...saved.motion.blend,weight:saved.motion.blendWeight}:null;
       syncMotionControls();
-      let index=motions.findIndex(m=>m.name===saved.motion.clip);
-      // A folder clip can be reloaded from its saved path. A clip from a file
-      // input cannot: its contents were never stored.
-      if(index<0&&saved.motion.source==="folder"&&saved.motion.path){
-        const motionEntry=folder.entries.find(e=>e.path===saved.motion.path&&e.name===saved.motion.clip&&
+      // Reload every folder clip the record refers to: the primary clip and
+      // the blend target. File-input clips cannot be reloaded: their contents
+      // were never stored.
+      for(const reference of [saved.motion,...(saved.motion.blend?[saved.motion.blend]:[])]){
+        if(motions.some(m=>m.name===reference.clip))continue;
+        if(reference.source!=="folder"||!reference.path)continue;
+        const motionEntry=folder.entries.find(e=>e.path===reference.path&&e.name===reference.clip&&
           (e.ext==="g1a"||e.ext==="g2a"));
         if(motionEntry){
           await loadDiscoveredMotion(motionEntry);
           if(generation!==folderGeneration)return;
-          index=motions.findIndex(m=>m.name===saved.motion.clip);
         }
       }
+      const index=motions.findIndex(m=>m.name===saved.motion.clip);
+      const blendIndex=saved.motion.blend?motions.findIndex(m=>m.name===saved.motion.blend.clip):-1;
       if(index>=0){
         pendingMotion=null;
         motionSelection=index;
         $("motion-select").value=String(index);
         motionFrame=Math.min(saved.motion.frame,motions[index].motion.length);
-        motionBlendWeight=saved.motion.blendWeight;
+        motionBlendSelection=blendIndex>=0&&blendIndex!==index?blendIndex:-1;
+        motionBlendWeight=motionBlendSelection>=0?saved.motion.blendWeight:(pendingBlend?.weight??0);
         refreshBlendSelect();applyMotionFrame();syncMotionControls();
         $("motion-time").value=String(Math.floor(motionFrame));
-      }else{
-        // Motion contents are never stored, so only the settings can return.
-        motionStatus("Load the motion file again to resume playback.");
       }
+      const notes=[];
+      if(index<0)notes.push("Load the motion file again to resume playback.");
+      if(saved.motion.blend&&motionBlendSelection<0)notes.push("The blend target must be loaded again to resume blending.");
+      if(notes.length)motionStatus(notes.join(" "));
+      else pendingBlend=null;
     }
     sessionStatus("Restored the last session"+(saved.asset?" for "+saved.asset.name:"")+".");
     void saveSession();
@@ -3936,7 +3950,7 @@ $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("mot
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{
   ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
-  pendingMotion=null;
+  pendingMotion=null;pendingBlend=null;
   $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
 });
 $("motion-select").addEventListener("change",()=>{
@@ -3961,6 +3975,7 @@ $("motion-time").addEventListener("input",()=>{
 $("motion-loop").addEventListener("change",syncMotionControls);
 $("motion-blend-select").addEventListener("change",()=>{
   const value=$("motion-blend-select").value;
+  pendingBlend=null;
   motionBlendSelection=value===""?-1:Number(value);
   refreshBlendSelect();applyMotionFrame();syncMotionControls();
 });

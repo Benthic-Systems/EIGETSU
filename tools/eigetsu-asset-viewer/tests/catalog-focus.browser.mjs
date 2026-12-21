@@ -1584,16 +1584,18 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const writer=await file.createWritable();
     await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
     await writer.close();
-    const clip=await dir.getFileHandle("clip.g1a",{create:true});
-    const clipWriter=await clip.createWritable();
-    await clipWriter.write(Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0)));
-    await clipWriter.close();
+    for(const clipName of ["clip.g1a","clip2.g1a"]){
+      const clip=await dir.getFileHandle(clipName,{create:true});
+      const clipWriter=await clip.createWritable();
+      await clipWriter.write(Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0)));
+      await clipWriter.close();
+    }
     window.sessionDir=dir;
     window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
 
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 2 loose")'),"session folder indexed");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"session folder indexed");
   // Seed the session directly: the restore path is what this section proves,
   // and a direct seed cannot race the viewer's own queued save.
   const seedSession=motion=>evaluate(`(async()=>{
@@ -1606,7 +1608,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     if(result?.saved===false)throw Error("seed refused");
     return true;
   })()`);
-  await seedSession({clip:"clip.g1a",source:"folder",path:"Session game/clip.g1a",frame:5,blendWeight:.5,loop:false,camera:true});
+  await seedSession({clip:"clip.g1a",source:"folder",path:"Session game/clip.g1a",
+    blend:{clip:"clip2.g1a",source:"folder",path:"Session game/clip2.g1a"},frame:5,blendWeight:.6,loop:false,camera:true});
   const folderRevisionWithSession=await readRevision();
   await navigateQuery("?session=2");
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"session asset restored");
@@ -1617,10 +1620,15 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#motion-camera").checked'),true);
   assert.match(await evaluate('document.querySelector("#session-status").textContent'),/Restored the last session/);
   assert.equal((await readSession()).texture,null,"A model selection stores no texture preview state");
-  // A folder-sourced clip is reloaded from its saved path and kept in the record.
-  await waitFor(async()=>{try{const s=await readSession();return s?.motion?.clip==="clip.g1a"&&s?.motion?.source==="folder";}catch{return false;}},"folder motion reloaded and kept");
+  // Folder-sourced clips are reloaded from their saved paths, including the
+  // blend target, and the blend weight is restored rather than reset to 0.
+  await waitFor(async()=>{try{const s=await readSession();
+    return s?.motion?.clip==="clip.g1a"&&s?.motion?.source==="folder"&&
+      s?.motion?.blend?.clip==="clip2.g1a"&&s?.motion?.blendWeight===.6;}catch{return false;}},"folder motion and blend reloaded");
   assert.notEqual(await evaluate('document.querySelector("#motion-select").value'),"");
   assert.equal(await evaluate('document.querySelector("#motion-time").value'),"5");
+  assert.equal(await evaluate('document.querySelector("#motion-blend").value'),"60");
+  assert.match(await evaluate('document.querySelector("#motion-blend-select").selectedOptions[0]?.textContent??""'),/clip2\.g1a/);
 
   // AC8: the stored session is plain bounded metadata, never a File or buffer.
   const sessionShape=await evaluate(`new Promise((resolve,reject)=>{
@@ -1652,18 +1660,22 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.ok(sessionShape.bytes<8192,"The session record stays small: "+sessionShape.bytes);
 
   // A file-input clip cannot be reloaded; its settings stay and the record is
-  // kept instead of being nulled by the restore's own re-save.
-  await seedSession({clip:"file-only.g1a",source:"file",path:null,frame:0,blendWeight:0,loop:true,camera:false});
+  // kept instead of being nulled by the restore's own re-save. The same holds
+  // for a blend target that cannot be reloaded: its weight is not reset to 0.
+  await seedSession({clip:"file-only.g1a",source:"file",path:null,
+    blend:{clip:"blend-only.g1a",source:"file",path:null},frame:0,blendWeight:.4,loop:true,camera:false});
   await navigateQuery("?session=file");
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"file motion restore");
   assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/Load the motion file again to resume playback/);
-  await waitFor(async()=>{try{return (await readSession())?.motion?.clip==="file-only.g1a";}catch{return false;}},"file motion settings kept");
+  assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/blend target must be loaded again/);
+  await waitFor(async()=>{try{const s=await readSession();
+    return s?.motion?.clip==="file-only.g1a"&&s?.motion?.blend?.clip==="blend-only.g1a"&&s?.motion?.blendWeight===.4;}catch{return false;}},"file motion settings kept");
 
   // The preference toggle stops restoring without deleting the record, and
   // turning it back on must not overwrite the saved session with an empty one.
   await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off")');
   await navigateQuery("?session=3");
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 2 loose")'),"reconnect with restore off");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"reconnect with restore off");
   assert.equal(await evaluate('document.querySelector("#session-restore").checked'),false);
   assert.notEqual(await evaluate('document.querySelector("#asset-title").textContent'),"sample.g1m");
   assert.equal((await readSession())?.asset?.name,"sample.g1m","Turning restore off keeps the saved session");
@@ -1676,6 +1688,22 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const distanceBefore=(await readSession()).camera.distance;
   await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
   await waitFor(async()=>{try{return (await readSession()).camera.distance!==distanceBefore;}catch{return false;}},"camera captured after zoom");
+  // A pending motion identity does not leak into a different folder's session.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Leak game",{create:true});
+    const file=await dir.getFileHandle("other.g1m",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.leakDir=dir;
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"second folder indexed");
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await waitFor(async()=>{try{return (await readSession())?.folderName==="Leak game";}catch{return false;}},"session saved for the second folder");
+  assert.equal((await readSession()).motion,null,"A pending motion identity does not leak into another folder");
   // An older save from another tab is refused instead of overwriting the newer one.
   const guard=await evaluate(`(async()=>{
     const m=await import("./folder-store.js"),store=m.createFolderStore();
