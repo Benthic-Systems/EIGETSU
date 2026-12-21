@@ -3071,9 +3071,13 @@ async function openFiles(files,folderKey=null){
   if(loading){notice("Wait for the current selection to finish, or clear the session.");return;}
   stopMotion();
   const generation=++loadGeneration,errors=[];let opened=false,openedItem=null;loading=true;list();
+  // A folder open belongs to the folder it started in. A folder switch while a
+  // read is pending must leave the library, selection and preview untouched.
+  const folderGuard=folderKey?folderGeneration:null;
+  const folderLive=()=>folderGuard===null||folderGuard===folderGeneration;
   try {
   for(const file of files){
-    if(generation!==loadGeneration)return;
+    if(generation!==loadGeneration||!folderLive())return;
     const ext=file.name.toLowerCase().split(".").pop();
     if(!["g1m","g1t","g1s","g1e","g1mx","g1p","g1cox","grp","swg","g1em","ktid","kidsobjdb","oid","texinfo","mtl","g1co","kts","ktsr","srsa","sgcbin","file"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
@@ -3082,18 +3086,18 @@ async function openFiles(files,folderKey=null){
     if(sessionUsage()+file.size>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
     try{
       const bytes=await file.arrayBuffer();
-      if(generation!==loadGeneration)return;
+      if(generation!==loadGeneration||!folderLive())return;
       const ktsr=["ktsr","srsa","sgcbin","file"].includes(ext);
       const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="grp"?parseGRP(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","swg","g1em"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
-      if(generation!==loadGeneration)return;
+      if(generation!==loadGeneration||!folderLive())return;
       const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;
     }catch(e){errors.push(file.name+": "+e.message);}
   }
-  if(generation===loadGeneration){
+  if(generation===loadGeneration&&folderLive()){
     if(openedItem){current=openedItem.id;textureIndex=0;surface="";}
     const target=requestedCatalogHash;requestedCatalogHash=null;
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);

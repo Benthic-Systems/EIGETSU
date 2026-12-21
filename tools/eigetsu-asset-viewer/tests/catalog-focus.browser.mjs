@@ -1970,17 +1970,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(stale.saved.saved,true);
   assert.equal(stale.staleRevision.saved,false);
   assert.equal(stale.staleRevision.reason,"stale");
-  // An asset open that finishes after a folder switch is neither noted nor
-  // saved into the new folder's session.
-  const holdOpen=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
-    const arrayBuffer=Blob.prototype.arrayBuffer;
-    Blob.prototype.arrayBuffer=async function(...args){
-      if(window.holdAssetRead&&typeof this.name==="string"&&this.name==="held.g1m")
-        await new Promise(resolve=>{window.releaseAssetRead=resolve;});
-      return arrayBuffer.apply(this,args);
-    };
-    window.holdAssetRead=true;
-  }`});
+  // An open from folder A that finishes after switching to folder B must not
+  // become the visible asset or be saved into B's session.
   await navigateQuery("?openrace=1");
   await ensureRemembering();
   await evaluate(`(async()=>{
@@ -1992,27 +1983,50 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
       await writer.close();
     }
+    // Start in B and open its asset, so B has a visible selection to protect.
+    const dir=await root.getDirectoryHandle("Switch target");
+    window.switchDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"switch folder indexed");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("target.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="target.g1m"'),"target asset opened");
+  // Step 1: start opening A's asset and hold its read.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
     const dir=await root.getDirectoryHandle("Open race game");
     window.openRaceDir=dir;window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"open race folder indexed");
-  await navigateQuery("?openrace=2");
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"open race folder reconnected");
+  await evaluate(`{
+    const arrayBuffer=Blob.prototype.arrayBuffer;
+    window.restoreArrayBuffer=()=>{Blob.prototype.arrayBuffer=arrayBuffer;};
+    Blob.prototype.arrayBuffer=async function(...args){
+      if(window.holdAssetRead&&typeof this.name==="string"&&this.name==="held.g1m")
+        await new Promise(resolve=>{window.releaseAssetRead=resolve;});
+      return arrayBuffer.apply(this,args);
+    };
+    window.holdAssetRead=true;
+  }`);
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("held.g1m")).click()');
   await waitFor(async()=>{try{return await evaluate('typeof window.releaseAssetRead==="function"');}catch{return false;}},"held asset open");
-  // Switch folders while the open is pending.
-  await evaluate(`(async()=>{
-    const root=await navigator.storage.getDirectory();
-    const dir=await root.getDirectoryHandle("Switch target");
-    window.showDirectoryPicker=async()=>dir;
-    document.querySelector("#folder-choose").click();return true;
-  })()`);
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"folder switched during open");
-  await evaluate('window.releaseAssetRead();true');
+  // Step 2: switch back to B while the read is pending.
+  await evaluate('window.showDirectoryPicker=async()=>window.switchDir;document.querySelector("#folder-choose").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"folder switched during open");
+  const sessionBeforeRelease=await readSession();
+  // Step 3: release A's read.
+  await evaluate('window.holdAssetRead=false;window.releaseAssetRead();true');
   await delay(500);
-  assert.notEqual((await readSession())?.asset?.name,"held.g1m","A late open from the previous folder is not noted or saved");
-  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:holdOpen.identifier});
+  // Step 4: A never becomes visible or selected.
+  assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),"target.g1m","A stale open does not become the visible asset");
+  assert.equal(await evaluate('[...document.querySelectorAll(".asset-row")].some(x=>x.textContent.includes("held.g1m"))'),false,"A stale open is not added to the session list");
+  assert.deepEqual(await readSession(),sessionBeforeRelease,"The stale open does not write B's session");
+  // A camera move saves B's session without any trace of A.
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await waitFor(async()=>{try{return (await readSession())?.savedAt!==sessionBeforeRelease?.savedAt;}catch{return false;}},"session saved after the stale open");
+  assert.notEqual((await readSession())?.asset?.name,"held.g1m","B's session never records the stale asset");
+  await evaluate('window.restoreArrayBuffer();true');
 
   // Saved-index reuse: unchanged archives keep their saved descriptors and are
   // not sent through the worker again.
