@@ -51,6 +51,12 @@ namespace
         ID3D11VertexShader* vertexShader = nullptr;
         ID3D11ClassInstance* vertexInstances[256] = {};
         UINT vertexInstanceCount = 0;
+        ID3D11HullShader* hullShader = nullptr;
+        ID3D11ClassInstance* hullInstances[256] = {};
+        UINT hullInstanceCount = 0;
+        ID3D11DomainShader* domainShader = nullptr;
+        ID3D11ClassInstance* domainInstances[256] = {};
+        UINT domainInstanceCount = 0;
         ID3D11GeometryShader* geometryShader = nullptr;
         ID3D11ClassInstance* geometryInstances[256] = {};
         UINT geometryInstanceCount = 0;
@@ -91,6 +97,12 @@ namespace
             context->VSGetShader(&vertexShader, vertexInstances, &instanceCount);
             vertexInstanceCount = instanceCount < 256 ? instanceCount : 256;
             instanceCount = 256;
+            context->HSGetShader(&hullShader, hullInstances, &instanceCount);
+            hullInstanceCount = instanceCount < 256 ? instanceCount : 256;
+            instanceCount = 256;
+            context->DSGetShader(&domainShader, domainInstances, &instanceCount);
+            domainInstanceCount = instanceCount < 256 ? instanceCount : 256;
+            instanceCount = 256;
             context->GSGetShader(&geometryShader, geometryInstances, &instanceCount);
             geometryInstanceCount = instanceCount < 256 ? instanceCount : 256;
             instanceCount = 256;
@@ -120,6 +132,8 @@ namespace
                 context->RSSetViewports(static_cast<UINT>(viewports.size()), viewports.data());
             context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil);
             context->VSSetShader(vertexShader, vertexInstances, vertexInstanceCount);
+            context->HSSetShader(hullShader, hullInstances, hullInstanceCount);
+            context->DSSetShader(domainShader, domainInstances, domainInstanceCount);
             context->GSSetShader(geometryShader, geometryInstances, geometryInstanceCount);
             context->PSSetShader(pixelShader, pixelInstances, pixelInstanceCount);
             context->IASetInputLayout(inputLayout);
@@ -142,6 +156,12 @@ namespace
             SafeRelease(depthStencil);
             SafeRelease(vertexShader);
             for (auto& instance : vertexInstances)
+                SafeRelease(instance);
+            SafeRelease(hullShader);
+            for (auto& instance : hullInstances)
+                SafeRelease(instance);
+            SafeRelease(domainShader);
+            for (auto& instance : domainInstances)
                 SafeRelease(instance);
             SafeRelease(geometryShader);
             for (auto& instance : geometryInstances)
@@ -746,9 +766,11 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
     SavedState saved;
     saved.Save(context);
 
-    // The game's geometry shader may suppress this fullscreen draw (emit
-    // nothing for a 3-vertex input). Unbind it for the pass; SavedState
-    // restores the shader and its class instances afterwards.
+    // The game's hull, domain or geometry shader may suppress this fullscreen
+    // draw (emit nothing for a 3-vertex input). Unbind them for the pass;
+    // SavedState restores the shaders and their class instances afterwards.
+    context->HSSetShader(nullptr, nullptr, 0);
+    context->DSSetShader(nullptr, nullptr, 0);
     context->GSSetShader(nullptr, nullptr, 0);
 
     // Unbind the back buffer before it is used as a shader input.
