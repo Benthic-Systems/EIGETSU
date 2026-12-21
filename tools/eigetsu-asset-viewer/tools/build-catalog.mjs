@@ -10,18 +10,12 @@ import {createInterface} from "node:readline";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {MAX_CATALOG_IDENTITIES, MAX_IDENTITY_NAME, MAX_CATALOG_ENTRIES} from "../src/catalog.js";
+import {extensionOf, entryProblem, archiveProblem} from "../src/catalog-inventory.js";
 
 export const USAGE = "Usage: node tools/build-catalog.mjs --entries <entries.jsonl> --archives <archives.jsonl> [--names <names.jsonl>] --out <catalog.jsonl>";
-const hex = (value, length) => typeof value === "string" && new RegExp("^[0-9a-f]{" + length + "}$").test(value);
+const hex = (value, length) => typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
 const fmt = n => new Intl.NumberFormat("en-US").format(n);
-
-export function extensionOf(output) {
-  const base = String(output ?? "").split(/[\\/]/).pop();
-  const dot = base.lastIndexOf(".");
-  if (dot < 0 || dot === base.length - 1) return "bin";
-  const ext = base.slice(dot + 1).toLowerCase();
-  return /^[a-z0-9]+$/.test(ext) ? ext : "bin";
-}
+export {extensionOf};
 
 async function eachLine(file, fn) {
   const input = createReadStream(file, {encoding: "utf8"});
@@ -41,14 +35,8 @@ function readEntry(line, number) {
   let entry;
   try { entry = JSON.parse(line); }
   catch (error) { throw new Error("entries line " + number + ": invalid JSON (" + error.message + ")."); }
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("entries line " + number + ": expected an object.");
-  if (!hex(entry.file_id, 8)) throw new Error("entries line " + number + ": invalid file_id.");
-  if (!hex(entry.type_id, 8)) throw new Error("entries line " + number + ": invalid type_id.");
-  if (!hex(entry.sha256, 64)) throw new Error("entries line " + number + ": invalid sha256.");
-  if (!Number.isSafeInteger(entry.bytes) || entry.bytes < 0) throw new Error("entries line " + number + ": invalid bytes.");
-  if (!Number.isSafeInteger(entry.offset) || entry.offset < 0) throw new Error("entries line " + number + ": invalid offset.");
-  if (typeof entry.source !== "string" || !entry.source) throw new Error("entries line " + number + ": missing source archive.");
-  if (typeof entry.output !== "string" || !entry.output) throw new Error("entries line " + number + ": missing output path.");
+  const problem = entryProblem(entry);
+  if (problem) throw new Error("entries line " + number + ": " + problem + ".");
   return entry;
 }
 
@@ -75,9 +63,8 @@ export async function buildCatalog({entriesPath, archivesPath, namesPath = null,
     let archive;
     try { archive = JSON.parse(line); }
     catch (error) { throw new Error("archives line " + number + ": invalid JSON (" + error.message + ")."); }
-    if (typeof archive?.source !== "string" || !archive.source) throw new Error("archives line " + number + ": missing source.");
-    if (!Number.isSafeInteger(archive.bytes) || archive.bytes < 0) throw new Error("archives line " + number + ": invalid bytes.");
-    if (!hex(archive.sha256, 64)) throw new Error("archives line " + number + ": invalid sha256.");
+    const problem = archiveProblem(archive);
+    if (problem) throw new Error("archives line " + number + ": " + problem + ".");
     if (archives.has(archive.source)) throw new Error("archives line " + number + ": duplicate source " + archive.source + ".");
     archives.set(archive.source, {bytes: archive.bytes, sha256: archive.sha256});
   });
