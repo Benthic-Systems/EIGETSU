@@ -17,6 +17,11 @@
 //          where dst is a temp or the position output and a/b/c are input,
 //          temp, constant-buffer or immediate32 sources (all .xyzw).
 //   P1 PS: the P0 PS shape (the real P1 partner writes a constant colour).
+// The vertex subset additionally lowers the SM5 bitfield family (bfi, ubfe,
+// ibfe, bfrev, countbits, firstbit_hi/lo/shi) and typed buffer resource reads
+// (dcl_resource of a buffer plus ld) to plain ES 3.00: the bitfield builtins
+// are ES 3.10-only and WebGL 2 has no texture buffers. The pixel subset keeps
+// the P0 shape. See the lowering notes above planVertex.
 // Everything outside it throws with the opcode or operand at fault; the
 // translator never guesses an approximation. No game bytes are embedded here.
 //
@@ -27,15 +32,19 @@
 //   register operand:  2 DWORDs {token, register index}; constant-buffer
 //                      sources add a leading index DWORD (3 DWORDs, the
 //                      first always 0 in the P1 shader)
-//   immediate operand: 1 token + one DWORD per destination component
+//   immediate operand: 1 token + 1 DWORD (scalar, broadcast) or 4 DWORDs
+//                      (vec4), per the token's dimension field
 //   operand token:     register type bits 12-15 (values match the D3D SB
 //                      enum where exercised: 0 temp, 1 input, 2 output,
-//                      4 immediate32, 8 constant buffer); component
-//                      selection bits 4-11 (write mask on declarations and
-//                      destinations, swizzle on sources; 0xE4 is .xyzw);
-//                      low nibble 2 for mask mode, 6 for swizzle mode.
-// Forms beyond these (relative addressing, modifiers, another selection
-// mode, partial destination masks) throw instead of being reinterpreted.
+//                      4 immediate32, 7 resource, 8 constant buffer);
+//                      component selection bits 4-11 (write mask on
+//                      declarations and destinations, swizzle on sources;
+//                      0xE4 is .xyzw); low nibble 2 for mask mode, 6 for
+//                      swizzle mode. ld additionally carries extended
+//                      resource-type and data-type modifier tokens.
+// Forms beyond these (relative addressing, other modifiers, another
+// selection mode) throw instead of being reinterpreted; partial destination
+// masks are accepted only where the lowering notes above planVertex say so.
 //
 // Constant buffers (RDEF; Verified from the P1 shader's bytes, layout
 // matching the 2026-12-20 survey notes):
@@ -88,26 +97,54 @@ import {parseDxbcBlob} from "./dxbc.js";
 // "add o0.xyzw, r0.xyzw, cb0[3].xyzw" encoded as opcode 0 (Verified).
 const OPCODE = Object.freeze({
   ADD: 0,
+  LD: 45,
   MAD: 50,
   MOV: 54,
   MUL: 56,
   RET: 62,
+  DCL_RESOURCE: 88,
   DCL_CONSTANT_BUFFER: 89,
   DCL_INPUT: 95,
   DCL_OUTPUT: 101,
   DCL_OUTPUT_SIV: 103,
   DCL_TEMPS: 104,
-  DCL_GLOBAL_FLAGS: 106
+  DCL_GLOBAL_FLAGS: 106,
+  COUNTBITS: 134,
+  FIRSTBIT_HI: 135,
+  FIRSTBIT_LO: 136,
+  FIRSTBIT_SHI: 137,
+  UBFE: 138,
+  IBFE: 139,
+  BFI: 140,
+  BFREV: 141
 });
 
 // Operand register types (bits 12-15 of the operand token).
 const REGISTER = Object.freeze({
-  TEMP: 0, INPUT: 1, OUTPUT: 2, IMMEDIATE32: 4, SAMPLER: 6, CONSTANT_BUFFER: 8
+  TEMP: 0, INPUT: 1, OUTPUT: 2, IMMEDIATE32: 4, SAMPLER: 6, RESOURCE: 7,
+  CONSTANT_BUFFER: 8
 });
 const REGISTER_LABELS = new Map([
   [0, "temp"], [1, "input"], [2, "output"], [4, "immediate32"],
-  [6, "sampler"], [8, "constant buffer"]
+  [6, "sampler"], [7, "resource"], [8, "constant buffer"]
 ]);
+
+// Buffer resource component types the subset interprets. sint (3), uint (4)
+// and float (5) all map to the raw 32-bit word; unorm/snorm would need a
+// numeric conversion the subset does not implement.
+const BUFFER_COMPONENT_TYPES = new Set([3, 4, 5]);
+
+const BITFIELD_NAMES = new Map([
+  [OPCODE.COUNTBITS, "countbits"], [OPCODE.FIRSTBIT_HI, "firstbit_hi"],
+  [OPCODE.FIRSTBIT_LO, "firstbit_lo"], [OPCODE.FIRSTBIT_SHI, "firstbit_shi"],
+  [OPCODE.UBFE, "ubfe"], [OPCODE.IBFE, "ibfe"], [OPCODE.BFI, "bfi"],
+  [OPCODE.BFREV, "bfrev"]
+]);
+
+// Instruction kinds that form the executable stream (everything else is a
+// declaration).
+const EXECUTABLE_KINDS = new Set(["mov", "mul", "mad", "add", "ld", ...BITFIELD_NAMES.values()]);
+const MAX_RESOURCE_DECLARATIONS = 128;
 
 // Component-selection modes in the operand token's low nibble.
 const SELECTION = Object.freeze({MASK: 2, SWIZZLE: 6});
@@ -174,11 +211,6 @@ function readDwords(view, start, count) {
   const words = new Array(count);
   for (let i = 0; i < count; i++) words[i] = view.getUint32(start + i * 4, true);
   return words;
-}
-function popcount(value) {
-  let count = 0;
-  for (let bits = value >>> 0; bits; bits >>>= 1) count += bits & 1;
-  return count;
 }
 function maskBits(text) {
   let bits = 0;
@@ -247,26 +279,34 @@ function readRegister(words, at, {types, mode, role, indexDwords = 1}) {
   return {type: actualType, index, selection, size: 1 + indexDwords};
 }
 
-// An immediate32 operand: the plain mask token followed by one DWORD per
-// destination component.
-function readImmediate(words, at, components) {
+// An immediate32 operand: {token, value DWORDs}. The token's low two bits
+// are the operand dimension - 1 = scalar (one DWORD broadcast to every
+// component), 2 = vec4 (one DWORD per component) - Verified from the real
+// blobs (0x00004001 and 0x00004002) and vkd3d's SM4 parser.
+function readImmediate(words, at) {
   if (at >= words.length) fail("truncated immediate operand.");
-  if (words[at] !== 0x00004002) {
-    fail("unsupported immediate operand token " + hex8(words[at]) +
-      ": the subset accepts only the plain mask form.");
+  const token = words[at];
+  if ((token & ~0x3) !== 0x00004000) {
+    fail("unsupported immediate operand token " + hex8(token) +
+      ": the subset accepts only plain scalar or vec4 immediates.");
   }
-  if (at + 1 + components > words.length) fail("truncated immediate operand.");
-  return {values: words.slice(at + 1, at + 1 + components), size: 1 + components};
+  const dimension = token & 0x3;
+  if (dimension !== 1 && dimension !== 2) {
+    fail("unsupported immediate operand token " + hex8(token) + ": only scalar and vec4 immediates exist.");
+  }
+  const count = dimension === 1 ? 1 : 4;
+  if (at + 1 + count > words.length) fail("truncated immediate operand.");
+  return {values: words.slice(at + 1, at + 1 + count), scalar: dimension === 1, size: 1 + count};
 }
 
 // Any readable source: input, temp, constant buffer or immediate32.
-function readSource(words, at, components, role) {
+function readSource(words, at, role) {
   if (at >= words.length) fail("truncated source operand in " + role + ".");
   const token = words[at];
   const type = (token >>> 12) & 0xf;
   if (type === REGISTER.IMMEDIATE32) {
-    const immediate = readImmediate(words, at, components);
-    return {kind: "immediate", values: immediate.values, size: immediate.size};
+    const immediate = readImmediate(words, at);
+    return {kind: "immediate", values: immediate.values, scalar: immediate.scalar, size: immediate.size};
   }
   const kind = type === REGISTER.TEMP ? "temp" : type === REGISTER.INPUT ? "input" : type === REGISTER.CONSTANT_BUFFER ? "constant" : null;
   if (!kind) fail("unsupported " + registerLabel(type) + " source operand in " + role + ".");
@@ -289,14 +329,88 @@ function readDestination(words, at, name) {
   return {type, register: operand.index, mask: operand.selection};
 }
 
+// A destination that accepts D3D's partial write masks: temp registers with any
+// non-empty mask (buffer loads and bitfield ops use them pervasively in real
+// shaders) or an output register with the full xyzw mask.
+function readMaskedDestination(words, at, name) {
+  const token = words[at];
+  const type = (token >>> 12) & 0xf;
+  if (type !== REGISTER.TEMP && type !== REGISTER.OUTPUT) {
+    fail("unsupported " + registerLabel(type) + " operand in " + name + " destination: the subset expects temp or output.");
+  }
+  const operand = readRegister(words, at, {types: type, mode: SELECTION.MASK, role: name + " destination"});
+  if (operand.selection === 0) fail(name + " destination at DWORD " + at + " writes no components.");
+  if (type === REGISTER.OUTPUT && operand.selection !== FULL_MASK) {
+    fail("unsupported partial write mask " + hex8(operand.selection) + " in " + name +
+      " destination at DWORD " + at + ": output registers are written as full xyzw.");
+  }
+  return {type, register: operand.index, mask: operand.selection};
+}
+
+// Resource operands. A declaration is the plain t# token Verified in real
+// blobs (0x00107000: resource register, no swizzle/mask); a use carries a
+// swizzle selecting the fetched component for each destination component.
+function readResourceDeclaration(words, at, role) {
+  if (at >= words.length) fail("truncated resource operand in " + role + ".");
+  const token = words[at];
+  const type = (token >>> 12) & 0xf;
+  if (type !== REGISTER.RESOURCE || (token & 0xfff) !== 0 || (token >>> 16) !== 0x0010) {
+    fail("unsupported operand token " + hex8(token) + " in " + role + ": expected a plain resource declaration.");
+  }
+  if (at + 1 >= words.length) fail("truncated resource operand in " + role + ".");
+  return {register: words[at + 1], size: 2};
+}
+
+function readResourceOperand(words, at, role) {
+  const operand = readRegister(words, at, {types: REGISTER.RESOURCE, mode: SELECTION.SWIZZLE, role});
+  return {register: operand.index, swizzle: operand.selection, size: operand.size};
+}
+
+// Extended instruction modifiers (bit 31 of the opcode token): one token per
+// modifier, continuing while the previous token has bit 31 set. Only the ld
+// family carries them in the subset, and only the resource-type and data-type
+// modifiers exist there (Verified from real blobs and vkd3d's SM4 parser).
+const MODIFIER = Object.freeze({RESOURCE_TYPE: 2, DATA_TYPE: 3});
+
+function readModifiers(words, at, length, role) {
+  const modifiers = [];
+  let cursor = at + 1;
+  let previous = words[at];
+  while (previous & 0x80000000) {
+    if (cursor >= at + length) fail("truncated instruction modifier in " + role + ".");
+    const token = words[cursor++];
+    modifiers.push(token);
+    previous = token;
+  }
+  return {modifiers, cursor};
+}
+
+function parseLdModifiers(modifiers, role) {
+  let resourceType = null, dataType = null;
+  for (const token of modifiers) {
+    const type = token & 0x3f;
+    if (type === MODIFIER.RESOURCE_TYPE) {
+      if (resourceType !== null) fail("duplicate resource-type modifier in " + role + ".");
+      resourceType = (token & 0xfc0) >>> 6;
+    } else if (type === MODIFIER.DATA_TYPE) {
+      if (dataType !== null) fail("duplicate data-type modifier in " + role + ".");
+      dataType = (token & 0x3fffc0) >>> 6;
+    } else {
+      fail("unsupported instruction modifier " + hex8(token) + " in " + role + ".");
+    }
+  }
+  return {resourceType, dataType};
+}
+
 function decodeInstruction(words, at, stage) {
   const token = words[at];
   const opcode = token & 0x7ff;
   const length = (token >>> 24) & 0x7f;
-  if (token >>> 31) fail("extended instruction at DWORD " + at + " is unsupported.");
+  const allowedFlags = opcode === OPCODE.DCL_GLOBAL_FLAGS ? 0x800 : opcode === OPCODE.DCL_RESOURCE ? 0x7800 : 0;
   const flags = token & 0x00fff800;
-  const allowedFlags = opcode === OPCODE.DCL_GLOBAL_FLAGS ? 0x800 : 0;
   if (flags & ~allowedFlags) fail("unsupported instruction flags " + hex8(flags) + " at DWORD " + at + ".");
+  // Bit 31 introduces extended instruction modifiers; only ld accepts them.
+  if ((token >>> 31) && opcode !== OPCODE.LD) fail("extended instruction at DWORD " + at + " is unsupported.");
   const expectLength = (expected, name) => {
     if (length !== expected) fail(name + " at DWORD " + at + " has length " + length + ", expected " + expected + ".");
   };
@@ -345,10 +459,13 @@ function decodeInstruction(words, at, stage) {
     }
     case OPCODE.MOV: {
       const dst = readRegister(words, at + 1, {types: REGISTER.OUTPUT, mode: SELECTION.MASK, role: "mov destination"});
-      const components = popcount(dst.selection);
-      if (components === 0) fail("mov at DWORD " + at + " writes no components.");
+      if (dst.selection === 0) fail("mov at DWORD " + at + " writes no components.");
+      if (dst.selection !== FULL_MASK) {
+        fail("unsupported partial write mask " + hex8(dst.selection) + " in mov destination at DWORD " + at +
+          ": mov writes full xyzw output registers.");
+      }
       const cursor = at + 3;
-      const source = readSource(words, cursor, components, "mov at DWORD " + at);
+      const source = readSource(words, cursor, "mov at DWORD " + at);
       if (cursor + source.size - at !== length) {
         fail("mov at DWORD " + at + " has length " + length + " but its operands span " + (cursor + source.size - at) + ".");
       }
@@ -359,12 +476,79 @@ function decodeInstruction(words, at, stage) {
     case OPCODE.ADD: {
       const name = opcode === OPCODE.MUL ? "mul" : opcode === OPCODE.MAD ? "mad" : "add";
       const dst = readDestination(words, at + 1, name);
-      const components = popcount(dst.mask);
       const count = opcode === OPCODE.MAD ? 3 : 2;
       const sources = [];
       let cursor = at + 3;
       for (let i = 0; i < count; i++) {
-        const source = readSource(words, cursor, components, name + " at DWORD " + at);
+        const source = readSource(words, cursor, name + " at DWORD " + at);
+        sources.push(source);
+        cursor += source.size;
+      }
+      if (cursor - at !== length) {
+        fail(name + " at DWORD " + at + " has length " + length + " but its operands span " + (cursor - at) + ".");
+      }
+      return {kind: name, offset: at, length, dst, sources};
+    }
+    case OPCODE.DCL_RESOURCE: {
+      const resourceType = (token & 0x7800) >>> 11;
+      if (resourceType !== 1) {
+        fail("unsupported resource type " + resourceType + " in dcl_resource at DWORD " + at +
+          ": the subset declares only buffer resources.");
+      }
+      expectLength(4, "dcl_resource");
+      const operand = readResourceDeclaration(words, at + 1, "dcl_resource");
+      const components = words[at + 3];
+      const componentTypes = [0, 1, 2, 3].map(i => (components >>> (i * 4)) & 0xf);
+      const used = componentTypes.filter(type => type !== 0 && type !== 9);
+      if (used.length === 0) fail("dcl_resource at DWORD " + at + " declares no component types.");
+      if (new Set(used).size !== 1 || !BUFFER_COMPONENT_TYPES.has(used[0])) {
+        fail("unsupported dcl_resource component types " + hex8(components) + " at DWORD " + at +
+          ": the subset supports float (5), sint (3) or uint (4) components.");
+      }
+      return {kind: "resource", offset: at, length, register: operand.register, componentTypes, elementWords: used.length};
+    }
+    case OPCODE.LD: {
+      const role = "ld at DWORD " + at;
+      const {modifiers, cursor: operands} = readModifiers(words, at, length, role);
+      const {resourceType, dataType} = parseLdModifiers(modifiers, role);
+      if (resourceType !== null && resourceType !== 1) {
+        fail("unsupported resource type " + resourceType + " in " + role + ": the subset reads only buffer resources.");
+      }
+      if (dataType !== null) {
+        for (let i = 0; i < 4; i++) {
+          const type = (dataType >>> (i * 4)) & 0xf;
+          if (type !== 0 && !BUFFER_COMPONENT_TYPES.has(type)) {
+            fail("unsupported ld data type " + hex8(dataType) + " in " + role +
+              ": the subset supports float, sint and uint components.");
+          }
+        }
+      }
+      const dst = readMaskedDestination(words, operands, "ld");
+      let cursor = operands + 2;
+      const address = readSource(words, cursor, role);
+      cursor += address.size;
+      const resource = readResourceOperand(words, cursor, role);
+      cursor += resource.size;
+      if (cursor - at !== length) {
+        fail("ld at DWORD " + at + " has length " + length + " but its operands span " + (cursor - at) + ".");
+      }
+      return {kind: "ld", offset: at, length, dst, address, resource, dataType};
+    }
+    case OPCODE.UBFE:
+    case OPCODE.IBFE:
+    case OPCODE.BFI:
+    case OPCODE.BFREV:
+    case OPCODE.COUNTBITS:
+    case OPCODE.FIRSTBIT_HI:
+    case OPCODE.FIRSTBIT_LO:
+    case OPCODE.FIRSTBIT_SHI: {
+      const name = BITFIELD_NAMES.get(opcode);
+      const dst = readMaskedDestination(words, at + 1, name);
+      const count = name === "bfi" ? 4 : name === "ubfe" || name === "ibfe" ? 3 : 1;
+      const sources = [];
+      let cursor = at + 3;
+      for (let i = 0; i < count; i++) {
+        const source = readSource(words, cursor, name + " at DWORD " + at);
         sources.push(source);
         cursor += source.size;
       }
@@ -378,7 +562,7 @@ function decodeInstruction(words, at, stage) {
       return {kind: "ret", offset: at, length};
     default:
       fail("unsupported DXBC opcode " + opcode + " at DWORD " + at +
-        ": the subset supports only mov, mul, mad, add, ret, dcl_globalFlags, dcl_constantbuffer, dcl_input, dcl_output, dcl_output_siv and dcl_temps.");
+        ": the subset supports only mov, mul, mad, add, ld, bfi, ubfe, ibfe, bfrev, countbits, firstbit_hi, firstbit_lo, firstbit_shi, ret, dcl_globalFlags, dcl_resource, dcl_constantbuffer, dcl_input, dcl_output, dcl_output_siv and dcl_temps.");
   }
 }
 
@@ -397,6 +581,7 @@ function assembleProgram(words, stage) {
     fail("SHEX declares " + declared + " DWORDs but the chunk contains " + words.length + ".");
   }
   const inputs = new Map(), outputs = new Map(), instructions = [], cbufferDeclarations = [];
+  const resourceDeclarations = new Map();
   let tempCount = null;
   let returned = false;
   let at = 2;
@@ -414,13 +599,16 @@ function assembleProgram(words, stage) {
       outputs.set(instruction.register, {mask: instruction.mask, systemValue: instruction.systemValue});
     } else if (instruction.kind === "constantBuffer") {
       cbufferDeclarations.push(instruction);
+    } else if (instruction.kind === "resource") {
+      if (resourceDeclarations.has(instruction.register)) fail("duplicate dcl_resource t" + instruction.register + ".");
+      if (resourceDeclarations.size >= MAX_RESOURCE_DECLARATIONS) fail("dcl_resource count exceeds the limit.");
+      resourceDeclarations.set(instruction.register, instruction);
     } else if (instruction.kind === "temps") {
       if (tempCount !== null) fail("duplicate dcl_temps at DWORD " + at + ".");
       tempCount = instruction.count;
     } else if (instruction.kind === "ret") {
       returned = true;
-    } else if (instruction.kind === "mov" || instruction.kind === "mul" ||
-               instruction.kind === "mad" || instruction.kind === "add") {
+    } else if (EXECUTABLE_KINDS.has(instruction.kind)) {
       instructions.push(instruction);
     }
     at += length;
@@ -429,10 +617,10 @@ function assembleProgram(words, stage) {
   // A constant-buffer read without any declaration is invalid DXBC; report it
   // at the operand instead of failing later on the signature.
   if (cbufferDeclarations.length === 0) {
-    const read = instructions.find(instruction => instruction.sources.some(source => source.kind === "constant"));
+    const read = instructions.find(instruction => instruction.sources?.some(source => source.kind === "constant"));
     if (read) fail("constant-buffer source operand in " + read.kind + " at DWORD " + read.offset + ": the shader declares no constant buffer.");
   }
-  return {version, stage, inputs, outputs, instructions, cbufferDeclarations, tempCount};
+  return {version, stage, inputs, outputs, instructions, cbufferDeclarations, resourceDeclarations, tempCount};
 }
 
 // RDEF constant-buffer reflection: name, byte offset, size and type class of
@@ -600,7 +788,7 @@ function glslIdentifier(name, used) {
   return unique;
 }
 
-function planConstantBuffers(program) {
+function planConstantBuffers(program, reserved = []) {
   if (program.cbufferDeclarations.length === 0) return {uniforms: [], cbuffers: [], registers: null};
   if (program.cbufferDeclarations.length !== 1) {
     fail("the subset supports exactly one constant buffer declaration; found " + program.cbufferDeclarations.length + ".");
@@ -620,7 +808,7 @@ function planConstantBuffers(program) {
   }
   // Uniforms share the GLSL namespace with attributes, generated locals and
   // the function used for non-finite literals.
-  const used = new Set(["position", "uintBitsToFloat", ...program.signature.inputs.map(attributeName)]);
+  const used = new Set([...RESERVED_GLSL_NAMES, ...reserved, ...program.signature.inputs.map(attributeName)]);
   const uniforms = cbuffer.variables.map(variable => ({
     ...variable,
     cbuffer: cbuffer.name,
@@ -667,8 +855,231 @@ function instructionExpression(kind, sources) {
   fail("unsupported instruction " + kind + ".");
 }
 
+// --- Bitfield and buffer-texture lowerings ---------------------------------
+//
+// GLSL ES 3.00 has the bitwise operators but none of the ES 3.10 bitfield
+// builtins (bitfieldInsert/Extract/Reverse/Count, findLSB/findMSB), and WebGL 2
+// has no texture buffers. Both are lowered to plain ES 3.00:
+//   - the bitfield family to the shift/mask polyfills below (the exact
+//     functions from verification/shader-lowering-design-2026-12-21.md,
+//     verified bit-equivalent to the D3D semantics on a 306-value corpus);
+//   - buffer texel reads to texelFetch from an RGBA32UI 2D texture holding the
+//     buffer's 32-bit words. The buffer length is a uniform, so reads past the
+//     end return 0 exactly as D3D SRV reads do instead of relying on the
+//     undefined out-of-range texelFetch result.
+// The caller binds one RGBA32UI texture per declared buffer (row-major words,
+// four words per texel) and sets the row-width and word-count uniforms.
+// A typed buffer LD address is the element index, the D3D meaning (Verified:
+// vkd3d passes the coordinate through unchanged to OpImageRead on a Buffer
+// image, and the element size is the SRV format's); one element is
+// elementWords 32-bit words, elementWords being the number of declared
+// components. The resource operand swizzle picks the fetched component for
+// each destination component.
+// Every polyfill relies on `precision highp int;` (32-bit two's complement),
+// which the emitted shaders always declare.
+
+const BITFIELD_PRELUDE = [
+  "uint bfe_u(uint v, int offset, int bits)",
+  "{",
+  "    int off = clamp(offset, 0, 32);",
+  "    int w = clamp(bits, 0, 32 - off);",
+  "    if (w == 0) return 0u;",
+  "    uint mask = (w == 32) ? 0xFFFFFFFFu : ((1u << uint(w)) - 1u);",
+  "    return (v >> uint(off)) & mask;",
+  "}",
+  "int bfe_i(int v, int offset, int bits)",
+  "{",
+  "    uint u = bfe_u(uint(v), offset, bits);",
+  "    int off = clamp(offset, 0, 32);",
+  "    int w = clamp(bits, 0, 32 - off);",
+  "    if (w > 0 && w < 32 && ((u >> uint(w - 1)) & 1u) != 0u) u |= 0xFFFFFFFFu << uint(w);",
+  "    return int(u);",
+  "}",
+  "uint bfi(uint base, uint ins, int offset, int bits)",
+  "{",
+  "    int off = clamp(offset, 0, 32);",
+  "    int w = clamp(bits, 0, 32 - off);",
+  "    if (w == 0) return base;",
+  "    uint mask = ((w == 32) ? 0xFFFFFFFFu : ((1u << uint(w)) - 1u)) << uint(off);",
+  "    return (base & ~mask) | ((ins << uint(off)) & mask);",
+  "}",
+  "uint brev(uint v)",
+  "{",
+  "    v = ((v >> 1u) & 0x55555555u) | ((v & 0x55555555u) << 1u);",
+  "    v = ((v >> 2u) & 0x33333333u) | ((v & 0x33333333u) << 2u);",
+  "    v = ((v >> 4u) & 0x0F0F0F0Fu) | ((v & 0x0F0F0F0Fu) << 4u);",
+  "    v = ((v >> 8u) & 0x00FF00FFu) | ((v & 0x00FF00FFu) << 8u);",
+  "    return (v >> 16u) | (v << 16u);",
+  "}",
+  "int msb_u(uint v)",
+  "{",
+  "    if (v == 0u) return -1;",
+  "    int r = 0;",
+  "    if (v >= 0x10000u) { v >>= 16u; r += 16; }",
+  "    if (v >= 0x100u)   { v >>= 8u;  r += 8;  }",
+  "    if (v >= 0x10u)    { v >>= 4u;  r += 4;  }",
+  "    if (v >= 0x4u)     { v >>= 2u;  r += 2;  }",
+  "    if (v >= 0x2u)    { r += 1; }",
+  "    return r;",
+  "}",
+  "int lsb_u(uint v) { return v == 0u ? -1 : msb_u(v & (0u - v)); }",
+  "int popc(uint v)",
+  "{",
+  "    v = v - ((v >> 1u) & 0x55555555u);",
+  "    v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u);",
+  "    v = (v + (v >> 4u)) & 0x0F0F0F0Fu;",
+  "    return int((v * 0x01010101u) >> 24u);",
+  "}",
+  "int msb_i(int v) { return v < 0 ? msb_u(~uint(v)) : msb_u(uint(v)); }",
+  "uvec4 bfe_u4(uvec4 v, ivec4 offset, ivec4 bits) { return uvec4(bfe_u(v.x, offset.x, bits.x), bfe_u(v.y, offset.y, bits.y), bfe_u(v.z, offset.z, bits.z), bfe_u(v.w, offset.w, bits.w)); }",
+  "ivec4 bfe_i4(ivec4 v, ivec4 offset, ivec4 bits) { return ivec4(bfe_i(v.x, offset.x, bits.x), bfe_i(v.y, offset.y, bits.y), bfe_i(v.z, offset.z, bits.z), bfe_i(v.w, offset.w, bits.w)); }",
+  "uvec4 bfi4(uvec4 base, uvec4 ins, ivec4 offset, ivec4 bits) { return uvec4(bfi(base.x, ins.x, offset.x, bits.x), bfi(base.y, ins.y, offset.y, bits.y), bfi(base.z, ins.z, offset.z, bits.z), bfi(base.w, ins.w, offset.w, bits.w)); }",
+  "uvec4 brev4(uvec4 v) { return uvec4(brev(v.x), brev(v.y), brev(v.z), brev(v.w)); }",
+  "ivec4 popc4(uvec4 v) { return ivec4(popc(v.x), popc(v.y), popc(v.z), popc(v.w)); }",
+  "ivec4 msb_u4(uvec4 v) { return ivec4(msb_u(v.x), msb_u(v.y), msb_u(v.z), msb_u(v.w)); }",
+  "ivec4 lsb_u4(uvec4 v) { return ivec4(lsb_u(v.x), lsb_u(v.y), lsb_u(v.z), lsb_u(v.w)); }",
+  "ivec4 msb_i4(ivec4 v) { return ivec4(msb_i(v.x), msb_i(v.y), msb_i(v.z), msb_i(v.w)); }"
+];
+
+const BUFFER_PRELUDE = [
+  "// One 32-bit word of a buffer stored as packed RGBA32UI texels (4 words per",
+  "// texel, row width 1 << wlog2 texels). Out-of-range reads return 0 as in D3D.",
+  "uint buf_word(highp usampler2D buf, highp int wlog2, highp int words, uint word)",
+  "{",
+  "    if (word >= uint(words)) return 0u;",
+  "    uint w = uint(wlog2);",
+  "    uint rowMask = (1u << w) - 1u;",
+  "    highp uvec4 texel = texelFetch(buf, ivec2(int((word >> 2u) & rowMask), int(word >> (w + 2u))), 0);",
+  "    return texel[int(word & 3u)];",
+  "}"
+];
+
+// Names the emitted GLSL reserves for itself: builtins used by the generated
+// expressions, the lowering helpers, and the local names. A reflected uniform
+// that collides is renamed by glslIdentifier.
+const RESERVED_GLSL_NAMES = [
+  "position", "uintBitsToFloat", "intBitsToFloat", "floatBitsToUint", "floatBitsToInt", "texelFetch",
+  "bfe_u", "bfe_i", "bfi", "brev", "msb_u", "lsb_u", "popc", "msb_i",
+  "bfe_u4", "bfe_i4", "bfi4", "brev4", "popc4", "msb_u4", "lsb_u4", "msb_i4", "buf_word"
+];
+
+function maskText(mask) {
+  let text = "";
+  for (let i = 0; i < 4; i++) if (mask & (1 << i)) text += "xyzw"[i];
+  return text;
+}
+
+// The source components a read actually touches: for each destination
+// component in dstMask, the swizzled source component it selects.
+function referencedComponents(swizzle, dstMask) {
+  let mask = 0;
+  for (let component = 0; component < 4; component++) {
+    if (dstMask & (1 << component)) mask |= 1 << ((swizzle >>> (component * 2)) & 3);
+  }
+  return mask;
+}
+
+// The unswizzled vec4 expression of a source operand.
+function sourceBaseExpression(source, program, constantPlan, role) {
+  if (source.kind === "input") {
+    const mask = program.inputs.get(source.register);
+    if (mask === undefined) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
+    if (mask !== FULL_MASK) fail("dcl_input v" + source.register + " must be xyzw in the subset.");
+    return attributeName(signatureElement(program.signature.inputs, source.register, "vertex input"));
+  }
+  if (source.kind === "temp") return "r" + source.register;
+  if (source.kind === "constant") return constantRegisterExpression(constantPlan, source.register, 0xe4, role);
+  fail("unsupported source operand in " + role + ".");
+}
+
+function immediateComponent(source, component) {
+  return source.scalar ? source.values[0] : source.values[component];
+}
+
+function sourceFloatExpression(source, program, constantPlan, role) {
+  if (source.kind === "immediate") {
+    return "vec4(" + [0, 1, 2, 3].map(component => floatLiteral(immediateComponent(source, component))).join(", ") + ")";
+  }
+  return sourceBaseExpression(source, program, constantPlan, role) + swizzleSuffix(source.swizzle);
+}
+
+function sourceComponentExpression(source, component, program, constantPlan, role) {
+  if (source.kind === "immediate") return floatLiteral(immediateComponent(source, component));
+  return sourceBaseExpression(source, program, constantPlan, role) + "." + swizzleText(source.swizzle)[component];
+}
+
+function sourceIntExpression(source, signed, program, constantPlan, role) {
+  if (source.kind === "immediate") {
+    const values = [0, 1, 2, 3].map(component => immediateComponent(source, component));
+    return signed
+      ? "ivec4(" + values.map(value => value | 0).join(", ") + ")"
+      : "uvec4(" + values.map(value => (value >>> 0) + "u").join(", ") + ")";
+  }
+  return (signed ? "floatBitsToInt(" : "floatBitsToUint(") + sourceFloatExpression(source, program, constantPlan, role) + ")";
+}
+
+function sourceIntComponent(source, component, signed, program, constantPlan, role) {
+  if (source.kind === "immediate") {
+    const value = immediateComponent(source, component);
+    return signed ? String(value | 0) : (value >>> 0) + "u";
+  }
+  return (signed ? "floatBitsToInt(" : "floatBitsToUint(") + sourceComponentExpression(source, component, program, constantPlan, role) + ")";
+}
+
+function bitfieldVectorExpression(instruction, program, constantPlan, role) {
+  const sources = instruction.sources;
+  const u = index => sourceIntExpression(sources[index], false, program, constantPlan, role);
+  const s = index => sourceIntExpression(sources[index], true, program, constantPlan, role);
+  switch (instruction.kind) {
+    case "bfi": return "uintBitsToFloat(bfi4(" + u(0) + ", " + u(1) + ", " + s(2) + ", " + s(3) + "))";
+    case "ubfe": return "uintBitsToFloat(bfe_u4(" + u(0) + ", " + s(1) + ", " + s(2) + "))";
+    case "ibfe": return "intBitsToFloat(bfe_i4(" + s(0) + ", " + s(1) + ", " + s(2) + "))";
+    case "bfrev": return "uintBitsToFloat(brev4(" + u(0) + "))";
+    case "countbits": return "intBitsToFloat(popc4(" + u(0) + "))";
+    case "firstbit_hi": return "intBitsToFloat(msb_u4(" + u(0) + "))";
+    case "firstbit_lo": return "intBitsToFloat(lsb_u4(" + u(0) + "))";
+    case "firstbit_shi": return "intBitsToFloat(msb_i4(" + s(0) + "))";
+  }
+  fail("unsupported bitfield instruction " + instruction.kind + ".");
+}
+
+function bitfieldComponentExpression(instruction, component, program, constantPlan, role) {
+  const sources = instruction.sources;
+  const u = index => sourceIntComponent(sources[index], component, false, program, constantPlan, role);
+  const s = index => sourceIntComponent(sources[index], component, true, program, constantPlan, role);
+  switch (instruction.kind) {
+    case "bfi": return "uintBitsToFloat(bfi(" + u(0) + ", " + u(1) + ", " + s(2) + ", " + s(3) + "))";
+    case "ubfe": return "uintBitsToFloat(bfe_u(" + u(0) + ", " + s(1) + ", " + s(2) + "))";
+    case "ibfe": return "intBitsToFloat(bfe_i(" + s(0) + ", " + s(1) + ", " + s(2) + "))";
+    case "bfrev": return "uintBitsToFloat(brev(" + u(0) + "))";
+    case "countbits": return "intBitsToFloat(popc(" + u(0) + "))";
+    case "firstbit_hi": return "intBitsToFloat(msb_u(" + u(0) + "))";
+    case "firstbit_lo": return "intBitsToFloat(lsb_u(" + u(0) + "))";
+    case "firstbit_shi": return "intBitsToFloat(msb_i(" + s(0) + "))";
+  }
+  fail("unsupported bitfield instruction " + instruction.kind + ".");
+}
+
+// One uniform set per declared buffer resource: the word texture, its row
+// width (log2 texels) and its valid word count.
+function planBuffers(program) {
+  return [...program.resourceDeclarations.values()].map(declaration => ({
+    register: declaration.register,
+    semantic: "t" + declaration.register,
+    uniform: "u_buf_t" + declaration.register,
+    wlog2Uniform: "u_buf_t" + declaration.register + "_wlog2",
+    wordsUniform: "u_buf_t" + declaration.register + "_words",
+    elementWords: declaration.elementWords,
+    componentTypes: declaration.componentTypes,
+    offset: declaration.offset
+  }));
+}
+
 // Validates the vertex subset and returns everything codegen needs: the
-// uniform table, the temp count and the GLSL statements in DWORD order.
+// uniform tables, the temp count and the GLSL statements in DWORD order.
+// Destination masks: arithmetic and mov keep the full-register discipline;
+// ld and the bitfield family accept D3D's partial masks on temp registers
+// (real buffer loads use them pervasively) and full masks on the output.
 function planVertex(program) {
   const declared = [...program.outputs.entries()];
   if (declared.length !== 1) fail("the vertex subset declares exactly one output (SV_Position); found " + declared.length + ".");
@@ -684,54 +1095,129 @@ function planVertex(program) {
     fail("dcl_output_siv o" + register + " is SV_Position but the OSGN element " + element.name + element.index + " is not.");
   }
   if (program.instructions.length === 0) fail("the vertex shader has no executable instructions.");
-  const constantPlan = planConstantBuffers(program);
-  const written = new Set();
+  const bufferPlan = planBuffers(program);
+  const constantPlan = planConstantBuffers(program, bufferPlan.flatMap(buffer => [buffer.uniform, buffer.wlog2Uniform, buffer.wordsUniform]));
+  const written = new Map();
   const statements = [];
   let outputWrites = 0;
-  for (const instruction of program.instructions) {
-    const role = instruction.kind + " at DWORD " + instruction.offset;
-    const sources = instruction.sources.map(source => {
-      if (source.kind === "input") {
-        const mask = program.inputs.get(source.register);
-        if (mask === undefined) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
-        if (mask !== FULL_MASK) fail("dcl_input v" + source.register + " must be xyzw in the subset.");
-        return attributeName(signatureElement(program.signature.inputs, source.register, "vertex input")) + swizzleSuffix(source.swizzle);
+  let usesBitfield = false, usesBufferWords = false;
+  const markWritten = (target, mask) => written.set(target, (written.get(target) ?? 0) | mask);
+
+  const requireWritten = (source, dstMask, role) => {
+    if (source.kind === "input") {
+      const mask = program.inputs.get(source.register);
+      if (mask === undefined) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
+      if (mask !== FULL_MASK) fail("dcl_input v" + source.register + " must be xyzw in the subset.");
+      signatureElement(program.signature.inputs, source.register, "vertex input");
+    } else if (source.kind === "temp") {
+      if (program.tempCount !== null && source.register >= program.tempCount) {
+        fail("temp r" + source.register + " exceeds dcl_temps " + program.tempCount + " in " + role + ".");
       }
-      if (source.kind === "temp") {
-        if (!written.has(source.register)) fail("temp r" + source.register + " is read before it is written in " + role + ".");
-        if (program.tempCount !== null && source.register >= program.tempCount) {
-          fail("temp r" + source.register + " exceeds dcl_temps " + program.tempCount + " in " + role + ".");
-        }
-        return "r" + source.register + swizzleSuffix(source.swizzle);
-      }
-      if (source.kind === "constant") return constantRegisterExpression(constantPlan, source.register, source.swizzle, role);
-      if (source.kind === "immediate") return "vec4(" + source.values.map(floatLiteral).join(", ") + ")";
-      fail("unsupported source operand in " + role + ".");
-    });
-    let destination;
-    if (instruction.dst.type === REGISTER.TEMP) {
-      if (program.tempCount === null) fail("temp r" + instruction.dst.register + " is written without dcl_temps in " + role + ".");
-      if (instruction.dst.register >= program.tempCount) {
-        fail("temp r" + instruction.dst.register + " exceeds dcl_temps " + program.tempCount + " in " + role + ".");
-      }
-      written.add(instruction.dst.register);
-      destination = "r" + instruction.dst.register;
+      const need = referencedComponents(source.swizzle, dstMask);
+      if (need & ~(written.get(source.register) ?? 0)) fail("temp r" + source.register + " is read before it is written in " + role + ".");
+    }
+  };
+
+  const planDestination = (dst, role) => {
+    if (dst.type === REGISTER.TEMP) {
+      if (program.tempCount === null) fail("temp r" + dst.register + " is written without dcl_temps in " + role + ".");
+      if (dst.register >= program.tempCount) fail("temp r" + dst.register + " exceeds dcl_temps " + program.tempCount + " in " + role + ".");
     } else {
-      if (instruction.dst.register !== register) {
-        fail("output o" + instruction.dst.register + " is written in " + role + " but only the SV_Position output o" + register + " is supported.");
+      if (dst.register !== register) {
+        fail("output o" + dst.register + " is written in " + role + " but only the SV_Position output o" + register + " is supported.");
       }
       outputWrites++;
       if (outputWrites > 1) fail("the SV_Position output is written more than once (second write in " + role + ").");
-      destination = "position";
     }
-    const expression = instructionExpression(instruction.kind, sources);
-    statements.push((instruction.dst.type === REGISTER.OUTPUT ? "vec4 " : "") + destination + " = " + expression + ";");
+  };
+
+  const assign = (dst, expression) => {
+    if (dst.type === REGISTER.OUTPUT) {
+      statements.push("vec4 position = " + expression + ";");
+      return;
+    }
+    if (dst.mask === FULL_MASK) {
+      statements.push("r" + dst.register + " = " + expression + ";");
+    } else {
+      const mask = maskText(dst.mask);
+      statements.push("r" + dst.register + "." + mask + " = (" + expression + ")." + mask + ";");
+    }
+    markWritten(dst.register, dst.mask);
+  };
+
+  for (const instruction of program.instructions) {
+    const role = instruction.kind + " at DWORD " + instruction.offset;
+    if (instruction.kind === "mov" || instruction.kind === "mul" ||
+        instruction.kind === "mad" || instruction.kind === "add") {
+      for (const source of instruction.sources) requireWritten(source, FULL_MASK, role);
+      const sources = instruction.sources.map(source => sourceFloatExpression(source, program, constantPlan, role));
+      planDestination(instruction.dst, role);
+      assign(instruction.dst, instructionExpression(instruction.kind, sources));
+    } else if (instruction.kind === "ld") {
+      const declaration = program.resourceDeclarations.get(instruction.resource.register);
+      if (!declaration) {
+        fail("ld at DWORD " + instruction.offset + " reads t" + instruction.resource.register +
+          " without a dcl_resource declaration.");
+      }
+      const buffer = bufferPlan.find(entry => entry.register === instruction.resource.register);
+      if (instruction.dataType !== null) {
+        for (let i = 0; i < 4; i++) {
+          const type = (instruction.dataType >>> (i * 4)) & 0xf;
+          if (type !== 0 && type !== declaration.componentTypes[i]) {
+            fail("ld at DWORD " + instruction.offset + " declares data type " + hex8(instruction.dataType) +
+              " but dcl_resource t" + declaration.register + " at DWORD " + declaration.offset + " declares " +
+              hex8(declaration.componentTypes.reduce((bits, value, index) => bits | (value << (index * 4)), 0)) + ".");
+          }
+        }
+      }
+      requireWritten(instruction.address, 0x1, role);
+      planDestination(instruction.dst, role);
+      const address = sourceIntComponent(instruction.address, 0, false, program, constantPlan, role);
+      const fetchWord = word => "uintBitsToFloat(buf_word(" + buffer.uniform + ", " + buffer.wlog2Uniform +
+        ", " + buffer.wordsUniform + ", " + word + "))";
+      const words = [0, 1, 2, 3].map(component => {
+        const texelComponent = (instruction.resource.swizzle >>> (component * 2)) & 3;
+        if (texelComponent >= declaration.elementWords) {
+          fail("ld at DWORD " + instruction.offset + " reads component " + texelComponent + " of t" +
+            declaration.register + ", which dcl_resource declares with " + declaration.elementWords + " component(s).");
+        }
+        return "(" + address + ")" + (declaration.elementWords === 1 ? "" : " * " + declaration.elementWords + "u") +
+          (texelComponent ? " + " + texelComponent + "u" : "");
+      });
+      usesBufferWords = true;
+      if (instruction.dst.type === REGISTER.OUTPUT) {
+        statements.push("vec4 position = vec4(" + words.map(fetchWord).join(", ") + ");");
+      } else {
+        for (let component = 0; component < 4; component++) {
+          if (!(instruction.dst.mask & (1 << component))) continue;
+          statements.push("r" + instruction.dst.register + "." + "xyzw"[component] + " = " + fetchWord(words[component]) + ";");
+          markWritten(instruction.dst.register, 1 << component);
+        }
+      }
+    } else {
+      for (const source of instruction.sources) requireWritten(source, instruction.dst.mask, role);
+      planDestination(instruction.dst, role);
+      usesBitfield = true;
+      if (instruction.dst.mask === FULL_MASK) {
+        assign(instruction.dst, bitfieldVectorExpression(instruction, program, constantPlan, role));
+      } else {
+        for (let component = 0; component < 4; component++) {
+          if (!(instruction.dst.mask & (1 << component))) continue;
+          statements.push("r" + instruction.dst.register + "." + "xyzw"[component] + " = " +
+            bitfieldComponentExpression(instruction, component, program, constantPlan, role) + ";");
+          markWritten(instruction.dst.register, 1 << component);
+        }
+      }
+    }
   }
   if (outputWrites !== 1) fail("the vertex shader never writes its SV_Position output.");
   return {
     positionRegister: register,
     uniforms: constantPlan.uniforms,
     cbuffers: constantPlan.cbuffers,
+    buffers: bufferPlan,
+    usesBitfield,
+    usesBufferWords,
     tempCount: program.tempCount ?? 0,
     statements
   };
@@ -768,8 +1254,24 @@ function emitVertex(program, plan) {
     lines.push("layout(location = " + location + ") in vec4 " + attributeName(element) + ";");
   });
   lines.push("");
+  if (plan.buffers.length) {
+    for (const buffer of plan.buffers) {
+      lines.push("uniform highp usampler2D " + buffer.uniform + ";");
+      lines.push("uniform highp int " + buffer.wlog2Uniform + ";");
+      lines.push("uniform highp int " + buffer.wordsUniform + ";");
+    }
+    lines.push("");
+  }
   if (plan.uniforms.length) {
     for (const uniform of plan.uniforms) lines.push("uniform " + uniform.glslType + " " + uniform.glslName + ";");
+    lines.push("");
+  }
+  if (plan.usesBufferWords) {
+    lines.push(...BUFFER_PRELUDE);
+    lines.push("");
+  }
+  if (plan.usesBitfield) {
+    lines.push(...BITFIELD_PRELUDE);
     lines.push("");
   }
   lines.push("void main() {");
@@ -868,8 +1370,9 @@ export function linkStageIo(vsOutputSignature, psInputSignature) {
 }
 
 // Translates one DXBC VS/PS pair. Returns GLSL ES 3.00 sources, the linkage
-// plan, the attribute/target table and the constant-buffer uniform table the
-// caller needs to build its pipeline and upload constants.
+// plan, the attribute/target table, the constant-buffer uniform table and the
+// buffer-resource uniform table the caller needs to build its pipeline and
+// upload constants and buffer words.
 export function translateShaderPair(pair) {
   if (!pair || typeof pair !== "object") fail("translateShaderPair expects {vs, ps} DXBC byte buffers.");
   const vs = decodeShader(pair.vs, "vs");
@@ -893,6 +1396,7 @@ export function translateShaderPair(pair) {
       register: pixelPlan.targetRegister
     }],
     uniforms: vertexPlan.uniforms,
-    constantBuffers: vertexPlan.cbuffers
+    constantBuffers: vertexPlan.cbuffers,
+    buffers: vertexPlan.buffers
   };
 }
