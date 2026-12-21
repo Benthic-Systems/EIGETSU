@@ -130,7 +130,11 @@ export function collFixture({sets=[{usage:1,entries:[{}]}],version="4100",object
 export function nunoFixture({version="5300",sections=[]}={}) {
   const body=cat(sections.map(section=>{
     const content=cat(section.subs);
-    return cat(u32(section.type),u32(12+content.length),u32(section.subs.length),content);
+    // Version 5300 NUNO5 sections carry one extra header word after the
+    // sub-section count before the first entry (verified on the FSR corpus:
+    // the entry walk tiles all 126 NUNO5 sections exactly with it).
+    const extra=section.type===0x00030005&&version.charCodeAt(0)>=0x35?u32(0):Buffer.alloc(0);
+    return cat(u32(section.type),u32(12+extra.length+content.length),u32(section.subs.length),extra,content);
   }));
   return cat(bytes("ONUN"),bytes(version),u32(16+body.length),u32(sections.length),body);
 }

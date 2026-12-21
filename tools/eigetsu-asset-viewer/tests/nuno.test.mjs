@@ -175,9 +175,12 @@ test("NUNO5 exposes the shared prefix and flags the body as Unknown",()=>{
   assert.equal(cloth.parentA,3);
   assert.equal(cloth.controlPointCount,5);
   assert.equal(cloth.points.length,0);
-  assert.equal(cloth.unknownSpans.length,1);
-  assert.equal(cloth.unknownSpans[0].length,8);
+  // The v5300 extra header word (4 bytes) plus the undecoded body.
+  assert.equal(cloth.unknownSpans.length,2);
+  assert.equal(cloth.unknownSpans[0].length,4);
+  assert.equal(cloth.unknownSpans[1].length,8);
   assert.match(cloth.unknownSpans[0].reason,/Unknown/);
+  assert.match(cloth.unknownSpans[1].reason,/Unknown/);
 });
 
 test("NUNO5 decodes cloth grids and keeps the object arrays as Unknown spans",()=>{
@@ -203,7 +206,7 @@ test("NUNO5 decodes cloth grids and keeps the object arrays as Unknown spans",()
   assert.equal(parsed.gridNodeCount,18);
   assert.equal(parsed.gridEdgeCount,first.edgeCount+second.edgeCount);
   const covered=cloth.unknownSpans.reduce((n,entry)=>n+entry.length,0);
-  assert.equal(covered,body.length-(12+6)*44,"every byte outside the grid nodes is an Unknown span");
+  assert.equal(covered,4+body.length-(12+6)*44,"every byte outside the grid nodes (and the extra header word) is an Unknown span");
   assert.ok(cloth.unknownSpans.every(entry=>entry.reason.includes("Unknown")));
 });
 
@@ -222,7 +225,7 @@ test("NUNO5 rejects grids whose links break the rectangle arithmetic",()=>{
     const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
     const cloth=parsed.sections[0].subs[0];
     assert.equal(cloth.grids.length,0,"the invalid grid is not reported");
-    assert.equal(cloth.unknownSpans.reduce((n,entry)=>n+entry.length,0),body.length);
+    assert.equal(cloth.unknownSpans.reduce((n,entry)=>n+entry.length,0),4+body.length);
   }
 });
 
@@ -232,7 +235,7 @@ test("NUNO5 grid detection validates bounds, normals, flags and positions",()=>{
   const truncated=full.subarray(0,full.length-4);
   const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body:truncated})]}]}));
   assert.equal(parsed.sections[0].subs[0].grids.length,0);
-  assert.equal(parsed.sections[0].subs[0].unknownSpans.reduce((n,entry)=>n+entry.length,0),truncated.length);
+  assert.equal(parsed.sections[0].subs[0].unknownSpans.reduce((n,entry)=>n+entry.length,0),4+truncated.length);
   for(const edit of [nodes=>{nodes[0].normal=[0,0,0];},nodes=>{nodes[0].flag=2;},nodes=>{nodes[0].position=[NaN,0,0];}]){
     const body=gridRecords({w:2,r:3,edit});
     const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
@@ -410,8 +413,9 @@ test("model selection wires the cloth and NUNO overlay toggles",async()=>{
   assert.match(app,/\$\("coll-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/\$\("nuno-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/\$\("cloth-coll-controls"\)\.hidden=!model\.coll&&!model\.nuno&&!model\.clothSubmeshes\?\.length/);
-  assert.match(app,/renderClothPanels\(model\.coll,model\.nuno,model\.clothSubmeshes,rawCloth\)/);
+  assert.match(app,/renderClothPanels\(model\.coll,model\.nuno,model\.clothSubmeshes,rawCloth,reconstruction\)/);
   assert.match(app,/\$\("cloth-mesh-overlay"\)\.addEventListener\("change"/);
+  assert.match(app,/\$\("cloth-reconstruct-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/setModel\(drawMeshes,\{demo:!!item\.demo,keepCamera\}\)/);
   assert.match(app,/\[model\.nuno,clothTopologyShapes,/);
   assert.match(app,/\$\("topology-overlay"\)\.addEventListener\("change"/);
@@ -454,7 +458,7 @@ test("NUNO5 decodes the per-node record block after each grid", () => {
   assert.equal(grid.skin.counts[1], 2);
   assert.deepEqual([...grid.skin.indices.slice(4, 8)], [1, 2, 0, 0]);
   const covered = cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0);
-  assert.equal(covered, residual.length, "only the undecoded tail stays Unknown");
+  assert.equal(covered, 4 + residual.length, "the extra header word and the undecoded tail stay Unknown");
 });
 
 test("NUNO5 keeps a record block Unknown when a record breaks the measured structure", () => {
@@ -469,7 +473,7 @@ test("NUNO5 keeps a record block Unknown when a record breaks the measured struc
     const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [nuno5Sub({body})]}]}));
     const cloth = parsed.sections[0].subs[0];
     assert.equal(cloth.grids[0].skin, undefined, "the block is not partially decoded");
-    assert.equal(cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0), records.length);
+    assert.equal(cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0), 4 + records.length);
   }
 });
 
@@ -529,7 +533,7 @@ test("NUNO5 decodes the index lists and the distance records", () => {
   assert.equal(grid.indexLists.diagonalCount, (w - 1) * (r - 1));
   assert.equal(grid.indexLists.bendCount, V - 2 * w);
   const covered = cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0);
-  assert.equal(covered, 8, "only the undecoded trailer stays Unknown");
+  assert.equal(covered, 12, "the extra header word and the undecoded trailer stay Unknown");
 });
 
 test("NUNO5 keeps a broken distance sequence Unknown", () => {
@@ -560,4 +564,31 @@ test("NUNO5 does not decode distance records when the pinned rows are Unknown", 
   const grid = parsed.sections[0].subs[0].grids[0];
   assert.equal(grid.pinnedRows, null);
   assert.equal(grid.distance, undefined);
+});
+
+test("NUNO5 entry walk decodes entries, LODs and LOD0 control points", () => {
+  // One entry with one LOD holding a 2x3 control-point grid. Entry header:
+  // parent pair, one unknown word, the LOD count, five words, one word.
+  const grid = gridRecords({w: 2, r: 3});
+  // cpOffset counts from its own word to the first control point (4 = directly after it).
+  const lod = cat(u32(6), u32(0), ...Array.from({length: 9}, () => i32(0)), u32(0), u32(4), grid);
+  const sub = cat(u16(3), u16(0), u32(0), u32(1), i32(0), i32(0), i32(0), i32(0), i32(0), u32(0), lod);
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [sub]}]}));
+  const cloth = parsed.sections[0].subs[0];
+  assert.equal(cloth.entries.length, 1);
+  assert.equal(cloth.entries[0].parentA, 3);
+  assert.equal(cloth.entries[0].lodCount, 1);
+  assert.equal(cloth.entries[0].lods[0].controlPointCount, 6);
+  assert.deepEqual(cloth.entries[0].controlPoints,
+    [0,1,2,3,4,5].map(i => [i % 2, Math.floor(i / 2), 0]));
+});
+
+test("NUNO5 version-5300 extra header word is kept as an Unknown span", () => {
+  const header = cat(u16(3), u16(0), u32(0), u32(0), i32(0), i32(0), i32(0), i32(0), i32(0), u32(0));
+  const modern = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [header]}]}));
+  const span = modern.sections[0].subs[0].unknownSpans.find(entry => entry.offset === 28);
+  assert.equal(span?.length, 4);
+  assert.match(span.reason, /Unknown/);
+  const older = parseG1MNuno(nunoFixture({version: "4300", sections: [{type: NUNO5, subs: [header]}]}));
+  assert.equal(older.sections[0].subs[0].unknownSpans.some(entry => entry.offset === 28), false);
 });

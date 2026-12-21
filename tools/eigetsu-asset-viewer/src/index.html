@@ -411,13 +411,14 @@
         </div>
         <div id="cloth-mesh-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
-          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry. A cloth-only asset can preview its raw streams with Cloth solver streams.</p>
+          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry by default. A cloth-only asset can preview its raw streams with Cloth solver streams, and Cloth surface draws an approximate rest-pose reconstruction where the NUNO5 control points support one.</p>
           <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
             <table class="bind-table">
               <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
               <tbody id="cloth-mesh-rows"></tbody>
             </table>
           </div>
+          <div id="cloth-reconstruct-evidence"></div>
         </div>
         <div id="joints-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
@@ -584,7 +585,8 @@
         <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay" checked></label>
         <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay" checked></label>
         <label class="check-row"><span>Cloth solver streams (raw preview)</span><input type="checkbox" id="cloth-mesh-overlay"></label>
-        <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. NUNO3 point-pair records are read-only distance limits between control points, not colliders, and they are never drawn as spheres. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. Cloth solver streams previews the raw NUN solver data only for assets with no ordinary geometry; it is off by default because those streams are solver inputs (95.4% weight-like, 4.6% position-like), not positions. These overlays do not follow animation and are excluded from exports.</p>
+<label class="check-row"><span>Cloth surface (reconstructed, approximate)</span><input type="checkbox" id="cloth-reconstruct-overlay"></label>
+<p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. NUNO3 point-pair records are read-only distance limits between control points, not colliders, and they are never drawn as spheres. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. Cloth solver streams previews the raw NUN solver data only for assets with no ordinary geometry; it is off by default because those streams are solver inputs (95.4% weight-like, 4.6% position-like), not positions. Cloth surface reconstructs the NUN solver submeshes from their stored weight and index streams against the NUNO5 control points (rest pose only, parent-bone placed; the index base and parent placement are Strongly supported, the blend formula is a Hypothesis - per-submesh evidence is listed in the Cloth solver meshes panel). These overlays do not follow animation and are excluded from exports.</p>
         <div id="dynamics-section" hidden>
           <label class="check-row"><span>Cloth dynamics (approximation)</span><input type="checkbox" id="dynamics-overlay"></label>
           <div id="dynamics-panel" hidden>
