@@ -315,11 +315,16 @@ test("unsupported buffer and bitfield forms throw with the DWORD offset", () => 
   assert.throws(() => translate(vertexShader([
     dxbcBufferLd({dst: full(dxbcRegisterType.temp), address: input(0)})
   ], {declarations: []})), /ld at DWORD 12 reads t0 without a dcl_resource declaration/);
-  // dcl_resource of a texture, not a buffer.
+  // A 3D texture resource is outside the subset.
+  assert.throws(() => translate(vertexShader([
+    dxbcBufferLd({dst: full(dxbcRegisterType.temp), address: input(0)})
+  ], {declarations: [dxbcInstruction(dxbcOpcode.dclResource | (4 << 11), [0x00107000, 0], 0x4444)]})),
+    /unsupported resource type 4 in dcl_resource at DWORD 3: the subset declares only buffer and 2D texture resources/);
+  // ld of a 2D texture: the declaration is accepted, the load is not.
   assert.throws(() => translate(vertexShader([
     dxbcBufferLd({dst: full(dxbcRegisterType.temp), address: input(0)})
   ], {declarations: [dxbcInstruction(dxbcOpcode.dclResource | (3 << 11), [0x00107000, 0], 0x4444)]})),
-    /unsupported resource type 3 in dcl_resource at DWORD 3: the subset declares only buffer resources/);
+    /ld at DWORD 16 reads t0, which dcl_resource at DWORD 3 declares as resource type 3: the subset loads only buffer resources/);
   // unorm components need a numeric conversion the subset does not implement.
   assert.throws(() => translate(vertexShader([
     dxbcBufferLd({dst: full(dxbcRegisterType.temp), address: input(0)})
@@ -380,15 +385,16 @@ test("unsupported buffer and bitfield forms throw with the DWORD offset", () => 
     dxbcInstruction(dxbcOpcode.dclOutput, dxbcRegister(dxbcRegisterType.output, 0)),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true})),
     dxbcInstruction(dxbcOpcode.ret)
-  ], inputs: [positionElement], outputs: [{name: "SV_Target", register: 0}]})}), /must write a constant colour/);
+  ], inputs: [positionElement], outputs: [{name: "SV_Target", register: 0}]})}), /source v0 is read without a dcl_input declaration/);
 });
 
 test("pixel constant colour must write an output register", () => {
   const vs = vertexShader([dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), input(0))]);
   const ps = dxbcShader({stage: "ps", code: [
     dxbcInstruction(dxbcOpcode.dclOutput, dxbcRegister(dxbcRegisterType.output, 0)),
+    dxbcInstruction(dxbcOpcode.dclTemps, 1),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.temp, 0), dxbcImmediate(0, 0, 0, 0)),
     dxbcInstruction(dxbcOpcode.ret)
   ], inputs: [positionElement], outputs: [{name: "SV_Target", register: 0}]});
-  assert.throws(() => translateShaderPair({vs, ps}), /mov must write the declared target o0/);
+  assert.throws(() => translateShaderPair({vs, ps}), /the pixel shader never writes its SV_Target output/);
 });

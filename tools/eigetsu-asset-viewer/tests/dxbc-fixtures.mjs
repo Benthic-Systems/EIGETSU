@@ -5,9 +5,9 @@
 // DWORD per selected component, and the operand token carries the register
 // type in bits 12-15. No game data is embedded.
 const OPCODE = {
-  add: 0, ld: 45, mad: 50, mov: 54, mul: 56, ret: 62,
-  dclResource: 88, dclConstantBuffer: 89, dclInput: 95, dclOutput: 101, dclOutputSiv: 103,
-  dclTemps: 104, dclGlobalFlags: 106,
+  add: 0, discard: 13, ld: 45, mad: 50, mov: 54, mul: 56, ret: 62, sample: 69,
+  dclResource: 88, dclConstantBuffer: 89, dclSampler: 90, dclInput: 95, dclInputPs: 98,
+  dclInputPsSiv: 100, dclOutput: 101, dclOutputSiv: 103, dclTemps: 104, dclGlobalFlags: 106,
   countbits: 134, firstbitHi: 135, firstbitLo: 136, firstbitShi: 137,
   ubfe: 138, ibfe: 139, bfi: 140, bfrev: 141
 };
@@ -58,6 +58,43 @@ export function dxbcDataTypeModifier(components) {
 }
 export function dxbcDclResource({register = 0, components = 0x4444, type = 1} = {}) {
   return dxbcInstruction(OPCODE.dclResource | (type << 11), dxbcResourceDeclaration(register), components);
+}
+// A plain descriptor operand (register type, no swizzle/mask): the form the
+// real blobs use for declarations and for sampler operands.
+export function dxbcDescriptor(type, index) {
+  return [(0x00100000 | (type << 12)) >>> 0, index >>> 0];
+}
+export function dxbcDclSampler({register = 0, comparison = false} = {}) {
+  return dxbcInstruction(OPCODE.dclSampler | (comparison ? 0x800 : 0), dxbcDescriptor(REGISTER.sampler, register));
+}
+export function dxbcSample({
+  dst = dxbcRegister(REGISTER.temp, 0),
+  coordinate = dxbcRegister(REGISTER.temp, 1, 0, {swizzle: true}),
+  resource = 0, sampler = 0, resourceSwizzle = 0xe4, dataType = 0x5555
+} = {}) {
+  return dxbcInstruction(0x80000045,
+    dxbcResourceTypeModifier(3), dxbcDataTypeModifier(dataType),
+    dst, coordinate, dxbcRegister(REGISTER.resource, resource, resourceSwizzle, {swizzle: true}),
+    dxbcDescriptor(REGISTER.sampler, sampler));
+}
+export function dxbcSampleLod({
+  dst = dxbcRegister(REGISTER.temp, 0),
+  coordinate = dxbcRegister(REGISTER.temp, 1, 0, {swizzle: true}),
+  resource = 0, sampler = 0, resourceSwizzle = 0xe4, dataType = 0x5555, lod = dxbcScalarImmediate(0)
+} = {}) {
+  return dxbcInstruction(0x80000048,
+    dxbcResourceTypeModifier(3), dxbcDataTypeModifier(dataType),
+    dst, coordinate, dxbcRegister(REGISTER.resource, resource, resourceSwizzle, {swizzle: true}),
+    dxbcDescriptor(REGISTER.sampler, sampler), lod);
+}
+export function dxbcInputPs({register = 0, mask = 0xf, interpolation = 2} = {}) {
+  return dxbcInstruction(OPCODE.dclInputPs | (interpolation << 11), dxbcRegister(REGISTER.input, register, mask));
+}
+export function dxbcInputPsSiv({register = 0, mask = 0xf, interpolation = 2, systemValue = 1} = {}) {
+  return dxbcInstruction(OPCODE.dclInputPsSiv | (interpolation << 11), dxbcRegister(REGISTER.input, register, mask), systemValue);
+}
+export function dxbcDiscard({source = dxbcRegister(REGISTER.temp, 0, 0, {swizzle: true}), condition = "nz"} = {}) {
+  return dxbcInstruction(OPCODE.discard | (condition === "nz" ? 0x40000 : 0), source);
 }
 export function dxbcBufferLd({
   dst = dxbcRegister(REGISTER.temp, 0),
@@ -271,4 +308,86 @@ export function dxbcP1Pair({matrix = {}} = {}) {
       inputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0}],
       outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}]})
   };
+}
+
+// P2 - interpolated vertex colours. The VS forwards COLOR to o1 and the PS
+// reads it at v1 (register-consistent, as fxc emits); the pair is still
+// identified by the COLOR0 semantic. A genuine register mismatch is covered by
+// the linkage test in dxbc-glsl.test.mjs.
+export function dxbcP2Pair() {
+  const vs = dxbcShader({
+    stage: "vs",
+    inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}, {name: "COLOR", register: 1, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0},
+      {name: "COLOR", register: 1, mask: 0x0f, usedMask: 0x0f}],
+    code: [
+      dxbcInstruction(OPCODE.dclGlobalFlags),
+      dxbcInstruction(OPCODE.dclInput, dxbcRegister(REGISTER.input, 0)),
+      dxbcInstruction(OPCODE.dclInput, dxbcRegister(REGISTER.input, 1)),
+      dxbcInstruction(OPCODE.dclOutputSiv, dxbcRegister(REGISTER.output, 0), 1),
+      dxbcInstruction(OPCODE.dclOutput, dxbcRegister(REGISTER.output, 1)),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 0), dxbcRegister(REGISTER.input, 0, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 1), dxbcRegister(REGISTER.input, 1, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.ret)
+    ]
+  });
+  const ps = dxbcShader({
+    stage: "ps",
+    inputs: [{name: "COLOR", register: 1, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}],
+    code: [
+      dxbcInstruction(OPCODE.dclGlobalFlags),
+      dxbcInputPs({register: 1}),
+      dxbcInstruction(OPCODE.dclOutput, dxbcRegister(REGISTER.output, 0)),
+      dxbcInstruction(OPCODE.dclTemps, 1),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.temp, 0), dxbcRegister(REGISTER.input, 1, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 0), dxbcRegister(REGISTER.temp, 0, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.ret)
+    ]
+  });
+  return {vs, ps};
+}
+
+// P3 - single textured material: the VS forwards TEXCOORD to o1, the PS
+// samples t0 through s0 and writes the texel.
+export function dxbcP3Pair({discard = false, componentType = 3} = {}) {
+  const vs = dxbcShader({
+    stage: "vs",
+    inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}, {name: "TEXCOORD", register: 1, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0},
+      {name: "TEXCOORD", register: 1, mask: 0x0f, usedMask: 0x0f, componentType}],
+    code: [
+      dxbcInstruction(OPCODE.dclGlobalFlags),
+      dxbcInstruction(OPCODE.dclInput, dxbcRegister(REGISTER.input, 0)),
+      dxbcInstruction(OPCODE.dclInput, dxbcRegister(REGISTER.input, 1)),
+      dxbcInstruction(OPCODE.dclOutputSiv, dxbcRegister(REGISTER.output, 0), 1),
+      dxbcInstruction(OPCODE.dclOutput, dxbcRegister(REGISTER.output, 1)),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 0), dxbcRegister(REGISTER.input, 0, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 1), dxbcRegister(REGISTER.input, 1, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.ret)
+    ]
+  });
+  const ps = dxbcShader({
+    stage: "ps",
+    inputs: [{name: "TEXCOORD", register: 1, mask: 0x0f, usedMask: 0x03, componentType}],
+    outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}],
+    code: [
+      dxbcInstruction(OPCODE.dclGlobalFlags),
+      dxbcInputPs({register: 1, mask: 3}),
+      dxbcInstruction(OPCODE.dclResource | (3 << 11), dxbcDescriptor(REGISTER.resource, 0), 0x5555),
+      dxbcDclSampler({register: 0}),
+      dxbcInstruction(OPCODE.dclOutput, dxbcRegister(REGISTER.output, 0)),
+      dxbcInstruction(OPCODE.dclTemps, 1),
+      dxbcSample({dst: dxbcRegister(REGISTER.temp, 0, 0xf), coordinate: dxbcRegister(REGISTER.input, 1, 0x44, {swizzle: true})}),
+      ...(discard ? [dxbcDiscard({source: dxbcRegister(REGISTER.temp, 0, 0x0, {swizzle: true})})] : []),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 0), dxbcRegister(REGISTER.temp, 0, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.ret)
+    ]
+  });
+  return {vs, ps};
+}
+
+// P5 - alpha-tested material: P3 plus a discard on the sampled alpha.
+export function dxbcP5Pair() {
+  return dxbcP3Pair({discard: true});
 }

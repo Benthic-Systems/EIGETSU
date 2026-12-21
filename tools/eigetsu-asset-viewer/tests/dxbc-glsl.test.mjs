@@ -138,7 +138,7 @@ test("invalid temp programs and partial output declarations throw", () => {
   assert.throws(() => translateShaderPair({vs: partial, ps}), /full xyzw mask/);
 });
 
-test("pixel shaders must write a constant colour", () => {
+test("pixel shaders read only declared inputs", () => {
   const {vs} = dxbcP0Pair();
   const ps = dxbcShader({stage: "ps", code: [
     dxbcInstruction(dxbcOpcode.dclGlobalFlags),
@@ -147,7 +147,7 @@ test("pixel shaders must write a constant colour", () => {
       dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true})),
     dxbcInstruction(dxbcOpcode.ret)
   ], inputs: [positionElement()], outputs: [{name: "SV_Target", register: 0}]});
-  assert.throws(() => translateShaderPair({vs, ps}), /must write a constant colour/);
+  assert.throws(() => translateShaderPair({vs, ps}), /source v0 is read without a dcl_input declaration/);
 });
 
 test("a non-DXBC buffer and a stage mismatch throw", () => {

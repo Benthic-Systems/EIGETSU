@@ -91,6 +91,8 @@ export const sharedTests = [
   "modules.test.mjs",
   "catalog-focus.browser.mjs",
   "dxbc-glsl.browser.mjs",
+  "dxbc-ps.test.mjs",
+  "dxbc-ps.browser.mjs",
   "dxbc-lowering.browser.mjs",
   "dxbc-lowering.test.mjs",
   "bitfield-reference.mjs",
