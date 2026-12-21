@@ -97,14 +97,20 @@ import {parseDxbcBlob} from "./dxbc.js";
 // "add o0.xyzw, r0.xyzw, cb0[3].xyzw" encoded as opcode 0 (Verified).
 const OPCODE = Object.freeze({
   ADD: 0,
+  DISCARD: 13,
   LD: 45,
   MAD: 50,
   MOV: 54,
   MUL: 56,
   RET: 62,
+  SAMPLE: 69,
+  SAMPLE_LOD: 72,
   DCL_RESOURCE: 88,
   DCL_CONSTANT_BUFFER: 89,
+  DCL_SAMPLER: 90,
   DCL_INPUT: 95,
+  DCL_INPUT_PS: 98,
+  DCL_INPUT_PS_SIV: 100,
   DCL_OUTPUT: 101,
   DCL_OUTPUT_SIV: 103,
   DCL_TEMPS: 104,
@@ -143,12 +149,23 @@ const BITFIELD_NAMES = new Map([
 
 // Instruction kinds that form the executable stream (everything else is a
 // declaration).
-const EXECUTABLE_KINDS = new Set(["mov", "mul", "mad", "add", "ld", ...BITFIELD_NAMES.values()]);
+const EXECUTABLE_KINDS = new Set(["mov", "mul", "mad", "add", "ld", "sample", "sample_l", "discard", ...BITFIELD_NAMES.values()]);
 const MAX_RESOURCE_DECLARATIONS = 128;
+const MAX_SAMPLER_DECLARATIONS = 64;
 
 // Component-selection modes in the operand token's low nibble.
 const SELECTION = Object.freeze({MASK: 2, SWIZZLE: 6});
 const FULL_MASK = 0xf;
+
+// PS input interpolation modes (dcl_input_ps opcode token bits 11-14).
+const INTERPOLATION = Object.freeze({
+  UNDEFINED: 0, CONSTANT: 1, LINEAR: 2, LINEAR_CENTROID: 3, LINEAR_NOPERSPECTIVE: 4,
+  LINEAR_NOPERSPECTIVE_CENTROID: 5, LINEAR_SAMPLE: 6, LINEAR_NOPERSPECTIVE_SAMPLE: 7
+});
+const INTERPOLATION_LABELS = new Map([
+  [1, "constant"], [2, "linear"], [3, "linear centroid"], [4, "linear noperspective"],
+  [5, "linear noperspective centroid"], [6, "linear sample"], [7, "linear noperspective sample"]
+]);
 // D3D_NAME value carried by ISGN/OSGN for SV_Position.
 const SYSTEM_VALUE_POSITION = 1;
 
@@ -347,18 +364,20 @@ function readMaskedDestination(words, at, name) {
   return {type, register: operand.index, mask: operand.selection};
 }
 
-// Resource operands. A declaration is the plain t# token Verified in real
-// blobs (0x00107000: resource register, no swizzle/mask); a use carries a
-// swizzle selecting the fetched component for each destination component.
-function readResourceDeclaration(words, at, role) {
-  if (at >= words.length) fail("truncated resource operand in " + role + ".");
+// Resource and sampler operands. A declaration (or a sampler operand) is the
+// plain descriptor token Verified in real blobs - 0x00107000 for t#,
+// 0x00106000 for s#: register type, no swizzle/mask. A resource *use* in ld
+// carries a swizzle selecting the fetched component for each destination
+// component.
+function readDescriptorDeclaration(words, at, type, role) {
+  if (at >= words.length) fail("truncated descriptor operand in " + role + ".");
   const token = words[at];
-  const type = (token >>> 12) & 0xf;
-  if (type !== REGISTER.RESOURCE || (token & 0xfff) !== 0 || (token >>> 16) !== 0x0010) {
-    fail("unsupported operand token " + hex8(token) + " in " + role + ": expected a plain resource declaration.");
+  if (((token >>> 12) & 0xf) !== type || (token & 0xfff) !== 0 || (token >>> 16) !== 0x0010) {
+    fail("unsupported operand token " + hex8(token) + " in " + role + ": expected a plain " +
+      registerLabel(type) + " declaration.");
   }
-  if (at + 1 >= words.length) fail("truncated resource operand in " + role + ".");
-  return {register: words[at + 1], size: 2};
+  if (at + 1 >= words.length) fail("truncated descriptor operand in " + role + ".");
+  return {register: words[at + 1], token, size: 2};
 }
 
 function readResourceOperand(words, at, role) {
@@ -385,7 +404,7 @@ function readModifiers(words, at, length, role) {
   return {modifiers, cursor};
 }
 
-function parseLdModifiers(modifiers, role) {
+function parseResourceModifiers(modifiers, role) {
   let resourceType = null, dataType = null;
   for (const token of modifiers) {
     const type = token & 0x3f;
@@ -406,11 +425,16 @@ function decodeInstruction(words, at, stage) {
   const token = words[at];
   const opcode = token & 0x7ff;
   const length = (token >>> 24) & 0x7f;
-  const allowedFlags = opcode === OPCODE.DCL_GLOBAL_FLAGS ? 0x800 : opcode === OPCODE.DCL_RESOURCE ? 0x7800 : 0;
+  const allowedFlags = opcode === OPCODE.DCL_GLOBAL_FLAGS || opcode === OPCODE.DCL_SAMPLER ? 0x800
+    : opcode === OPCODE.DCL_RESOURCE || opcode === OPCODE.DCL_INPUT_PS || opcode === OPCODE.DCL_INPUT_PS_SIV ? 0x7800
+    : opcode === OPCODE.DISCARD ? 0x40000 : 0;
   const flags = token & 0x00fff800;
   if (flags & ~allowedFlags) fail("unsupported instruction flags " + hex8(flags) + " at DWORD " + at + ".");
-  // Bit 31 introduces extended instruction modifiers; only ld accepts them.
-  if ((token >>> 31) && opcode !== OPCODE.LD) fail("extended instruction at DWORD " + at + " is unsupported.");
+  // Bit 31 introduces extended instruction modifiers; only the ld and sample
+  // families accept them.
+  if ((token >>> 31) && opcode !== OPCODE.LD && opcode !== OPCODE.SAMPLE && opcode !== OPCODE.SAMPLE_LOD) {
+    fail("extended instruction at DWORD " + at + " is unsupported.");
+  }
   const expectLength = (expected, name) => {
     if (length !== expected) fail(name + " at DWORD " + at + " has length " + length + ", expected " + expected + ".");
   };
@@ -435,7 +459,6 @@ function decodeInstruction(words, at, stage) {
       return {kind: "input", offset: at, length, register: operand.index, mask: operand.selection};
     }
     case OPCODE.DCL_OUTPUT: {
-      if (stage !== "ps") fail("dcl_output at DWORD " + at + " is not supported: the vertex subset only writes SV_Position.");
       expectLength(3, "dcl_output");
       const operand = readRegister(words, at + 1, {types: REGISTER.OUTPUT, mode: SELECTION.MASK, role: "dcl_output"});
       return {kind: "output", offset: at, length, register: operand.index, mask: operand.selection, systemValue: 0};
@@ -486,12 +509,12 @@ function decodeInstruction(words, at, stage) {
     }
     case OPCODE.DCL_RESOURCE: {
       const resourceType = (token & 0x7800) >>> 11;
-      if (resourceType !== 1) {
+      if (resourceType !== 1 && resourceType !== 3) {
         fail("unsupported resource type " + resourceType + " in dcl_resource at DWORD " + at +
-          ": the subset declares only buffer resources.");
+          ": the subset declares only buffer and 2D texture resources.");
       }
       expectLength(4, "dcl_resource");
-      const operand = readResourceDeclaration(words, at + 1, "dcl_resource");
+      const operand = readDescriptorDeclaration(words, at + 1, REGISTER.RESOURCE, "dcl_resource");
       const components = words[at + 3];
       const componentTypes = [0, 1, 2, 3].map(i => (components >>> (i * 4)) & 0xf);
       const used = componentTypes.filter(type => type !== 0 && type !== 9);
@@ -503,12 +526,13 @@ function decodeInstruction(words, at, stage) {
         fail("unsupported dcl_resource component types " + hex8(components) + " at DWORD " + at +
           ": the subset supports float (5), sint (3) or uint (4) components.");
       }
-      return {kind: "resource", offset: at, length, register: operand.register, componentTypes, elementWords: used.length};
+      return {kind: "resource", offset: at, length, dimension: resourceType, register: operand.register,
+        componentTypes, elementWords: resourceType === 1 ? used.length : null};
     }
     case OPCODE.LD: {
       const role = "ld at DWORD " + at;
       const {modifiers, cursor: operands} = readModifiers(words, at, length, role);
-      const {resourceType, dataType} = parseLdModifiers(modifiers, role);
+      const {resourceType, dataType} = parseResourceModifiers(modifiers, role);
       if (resourceType !== null && resourceType !== 1) {
         fail("unsupported resource type " + resourceType + " in " + role + ": the subset reads only buffer resources.");
       }
@@ -531,6 +555,99 @@ function decodeInstruction(words, at, stage) {
         fail("ld at DWORD " + at + " has length " + length + " but its operands span " + (cursor - at) + ".");
       }
       return {kind: "ld", offset: at, length, dst, address, resource, dataType};
+    }
+    case OPCODE.DCL_INPUT_PS:
+    case OPCODE.DCL_INPUT_PS_SIV: {
+      if (stage !== "ps") fail("dcl_input_ps at DWORD " + at + " is only valid in a pixel shader.");
+      const siv = opcode === OPCODE.DCL_INPUT_PS_SIV;
+      expectLength(siv ? 4 : 3, siv ? "dcl_input_ps_siv" : "dcl_input_ps");
+      const operand = readRegister(words, at + 1, {types: REGISTER.INPUT, mode: SELECTION.MASK, role: "dcl_input_ps"});
+      const interpolation = (token & 0x7800) >>> 11;
+      let systemValue = 0;
+      if (siv) {
+        systemValue = words[at + 3];
+        if (systemValue !== SYSTEM_VALUE_POSITION) {
+          fail("unsupported system value " + systemValue + " in dcl_input_ps_siv at DWORD " + at +
+            ": the subset supports only SV_Position (" + SYSTEM_VALUE_POSITION + ").");
+        }
+      }
+      return {kind: "input", offset: at, length, register: operand.index, mask: operand.selection,
+        interpolation, systemValue};
+    }
+    case OPCODE.DCL_SAMPLER: {
+      expectLength(3, "dcl_sampler");
+      const operand = readDescriptorDeclaration(words, at + 1, REGISTER.SAMPLER, "dcl_sampler");
+      const comparison = (token & 0x800) !== 0;
+      return {kind: "sampler", offset: at, length, register: operand.register, comparison};
+    }
+    case OPCODE.SAMPLE: {
+      const role = "sample at DWORD " + at;
+      const {modifiers, cursor: operands} = readModifiers(words, at, length, role);
+      const {resourceType, dataType} = parseResourceModifiers(modifiers, role);
+      if (resourceType !== null && resourceType !== 3) {
+        fail("unsupported resource type " + resourceType + " in " + role + ": the subset samples only 2D textures.");
+      }
+      if (dataType !== null) {
+        for (let i = 0; i < 4; i++) {
+          const type = (dataType >>> (i * 4)) & 0xf;
+          if (type !== 0 && !BUFFER_COMPONENT_TYPES.has(type)) {
+            fail("unsupported sample data type " + hex8(dataType) + " in " + role +
+              ": the subset supports float, sint and uint components.");
+          }
+        }
+      }
+      const dst = readMaskedDestination(words, operands, "sample");
+      let cursor = operands + 2;
+      const coordinate = readSource(words, cursor, role);
+      cursor += coordinate.size;
+      const resource = readResourceOperand(words, cursor, role);
+      cursor += resource.size;
+      const sampler = readDescriptorDeclaration(words, cursor, REGISTER.SAMPLER, role);
+      cursor += sampler.size;
+      if (cursor - at !== length) {
+        fail("sample at DWORD " + at + " has length " + length + " but its operands span " + (cursor - at) + ".");
+      }
+      return {kind: "sample", offset: at, length, dst, coordinate, resource, sampler, dataType};
+    }
+    case OPCODE.SAMPLE_LOD: {
+      const role = "sample_l at DWORD " + at;
+      const {modifiers, cursor: operands} = readModifiers(words, at, length, role);
+      const {resourceType, dataType} = parseResourceModifiers(modifiers, role);
+      if (resourceType !== null && resourceType !== 3) {
+        fail("unsupported resource type " + resourceType + " in " + role + ": the subset samples only 2D textures.");
+      }
+      if (dataType !== null) {
+        for (let i = 0; i < 4; i++) {
+          const type = (dataType >>> (i * 4)) & 0xf;
+          if (type !== 0 && !BUFFER_COMPONENT_TYPES.has(type)) {
+            fail("unsupported sample_l data type " + hex8(dataType) + " in " + role +
+              ": the subset supports float, sint and uint components.");
+          }
+        }
+      }
+      const dst = readMaskedDestination(words, operands, "sample_l");
+      let cursor = operands + 2;
+      const coordinate = readSource(words, cursor, role);
+      cursor += coordinate.size;
+      const resource = readResourceOperand(words, cursor, role);
+      cursor += resource.size;
+      const sampler = readDescriptorDeclaration(words, cursor, REGISTER.SAMPLER, role);
+      cursor += sampler.size;
+      const lod = readSource(words, cursor, role);
+      cursor += lod.size;
+      if (cursor - at !== length) {
+        fail("sample_l at DWORD " + at + " has length " + length + " but its operands span " + (cursor - at) + ".");
+      }
+      return {kind: "sample_l", offset: at, length, dst, coordinate, resource, sampler, lod, dataType};
+    }
+    case OPCODE.DISCARD: {
+      if (stage !== "ps") fail("discard at DWORD " + at + " is only valid in a pixel shader.");
+      const source = readSource(words, at + 1, "discard at DWORD " + at);
+      if (1 + source.size !== length) {
+        fail("discard at DWORD " + at + " has length " + length + " but its operands span " + (1 + source.size) + ".");
+      }
+      // Bit 18 selects the condition: set = discard_nz, clear = discard_z.
+      return {kind: "discard", offset: at, length, source, condition: (token & 0x40000) ? "nz" : "z"};
     }
     case OPCODE.UBFE:
     case OPCODE.IBFE:
@@ -579,7 +696,7 @@ function assembleProgram(words, stage) {
     fail("SHEX declares " + declared + " DWORDs but the chunk contains " + words.length + ".");
   }
   const inputs = new Map(), outputs = new Map(), instructions = [], cbufferDeclarations = [];
-  const resourceDeclarations = new Map();
+  const resourceDeclarations = new Map(), samplerDeclarations = new Map(), inputDeclarations = new Map();
   let tempCount = null;
   let returned = false;
   let at = 2;
@@ -592,15 +709,20 @@ function assembleProgram(words, stage) {
     if (instruction.kind === "input") {
       if (inputs.has(instruction.register)) fail("duplicate dcl_input v" + instruction.register + ".");
       inputs.set(instruction.register, instruction.mask);
+      inputDeclarations.set(instruction.register, instruction);
     } else if (instruction.kind === "output") {
       if (outputs.has(instruction.register)) fail("duplicate output declaration o" + instruction.register + ".");
-      outputs.set(instruction.register, {mask: instruction.mask, systemValue: instruction.systemValue});
+      outputs.set(instruction.register, {mask: instruction.mask, systemValue: instruction.systemValue, offset: instruction.offset});
     } else if (instruction.kind === "constantBuffer") {
       cbufferDeclarations.push(instruction);
     } else if (instruction.kind === "resource") {
       if (resourceDeclarations.has(instruction.register)) fail("duplicate dcl_resource t" + instruction.register + ".");
       if (resourceDeclarations.size >= MAX_RESOURCE_DECLARATIONS) fail("dcl_resource count exceeds the limit.");
       resourceDeclarations.set(instruction.register, instruction);
+    } else if (instruction.kind === "sampler") {
+      if (samplerDeclarations.has(instruction.register)) fail("duplicate dcl_sampler s" + instruction.register + ".");
+      if (samplerDeclarations.size >= MAX_SAMPLER_DECLARATIONS) fail("dcl_sampler count exceeds the limit.");
+      samplerDeclarations.set(instruction.register, instruction);
     } else if (instruction.kind === "temps") {
       if (tempCount !== null) fail("duplicate dcl_temps at DWORD " + at + ".");
       tempCount = instruction.count;
@@ -618,7 +740,8 @@ function assembleProgram(words, stage) {
     const read = instructions.find(instruction => instruction.sources?.some(source => source.kind === "constant"));
     if (read) fail("constant-buffer source operand in " + read.kind + " at DWORD " + read.offset + ": the shader declares no constant buffer.");
   }
-  return {version, stage, inputs, outputs, instructions, cbufferDeclarations, resourceDeclarations, tempCount};
+  return {version, stage, inputs, outputs, instructions, cbufferDeclarations, resourceDeclarations,
+    samplerDeclarations, inputDeclarations, tempCount};
 }
 
 // RDEF constant-buffer reflection: name, byte offset, size and type class of
@@ -786,7 +909,7 @@ function glslIdentifier(name, used) {
   return unique;
 }
 
-function planConstantBuffers(program, reserved = []) {
+function planConstantBuffers(program, reserved = [], sharedNames = null) {
   if (program.cbufferDeclarations.length === 0) return {uniforms: [], cbuffers: [], registers: null};
   if (program.cbufferDeclarations.length !== 1) {
     fail("the subset supports exactly one constant buffer declaration; found " + program.cbufferDeclarations.length + ".");
@@ -806,12 +929,12 @@ function planConstantBuffers(program, reserved = []) {
   }
   // Uniforms share the GLSL namespace with attributes, generated locals and
   // the function used for non-finite literals.
-  const used = new Set([...RESERVED_GLSL_NAMES, ...reserved, ...program.signature.inputs.map(attributeName)]);
+  const used = sharedNames ?? new Set([...RESERVED_GLSL_NAMES, ...reserved, ...program.signature.inputs.map(attributeName)]);
   const uniforms = cbuffer.variables.map(variable => ({
     ...variable,
     cbuffer: cbuffer.name,
     glslType: glslTypeOf(variable),
-    glslName: glslIdentifier(variable.name, used)
+    glslName: glslIdentifier((program.stage === "ps" ? "ps_" : "") + variable.name, used)
   }));
   return {
     uniforms,
@@ -956,7 +1079,8 @@ const BUFFER_PRELUDE = [
 // expressions, the lowering helpers, and the local names. A reflected uniform
 // that collides is renamed by glslIdentifier.
 const RESERVED_GLSL_NAMES = [
-  "position", "uintBitsToFloat", "intBitsToFloat", "floatBitsToUint", "floatBitsToInt", "texelFetch",
+  "value_0", "value_1", "value_2", "value_3",
+  "position", "uintBitsToFloat", "intBitsToFloat", "floatBitsToUint", "floatBitsToInt", "texelFetch", "texture", "textureLod", "min",
   "bfe_u", "bfe_i", "bfi", "brev", "msb_u", "lsb_u", "popc", "msb_i",
   "bfe_u4", "bfe_i4", "bfi4", "brev4", "popc4", "msb_u4", "lsb_u4", "msb_i4", "buf_word"
 ];
@@ -977,15 +1101,23 @@ function referencedComponents(swizzle, dstMask) {
   return mask;
 }
 
+// The GLSL binding of an input register: a vertex attribute in the vertex
+// stage, a varying in the pixel stage (both resolved by the stage planner).
+function inputBinding(program, source, role) {
+  const binding = program.inputNames?.get(source.register);
+  if (!binding) fail("input v" + source.register + " has no GLSL binding in " + role + ".");
+  return binding;
+}
+
 // The unswizzled vec4 expression of a source operand.
 function sourceBaseExpression(source, program, constantPlan, role) {
   if (source.kind === "input") {
-    const mask = program.inputs.get(source.register);
-    if (mask === undefined) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
-    if (mask !== FULL_MASK) fail("dcl_input v" + source.register + " must be xyzw in the subset.");
-    const element = signatureElement(program.signature.inputs, source.register, "vertex input");
-    const name = attributeName(element);
-    return element.componentType === 3 ? name : "uintBitsToFloat(uvec4(" + name + "))";
+    if (!program.inputs.has(source.register)) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
+    const binding = inputBinding(program, source, role);
+    if (binding.systemValue) {
+      fail("unsupported: " + role + " reads SV_Position. gl_FragCoord is y-up from the bottom-left while D3D SV_Position is y-down window space; the subset keeps it as an unused declaration only.");
+    }
+    return binding.componentType === 3 ? binding.name : "uintBitsToFloat(uvec4(" + binding.name + "))";
   }
   if (source.kind === "temp") return "uintBitsToFloat(r" + source.register + ")";
   if (source.kind === "constant") return constantRegisterExpression(constantPlan, source.register, 0xe4, role);
@@ -1010,9 +1142,9 @@ function sourceComponentExpression(source, component, program, constantPlan, rol
 
 function sourceIntExpression(source, signed, program, constantPlan, role) {
   if (source.kind === "input") {
-    const element = signatureElement(program.signature.inputs, source.register, "vertex input");
-    if (element.componentType !== 3) {
-      const raw = "uvec4(" + attributeName(element) + swizzleSuffix(source.swizzle) + ")";
+    const binding = inputBinding(program, source, role);
+    if (binding.componentType !== 3) {
+      const raw = "uvec4(" + binding.name + swizzleSuffix(source.swizzle) + ")";
       return signed ? "ivec4(" + raw + ")" : raw;
     }
   }
@@ -1031,9 +1163,9 @@ function sourceIntExpression(source, signed, program, constantPlan, role) {
 
 function sourceIntComponent(source, component, signed, program, constantPlan, role) {
   if (source.kind === "input") {
-    const element = signatureElement(program.signature.inputs, source.register, "vertex input");
-    if (element.componentType !== 3) {
-      const raw = "uint(" + attributeName(element) + "." + swizzleText(source.swizzle)[component] + ")";
+    const binding = inputBinding(program, source, role);
+    if (binding.componentType !== 3) {
+      const raw = "uint(" + binding.name + "." + swizzleText(source.swizzle)[component] + ")";
       return signed ? "int(" + raw + ")" : raw;
     }
   }
@@ -1085,52 +1217,98 @@ function bitfieldComponentExpression(instruction, component, program, constantPl
 // One uniform set per declared buffer resource: the word texture, its row
 // width (log2 texels) and its valid word count.
 function planBuffers(program) {
-  return [...program.resourceDeclarations.values()].map(declaration => ({
+  return [...program.resourceDeclarations.values()].filter(declaration => declaration.dimension === 1).map(declaration => ({
     register: declaration.register,
     semantic: "t" + declaration.register,
-    uniform: "u_buf_t" + declaration.register,
-    wlog2Uniform: "u_buf_t" + declaration.register + "_wlog2",
-    wordsUniform: "u_buf_t" + declaration.register + "_words",
+    uniform: (program.stage === "ps" ? "u_ps_buf_t" : "u_buf_t") + declaration.register,
+    wlog2Uniform: (program.stage === "ps" ? "u_ps_buf_t" : "u_buf_t") + declaration.register + "_wlog2",
+    wordsUniform: (program.stage === "ps" ? "u_ps_buf_t" : "u_buf_t") + declaration.register + "_words",
     elementWords: declaration.elementWords,
     componentTypes: declaration.componentTypes,
     offset: declaration.offset
   }));
 }
 
-// Validates the vertex subset and returns everything codegen needs: the
-// uniform tables, the temp count and the GLSL statements in DWORD order.
-// Destination masks: arithmetic and mov keep the full-register discipline;
-// ld and the bitfield family accept D3D's partial masks on temp registers
-// (real buffer loads use them pervasively) and full masks on the output.
-function planVertex(program) {
-  const declared = [...program.outputs.entries()];
-  if (declared.length !== 1) fail("the vertex subset declares exactly one output (SV_Position); found " + declared.length + ".");
-  const [register, output] = declared[0];
-  if (output.systemValue !== SYSTEM_VALUE_POSITION) fail("the vertex output must be SV_Position.");
-  if (output.mask !== FULL_MASK) fail("SV_Position must be declared with the full xyzw mask.");
-  const element = signatureElement(program.signature.outputs, register, "vertex output");
-  if (element.name.toUpperCase() !== "SV_POSITION" || element.index !== 0 ||
-      element.componentType !== 3 || maskBits(element.mask) !== FULL_MASK) {
-    fail("the vertex output signature must describe a float4 SV_Position.");
+// One entry per declared 2D texture resource (dcl_resource, dimension
+// TEXTURE2D). The sampler identity is kept separate: a texture is only ever
+// sampled through the combined binding planCombinedSamplers builds.
+function planTextures(program) {
+  return [...program.resourceDeclarations.values()]
+    .filter(declaration => declaration.dimension === 3)
+    .map(declaration => ({
+      register: declaration.register,
+      semantic: "t" + declaration.register,
+      componentTypes: declaration.componentTypes,
+      componentType: declaration.componentTypes[0] === 4 ? "uint" : declaration.componentTypes[0] === 3 ? "sint" : "float",
+      offset: declaration.offset
+    }));
+}
+
+// Combined texture-sampler bindings: GLSL ES 3.00 has one opaque sampler that
+// carries both the texture and the sampler state, so each distinct (texture,
+// sampler) pair the shader samples becomes one uniform. The pair is the IR
+// identity - the texture and sampler registers stay separate on the
+// instruction - and the table is what a later resource-consolidation pass
+// would rewrite.
+function planCombinedSamplers(program, texturePlan) {
+  const combined = new Map();
+  for (const instruction of program.instructions) {
+    if (instruction.kind !== "sample" && instruction.kind !== "sample_l") continue;
+    const texture = texturePlan.find(entry => entry.register === instruction.resource.register);
+    // Undeclared resources are reported by the statement planner with the
+    // instruction's DWORD offset; the binding table only holds valid pairs.
+    if (!texture || !program.samplerDeclarations.has(instruction.sampler.register)) continue;
+    const key = instruction.resource.register + ":" + instruction.sampler.register;
+    if (!combined.has(key)) {
+      combined.set(key, {
+        stage: program.stage,
+        texture: instruction.resource.register,
+        sampler: instruction.sampler.register,
+        uniform: (program.stage === "vs" ? "u_vs_tex_t" : "u_tex_t") + instruction.resource.register + "_s" + instruction.sampler.register,
+        type: texture.componentType === "uint" ? "usampler2D" : texture.componentType === "sint" ? "isampler2D" : "sampler2D"
+      });
+    }
   }
-  if (element.systemValue !== SYSTEM_VALUE_POSITION) {
-    fail("dcl_output_siv o" + register + " is SV_Position but the OSGN element " + element.name + element.index + " is not.");
-  }
-  if (program.instructions.length === 0) fail("the vertex shader has no executable instructions.");
+  return [...combined.values()];
+}
+
+// --- stage body planning ---------------------------------------------------
+
+// Plans the instruction stream shared by both stages. env carries the
+// stage-specific bindings:
+//   stage: "vs" | "ps"
+//   inputNames: Map register -> {name, componentType} or {name: null,
+//     systemValue: true} for a declared-but-unreadable system value
+//   outputs: Map register -> {kind: "position" | "output", name}
+// Returns the GLSL statements, the lowering flags and the resource plans.
+function planBody(program, env) {
   const bufferPlan = planBuffers(program);
-  const constantPlan = planConstantBuffers(program, bufferPlan.flatMap(buffer => [buffer.uniform, buffer.wlog2Uniform, buffer.wordsUniform]));
+  const texturePlan = planTextures(program);
+  const combinedPlan = planCombinedSamplers(program, texturePlan);
+  const constantPlan = planConstantBuffers(program, [
+    ...bufferPlan.flatMap(buffer => [buffer.uniform, buffer.wlog2Uniform, buffer.wordsUniform]),
+    ...combinedPlan.map(combined => combined.uniform)
+  ], env.sharedNames);
   const written = new Map();
   const statements = [];
-  let outputWrites = 0;
-  let usesBitfield = false, usesBufferWords = false;
+  let positionWrites = 0;
+  const writtenOutputs = new Set();
+  let usesBitfield = false, usesBufferWords = false, usesSampling = false, usesDiscard = false;
   const markWritten = (target, mask) => written.set(target, (written.get(target) ?? 0) | mask);
 
   const requireWritten = (source, dstMask, role) => {
     if (source.kind === "input") {
       const mask = program.inputs.get(source.register);
       if (mask === undefined) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
-      if (mask !== FULL_MASK) fail("dcl_input v" + source.register + " must be xyzw in the subset.");
-      signatureElement(program.signature.inputs, source.register, "vertex input");
+      const binding = env.inputNames.get(source.register);
+      if (!binding) fail("input v" + source.register + " has no GLSL binding in " + role + ".");
+      if (binding.systemValue) {
+        fail("unsupported: " + role + " reads SV_Position. gl_FragCoord is y-up from the bottom-left while D3D SV_Position is y-down window space; the subset keeps it as an unused declaration only.");
+      }
+      const need = referencedComponents(source.swizzle, dstMask);
+      if (need & ~mask) {
+        fail("source v" + source.register + " in " + role + " reads components outside its declared mask " + hex8(mask) + ".");
+      }
     } else if (source.kind === "temp") {
       if (program.tempCount !== null && source.register >= program.tempCount) {
         fail("temp r" + source.register + " exceeds dcl_temps " + program.tempCount + " in " + role + ".");
@@ -1144,18 +1322,28 @@ function planVertex(program) {
     if (dst.type === REGISTER.TEMP) {
       if (program.tempCount === null) fail("temp r" + dst.register + " is written without dcl_temps in " + role + ".");
       if (dst.register >= program.tempCount) fail("temp r" + dst.register + " exceeds dcl_temps " + program.tempCount + " in " + role + ".");
-    } else {
-      if (dst.register !== register) {
-        fail("output o" + dst.register + " is written in " + role + " but only the SV_Position output o" + register + " is supported.");
+      return;
+    }
+    const output = env.outputs.get(dst.register);
+    if (!output) fail("output o" + dst.register + " is written in " + role + " but the shader declares no dcl_output for it.");
+    if (output.kind === "position") {
+      if (dst.mask !== FULL_MASK) {
+        fail("unsupported partial write mask " + hex8(dst.mask) + " in " + role + ": SV_Position is written as full xyzw.");
       }
-      outputWrites++;
-      if (outputWrites > 1) fail("the SV_Position output is written more than once (second write in " + role + ").");
+      if (++positionWrites > 1) fail("the SV_Position output is written more than once (second write in " + role + ").");
+    } else {
+      if (writtenOutputs.has(dst.register)) fail("output o" + dst.register + " is written more than once (second write in " + role + ").");
+      writtenOutputs.add(dst.register);
     }
   };
 
   const assign = (dst, expression) => {
     if (dst.type === REGISTER.OUTPUT) {
-      statements.push("vec4 position = uintBitsToFloat(" + expression + ");");
+      const output = env.outputs.get(dst.register);
+      if (output.kind === "position") statements.push("vec4 position = uintBitsToFloat(" + expression + ");");
+      else if (output.componentType === 1) statements.push(output.name + " = " + expression + ";");
+      else if (output.componentType === 2) statements.push(output.name + " = ivec4(" + expression + ");");
+      else statements.push(output.name + " = uintBitsToFloat(" + expression + ");");
       return;
     }
     if (dst.mask === FULL_MASK) {
@@ -1171,7 +1359,7 @@ function planVertex(program) {
     const role = instruction.kind + " at DWORD " + instruction.offset;
     if (instruction.kind === "mov" || instruction.kind === "mul" ||
         instruction.kind === "mad" || instruction.kind === "add") {
-      for (const source of instruction.sources) requireWritten(source, instruction.dst.mask, role);
+      for (const source of instruction.sources) requireWritten(source, instruction.dst.mask === undefined ? FULL_MASK : instruction.dst.mask, role);
       const sources = instruction.sources.map(source => instruction.kind === "mov"
         ? sourceIntExpression(source, false, program, constantPlan, role)
         : sourceFloatExpression(source, program, constantPlan, role));
@@ -1183,6 +1371,11 @@ function planVertex(program) {
       if (!declaration) {
         fail("ld at DWORD " + instruction.offset + " reads t" + instruction.resource.register +
           " without a dcl_resource declaration.");
+      }
+      if (declaration.dimension !== 1) {
+        fail("ld at DWORD " + instruction.offset + " reads t" + declaration.register +
+          ", which dcl_resource at DWORD " + declaration.offset + " declares as resource type " +
+          declaration.dimension + ": the subset loads only buffer resources.");
       }
       const buffer = bufferPlan.find(entry => entry.register === instruction.resource.register);
       if (instruction.dataType !== null) {
@@ -1213,7 +1406,7 @@ function planVertex(program) {
       });
       usesBufferWords = true;
       if (instruction.dst.type === REGISTER.OUTPUT) {
-        statements.push("vec4 position = uintBitsToFloat(uvec4(" + words.map(fetchWord).join(", ") + "));" );
+        assign(instruction.dst, "uvec4(" + words.map(fetchWord).join(", ") + ")");
       } else {
         statements.push("{");
         for (let component = 0; component < 4; component++) {
@@ -1227,6 +1420,45 @@ function planVertex(program) {
         }
         statements.push("}");
       }
+    } else if (instruction.kind === "sample" || instruction.kind === "sample_l") {
+      if (instruction.kind === "sample" && env.stage !== "ps") {
+        fail("implicit-LOD sampling in " + role + " is only valid in a pixel shader; the vertex stage has no derivatives, use sample_l.");
+      }
+      const texture = texturePlan.find(entry => entry.register === instruction.resource.register);
+      if (!texture) fail(instruction.kind + " at DWORD " + instruction.offset + " reads t" + instruction.resource.register + " without a dcl_resource texture2d declaration.");
+      const sampler = program.samplerDeclarations.get(instruction.sampler.register);
+      if (!sampler) fail(instruction.kind + " at DWORD " + instruction.offset + " reads s" + instruction.sampler.register + " without a dcl_sampler declaration.");
+      if (sampler.comparison) fail(instruction.kind + " at DWORD " + instruction.offset + " uses the comparison sampler s" + instruction.sampler.register + ": comparison sampling (sample_c) is outside the subset.");
+      const combined = combinedPlan.find(entry => entry.texture === instruction.resource.register && entry.sampler === instruction.sampler.register);
+      requireWritten(instruction.coordinate, 0x3, role);
+      planDestination(instruction.dst, role);
+      const coordinate = "vec2(" + sourceComponentExpression(instruction.coordinate, 0, program, constantPlan, role) +
+        ", " + sourceComponentExpression(instruction.coordinate, 1, program, constantPlan, role) + ")";
+      let expression;
+      if (instruction.kind === "sample") {
+        expression = "texture(" + combined.uniform + ", " + coordinate + ")";
+      } else {
+        requireWritten(instruction.lod, 0x1, role);
+        const lod = sourceComponentExpression(instruction.lod, 0, program, constantPlan, role);
+        expression = "textureLod(" + combined.uniform + ", " + coordinate + ", " + lod + ")";
+      }
+      if (texture.componentType === "float") expression = "floatBitsToUint(" + expression + ")";
+      else if (texture.componentType === "sint") expression = "uvec4(" + expression + ")";
+      if (instruction.resource.swizzle !== 0xe4) expression += "." + swizzleText(instruction.resource.swizzle);
+      usesSampling = true;
+      assign(instruction.dst, expression);
+    } else if (instruction.kind === "discard") {
+      // The predicate is the first component of the swizzled source tested as
+      // a 32-bit word (Verified natively: discard_nz/.wwww discarded on w,
+      // discard_z/.xxxx on x). It is a real discard (coverage), never an
+      // alpha-0 write. Whether D3D compares the value as an integer or as a
+      // float is Unknown for -0.0 and NaN: the emitted test is on the bit
+      // pattern, which differs from a float compare for -0.0 (discard_z) and
+      // for NaN (discard_nz).
+      requireWritten(instruction.source, 0x1, role);
+      const condition = sourceIntComponent(instruction.source, 0, false, program, constantPlan, role);
+      usesDiscard = true;
+      statements.push("if (" + condition + (instruction.condition === "nz" ? " != 0u" : " == 0u") + ") discard;");
     } else {
       for (const source of instruction.sources) requireWritten(source, instruction.dst.mask, role);
       planDestination(instruction.dst, role);
@@ -1246,52 +1478,178 @@ function planVertex(program) {
         }
         statements.push("}");
       }
+
     }
   }
-  if (outputWrites !== 1) fail("the vertex shader never writes its SV_Position output.");
+  return {statements, positionWrites, outputWrites: writtenOutputs.size, usesBitfield, usesBufferWords, usesSampling, usesDiscard,
+    constantPlan, bufferPlan, texturePlan, combinedPlan};
+}
+
+// Validates the vertex subset and returns everything codegen needs: the
+// uniform tables, the temp count and the GLSL statements in DWORD order.
+// Destination masks: arithmetic and mov keep the full-register discipline;
+// ld, sample and the bitfield family accept D3D's partial masks on temp
+// registers (real shader code uses them pervasively) and full masks on the
+// output registers.
+function validateVertexPosition(program) {
+  const declared = [...program.outputs.entries()];
+  const position = declared.find(([, output]) => output.systemValue === SYSTEM_VALUE_POSITION);
+  if (!position) fail("the vertex subset declares exactly one output (SV_Position); found " + declared.length + ".");
+  const [register, output] = position;
+  if (output.mask !== FULL_MASK) fail("SV_Position must be declared with the full xyzw mask.");
+  const element = signatureElement(program.signature.outputs, register, "vertex output");
+  if (element.name.toUpperCase() !== "SV_POSITION" || element.index !== 0 ||
+      element.componentType !== 3 || maskBits(element.mask) !== FULL_MASK) {
+    fail("the vertex output signature must describe a float4 SV_Position.");
+  }
+  if (element.systemValue !== SYSTEM_VALUE_POSITION) {
+    fail("dcl_output_siv o" + register + " is SV_Position but the OSGN element " + element.name + element.index + " is not.");
+  }
+  return {register, output};
+}
+
+function planVertex(program, linkage, sharedNames) {
+  const {register} = validateVertexPosition(program);
+  if (program.instructions.length === 0) fail("the vertex shader has no executable instructions.");
+  const inputNames = new Map(program.signature.inputs.map(input => [input.register, {
+    name: attributeName(input), componentType: input.componentType
+  }]));
+  const varyingByRegister = new Map(linkage.varyings.map(varying => [varying.vsRegister, varying]));
+  const outputs = new Map();
+  for (const [target, declaration] of program.outputs) {
+    if (declaration.systemValue === SYSTEM_VALUE_POSITION) {
+      outputs.set(target, {kind: "position", name: "position"});
+      continue;
+    }
+    const outputElement = signatureElement(program.signature.outputs, target, "vertex output");
+    if (outputElement.name.toUpperCase().startsWith("SV_")) {
+      fail("unsupported vertex shader system value " + outputElement.name + outputElement.index + ": only SV_Position is supported.");
+    }
+    const varying = varyingByRegister.get(target);
+    outputs.set(target, {
+      kind: "output",
+      register: target,
+      name: varying ? varying.name : "v_" + outputElement.name.toLowerCase() + outputElement.index,
+      componentType: outputElement.componentType,
+      interpolation: varying ? varying.interpolation : outputElement.componentType === 3 ? "smooth" : "flat"
+    });
+  }
+  program.inputNames = inputNames;
+  const body = planBody(program, {stage: "vs", inputNames, outputs, sharedNames});
+  if (body.positionWrites !== 1) fail("the vertex shader never writes its SV_Position output.");
   return {
     positionRegister: register,
-    uniforms: constantPlan.uniforms,
-    cbuffers: constantPlan.cbuffers,
-    buffers: bufferPlan,
-    usesBitfield,
-    usesBufferWords,
+    uniforms: body.constantPlan.uniforms,
+    cbuffers: body.constantPlan.cbuffers,
+    buffers: body.bufferPlan,
+    combinedSamplers: body.combinedPlan,
+    varyingsOut: [...outputs.values()].filter(entry => entry.kind === "output"),
+    usesBitfield: body.usesBitfield,
+    usesBufferWords: body.usesBufferWords,
+    usesSampling: body.usesSampling,
     tempCount: program.tempCount ?? 0,
-    statements
+    statements: body.statements
   };
 }
 
-// Validates the pixel shape: one SV_Target output written from an immediate.
-function planPixel(program) {
+// Validates the pixel shape. The P0 shape (one mov of an immediate to the
+// target) keeps its compact emission; any other supported instruction stream
+// goes through the same body planner as the vertex stage, with linked
+// varyings as inputs and the single SV_Target as the only output.
+function planPixel(program, linkage, sharedNames) {
   const declared = [...program.outputs.entries()];
-  if (declared.length !== 1) fail("the pixel subset declares exactly one output (SV_Target); found " + declared.length + ".");
-  const [register] = declared[0];
+  if (declared.length !== 1) {
+    const extra = declared[1];
+    fail("the pixel subset declares exactly one output (SV_Target); found " + declared.length +
+      (extra ? " (extra declaration at DWORD " + extra[1].offset + ")" : "") + ".");
+  }
+  const [register, declaration] = declared[0];
   const element = signatureElement(program.signature.outputs, register, "pixel output");
-  const declaration = program.outputs.get(register);
   if (element.name.toUpperCase() !== "SV_TARGET" || element.index !== 0 ||
       element.componentType !== 3 || maskBits(element.mask) !== FULL_MASK || declaration.mask !== FULL_MASK) {
     fail("the pixel output signature must describe a float4 SV_Target0.");
   }
-  if (program.cbufferDeclarations.length) fail("the pixel subset does not use constant buffers.");
-  if (program.instructions.length !== 1) fail("the pixel subset has exactly one mov (the constant colour); found " + program.instructions.length + ".");
-  const [move] = program.instructions;
-  if (move.kind !== "mov") fail("the pixel subset has exactly one mov (the constant colour); found " + move.kind + ".");
-  if (move.dst.type !== REGISTER.OUTPUT || move.dst.register !== register) fail("the pixel shader mov must write the declared target o" + register + ".");
-  if (move.dst.mask !== FULL_MASK) fail("the pixel shader mov must write the full xyzw mask.");
-  const [source] = move.sources;
-  if (source.kind !== "immediate") {
-    fail("pixel shader mov at DWORD " + move.offset + " must write a constant colour; reading " +
-      (source.kind === "input" ? "an input register" : "another operand") + " is not supported in the pixel subset.");
+  if (program.instructions.length === 1 && program.instructions[0].kind === "mov" &&
+      program.instructions[0].dst.type === REGISTER.OUTPUT && program.instructions[0].dst.register === register &&
+      program.instructions[0].dst.mask === FULL_MASK && program.instructions[0].sources[0].kind === "immediate") {
+    return {targetRegister: register, element, fast: true, values: program.instructions[0].sources[0].values};
   }
-  return {targetRegister: register, element, values: source.values};
+  const varyingByRegister = new Map(linkage.varyings.map(varying => [varying.psRegister, varying]));
+  const inputNames = new Map();
+  for (const [source, inputDeclaration] of program.inputDeclarations) {
+    const inputElement = signatureElement(program.signature.inputs, source, "pixel input");
+    if (inputElement.systemValue === SYSTEM_VALUE_POSITION) {
+      inputNames.set(source, {name: null, systemValue: true});
+      continue;
+    }
+    const varying = varyingByRegister.get(source);
+    if (!varying) fail("pixel input v" + source + " has no linked vertex shader output.");
+    inputNames.set(source, {name: varying.name, componentType: inputElement.componentType, interpolation: varying.interpolation});
+  }
+  const outputs = new Map([[register, {kind: "output", name: "o_target" + element.index, componentType: 3}]]);
+  program.inputNames = inputNames;
+  const body = planBody(program, {stage: "ps", inputNames, outputs, sharedNames});
+  if (body.outputWrites !== 1) fail("the pixel shader never writes its SV_Target output.");
+  return {
+    targetRegister: register, element, fast: false,
+    uniforms: body.constantPlan.uniforms,
+    cbuffers: body.constantPlan.cbuffers,
+    buffers: body.bufferPlan,
+    combinedSamplers: body.combinedPlan,
+    varyingsIn: [...inputNames.entries()].filter(([, binding]) => !binding.systemValue).map(([source, binding]) => ({register: source, ...binding})),
+    usesBitfield: body.usesBitfield,
+    usesBufferWords: body.usesBufferWords,
+    usesSampling: body.usesSampling,
+    tempCount: program.tempCount ?? 0,
+    statements: body.statements
+  };
+}
+
+// Interpolation qualifiers: the PS declaration decides, the VS output must
+// match. GLSL ES 3.00 has flat and smooth (and centroid); noperspective and
+// sample need extensions the subset does not emit. Integer varyings must be
+// flat. Attaches the qualifier to each linkage varying.
+function resolveInterpolation(ps, linkage) {
+  for (const varying of linkage.varyings) {
+    const declaration = ps.inputDeclarations.get(varying.psRegister);
+    const element = signatureElement(ps.signature.inputs, varying.psRegister, "pixel input");
+    if (!declaration) fail("pixel input v" + varying.psRegister + " is linked but never declared with dcl_input_ps.");
+    const mode = declaration.interpolation;
+    const label = INTERPOLATION_LABELS.get(mode) ?? ("mode " + mode);
+    let qualifier;
+    if (mode === INTERPOLATION.CONSTANT) qualifier = "flat";
+    else if (mode === INTERPOLATION.LINEAR) qualifier = "smooth";
+    else fail("unsupported interpolation mode " + label + " on v" + varying.psRegister + " at DWORD " + declaration.offset +
+      ": the subset supports linear and constant interpolation only.");
+    if (element.componentType !== 3 && qualifier !== "flat") {
+      fail("integer varying " + element.name + element.index + " at DWORD " + declaration.offset + " must use constant (flat) interpolation.");
+    }
+    varying.interpolation = qualifier;
+  }
+}
+function varyingType(componentType) {
+  return componentType === 1 ? "uvec4" : componentType === 2 ? "ivec4" : "vec4";
+}
+function varyingQualifier(interpolation) {
+  return interpolation === "flat" ? "flat " : "";
+}
+function emitVarying(lines, direction, name, componentType, interpolation) {
+  lines.push(varyingQualifier(interpolation) + direction + " " + varyingType(componentType) + " " + name + ";");
+}
+function emitCombinedSamplerUniforms(lines, combinedSamplers) {
+  for (const combined of combinedSamplers) lines.push("uniform highp " + combined.type + " " + combined.uniform + ";");
+  if (combinedSamplers.length) lines.push("");
 }
 
 function emitVertex(program, plan) {
   const lines = ["#version 300 es", "precision highp float;", "precision highp int;", ""];
   program.signature.inputs.forEach((element, location) => {
-    const type = element.componentType === 1 ? "uvec4" : element.componentType === 2 ? "ivec4" : "vec4";
-    lines.push("layout(location = " + location + ") in " + type + " " + attributeName(element) + ";");
+    lines.push("layout(location = " + location + ") in " + varyingType(element.componentType) + " " + attributeName(element) + ";");
   });
+  for (const varying of plan.varyingsOut) {
+    const element = signatureElement(program.signature.outputs, varying.register, "vertex output");
+    emitVarying(lines, "out", varying.name, element.componentType, varying.interpolation);
+  }
   lines.push("");
   if (plan.buffers.length) {
     for (const buffer of plan.buffers) {
@@ -1301,6 +1659,7 @@ function emitVertex(program, plan) {
     }
     lines.push("");
   }
+  emitCombinedSamplerUniforms(lines, plan.combinedSamplers);
   if (plan.uniforms.length) {
     for (const uniform of plan.uniforms) lines.push("uniform " + uniform.glslType + " " + uniform.glslName + ";");
     lines.push("");
@@ -1324,10 +1683,43 @@ function emitVertex(program, plan) {
 function emitPixel(program, plan) {
   const name = "o_target" + plan.element.index;
   const lines = ["#version 300 es", "precision highp float;", "precision highp int;", ""];
+  if (!plan.fast) {
+    for (const varying of plan.varyingsIn) {
+      const element = signatureElement(program.signature.inputs, varying.register, "pixel input");
+      emitVarying(lines, "in", varying.name, element.componentType, varying.interpolation);
+    }
+    if (plan.varyingsIn.length) lines.push("");
+    if (plan.buffers.length) {
+      for (const buffer of plan.buffers) {
+        lines.push("uniform highp usampler2D " + buffer.uniform + ";");
+        lines.push("uniform highp int " + buffer.wlog2Uniform + ";");
+        lines.push("uniform highp int " + buffer.wordsUniform + ";");
+      }
+      lines.push("");
+    }
+    emitCombinedSamplerUniforms(lines, plan.combinedSamplers);
+    if (plan.uniforms.length) {
+      for (const uniform of plan.uniforms) lines.push("uniform " + uniform.glslType + " " + uniform.glslName + ";");
+      lines.push("");
+    }
+    if (plan.usesBufferWords) {
+      lines.push(...BUFFER_PRELUDE);
+      lines.push("");
+    }
+    if (plan.usesBitfield) {
+      lines.push(...BITFIELD_PRELUDE);
+      lines.push("");
+    }
+  }
   lines.push("layout(location = " + plan.element.index + ") out vec4 " + name + ";");
   lines.push("");
   lines.push("void main() {");
-  lines.push("  " + name + " = vec4(" + plan.values.map(floatLiteral).join(", ") + ");");
+  if (plan.fast) {
+    lines.push("  " + name + " = vec4(" + plan.values.map(floatLiteral).join(", ") + ");");
+  } else {
+    for (let i = 0; i < plan.tempCount; i++) lines.push("  uvec4 r" + i + ";");
+    for (const statement of plan.statements) lines.push("  " + statement);
+  }
   lines.push("}");
   return lines.join("\n") + "\n";
 }
@@ -1417,9 +1809,26 @@ export function translateShaderPair(pair) {
   const vs = decodeShader(pair.vs, "vs");
   const ps = decodeShader(pair.ps, "ps");
   validateVertexInputs(vs);
-  const vertexPlan = planVertex(vs);
-  const pixelPlan = planPixel(ps);
+  validateVertexPosition(vs);
   const linkage = linkStageIo(vs.signature.outputs, ps.signature.inputs);
+  resolveInterpolation(ps, linkage);
+  // Allocate reflected uniforms in one namespace for the linked program.
+  // Reserve all generated interfaces and resource names before either stage
+  // allocates uniforms, including resources used only by the other stage.
+  const sharedNames = new Set([...RESERVED_GLSL_NAMES, "o_target0",
+    ...vs.signature.inputs.map(attributeName),
+    ...vs.signature.outputs.filter(element => element.systemValue !== SYSTEM_VALUE_POSITION)
+      .map(element => "v_" + element.name.toLowerCase() + element.index)]);
+  for (const program of [vs, ps]) {
+    for (const buffer of planBuffers(program)) {
+      sharedNames.add(buffer.uniform);
+      sharedNames.add(buffer.wlog2Uniform);
+      sharedNames.add(buffer.wordsUniform);
+    }
+    for (const sampler of planCombinedSamplers(program, planTextures(program))) sharedNames.add(sampler.uniform);
+  }
+  const vertexPlan = planVertex(vs, linkage, sharedNames);
+  const pixelPlan = planPixel(ps, linkage, sharedNames);
   return {
     vertexShader: emitVertex(vs, vertexPlan),
     fragmentShader: emitPixel(ps, pixelPlan),
@@ -1434,8 +1843,13 @@ export function translateShaderPair(pair) {
       location: pixelPlan.element.index,
       register: pixelPlan.targetRegister
     }],
-    uniforms: vertexPlan.uniforms,
-    constantBuffers: vertexPlan.cbuffers,
-    buffers: vertexPlan.buffers
+    uniforms: [...vertexPlan.uniforms, ...(pixelPlan.fast ? [] : pixelPlan.uniforms.map(entry => ({...entry, stage: "ps"})))],
+    constantBuffers: [...vertexPlan.cbuffers, ...(pixelPlan.fast ? [] : pixelPlan.cbuffers.map(entry => ({...entry, stage: "ps"})))],
+    buffers: [...vertexPlan.buffers, ...(pixelPlan.fast ? [] : pixelPlan.buffers.map(entry => ({...entry, stage: "ps"})))],
+    // One entry per combined uniform: a pair sampled by both stages is the
+    // same GLSL sampler and must not be bound twice.
+    combinedSamplers: [...new Map([...vertexPlan.combinedSamplers, ...(pixelPlan.fast ? [] : pixelPlan.combinedSamplers)]
+      .map(entry => [entry.uniform, entry])).values()],
+    varyings: linkage.varyings
   };
 }
