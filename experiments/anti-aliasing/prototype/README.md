@@ -89,7 +89,7 @@ The INI controls the filter:
 |---|---|
 | `Enabled` | Master switch. |
 | `Technique` | 2 is the validated step-adaptive cross-edge blend (default). 4 selects CMAA2 (see below). 0 and 1 are comparison modes. |
-| `Strength` | Filter amount, 0.0 to 1.0. |
+| `Strength` | Filter amount, 0.0 to 1.0, for techniques 0-3. CMAA2 ignores it (see below). |
 | `Threshold` | Luma contrast below which nothing is filtered. |
 | `Sharpness` | Optional unsharp amount after filtering. |
 | `CaptureFrames` | Capture the first N frames at startup. |
@@ -158,6 +158,9 @@ still the default.
   NOT CMAA2` and the technique-2 filter runs instead. Setting the
   `FATESRAA_FORCE_CMAA2_FAIL=1` environment variable exercises this path in
   the harness.
+- **Filter controls:** CMAA2 has no strength, threshold or sharpness
+  parameter, so `Strength`, `Threshold` and `Sharpness` only affect
+  techniques 0-3. CMAA2 runs at the upstream HIGH preset settings.
 - **In place:** the back buffer is copied into the working texture, CMAA2
   reads and writes it, and the result is copied back.
 
@@ -166,7 +169,9 @@ still the default.
 `test\harness.cpp` renders a procedural scene at 1080p, renders the identical
 geometry at 4x and box downsamples it as ground truth, then presents once so the
 proxy can capture before/after images. `test\compare-bmp.ps1` reports PSNR,
-MAE, block SSIM, edge-mask metrics, and a Laplacian sharpness proxy.
+MAE, block SSIM, edge-mask metrics, and a Laplacian sharpness proxy. Pass
+`-Srgb` to decode the images from sRGB to linear before computing PSNR, MAE
+and SSIM, matching the harness's sRGB swap-chain path.
 
 ```powershell
 cd build\test

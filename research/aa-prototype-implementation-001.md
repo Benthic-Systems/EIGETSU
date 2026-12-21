@@ -303,6 +303,12 @@ ships as one DLL plus the INI.
   with a log line, while 3840x2160 needs 43,200 and runs.
 - CMAA2 filters in place: the back buffer is copied into the working texture,
   CMAA2 reads and writes it, and it is copied back.
+- The geometry shader is saved (with its class instances), unbound for the
+  pass, and restored afterwards. A game geometry shader could otherwise
+  suppress the fullscreen draw and leave a black frame.
+- CMAA2 has no strength, threshold or sharpness parameter, so the INI
+  `Strength`, `Threshold` and `Sharpness` values only affect techniques 0-3;
+  CMAA2 runs at its upstream HIGH preset settings.
 - If CMAA2 cannot initialize, the log records
   `AA: CMAA2 FAILED - falling back to technique 2; the captured result is NOT CMAA2`
   and technique 2 runs. `FATESRAA_FORCE_CMAA2_FAIL=1` exercises this path.

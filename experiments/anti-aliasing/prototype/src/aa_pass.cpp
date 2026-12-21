@@ -49,6 +49,9 @@ namespace
         ID3D11RenderTargetView* renderTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
         ID3D11DepthStencilView* depthStencil = nullptr;
         ID3D11VertexShader* vertexShader = nullptr;
+        ID3D11GeometryShader* geometryShader = nullptr;
+        ID3D11ClassInstance* geometryInstances[64] = {};
+        UINT geometryInstanceCount = 0;
         ID3D11PixelShader* pixelShader = nullptr;
         ID3D11InputLayout* inputLayout = nullptr;
         D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
@@ -77,6 +80,9 @@ namespace
 
             context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil);
             context->VSGetShader(&vertexShader, nullptr, nullptr);
+            UINT instanceCount = 64;
+            context->GSGetShader(&geometryShader, geometryInstances, &instanceCount);
+            geometryInstanceCount = instanceCount < 64 ? instanceCount : 64;
             context->PSGetShader(&pixelShader, nullptr, nullptr);
             context->IAGetInputLayout(&inputLayout);
             context->IAGetPrimitiveTopology(&topology);
@@ -100,6 +106,7 @@ namespace
                 context->RSSetViewports(static_cast<UINT>(viewports.size()), viewports.data());
             context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil);
             context->VSSetShader(vertexShader, nullptr, 0);
+            context->GSSetShader(geometryShader, geometryInstances, geometryInstanceCount);
             context->PSSetShader(pixelShader, nullptr, 0);
             context->IASetInputLayout(inputLayout);
             context->IASetPrimitiveTopology(topology);
@@ -120,6 +127,9 @@ namespace
                 SafeRelease(target);
             SafeRelease(depthStencil);
             SafeRelease(vertexShader);
+            SafeRelease(geometryShader);
+            for (auto& instance : geometryInstances)
+                SafeRelease(instance);
             SafeRelease(pixelShader);
             SafeRelease(inputLayout);
             SafeRelease(rasterizer);
@@ -715,6 +725,11 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
     ID3D11DeviceContext* context = m_context;
     SavedState saved;
     saved.Save(context);
+
+    // The game's geometry shader may suppress this fullscreen draw (emit
+    // nothing for a 3-vertex input). Unbind it for the pass; SavedState
+    // restores the shader and its class instances afterwards.
+    context->GSSetShader(nullptr, nullptr, 0);
 
     // Unbind the back buffer before it is used as a shader input.
     ID3D11RenderTargetView* nullTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
