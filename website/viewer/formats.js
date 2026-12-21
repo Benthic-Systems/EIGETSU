@@ -1352,7 +1352,7 @@ export function estimateG1MPreviewBytes(model) {
     bytes+=128;
     for(const sub of section.subs??[]) {
       bytes+=256+(sub.points?.length??0)*128+(sub.influences?.length??0)*96+
-        (sub.collisionEntries?.length??0)*64+(sub.params?.length??0)*8;
+        (sub.distanceLimits?.length??0)*64+(sub.params?.length??0)*8;
       for(const block of sub.typedBlocks??[]) bytes+=64+block.entries.length*64;
     }
   }
