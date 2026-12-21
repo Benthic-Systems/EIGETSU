@@ -34,6 +34,7 @@ export const modules = [
   {file: "g1co.js", mime: JS, browser: true, test: "g1co.test.mjs"},
   {file: "coll.js", mime: JS, browser: true, test: "coll.test.mjs"},
   {file: "nuno.js", mime: JS, browser: true, test: "nuno.test.mjs"},
+  {file: "cloth-sim.js", mime: JS, browser: true, test: "cloth-sim.test.mjs"},
   {file: "ktsr.js", mime: JS, browser: true, test: "ktsr.test.mjs"},
   {file: "dxbc.js", mime: JS, browser: true, test: "dxbc.test.mjs"},
   {file: "dxbc-glsl.js", mime: JS, browser: true, test: "dxbc-glsl.test.mjs"},
@@ -70,6 +71,7 @@ export const modules = [
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
   "breakables-app.test.mjs",
+  "cloth-app.test.mjs",
   "modules.test.mjs",
   "catalog-focus.browser.mjs",
   "dxbc-glsl.browser.mjs",

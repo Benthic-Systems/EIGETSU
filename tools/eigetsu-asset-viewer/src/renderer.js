@@ -268,6 +268,49 @@ export class ModelViewport {
   setTopologyOverlay(shapes) {this.setLineOverlay("topology",shapes);}
   clearTopologyOverlay() {this.clearLineOverlay("topology");}
   setTopologyVisible(visible) {this.topologyVisible=!!visible;this.request();}
+  // Dynamic overlays for the cloth dynamics approximation: buffers are
+  // allocated once and updated with bufferSubData, so an animation never
+  // re-creates GL objects per frame (the static path above does exactly that
+  // and is not frame-safe). Like every overlay they live outside this.meshes
+  // and can never reach an export path.
+  setDynamicLineOverlay(key,capacity) {
+    this.clearLineOverlay(key);
+    if(!(capacity>0)){this.request();return;}
+    const gl=this.gl,vao=gl.createVertexArray(),buffers=[];
+    if(!vao)throw new Error("The GPU could not allocate the "+key+" overlay vertex array.");
+    gl.bindVertexArray(vao);
+    try {
+      const position=this.buffer(gl.ARRAY_BUFFER,new Float32Array(capacity*3));buffers.push(position);
+      gl.bindBuffer(gl.ARRAY_BUFFER,position);
+      gl.enableVertexAttribArray(this.attrs[0]);gl.vertexAttribPointer(this.attrs[0],3,gl.FLOAT,false,0,0);
+      const indices=new Uint32Array(capacity);
+      for(let i=0;i<capacity;i++)indices[i]=i;
+      const index=this.buffer(gl.ELEMENT_ARRAY_BUFFER,indices);buffers.push(index);
+      this[key]={vao,position,index,capacity,count:0};
+    } catch(error) {
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(vao);
+      for(const b of buffers)gl.deleteBuffer(b);
+      throw error;
+    }
+    gl.bindVertexArray(null);
+    this.request();
+  }
+  updateDynamicLineOverlay(key,positions) {
+    const overlay=this[key];
+    if(!overlay)return;
+    if(!(positions instanceof Float32Array))positions=Float32Array.from(positions);
+    if(positions.length/3>overlay.capacity)throw new Error("The "+key+" overlay update exceeds its allocated capacity.");
+    if(positions.length){
+      const gl=this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER,overlay.position);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,positions);
+    }
+    overlay.count=positions.length/3;
+    this.request();
+  }
+  setClothDynamicsVisible(visible) {this.clothDynamicsVisible=!!visible;this.request();}
+  clearClothDynamics() {this.clearLineOverlay("dynamics");this.clearLineOverlay("clothPins");}
   setLineOverlay(key,shapes) {
     this.clearLineOverlay(key);
     const geometry=collisionOverlayGeometry(shapes,key==="collision"?Infinity:500000);
@@ -596,7 +639,9 @@ export class ModelViewport {
       [this.collision,this.collisionVisible,[1,.62,.25,1]],
       [this.cloth,this.clothVisible,[.2,.85,1,1]],
       [this.nuno,this.nunoVisible,[1,.45,.9,1]],
-      [this.topology,this.topologyVisible,[.45,1,.5,1]]
+      [this.topology,this.topologyVisible,[.45,1,.5,1]],
+      [this.dynamics,this.clothDynamicsVisible,[1,.72,.22,1]],
+      [this.clothPins,this.clothDynamicsVisible,[1,.4,.9,1]]
     ]) {
       if(!overlay || !visible) continue;
       gl.bindVertexArray(overlay.vao);

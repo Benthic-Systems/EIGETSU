@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// T2a "topology dynamics demo" for NUNO cloth grids: a pure, deterministic
+// XPBD preview over the decoded grid topology (structural edges only).
+//
+// Evidence (verification/cloth-preview-feasibility-2026-12-20.md and
+// verification/chatgpt-research-review-2026-12-21.md, Part 2):
+// - Rest shape and structural edge topology come from the file: Verified.
+// - The grid flag marking attachment rows is a Hypothesis, not a verified
+//   pin meaning.
+// - The original solver's mass, stiffness, damping, gravity and time step are
+//   Unknown. No stored parameter word feeds this solver.
+// - Every number this module invents - normalization by the median rest
+//   length L*, compliance, damping half-life, gravity, update rate, substeps
+//   and iterations - is Viewer-defined.
+//
+// This is a plausible approximation, not the game's cloth solver, and it does
+// not predict in-game cloth motion.
+
+const EPS = 1e-12;
+
+// Viewer defaults. None of these is a recovered KTGL value.
+export const CLOTH_DEFAULTS = Object.freeze({
+  gravity: 1,          // acceleration in L* per second squared, along -Y
+  compliance: 1e-6,    // XPBD compliance in normalized units (0 = rigid)
+  dampingHalfLife: 0.5, // seconds for velocity to halve
+  substeps: 4,         // substeps per 60 Hz update
+  iterations: 8,       // constraint iterations per substep
+  updateRate: 60,      // fixed simulation updates per second
+  maxCatchUp: 4        // updates allowed after a frame gap (tab suspension)
+});
+
+// A deliberately stiff preset for acceptance measurements. It is a test/UI
+// concept, not a stored value.
+export const NEAR_RIGID = Object.freeze({compliance: 0, iterations: 16});
+
+// Provenance rows for the evidence table. "Viewer-defined" is a separate
+// category from the research confidence levels: an invented gravity value is
+// not a hypothesis about the original game.
+export const CLOTH_EVIDENCE = Object.freeze([
+  {label: "Rest geometry", value: "Verified", provenance: "Verified"},
+  {label: "Structural connectivity", value: "Verified", provenance: "Verified"},
+  {label: "Pinned rows", value: "Hypothesis: the grid flag marks attachment rows", provenance: "Hypothesis"},
+  {label: "Original solver parameters", value: "Unknown", provenance: "Unknown"},
+  {label: "Preview dynamics (XPBD)", value: "Viewer-defined", provenance: "Viewer-defined"}
+]);
+
+// The minimum labelling contract. The viewport badge abbreviates the first
+// line; the panel shows all of them.
+export const CLOTH_LABEL_TEXT = Object.freeze({
+  badge: "Approx.",
+  disclaimer: "Plausible approximation - an independent XPBD preview, not the game's cloth solver.",
+  data: "Rest shape and topology come from the file (Verified). Mass, stiffness, damping, gravity and time step are viewer defaults; wind is not applied. The file's solver parameters are Unknown.",
+  pins: "Pinned rows assume the grid flag marks attachment (Hypothesis).",
+  prediction: "This preview does not predict in-game cloth motion."
+});
+
+export const CLOTH_LABEL_LINES = Object.freeze([
+  CLOTH_LABEL_TEXT.disclaimer, CLOTH_LABEL_TEXT.data, CLOTH_LABEL_TEXT.pins, CLOTH_LABEL_TEXT.prediction
+]);
+
+// Flatten the NUNO5 grids of a parsed NUNO chunk, keeping the sub-section each
+// grid came from (the raw word table needs it).
+export function clothGridEntries(nuno) {
+  const entries = [];
+  for (const section of nuno?.sections ?? []) {
+    for (const sub of section.subs ?? []) {
+      for (const grid of sub.grids ?? []) {
+        entries.push({index: entries.length, section: section.index, sub, grid});
+      }
+    }
+  }
+  return entries;
+}
+
+function median(values) {
+  if (!values.length) return 1;
+  const sorted = values.slice().sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// Read the grid's stored node positions and structural links. The link
+// arithmetic is Verified; each undirected edge is taken once from right/up.
+function gridGeometry(grid) {
+  const nodes = grid?.nodes ?? [];
+  if (!nodes.length) throw new Error("A NUNO cloth grid must have at least one node.");
+  const nodeCount = nodes.length;
+  const rest = new Float64Array(nodeCount * 3);
+  for (let i = 0; i < nodeCount; i++) {
+    const position = nodes[i]?.position;
+    if (!position || position.length !== 3 || !position.every(Number.isFinite))
+      throw new Error("NUNO grid node " + i + " has a non-finite rest position.");
+    rest[i * 3] = position[0]; rest[i * 3 + 1] = position[1]; rest[i * 3 + 2] = position[2];
+  }
+  const edgeA = [], edgeB = [];
+  for (let i = 0; i < nodeCount; i++) {
+    const node = nodes[i];
+    for (const next of [node.right, node.up]) {
+      if (!Number.isInteger(next) || next < 0 || next >= nodeCount) continue;
+      edgeA.push(i); edgeB.push(next);
+    }
+  }
+  return {nodeCount, rest, edgeA: Uint32Array.from(edgeA), edgeB: Uint32Array.from(edgeB)};
+}
+
+// Median structural rest length in model units. This is the per-grid
+// normalization scale L*; it is a viewer-defined normalization unrelated to
+// the unexplained scale factor in the stored distance records.
+export function gridMedianRestLength(grid) {
+  const {rest, edgeA, edgeB} = gridGeometry(grid);
+  const lengths = [];
+  for (let e = 0; e < edgeA.length; e++) {
+    const a = edgeA[e] * 3, b = edgeB[e] * 3;
+    const length = Math.hypot(rest[b] - rest[a], rest[b + 1] - rest[a + 1], rest[b + 2] - rest[a + 2]);
+    if (length > 0) lengths.push(length);
+  }
+  const value = median(lengths);
+  return value > 0 ? value : 1;
+}
+
+function validateParameters(params) {
+  const finite = (key, min) => {
+    const value = params[key];
+    if (!Number.isFinite(value) || value < min) throw new Error("Cloth parameter " + key + " must be a finite number >= " + min + ".");
+  };
+  const integer = (key, min, max) => {
+    if (!Number.isInteger(params[key]) || params[key] < min || params[key] > max)
+      throw new Error("Cloth parameter " + key + " must be an integer in [" + min + ", " + max + "].");
+  };
+  finite("gravity", 0); finite("compliance", 0); finite("dampingHalfLife", 0);
+  integer("substeps", 1, 16); integer("iterations", 1, 64);
+  integer("updateRate", 1, 240); integer("maxCatchUp", 1, 120);
+}
+
+// A deterministic XPBD preview over one decoded grid.
+//
+// Coordinates: the solver runs in normalized space X = (p - origin) / L*.
+// origin is the rest centroid, so cancellation errors stay object-local, and
+// L* is the median structural rest length. Display positions are mapped back
+// with p = X * L* + origin.
+export class ClothSim {
+  constructor(grid, options = {}) {
+    const {nodeCount, rest, edgeA, edgeB} = gridGeometry(grid);
+    this.nodeCount = nodeCount;
+    this.edgeA = edgeA; this.edgeB = edgeB;
+    this.edgeCount = edgeA.length;
+
+    const origin = [0, 0, 0];
+    for (let i = 0; i < nodeCount; i++) for (let k = 0; k < 3; k++) origin[k] += rest[i * 3 + k] / nodeCount;
+    this.origin = origin;
+    const lengths = [];
+    for (let e = 0; e < this.edgeCount; e++) {
+      const a = edgeA[e] * 3, b = edgeB[e] * 3;
+      lengths.push(Math.hypot(rest[b] - rest[a], rest[b + 1] - rest[a + 1], rest[b + 2] - rest[a + 2]));
+    }
+    const positive = lengths.filter(length => length > 0);
+    const scale = median(positive);
+    this.scale = scale > 0 ? scale : 1;
+    this.zeroLengthEdges = lengths.filter(length => !(length > 0)).length;
+
+    // Normalized rest state, the immutable reference for reset and identity.
+    this.rest = new Float64Array(nodeCount * 3);
+    for (let i = 0; i < nodeCount * 3; i++) this.rest[i] = (rest[i] - origin[i % 3]) / this.scale;
+    this.positions = new Float64Array(this.rest);
+    this.prev = new Float64Array(this.rest);
+    this.targets = new Float64Array(this.rest);
+    this.restLengths = new Float64Array(this.edgeCount);
+    for (let e = 0; e < this.edgeCount; e++) this.restLengths[e] = lengths[e] / this.scale;
+
+    this.pinned = new Uint8Array(nodeCount);
+    for (let i = 0; i < nodeCount; i++) this.pinned[i] = (grid.nodes[i]?.flag ?? 0) ? 1 : 0;
+    this.pinnedNodeCount = this.pinned.reduce((sum, value) => sum + value, 0);
+    this.invMass = new Float64Array(nodeCount);
+    this.pinRows = true;
+    this.refreshInverseMass();
+
+    this.lambda = new Float64Array(this.edgeCount);
+    this.lastGood = new Float64Array(this.positions);
+    this.strainScratch = new Float64Array(this.edgeCount);
+    this.accumulator = 0;
+    this.updateCount = 0;
+    this.status = "rest";
+    this.params = {...CLOTH_DEFAULTS};
+    if (Object.keys(options).length) this.setParameters(options);
+  }
+
+  refreshInverseMass() {
+    for (let i = 0; i < this.nodeCount; i++) this.invMass[i] = this.pinRows && this.pinned[i] ? 0 : 1;
+  }
+
+  // Pinned rows are a Hypothesis: the toggle lets the preview show unpinned
+  // behavior without asserting what the flag means.
+  setPinRows(enabled) {
+    this.pinRows = !!enabled;
+    this.refreshInverseMass();
+    return this;
+  }
+
+  setParameters(partial = {}) {
+    const next = {...this.params};
+    for (const [key, value] of Object.entries(partial)) {
+      if (!(key in CLOTH_DEFAULTS)) throw new Error("Unknown cloth parameter " + key + ".");
+      next[key] = value;
+    }
+    validateParameters(next);
+    this.params = next;
+    return this;
+  }
+
+  // Static pins are the C1 anchoring mode. This hook moves the pin targets
+  // (for a later skeleton-following mode and for tests); a jump larger than
+  // teleportLimit * L* in one call is treated as a teleport, not as motion:
+  // the targets snap, the solver pauses, and the caller must reset.
+  setPinTargets(modelPositions = null, {teleportLimit = 4} = {}) {
+    if (!modelPositions) {
+      this.targets.set(this.rest);
+      return {teleported: false, maxMove: 0};
+    }
+    if (modelPositions.length !== this.nodeCount * 3)
+      throw new Error("Pin targets must have one 3D position per grid node.");
+    let maxMove = 0;
+    const next = new Float64Array(this.targets.length);
+    for (let i = 0; i < this.nodeCount; i++) {
+      for (let k = 0; k < 3; k++) {
+        const value = modelPositions[i * 3 + k];
+        if (!Number.isFinite(value)) throw new Error("Pin target " + i + " is not finite.");
+        next[i * 3 + k] = (value - this.origin[k]) / this.scale;
+      }
+      if (this.pinned[i]) {
+        const dx = next[i * 3] - this.targets[i * 3];
+        const dy = next[i * 3 + 1] - this.targets[i * 3 + 1];
+        const dz = next[i * 3 + 2] - this.targets[i * 3 + 2];
+        maxMove = Math.max(maxMove, Math.hypot(dx, dy, dz) * this.scale);
+      }
+    }
+    this.targets.set(next);
+    if (maxMove > teleportLimit * this.scale) {
+      for (let i = 0; i < this.nodeCount; i++) {
+        if (!this.pinned[i]) continue;
+        for (let k = 0; k < 3; k++) {
+          this.positions[i * 3 + k] = this.targets[i * 3 + k];
+          this.prev[i * 3 + k] = this.targets[i * 3 + k];
+        }
+      }
+      this.status = "paused-teleport";
+      return {teleported: true, maxMove};
+    }
+    return {teleported: false, maxMove};
+  }
+
+  projectPins() {
+    if (!this.pinRows) return;
+    for (let i = 0; i < this.nodeCount; i++) {
+      if (!this.pinned[i]) continue;
+      const at = i * 3;
+      this.positions[at] = this.targets[at];
+      this.positions[at + 1] = this.targets[at + 1];
+      this.positions[at + 2] = this.targets[at + 2];
+    }
+  }
+
+  positionsFinite() {
+    for (let i = 0; i < this.positions.length; i++)
+      if (!Number.isFinite(this.positions[i]) || !Number.isFinite(this.prev[i])) return false;
+    return true;
+  }
+
+  // One fixed update consists of substeps of XPBD. Lambda is reset per
+  // substep, as XPBD requires. Non-finite positions are rejected: the last
+  // good state is restored and the simulation stops.
+  integrateAndSolve() {
+    const {substeps, iterations, gravity, compliance, dampingHalfLife, updateRate} = this.params;
+    const V = this.nodeCount, E = this.edgeCount;
+    const pos = this.positions, prev = this.prev, inv = this.invMass;
+    const edgeA = this.edgeA, edgeB = this.edgeB, rest = this.restLengths, lambda = this.lambda;
+    const dt = 1 / (updateRate * substeps), dt2 = dt * dt;
+    const damp = dampingHalfLife > 0 ? Math.pow(2, -dt / dampingHalfLife) : 0;
+    const alphaTilde = compliance / dt2;
+    const gravityStep = -gravity * dt2;
+    for (let s = 0; s < substeps; s++) {
+      for (let i = 0; i < V; i++) {
+        if (inv[i] === 0) continue;
+        const at = i * 3;
+        const x0 = pos[at], x1 = pos[at + 1], x2 = pos[at + 2];
+        const p0 = prev[at], p1 = prev[at + 1], p2 = prev[at + 2];
+        prev[at] = x0; prev[at + 1] = x1; prev[at + 2] = x2;
+        pos[at] = x0 + (x0 - p0) * damp;
+        pos[at + 1] = x1 + (x1 - p1) * damp + gravityStep;
+        pos[at + 2] = x2 + (x2 - p2) * damp;
+      }
+      this.projectPins();
+      lambda.fill(0);
+      for (let it = 0; it < iterations; it++) {
+        for (let e = 0; e < E; e++) {
+          const i = edgeA[e], j = edgeB[e], wi = inv[i], wj = inv[j], wSum = wi + wj;
+          if (wSum === 0) continue;
+          const a = i * 3, b = j * 3;
+          const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
+          const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          // A zero-length edge has no defined direction; skip it rather than
+          // dividing by zero. It becomes active again once the nodes separate.
+          if (!(length > EPS)) continue;
+          const constraint = length - rest[e];
+          const delta = (-constraint - alphaTilde * lambda[e]) / (wSum + alphaTilde);
+          lambda[e] += delta;
+          const factor = delta / length;
+          pos[a] -= wi * dx * factor; pos[a + 1] -= wi * dy * factor; pos[a + 2] -= wi * dz * factor;
+          pos[b] += wj * dx * factor; pos[b + 1] += wj * dy * factor; pos[b + 2] += wj * dz * factor;
+        }
+        this.projectPins();
+      }
+      // Pinned nodes carry no velocity; keep the Verlet history consistent so
+      // a later unpin does not invent one.
+      if (this.pinRows) {
+        for (let i = 0; i < V; i++) {
+          if (!this.pinned[i]) continue;
+          const at = i * 3;
+          prev[at] = pos[at]; prev[at + 1] = pos[at + 1]; prev[at + 2] = pos[at + 2];
+        }
+      }
+      if (!this.positionsFinite()) {
+        this.positions.set(this.lastGood);
+        this.prev.set(this.lastGood);
+        this.status = "stopped-nonfinite";
+        return false;
+      }
+    }
+    return true;
+  }
+
+  step(updates = 1) {
+    if (this.status === "stopped-nonfinite" || this.status === "paused-teleport") return 0;
+    // A caller-supplied non-finite state (or one left by an aborted update)
+    // is rejected before it can poison the Verlet history.
+    if (!this.positionsFinite()) {
+      const restore = this.lastGood.every(Number.isFinite) ? this.lastGood : this.rest;
+      this.positions.set(restore);
+      this.prev.set(restore);
+      this.status = "stopped-nonfinite";
+      return 0;
+    }
+    let done = 0;
+    for (let update = 0; update < updates; update++) {
+      this.lastGood.set(this.positions);
+      if (!this.integrateAndSolve()) return done;
+      done++;
+    }
+    this.updateCount += done;
+    if (done) this.status = "running";
+    return done;
+  }
+
+  // Fixed-step driver: accumulate real time, clamp the backlog after a frame
+  // gap (tab suspension) to maxCatchUp updates, then step whole updates.
+  advance(elapsedSeconds) {
+    if (!(elapsedSeconds > 0) || !Number.isFinite(elapsedSeconds)) return 0;
+    const rate = this.params.updateRate;
+    this.accumulator = Math.min(this.accumulator + elapsedSeconds, this.params.maxCatchUp / rate);
+    const updates = Math.floor(this.accumulator * rate + 1e-9);
+    if (updates <= 0) return 0;
+    this.accumulator = Math.max(0, this.accumulator - updates / rate);
+    return this.step(updates);
+  }
+
+  // Exact reset: the initial arrays are restored bit for bit.
+  reset() {
+    this.positions.set(this.rest);
+    this.prev.set(this.rest);
+    this.targets.set(this.rest);
+    this.lambda.fill(0);
+    this.accumulator = 0;
+    this.updateCount = 0;
+    this.status = "rest";
+  }
+
+  // Copy model-space positions into a caller-owned buffer (float32 is what
+  // the line overlay uploads).
+  copyModelPositions(out) {
+    if (out.length < this.nodeCount * 3) throw new Error("Position buffer is too small.");
+    for (let i = 0; i < this.nodeCount; i++) {
+      for (let k = 0; k < 3; k++) out[i * 3 + k] = this.positions[i * 3 + k] * this.scale + this.origin[k];
+    }
+    return out;
+  }
+
+  // Fill two line vertices per structural edge (model space).
+  fillEdgeSegments(out) {
+    if (out.length < this.edgeCount * 6) throw new Error("Edge segment buffer is too small.");
+    const {positions, origin, scale, edgeA, edgeB} = this;
+    let at = 0;
+    for (let e = 0; e < this.edgeCount; e++) {
+      const a = edgeA[e] * 3, b = edgeB[e] * 3;
+      out[at++] = positions[a] * scale + origin[0];
+      out[at++] = positions[a + 1] * scale + origin[1];
+      out[at++] = positions[a + 2] * scale + origin[2];
+      out[at++] = positions[b] * scale + origin[0];
+      out[at++] = positions[b + 1] * scale + origin[1];
+      out[at++] = positions[b + 2] * scale + origin[2];
+    }
+    return at / 3;
+  }
+
+  // Fill a three-axis cross per pinned node; returns the vertex count.
+  fillPinSegments(out, size = 0.06) {
+    if (!this.pinRows) return 0;
+    const half = size * this.scale;
+    const {positions, origin, scale, pinned} = this;
+    let at = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      if (!pinned[i]) continue;
+      const x = positions[i * 3] * scale + origin[0];
+      const y = positions[i * 3 + 1] * scale + origin[1];
+      const z = positions[i * 3 + 2] * scale + origin[2];
+      for (let k = 0; k < 3; k++) {
+        out[at++] = x - (k === 0 ? half : 0);
+        out[at++] = y - (k === 1 ? half : 0);
+        out[at++] = z - (k === 2 ? half : 0);
+        out[at++] = x + (k === 0 ? half : 0);
+        out[at++] = y + (k === 1 ? half : 0);
+        out[at++] = z + (k === 2 ? half : 0);
+      }
+    }
+    return at / 3;
+  }
+
+  get edgeVertexCapacity() { return this.edgeCount * 2; }
+  get pinVertexCapacity() { return this.pinnedNodeCount * 6; }
+
+  // Structural strain relative to rest length. Zero-length rest edges are
+  // excluded (their relative strain is undefined).
+  strainStats() {
+    const scratch = this.strainScratch;
+    let count = 0;
+    for (let e = 0; e < this.edgeCount; e++) {
+      const rest = this.restLengths[e];
+      if (!(rest > 0)) continue;
+      const a = this.edgeA[e] * 3, b = this.edgeB[e] * 3;
+      const length = Math.hypot(this.positions[b] - this.positions[a],
+        this.positions[b + 1] - this.positions[a + 1], this.positions[b + 2] - this.positions[a + 2]);
+      scratch[count++] = Math.abs(length - rest) / rest;
+    }
+    if (!count) return {max: 0, p95: 0, mean: 0};
+    const view = scratch.subarray(0, count);
+    let sum = 0;
+    for (let i = 0; i < count; i++) sum += view[i];
+    view.sort();
+    return {max: view[count - 1], p95: view[Math.min(count - 1, Math.floor(0.95 * (count - 1)))], mean: sum / count};
+  }
+}
+
+
+// Rest-state line segments for one grid in model space, used by the
+// all-grids-at-rest inspection mode. At rest the stored positions are the
+// display positions, so no solver state is needed.
+export function restOverlaySegments(grid, pinSize = 0.06) {
+  const {nodeCount, rest, edgeA, edgeB} = gridGeometry(grid);
+  const edges = new Float32Array(edgeA.length * 6);
+  let at = 0;
+  for (let e = 0; e < edgeA.length; e++) {
+    for (const node of [edgeA[e], edgeB[e]]) {
+      edges[at++] = rest[node * 3];
+      edges[at++] = rest[node * 3 + 1];
+      edges[at++] = rest[node * 3 + 2];
+    }
+  }
+  const half = pinSize * gridMedianRestLength(grid);
+  let pinned = 0;
+  for (let i = 0; i < nodeCount; i++) if (grid.nodes[i]?.flag) pinned++;
+  const pins = new Float32Array(pinned * 18);
+  let p = 0;
+  for (let i = 0; i < nodeCount; i++) {
+    if (!grid.nodes[i]?.flag) continue;
+    for (let k = 0; k < 3; k++) {
+      for (const sign of [-1, 1]) {
+        pins[p++] = rest[i * 3] + (k === 0 ? sign * half : 0);
+        pins[p++] = rest[i * 3 + 1] + (k === 1 ? sign * half : 0);
+        pins[p++] = rest[i * 3 + 2] + (k === 2 ? sign * half : 0);
+      }
+    }
+  }
+  return {edges, pins, edgeVertices: edges.length / 3, pinVertices: pins.length / 3};
+}
+
+function floatText(value) {
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "Infinity";
+  if (value === -Infinity) return "-Infinity";
+  return String(value);
+}
+
+// Raw stored words of a NUNO5 sub-section for the collapsed inspector table.
+// These words are unnamed: every meaning is Unknown and nothing here is wired
+// to a solver control.
+export function rawSolverRows(sub) {
+  if (!sub || !Array.isArray(sub.words)) return [];
+  const start = Number.isInteger(sub.offset) ? sub.offset : 0;
+  const view = new DataView(new ArrayBuffer(4));
+  return sub.words.map((word, index) => {
+    const bits = word >>> 0;
+    view.setUint32(0, bits, true);
+    return {
+      offset: start + 12 + index * 4,
+      raw: "0x" + bits.toString(16).padStart(8, "0"),
+      f32: floatText(view.getFloat32(0, true)),
+      u32: String(bits),
+      meaning: "Unknown"
+    };
+  });
+}

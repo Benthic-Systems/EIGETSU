@@ -102,6 +102,7 @@
       <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
       <section class="viewport" id="viewport" aria-label="Asset preview">
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
+          <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
           <div class="view-actions">
             <button id="grid-button" class="view-button" type="button" aria-pressed="true" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
             <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
@@ -482,6 +483,45 @@
         <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay" checked></label>
         <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay" checked></label>
         <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. These overlays do not follow animation and are excluded from exports.</p>
+        <div id="dynamics-section" hidden>
+          <label class="check-row"><span>Cloth dynamics (approximation)</span><input type="checkbox" id="dynamics-overlay"></label>
+          <div id="dynamics-panel" hidden>
+            <div id="dynamics-labels"></div>
+            <div class="motion-actions">
+              <button id="dynamics-play" class="secondary" type="button" aria-pressed="false">Play</button>
+              <button id="dynamics-reset" class="secondary" type="button">Reset</button>
+            </div>
+            <label class="field">Grid<select id="dynamics-grid"></select></label>
+            <p class="field-note" id="dynamics-anchoring">Anchoring: static pins. The preview does not follow skeleton animation.</p>
+            <label class="check-row"><span>All grids at rest</span><input type="checkbox" id="dynamics-all-grids"></label>
+            <label class="field"><span id="dynamics-gravity-label">Gravity (viewer units)</span><input id="dynamics-gravity" type="range" min="0" max="4" step="0.05" value="1"></label>
+            <label class="field"><span id="dynamics-compliance-label">Compliance</span><input id="dynamics-compliance" type="range" min="0" max="100" step="1" value="40"></label>
+            <label class="field"><span id="dynamics-damping-label">Velocity half-life</span><input id="dynamics-damping" type="range" min="0.1" max="2" step="0.05" value="0.5"></label>
+            <label class="check-row"><span>Pinned rows (Hypothesis)</span><input id="dynamics-pins" type="checkbox" checked></label>
+            <details class="advanced-settings">
+              <summary>Advanced solver settings</summary>
+              <label class="field"><span id="dynamics-substeps-label">Substeps per update</span><input id="dynamics-substeps" type="range" min="1" max="8" step="1" value="4"></label>
+              <label class="field"><span id="dynamics-iterations-label">Constraint iterations</span><input id="dynamics-iterations" type="range" min="1" max="32" step="1" value="8"></label>
+              <p class="field-note">The update rate is fixed at 60 Hz. These are viewer defaults; the file's solver values are Unknown.</p>
+            </details>
+            <p id="dynamics-status" class="field-note" role="status"></p>
+            <div class="stage-panel">
+              <div class="stage-panel-head"><h4>Evidence</h4></div>
+              <table class="bind-table">
+                <thead><tr><th scope="col">Preview input</th><th scope="col">Provenance</th></tr></thead>
+                <tbody id="dynamics-evidence"></tbody>
+              </table>
+            </div>
+            <details class="advanced-settings" id="dynamics-raw">
+              <summary>Raw solver data (stored words, meaning Unknown)</summary>
+              <p class="field-note">Unnamed stored words of the selected grid's NUNO5 sub-section, with their chunk offsets. They are read-only and never feed the preview.</p>
+              <table class="bind-table">
+                <thead><tr><th scope="col">Offset</th><th scope="col">Raw</th><th scope="col">Float32</th><th scope="col">Uint32</th><th scope="col">Meaning</th></tr></thead>
+                <tbody id="dynamics-raw-rows"></tbody>
+              </table>
+            </details>
+          </div>
+        </div>
       </div>
       <div class="inspector-section" id="texture-controls" hidden>
         <h3>Texture display</h3>

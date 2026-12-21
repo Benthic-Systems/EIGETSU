@@ -37,6 +37,7 @@ import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 import {collOverlayShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
+import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES} from "./cloth-sim.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -1155,6 +1156,197 @@ function emptyRow(columns,text){
   cell.colSpan=columns;row.append(cell);
   return row;
 }
+// ---- T2a cloth dynamics approximation -------------------------------------
+// A viewer-defined XPBD preview over the decoded NUNO5 grid topology. Every
+// control is a viewer default; no stored parameter word feeds the solver, and
+// the simulated state lives only in line overlays (never in meshes or export
+// paths). See verification/cloth-preview-feasibility-2026-12-20.md.
+let clothDynamics=null;
+const complianceFromSlider=value=>value<=0?0:Math.pow(10,(value/100)*5-8);
+const complianceText=value=>value===0?"0 (rigid)":value.toExponential(1);
+function clothEntryLabel(entry,index){
+  const grid=entry.grid;
+  return "Grid "+(index+1)+" · "+grid.width+"×"+grid.rows+" · "+fmt(grid.nodeCount)+" nodes · "+
+    (grid.pinnedRows===null?"pinned rows Unknown":fmt(grid.pinnedRows)+" pinned row"+(grid.pinnedRows===1?"":"s")+" (Hypothesis)");
+}
+function stopClothDynamics(){
+  const state=clothDynamics;
+  if(!state)return;
+  state.playing=false;
+  if(state.request)cancelAnimationFrame(state.request);
+  state.request=0;state.last=0;
+}
+function clearClothDynamics(){
+  stopClothDynamics();
+  clothDynamics=null;
+  viewport?.clearClothDynamics();
+  $("dynamics-section").hidden=true;$("dynamics-panel").hidden=true;
+  $("dynamics-overlay").checked=false;$("approx-badge").hidden=true;
+  $("dynamics-grid").replaceChildren();
+  $("dynamics-labels").replaceChildren();
+  $("dynamics-evidence").replaceChildren();$("dynamics-raw-rows").replaceChildren();
+  $("dynamics-status").textContent="";
+  $("dynamics-all-grids").checked=false;
+}
+function currentClothEntry(){return clothDynamics?.entries[clothDynamics.index]??null;}
+function setupClothDynamics(nuno){
+  clearClothDynamics();
+  const entries=clothGridEntries(nuno);
+  $("dynamics-section").hidden=!entries.length;
+  if(!entries.length)return;
+  clothDynamics={entries,index:0,sim:null,playing:false,request:0,last:0,allGrids:false,solverMs:0,
+    edgeBuffer:new Float32Array(0),pinBuffer:new Float32Array(0)};
+  $("dynamics-grid").replaceChildren(...entries.map((entry,index)=>option(index,clothEntryLabel(entry,index))));
+  $("dynamics-grid").value="0";
+  $("dynamics-labels").replaceChildren(...CLOTH_LABEL_LINES.map(line=>node("p",line,"field-note")));
+  $("dynamics-evidence").replaceChildren(...CLOTH_EVIDENCE.map(row=>{
+    const tr=node("tr");
+    tr.append(node("td",row.label),node("td",row.value));
+    return tr;
+  }));
+  buildClothSim();
+  syncClothParameterLabels();
+}
+function buildClothSim(){
+  const state=clothDynamics;
+  if(!state)return;
+  const entry=currentClothEntry();
+  if(!entry){state.sim=null;return;}
+  const sim=new ClothSim(entry.grid,{
+    gravity:Number($("dynamics-gravity").value),
+    compliance:complianceFromSlider(Number($("dynamics-compliance").value)),
+    dampingHalfLife:Number($("dynamics-damping").value),
+    substeps:Number($("dynamics-substeps").value),
+    iterations:Number($("dynamics-iterations").value)
+  });
+  sim.setPinRows($("dynamics-pins").checked);
+  state.sim=sim;state.solverMs=0;
+  state.edgeBuffer=new Float32Array(sim.edgeCount*6);
+  state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
+  bindClothOverlayBuffers();
+  renderClothRaw(entry);
+  syncClothControls();
+}
+function bindClothOverlayBuffers(){
+  const state=clothDynamics,sim=state?.sim;
+  if(!state||!viewport)return;
+  viewport.setDynamicLineOverlay("dynamics",sim?sim.edgeVertexCapacity:0);
+  viewport.setDynamicLineOverlay("clothPins",sim?sim.pinVertexCapacity:0);
+}
+function renderClothRaw(entry){
+  const rows=$("dynamics-raw-rows"),data=rawSolverRows(entry?.sub);
+  rows.replaceChildren();
+  for(const row of data){
+    const tr=node("tr");
+    tr.append(node("td","0x"+row.offset.toString(16)),node("td",row.raw),node("td",row.f32),node("td",row.u32),node("td",row.meaning));
+    rows.append(tr);
+  }
+  if(!data.length)rows.append(emptyRow(5,"No raw words available for this sub-section."));
+}
+function updateClothOverlays(){
+  const state=clothDynamics;
+  if(!state||!viewport||state.allGrids)return;
+  const sim=state.sim;
+  if(!sim)return;
+  sim.fillEdgeSegments(state.edgeBuffer);
+  viewport.updateDynamicLineOverlay("dynamics",state.edgeBuffer);
+  const vertices=sim.fillPinSegments(state.pinBuffer);
+  viewport.updateDynamicLineOverlay("clothPins",vertices?state.pinBuffer.subarray(0,vertices*3):state.pinBuffer.subarray(0,0));
+}
+function setAllClothGrids(on){
+  const state=clothDynamics;
+  if(!state)return;
+  stopClothDynamics();
+  state.allGrids=!!on;
+  $("dynamics-all-grids").checked=state.allGrids;
+  if(state.allGrids){
+    const parts=state.entries.map(entry=>restOverlaySegments(entry.grid));
+    const edgeVertices=parts.reduce((sum,part)=>sum+part.edgeVertices,0);
+    const pinVertices=parts.reduce((sum,part)=>sum+part.pinVertices,0);
+    viewport?.setDynamicLineOverlay("dynamics",edgeVertices);
+    viewport?.setDynamicLineOverlay("clothPins",pinVertices);
+    const edges=new Float32Array(edgeVertices*3),pins=new Float32Array(pinVertices*3);
+    let e=0,p=0;
+    for(const part of parts){edges.set(part.edges,e);e+=part.edges.length;pins.set(part.pins,p);p+=part.pins.length;}
+    viewport?.updateDynamicLineOverlay("dynamics",edges);
+    viewport?.updateDynamicLineOverlay("clothPins",pins);
+  }else{
+    bindClothOverlayBuffers();
+    updateClothOverlays();
+    renderClothRaw(currentClothEntry());
+  }
+  syncClothControls();
+}
+function toggleClothPlay(){
+  const state=clothDynamics;
+  if(!state)return;
+  if(state.playing){stopClothDynamics();syncClothControls();return;}
+  const sim=state.sim;
+  if(!sim||state.allGrids)return;
+  if(sim.status==="stopped-nonfinite"||sim.status==="paused-teleport")return;
+  state.last=0;state.playing=true;
+  syncClothControls();
+  state.request=requestAnimationFrame(tickCloth);
+}
+function resetClothDynamics(){
+  stopClothDynamics();
+  clothDynamics?.sim?.reset();
+  if(clothDynamics)clothDynamics.solverMs=0;
+  updateClothOverlays();syncClothControls();
+}
+function tickCloth(now){
+  const state=clothDynamics;
+  if(!state?.playing)return;
+  state.request=0;
+  const sim=state.sim;
+  if(!sim||state.allGrids){stopClothDynamics();syncClothControls();return;}
+  const elapsed=state.last?Math.min((now-state.last)/1000,1):0;
+  state.last=now;
+  const started=performance.now();
+  sim.advance(elapsed);
+  state.solverMs=performance.now()-started;
+  updateClothOverlays();
+  viewport?.request();
+  syncClothControls();
+  if(sim.status==="stopped-nonfinite"||sim.status==="paused-teleport"){stopClothDynamics();syncClothControls();return;}
+  state.request=requestAnimationFrame(tickCloth);
+}
+function syncClothParameterLabels(){
+  $("dynamics-gravity-label").textContent="Gravity (viewer units) "+Number($("dynamics-gravity").value).toFixed(2);
+  $("dynamics-compliance-label").textContent="Compliance "+complianceText(complianceFromSlider(Number($("dynamics-compliance").value)));
+  $("dynamics-damping-label").textContent="Velocity half-life "+Number($("dynamics-damping").value).toFixed(2)+" s";
+  $("dynamics-substeps-label").textContent="Substeps per update "+$("dynamics-substeps").value;
+  $("dynamics-iterations-label").textContent="Constraint iterations "+$("dynamics-iterations").value;
+}
+function syncClothControls(){
+  const state=clothDynamics,sim=state?.sim,on=$("dynamics-overlay").checked,all=!!state?.allGrids;
+  const unusable=!sim||all||sim.status==="stopped-nonfinite"||sim.status==="paused-teleport";
+  $("dynamics-play").disabled=!on||unusable;
+  $("dynamics-play").textContent=state?.playing?"Pause":"Play";
+  $("dynamics-play").setAttribute("aria-pressed",String(!!state?.playing));
+  $("dynamics-reset").disabled=!on||!sim;
+  $("dynamics-grid").disabled=!on||all||!state?.entries.length;
+  for(const id of ["dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations"])
+    $(id).disabled=!on||!state?.entries.length||(all&&id!=="dynamics-all-grids");
+  $("approx-badge").hidden=!on;
+  const status=$("dynamics-status");
+  if(!state||!on){status.textContent="";return;}
+  if(all){
+    let nodes=0,edges=0;
+    for(const entry of state.entries){nodes+=entry.grid.nodeCount;edges+=entry.grid.edgeCount;}
+    status.textContent="All grids at rest · "+fmt(state.entries.length)+" grid"+(state.entries.length===1?"":"s")+" · "+fmt(nodes)+" nodes · "+fmt(edges)+" edges. Uncheck to simulate one grid.";
+    return;
+  }
+  if(!sim){status.textContent="No grid selected.";return;}
+  const label=sim.status==="rest"?"paused at rest":
+    sim.status==="running"?(state.playing?"running":"paused"):
+    sim.status==="paused-teleport"?"paused: anchor jump detected":
+    sim.status==="stopped-nonfinite"?"stopped: non-finite positions":"paused";
+  const strain=sim.strainStats();
+  status.textContent="Grid "+(state.index+1)+" · "+fmt(sim.nodeCount)+" nodes · "+fmt(sim.edgeCount)+" edges · median rest length "+
+    shortNumber(sim.scale)+" · "+label+(state.solverMs?" · solver "+state.solverMs.toFixed(1)+" ms":"")+
+    " · max strain "+(strain.max*100).toFixed(2)+"%";
+}
 function showModel(item){
   previewModelItem=item;
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
@@ -1195,6 +1387,7 @@ function showModel(item){
     // of each other; each has its own checkbox.
     renderClothPanels(model.coll,model.nuno);
     $("cloth-coll-controls").hidden=!model.coll&&!model.nuno;
+    setupClothDynamics(model.nuno);
     for(const [data,build,clear,set,visible,toggle] of [
       [model.coll,collOverlayShapes,"clearClothOverlay","setClothOverlay","setClothVisible","coll-overlay"],
       [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoOverlay","setNunoVisible","nuno-overlay"],
@@ -2233,6 +2426,7 @@ function show(){
   // selection releases them as well.
   if(item.kind!=="model"){
     viewport?.setClothOverlay(null);viewport?.setNunoOverlay(null);viewport?.setTopologyOverlay(null);
+    clearClothDynamics();
   }
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
@@ -2743,6 +2937,41 @@ $("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisi
 $("coll-overlay").addEventListener("change",()=>{viewport?.setClothVisible($("coll-overlay").checked);});
 $("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nuno-overlay").checked);});
 $("topology-overlay").addEventListener("change",()=>{viewport?.setTopologyVisible($("topology-overlay").checked);});
+// ---- T2a cloth dynamics controls ----
+$("dynamics-overlay").addEventListener("change",()=>{
+  const on=$("dynamics-overlay").checked;
+  $("dynamics-panel").hidden=!on;
+  viewport?.setClothDynamicsVisible(on);
+  if(!on)stopClothDynamics();
+  syncClothControls();
+});
+$("dynamics-play").addEventListener("click",toggleClothPlay);
+$("dynamics-reset").addEventListener("click",resetClothDynamics);
+$("dynamics-grid").addEventListener("change",()=>{
+  if(!clothDynamics)return;
+  stopClothDynamics();
+  clothDynamics.index=Number($("dynamics-grid").value);
+  buildClothSim();
+  updateClothOverlays();
+});
+$("dynamics-all-grids").addEventListener("change",()=>setAllClothGrids($("dynamics-all-grids").checked));
+$("dynamics-pins").addEventListener("change",()=>{
+  clothDynamics?.sim?.setPinRows($("dynamics-pins").checked);
+  updateClothOverlays();syncClothControls();
+});
+for(const [id,key,read] of [
+  ["dynamics-gravity","gravity",Number],
+  ["dynamics-compliance","compliance",value=>complianceFromSlider(Number(value))],
+  ["dynamics-damping","dampingHalfLife",Number],
+  ["dynamics-substeps","substeps",value=>Math.round(Number(value))],
+  ["dynamics-iterations","iterations",value=>Math.round(Number(value))]
+]){
+  $(id).addEventListener("input",()=>{
+    try{clothDynamics?.sim?.setParameters({[key]:read($(id).value)});}catch(error){notice(error.message);}
+    syncClothParameterLabels();syncClothControls();
+  });
+}
+// ---- end T2a cloth dynamics controls ----
 $("surface").addEventListener("change",()=>{
   autoSurfaces=[];
   const item=textureItem($("surface").value);

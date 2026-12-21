@@ -343,3 +343,13 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 /* A camera-only preview preserves the selected asset's own stage view. */
 .camera-preview{position:absolute;inset:0;z-index:3;background:var(--panel-raised)}
 .camera-preview-label{position:absolute;top:15px;left:15px;pointer-events:none;color:var(--paper);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px}
+
+
+/* T2a cloth dynamics approximation: the persistent viewport badge and the
+   advanced disclosure. The badge stays visible while the toggle is on. */
+.approx-badge{background:#4a3413e8;border-color:#a97b32;color:#ffe9c2}
+#dynamics-section{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+#dynamics-labels .field-note{margin:6px 0}
+.advanced-settings{margin:10px 0;border-top:1px solid var(--line);padding-top:10px}
+.advanced-settings>summary{cursor:pointer;color:var(--muted);font-size:13px}
+.advanced-settings>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:6px}
