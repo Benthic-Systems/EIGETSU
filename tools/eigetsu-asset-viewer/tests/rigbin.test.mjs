@@ -48,11 +48,11 @@ test("RIGBIN accepts an empty record section", () => {
 });
 
 test("RIGBIN warns about an unsurveyed version and non-finite values", () => {
-  const data = parseRigbin(buildRigbin({version: 3, records: [[1, 2, 3, 4], [NaN, 0, 0, 0], [Infinity, 0, 0, 0]]}));
+  const data = parseRigbin(buildRigbin({version: 3, records: [[1, 2, 3, 4], [NaN, Infinity, -Infinity, 0], [Infinity, 0, 0, 0]]}));
   assert.equal(data.recordCount, 3);
-  assert.equal(data.nonFinite, 2);
+  assert.equal(data.nonFinite, 4);
   assert.match(data.warnings.join(" "), /Version 3 is not the surveyed version 2/);
-  assert.match(data.warnings.join(" "), /2 record\(s\) contain non-finite float values/);
+  assert.match(data.warnings.join(" "), /4 non-finite float value\(s\) found/);
 });
 
 test("RIGBIN rejects a size field that does not match the file", () => {

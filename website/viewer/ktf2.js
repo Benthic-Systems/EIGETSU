@@ -69,16 +69,19 @@ export function parseKTF2(input) {
   if (tag(v, blockOffset, 8) !== BLOCK_TAG)
     throw new Error("Expected a _MHK0100 block at offset " + blockOffset + ".");
   const blockVersion = u32(v, blockOffset + 8), blockSize = u32(v, blockOffset + 12);
+  if (blockSize < BLOCK_HEAD)
+    throw new Error("KTF2 _MHK0100 block is smaller than its " + BLOCK_HEAD + "-byte header.");
   if (blockOffset + blockSize > v.byteLength)
     throw new Error("KTF2 _MHK0100 block extends past the end of the file.");
+  const trailingBytes = v.byteLength - blockOffset - blockSize;
+  if (trailingBytes)
+    throw new Error("KTF2 _MHK0100 block ends before the end of the file.");
   const pairA = v.getUint16(blockOffset + 16, true), pairB = v.getUint16(blockOffset + 18, true);
   const floatValue = v.getFloat32(blockOffset + 20, true);
   const warnings = [];
   if (version !== VERSION) warnings.push("Header version " + version + " is not the surveyed version " + VERSION + ".");
   if (blockVersion !== VERSION) warnings.push("Block version " + blockVersion + " is not the surveyed version " + VERSION + ".");
   if (blockOffset % 4) warnings.push("Block offset " + blockOffset + " is not 4-byte aligned.");
-  const trailingBytes = v.byteLength - blockOffset - blockSize;
-  if (trailingBytes) warnings.push(trailingBytes + " trailing byte(s) follow the _MHK0100 block.");
   const end = blockOffset + blockSize;
   let zeroWords = 0, twoWords = 0, nonZeroWords = 0;
   for (let at = blockOffset + BLOCK_HEAD; at + 4 <= end; at += 4) {

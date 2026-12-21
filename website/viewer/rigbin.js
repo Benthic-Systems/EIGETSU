@@ -71,10 +71,10 @@ export function parseRigbin(input) {
     const at = HEADER + i * RECORD;
     const values = Array.from({length: 4}, (_, j) => v.getFloat32(at + j * 4, true));
     const words = Array.from({length: 4}, (_, j) => v.getUint32(at + j * 4, true));
-    if (!values.every(Number.isFinite)) nonFinite++;
+    for (const value of values) if (!Number.isFinite(value)) nonFinite++;
     records.push({index: i, values, words});
   }
-  if (nonFinite) warnings.push(nonFinite + " record(s) contain non-finite float values.");
+  if (nonFinite) warnings.push(nonFinite + " non-finite float value(s) found.");
   return {kind: "rig-table", format: "RIGBIN", magic: MAGIC, version, declaredSize,
     id, idHex: hex32(id), recordCount, records, warnings, nonFinite,
     evidence: RIGBIN_EVIDENCE, view: v};

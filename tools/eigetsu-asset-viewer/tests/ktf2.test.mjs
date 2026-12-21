@@ -61,13 +61,12 @@ test("KTF2 keeps unknown header words as data and counts prefix sentinels", () =
   assert.ok(data.prefix.nonZeroWords >= 4);
 });
 
-test("KTF2 warns about an unsurveyed version, an unaligned block and trailing bytes", () => {
-  const data = parseKTF2(buildKtf2({version: 11, blockVersion: 12, blockOffset: 34, trailing: Buffer.alloc(4)}));
+test("KTF2 warns about an unsurveyed version and an unaligned block", () => {
+  const data = parseKTF2(buildKtf2({version: 11, blockVersion: 12, blockOffset: 34}));
   assert.equal(data.block.offset, 34);
   assert.match(data.warnings.join(" "), /Header version 11/);
   assert.match(data.warnings.join(" "), /Block version 12/);
   assert.match(data.warnings.join(" "), /not 4-byte aligned/);
-  assert.match(data.warnings.join(" "), /4 trailing byte/);
 });
 
 test("KTF2 rejects a declared size that does not match the file", () => {
@@ -96,6 +95,17 @@ test("KTF2 rejects a missing block tag and a block that overruns the file", () =
   const overrun = buildKtf2();
   overrun.writeUInt32LE(overrun.length, 32 + 12);
   assert.throws(() => parseKTF2(overrun), /extends past the end of the file/);
+});
+
+test("KTF2 requires the complete block header and a block ending at EOF", () => {
+  for (const blockSize of [0, 1, 12, 23]) {
+    assert.throws(() => parseKTF2(buildKtf2({blockSize})), /smaller than its 24-byte header/);
+  }
+  const trailing = buildKtf2({trailing: Buffer.alloc(4)});
+  assert.throws(() => parseKTF2(trailing), /block ends before the end of the file/);
+  const shorter = buildKtf2({blockSize: 24});
+  assert.throws(() => parseKTF2(shorter), /block ends before the end of the file/);
+  assert.equal(parseKTF2(buildKtf2({table: Buffer.alloc(0)})).block.size, 24);
 });
 
 test("KTF2 reads a view with a non-zero byte offset and rejects non-binary input", () => {

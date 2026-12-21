@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {folderAssetKind,filterSessionAssets,filterFolderAssets} from "../src/library-query.js";
 
 test("folder extensions map only supported assets",()=>{
@@ -54,6 +55,22 @@ test("folder RIGBIN, KIDS and KTF2 entries map to their inspector kinds",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","kids-records"),[entries[1],entries[2]]);
   assert.deepEqual(filterFolderAssets(entries,"task","kids-records"),[entries[2]]);
   assert.deepEqual(filterFolderAssets(entries,"","ktf2"),[entries[3]]);
+});
+
+test("the asset type selector filters new inspector kinds in both libraries",()=>{
+  const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
+  const selector=/<select id="type-filter">([\s\S]*?)<\/select>/.exec(html)?.[1];
+  assert.ok(selector,"asset type selector exists");
+  const options=new Set([...selector.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]));
+  const entries=[{ext:"rigbin",kind:"rig-table"},{ext:"kidsrender",kind:"kids-records"},
+    {ext:"kidstask",kind:"kids-records"},{ext:"5b2970fc",kind:"ktf2"}];
+  const session=entries.map(e=>({...e,name:"sample."+e.ext,searchText:"sample."+e.ext}));
+  for(const kind of ["rig-table","kids-records","ktf2"]){
+    assert.ok(options.has(kind),kind+" is available in the selector");
+    const expected=session.filter(e=>e.kind===kind);
+    assert.deepEqual(filterSessionAssets(session,"",kind),expected);
+    assert.deepEqual(filterFolderAssets(session,"",kind),expected);
+  }
 });
 test("folder G1MX, G1P and G1COX entries map to their preview kinds",()=>{
   assert.equal(folderAssetKind("G1MX"),"model-pack");
