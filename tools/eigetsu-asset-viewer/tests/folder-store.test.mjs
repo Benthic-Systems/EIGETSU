@@ -136,6 +136,24 @@ test("version-1 snapshots accept motion entries and older indexes still load",()
   assert.deepEqual(readFolderSnapshot(legacy),legacy);
 });
 
+test("saved indexes keep bounded movie metadata for .bin movies",()=>{
+  const movie={container:"webm",playable:true,durationSeconds:12.345,width:1920,height:1080,
+    codecId:"V_VP9",trackCount:1,videoTrackCount:1,audioTrackCount:0};
+  const bin={key:"movie-1",name:"4bce0ba6.bin",ext:"bin",path:"Game/ebc8c781/4bce0ba6.bin",fileId:"4bce0ba6",movie};
+  const snapshot=folderSnapshot("Game",[entry,bin],true);
+  assert.deepEqual(readFolderSnapshot(snapshot),snapshot);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries.find(e=>e.ext==="bin").movie,movie);
+  // A .bin entry must carry a movie descriptor, and other extensions must not.
+  assert.equal(readFolderSnapshot({...snapshot,entries:[{...bin,movie:undefined}]}),null);
+  assert.equal(readFolderSnapshot({...snapshot,entries:[{...bin,movie:{container:"exe"}}]}),null);
+  assert.equal(readFolderSnapshot({...snapshot,entries:[{...entry,movie}]}),null);
+});
+test("folder traversal includes .bin files for movie classification",async()=>{
+  const root=directory("Game",[["ebc8c781",directory("ebc8c781",[["4bce0ba6.bin",file("4bce0ba6.bin")]])],
+    ["readme.txt",file("readme.txt")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/ebc8c781/4bce0ba6.bin"]);
+});
 test("TEXINFO survives folder index serialization",()=>{
   const e={...entry,name:"atlas.TEXINFO",ext:"texinfo"};
   const snapshot=folderSnapshot("Game",[e],true);
