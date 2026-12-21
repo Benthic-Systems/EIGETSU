@@ -160,7 +160,6 @@ async function main() {
   const out = options.out;
 
   await mkdir(path.join(out, "tiles"), {recursive:true});
-  for (const name of await readdir(out)) if (/^sheet-\d+\.png$/.test(name)) await rm(path.join(out, name));
 
   console.log("Scanning " + extraction + " …");
   const g1mBySize = new Map();
@@ -202,12 +201,12 @@ async function main() {
   for (const model of resolved) add(model.payload, model.size);
   for (const texture of textures) add(texture.path, texture.size);
 
+  const executable = await findChromium();
+  const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-model-sheet-"));
   const server = createViewerServer({out});
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   const origin = "http://127.0.0.1:" + server.address().port;
 
-  const executable = await findChromium();
-  const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-model-sheet-"));
   let launched = null, cdp = null;
   const tiles = new Map();
   const results = [];
