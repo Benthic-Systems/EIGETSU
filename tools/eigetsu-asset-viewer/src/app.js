@@ -490,8 +490,8 @@ function stopFolderWorker(){
 function resetFolder(){
   folderGeneration++;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
-  // Pending session identities belong to the previous folder.
-  pendingMotion=null;pendingBlend=null;
+  // Loaded and pending motion identities belong to the previous folder.
+  clearMotions();
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();
@@ -4545,11 +4545,20 @@ function refreshMotionDiscoveryForSelection(){
 $("motion-discover").addEventListener("click",()=>void discoverMotions());
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
-$("motion-clear").addEventListener("click",()=>{
-  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
+// Drop every loaded clip and its selection. A folder change invalidates them:
+// a clip's identity belongs to the folder it was loaded from.
+function clearMotions(status="No motion loaded."){
+  ++motionLoadGeneration;motionLoading=false;
+  resetMotion();
+  motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
   pendingMotion=null;pendingBlend=null;
-  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
-});
+  $("motion-select").replaceChildren(option("","None"));
+  refreshBlendSelect();
+  motionStatus(status);
+  syncMotionControls();
+  renderUnknownMotionTracks();renderCameraMotionTracks();
+}
+$("motion-clear").addEventListener("click",()=>clearMotions());
 $("motion-select").addEventListener("change",()=>{
   const value=$("motion-select").value;pendingMotion=null;resetMotion();motionSelection=value===""?-1:Number(value);
   refreshBlendSelect();applyMotionFrame();syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();

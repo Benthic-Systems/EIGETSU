@@ -2204,6 +2204,55 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.notEqual((await readSession())?.asset?.name,"held.g1m","B's session never records the stale asset");
   await evaluate('window.restoreArrayBuffer();true');
 
+  // A folder change invalidates loaded motion clips: they belong to the old
+  // folder and must not stay selectable or reach the new folder's session.
+  await navigateQuery("?motionfolder=1");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    for(const folderName of ["Motion A","Motion B"]){
+      const dir=await root.getDirectoryHandle(folderName,{create:true});
+      const file=await dir.getFileHandle("model.g1m",{create:true});
+      const writer=await file.createWritable();
+      await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+      await writer.close();
+    }
+    const dir=await root.getDirectoryHandle("Motion A");
+    window.motionFolderA=dir;
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"motion folder A indexed");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("model.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="model.g1m"'),"motion model opened");
+  const loadMotion=name=>evaluate(`(()=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0))],${JSON.stringify(name)}));
+    const input=document.querySelector("#motion-input");input.files=transfer.files;
+    input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await loadMotion("clip.g1a");
+  await waitFor(()=>evaluate('document.querySelector("#motion-select").options.length===2'),"motion loaded in folder A");
+  // Switch folders.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Motion B");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"motion folder B indexed");
+  assert.equal(await evaluate('document.querySelector("#motion-select").options.length'),1,"The motion list is cleared on a folder change");
+  assert.equal(await evaluate('document.querySelector("#motion-select").value'),"");
+  assert.equal(await evaluate('document.querySelector("#motion-blend-select").options.length'),1);
+  assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/No motion loaded/);
+  assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),true,"The stale clip cannot be played");
+  // The new folder's session records no motion.
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await waitFor(async()=>{try{return (await readSession())?.folderName==="Motion B";}catch{return false;}},"session saved for motion folder B");
+  assert.equal((await readSession()).motion,null,"No foreign motion is saved into the new folder's session");
+  // A motion loaded in the new folder still works.
+  await loadMotion("clip-b.g1a");
+  await waitFor(()=>evaluate('document.querySelector("#motion-select").options.length===2'),"motion loaded in folder B");
   // Saved-index reuse: unchanged archives keep their saved descriptors and are
   // not sent through the worker again.
   const reuseModel=g1m(), archiveA=fdataFixture(reuseModel,0x11111111), archiveB=fdataFixture(reuseModel,0x22222222);
