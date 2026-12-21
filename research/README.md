@@ -28,6 +28,25 @@ Where applicable, include:
 8. Limitations and unanswered questions.
 9. Recommended next experiment.
 
+## Report index
+
+Reports are named `<topic>-<nnn>.md` and live at the top level of this directory unless noted.
+
+| Report | Focus |
+|---|---|
+| [katana-engine-ecosystem-audit-001.md](katana-engine-ecosystem-audit-001.md) | Five named community projects; Katana Engine transferability; DX11 AA landscape. |
+| [rendering-and-frame-rate-investigation-001.md](rendering-and-frame-rate-investigation-001.md) | Apparent 60 FPS ceiling; DX11 AA inspection routes. |
+| [renderdoc-capture-preparation-001.md](renderdoc-capture-preparation-001.md) | RenderDoc policy correction; non-injecting inspection alternatives. |
+| [shader-inventory-triage-001.md](shader-inventory-triage-001.md) | Offline shader inventory and triage. |
+| [lyall-integration-review-001.md](lyall-integration-review-001.md) | Source-level integration review of Lyall's fix. |
+| [permission-and-modding-policy-review-001.md](permission-and-modding-policy-review-001.md) | Permission and modding policy review. |
+| [input-and-controller-experience-audit-001.md](input-and-controller-experience-audit-001.md) | Keyboard and controller experience audit. |
+| [automated-gameplay-qa-feasibility-001.md](automated-gameplay-qa-feasibility-001.md) | Feasibility of automated gameplay/visual/performance QA. |
+| [resolution-helper-implementation-001.md](resolution-helper-implementation-001.md) | Resolution switching helper implementation. |
+| [visual-qa-toolkit-001.md](visual-qa-toolkit-001.md) | Visual QA toolkit: capture, comparison, performance analysis. |
+
+Subdirectories: [assets/](assets/README.md), [existing-mods/](existing-mods/README.md), [rendering/](rendering/README.md).
+
 ## Suggested areas
 
 - Rendering and anti-aliasing.

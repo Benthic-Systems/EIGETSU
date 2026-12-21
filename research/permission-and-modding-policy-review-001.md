@@ -7,7 +7,7 @@
 | Game edition/build | Fate/Samurai Remnant, Steam AppID 1902690, installed build 15597839 |
 | Platform | Windows PC (Steam) |
 | Status | Read-only research, draft for owner review |
-| Companion reports | [Shader inventory 001](shader-inventory-triage-001.md), [RenderDoc preparation 001](renderdoc-capture-preparation-001.md), [Katana ecosystem audit](katana-engine-ecosystem-audit.md) |
+| Companion reports | [Shader inventory 001](shader-inventory-triage-001.md), [RenderDoc preparation 001](renderdoc-capture-preparation-001.md), [Katana ecosystem audit](katana-engine-ecosystem-audit-001.md) |
 | Scope | EULA review, feature mapping, permission channel research, and an inquiry draft |
 
 Evidence labels follow [research/README.md](README.md): **Verified**, **Strongly supported**, **Hypothesis**, **Unknown**, **Disproven**. This report does not make legal conclusions. Whether a described activity is permitted is a question for the project owner, with legal advice if desired.
@@ -295,4 +295,4 @@ All URLs accessed 2026-12-16.
 - TYPE-MOON copyright and derivative work guideline: <https://www.typemoon.com/copyright>
 - Companion report, shader inventory: [shader-inventory-triage-001.md](shader-inventory-triage-001.md)
 - Companion report, inspection routes: [renderdoc-capture-preparation-001.md](renderdoc-capture-preparation-001.md)
-- Companion report, ecosystem audit: [katana-engine-ecosystem-audit.md](katana-engine-ecosystem-audit.md)
+- Companion report, ecosystem audit: [katana-engine-ecosystem-audit-001.md](katana-engine-ecosystem-audit-001.md)
