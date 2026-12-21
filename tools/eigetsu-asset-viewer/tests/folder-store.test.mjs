@@ -112,6 +112,16 @@ test("folder traversal and saved indexes include loose GRP, SWG and G1EM files",
   const entries=result.files.map((f,i)=>({key:"listing-"+i,name:f.name,
     ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
 });
+test("folder traversal and saved indexes include loose RIGBIN, KIDS and KTF2 files",async()=>{
+  const root=directory("Game",[["rigs",directory("rigs",[["a.RIGBIN",file("a.RIGBIN")],
+    ["b.kidsrender",file("b.kidsrender")],["c.KIDSTASK",file("c.KIDSTASK")],["d.5b2970fc",file("d.5b2970fc")]])]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/rigs/a.RIGBIN","Game/rigs/b.kidsrender","Game/rigs/c.KIDSTASK","Game/rigs/d.5b2970fc"]);
+  const entries=result.files.map((f,i)=>({key:"unviewed-"+i,name:f.name,
+    ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
+  const snapshot=folderSnapshot("Game",entries,true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,entries);
+});
 test("folder traversal and saved indexes include loose G1MX, G1P and G1COX files",async()=>{
   const root=directory("Game",[["breakables",directory("breakables",[["a.G1MX",file("a.G1MX")],
     ["b.G1P",file("b.G1P")],["c.g1cox",file("c.g1cox")]])]]);

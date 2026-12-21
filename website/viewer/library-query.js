@@ -20,6 +20,10 @@ export function folderAssetKind(extension, entry = null) {
     case "grp": return "grp";
     case "swg": return "shader-params";
     case "g1em": return "effect-meta";
+    case "rigbin": return "rig-table";
+    case "kidsrender":
+    case "kidstask": return "kids-records";
+    case "5b2970fc": return "ktf2";
     case "texinfo": return "texinfo";
     case "mtl": return "mtl";
     case "kts": return "texture-slots";

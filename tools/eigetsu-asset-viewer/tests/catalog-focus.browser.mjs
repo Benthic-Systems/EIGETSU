@@ -693,7 +693,18 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     swg.writeUInt16LE(205,8);swg.write("def013",12);
     const g1em=Buffer.alloc(80);g1em.write("ME1G1000");g1em.writeUInt32LE(17,8);
     g1em.writeUInt16LE(1,12);g1em.writeUInt16LE(3,14);
-    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em]];
+    const rigbin=Buffer.alloc(32);rigbin.write("BGIR");rigbin.writeUInt32LE(2,4);
+    rigbin.writeUInt32LE(32,8);rigbin.writeUInt32LE(7,12);rigbin.writeFloatLE(0.5,16);
+    const kids=Buffer.alloc(48);kids.write("_RGK0000");kids.writeUInt32LE(32,8);
+    kids.writeUInt32LE(10,12);kids.writeUInt32LE(1,16);kids.writeUInt32LE(0x71d601ff,20);
+    kids.writeUInt32LE(0,24);kids.writeUInt32LE(48,28);kids.write("INGK0000",32);
+    kids.writeUInt32LE(16,40);kids.writeUInt32LE(0x102e0433,44);
+    const ktf2=Buffer.alloc(56);ktf2.write("2FTK0000");ktf2.writeUInt32LE(10,8);
+    ktf2.writeUInt32LE(56,12);ktf2.writeUInt32LE(32,28);ktf2.write("_MHK0100",32);
+    ktf2.writeUInt32LE(10,40);ktf2.writeUInt32LE(24,44);ktf2.writeUInt16LE(16,48);
+    ktf2.writeUInt16LE(16,50);ktf2.writeFloatLE(500,52);
+    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],
+      ["rigs.RIGBIN",rigbin],["objects.kidsrender",kids],["container.5b2970fc",ktf2]];
     await evaluate(`(()=>{
       const transfer=new DataTransfer();
       for(const [name,base64] of ${JSON.stringify(files.map(([name,bytes])=>[name,bytes.toString("base64")]))}){
@@ -702,12 +713,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#folder-input");input.files=transfer.files;
       input.dispatchEvent(new Event("change"));
     })()`);
-    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"new loose folder formats");
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 6 loose")'),"new loose folder formats");
     const open=async(name,wrap)=>{
       await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
       await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
       assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
-      for(const other of ["grp","swg","g1em"].filter(x=>x!==wrap))
+      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2"].filter(x=>x!==wrap))
         assert.equal(await evaluate(`document.querySelector("#${other}-wrap").hidden`),true);
     };
     await open("groups.GRP","grp");
@@ -723,6 +734,15 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("effects.G1EM","g1em");
     assert.match(await evaluate('document.querySelector("#g1em-summary").textContent'),/17 entries/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("rigs.RIGBIN","rigbin");
+    assert.match(await evaluate('document.querySelector("#rigbin-summary").textContent'),/1 record/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("objects.kidsrender","kidsdb");
+    assert.match(await evaluate('document.querySelector("#kidsdb-summary").textContent'),/1 INGK record/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("container.5b2970fc","ktf2");
+    assert.match(await evaluate('document.querySelector("#ktf2-summary").textContent'),/Strongly supported/);
   }
   // Exercise sound-bank selection, paging and playback lifecycle with a
   // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.
