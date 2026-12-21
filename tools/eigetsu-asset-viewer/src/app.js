@@ -612,18 +612,47 @@ const folderEntryPath=item=>item?.folderKey?
   folder.entries.find(entry=>entry.key===item.folderKey)?.path??null:null;
 // Prefer the folder path, then the file ID, then the name. A saved identity
 // from a session file has no path and falls back to the latter two.
-function resolveSurfaceIdentity(saved){
+function findSurfaceItem(saved){
   if(!saved)return null;
   const items=allTextureItems();
   if(saved.path){
-    const byPath=items.find(item=>item.name===saved.name&&folderEntryPath(item)===saved.path);
-    if(byPath)return byPath;
+    const found=items.find(item=>item.name===saved.name&&folderEntryPath(item)===saved.path);
+    if(found)return found;
   }
   if(saved.fileId){
-    const byId=items.find(item=>item.name===saved.name&&item.fileId===saved.fileId);
-    if(byId)return byId;
+    const found=items.find(item=>item.name===saved.name&&item.fileId===saved.fileId);
+    if(found)return found;
   }
   return items.find(item=>item.name===saved.name)??null;
+}
+// Find the saved surface in the folder index when it is not in the session.
+function folderSurfaceEntry(saved){
+  if(!saved)return null;
+  const candidates=folder.entries.filter(entry=>entry.ext==="g1t");
+  if(saved.path){const found=candidates.find(entry=>entry.path===saved.path&&entry.name===saved.name);if(found)return found;}
+  if(saved.fileId){const found=candidates.find(entry=>entry.fileId===saved.fileId&&entry.name===saved.name);if(found)return found;}
+  return candidates.find(entry=>entry.name===saved.name)??null;
+}
+// Resolve the saved surface after reconnect: the session first, then the folder
+// index. A separately loaded texture is read on demand from its archive, kept
+// outside the session file budget like automatic linking, and never replaces
+// the current asset selection. Returns null when it is genuinely unavailable.
+async function restoreSurface(saved){
+  if(!saved)return null;
+  const direct=findSurfaceItem(saved);
+  if(direct)return direct;
+  const entry=folderSurfaceEntry(saved);
+  if(!entry)return null;
+  if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return null;
+  try{
+    const bytes=await readFolderEntryBytes(entry);
+    if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
+    const data=parseG1T(bytes);
+    const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
+      kind:"texture",data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,linked:true};
+    linkedTextures.push(item);linkedBytes+=bytes.byteLength;
+    return item;
+  }catch{return null;}
 }
 // The last folder asset survives camera-only saves after a demo or session
 // file preview, so its identity is not lost.
@@ -669,7 +698,14 @@ async function saveSession(){
     // A newer save, Forget or Reset supersedes this queued one.
     if(authority!==sessionAuthority||revision!==sessionRevision)return;
     try{
-      const result=await folderStore.saveSession(record,expected);
+      let result=await folderStore.saveSession(record,expected);
+      // This tab's own folder save may have advanced the revision while the
+      // session waited in the queue. Rebase onto that save only, never onto
+      // another tab's change.
+      if(result?.saved===false&&result.reason==="stale"&&
+          lastLocalSave?.from===expected&&lastLocalSave.to===result.revision){
+        result=await folderStore.saveSession(record,lastLocalSave.to);
+      }
       if(result?.saved===false)sessionStatus(result.reason==="newer"?
         "Another tab saved a newer session. This tab's changes were not saved.":
         "The saved folder changed in another tab. This tab's session was not saved.");
@@ -715,6 +751,7 @@ async function restoreSession(){
       viewport.pan=[...saved.camera.pan];
       viewport.request();
     }
+    let missingSurface=false;
     if(saved.texture){
       const item=selected();
       if(item?.kind==="texture"&&item.data.textures.length){
@@ -728,14 +765,16 @@ async function restoreSession(){
         }
       }
       // Resolve the surface after reconnect by stable identity, keeping the
-      // saved texture entry index.
-      const surfaceItem=resolveSurfaceIdentity(saved.texture.surface);
+      // saved texture entry index. A texture loaded separately is reopened from
+      // the folder index when possible.
+      const surfaceItem=await restoreSurface(saved.texture.surface);
+      if(!live())return;
       if(surfaceItem){
         const textures=surfaceItem.data.textures;
         let index=Number.isSafeInteger(saved.texture.surface.index)?saved.texture.surface.index:0;
         if(!textures[index]?.supported)index=textures.findIndex(x=>x.supported);
         if(index>=0)setSurface(surfaceItem.id,index);
-      }
+      }else if(saved.texture.surface)missingSurface=true;
     }
     if(saved.motion){
       $("motion-loop").checked=saved.motion.loop;
@@ -777,7 +816,8 @@ async function restoreSession(){
       else pendingBlend=null;
     }
     if(!live())return;
-    sessionStatus("Restored the last session"+(saved.asset?" for "+saved.asset.name:"")+".");
+    sessionStatus("Restored the last session"+(saved.asset?" for "+saved.asset.name:"")+"."+
+      (missingSurface?" The saved surface texture could not be reopened; select it again.":""));
     void saveSession();
   }catch{}
 }
@@ -786,7 +826,9 @@ async function resetSession(){
   if(sessionSaveTimer!==null){clearTimeout(sessionSaveTimer);sessionSaveTimer=null;}
   initialSession=null;sessionRestoreFor="";
   try{
-    await folderStore.clearSession();
+    // Queued behind any write already in flight: a pre-Reset save must not land
+    // after the delete and recreate the record.
+    await queueStorage(()=>folderStore.clearSession());
     sessionStatus("Session reset. Nothing will be restored next time.");
   }catch{
     sessionStatus("Could not reset the saved session. Retry or clear this site's storage in browser settings.");
@@ -3304,7 +3346,7 @@ $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibr
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
-  if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
+  if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");scheduleSessionSave(0);focusPreview();return;}
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });

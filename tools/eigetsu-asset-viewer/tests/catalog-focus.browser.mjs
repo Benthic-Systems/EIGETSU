@@ -1590,26 +1590,31 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       await clipWriter.write(Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0)));
       await clipWriter.close();
     }
+    const surfaceFile=await dir.getFileHandle("surface.g1t",{create:true});
+    const surfaceWriter=await surfaceFile.createWritable();
+    await surfaceWriter.write(Uint8Array.from(atob(${JSON.stringify(g1tCollection(g1t({format:0,blocks:red}),g1t({format:0,blocks:blue})).toString("base64"))}),c=>c.charCodeAt(0)));
+    await surfaceWriter.close();
     window.sessionDir=dir;
     window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
 
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"session folder indexed");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"session folder indexed");
   // Seed the session directly: the restore path is what this section proves,
   // and a direct seed cannot race the viewer's own queued save.
-  const seedSession=motion=>evaluate(`(async()=>{
+  const seedSession=(motion,texture=null)=>evaluate(`(async()=>{
     const m=await import("./folder-store.js"),store=m.createFolderStore();
     const result=await store.saveSession({version:1,folderName:"Session game",
       asset:{path:"Session game/sample.g1m",name:"sample.g1m",ext:"g1m",fileId:null},
       camera:{yaw:1.1,pitch:.4,distance:6,pan:[.5,.25,0]},
       motion:${JSON.stringify(motion)},
-      texture:null,panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
+      texture:${JSON.stringify(texture)},panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
     if(result?.saved===false)throw Error("seed refused");
     return true;
   })()`);
   await seedSession({clip:"clip.g1a",source:"folder",path:"Session game/clip.g1a",
-    blend:{clip:"clip2.g1a",source:"folder",path:"Session game/clip2.g1a"},frame:5,blendWeight:.6,loop:false,camera:true});
+    blend:{clip:"clip2.g1a",source:"folder",path:"Session game/clip2.g1a"},frame:5,blendWeight:.6,loop:false,camera:true},
+  {index:0,slice:0,surface:{path:"Session game/surface.g1t",name:"surface.g1t",fileId:null,index:1,slice:0}});
   const folderRevisionWithSession=await readRevision();
   await navigateQuery("?session=2");
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"session asset restored");
@@ -1619,7 +1624,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#motion-loop").checked'),false);
   assert.equal(await evaluate('document.querySelector("#motion-camera").checked'),true);
   assert.match(await evaluate('document.querySelector("#session-status").textContent'),/Restored the last session/);
-  assert.equal((await readSession()).texture,null,"A model selection stores no texture preview state");
+  // The surface was not loaded in this session: it is reopened from the folder index.
+  await waitFor(()=>evaluate('document.querySelector("#surface-entry").value==="1"'),"surface resolved from the folder index");
+  assert.equal((await readSession()).texture.surface.name,"surface.g1t");
   // Folder-sourced clips are reloaded from their saved paths, including the
   // blend target, and the blend weight is restored rather than reset to 0.
   await waitFor(async()=>{try{const s=await readSession();
@@ -1670,12 +1677,13 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/blend target must be loaded again/);
   await waitFor(async()=>{try{const s=await readSession();
     return s?.motion?.clip==="file-only.g1a"&&s?.motion?.blend?.clip==="blend-only.g1a"&&s?.motion?.blendWeight===.4;}catch{return false;}},"file motion settings kept");
+  assert.equal((await readSession()).texture,null,"A model selection without a surface stores no texture preview state");
 
   // The preference toggle stops restoring without deleting the record, and
   // turning it back on must not overwrite the saved session with an empty one.
   await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off")');
   await navigateQuery("?session=3");
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"reconnect with restore off");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"reconnect with restore off");
   assert.equal(await evaluate('document.querySelector("#session-restore").checked'),false);
   assert.notEqual(await evaluate('document.querySelector("#asset-title").textContent'),"sample.g1m");
   assert.equal((await readSession())?.asset?.name,"sample.g1m","Turning restore off keeps the saved session");
@@ -1716,6 +1724,21 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Switching back through the session list must save the change itself.
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other.g1m")).click()');
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"switched asset saved");
+  // A catalog selection saves the newly selected asset too. The session is
+  // cleared first so exactly one opened model shares the catalog SHA-256.
+  await evaluate('document.querySelector("#clear").click();true');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other.g1m"'),"catalog asset opened");
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog asset saved");
+  await evaluate('document.querySelector("#label-model").click();document.querySelector("#label-name").value="Catalog test";document.querySelector("#label-evidence").value="Catalog save test";document.querySelector("#label-form").requestSubmit();true');
+  await waitFor(()=>evaluate('document.querySelector("#catalog-title").textContent==="Catalog test"'),"catalog label created");
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other2.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"third asset opened");
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"third asset saved");
+  await evaluate('document.querySelector("#catalog-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Catalog test")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="View open model"'),"catalog open ready");
+  await evaluate('document.querySelector("#catalog-open").click();true');
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog selection saved");
   // Reset invalidates a restore that is still awaiting a file read.
   const holdRead=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
     const arrayBuffer=Blob.prototype.arrayBuffer;
@@ -1744,10 +1767,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const writer=await file.createWritable();
     await writer.write(Uint8Array.from(atob(${JSON.stringify(g1tCollection(g1t({format:0,blocks:red}),g1t({format:0,blocks:blue})).toString("base64"))}),c=>c.charCodeAt(0)));
     await writer.close();
+    const model=await dir.getFileHandle("model.g1m",{create:true});
+    const modelWriter=await model.createWritable();
+    await modelWriter.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await modelWriter.close();
     window.textureDir=dir;window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"texture folder indexed");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"texture folder indexed");
   await evaluate(`(async()=>{
     const m=await import("./folder-store.js");
     const result=await m.createFolderStore().saveSession({version:1,folderName:"Texture game",
@@ -1760,7 +1787,43 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await navigateQuery("?texture=2");
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="surface.g1t"'),"texture asset restored");
-  await waitFor(()=>evaluate('document.querySelector("#surface-entry").value==="1"'),"surface entry index restored");  // An older save from another tab is refused instead of overwriting the newer one.
+  await waitFor(()=>evaluate('document.querySelector("#surface-entry").value==="1"'),"surface entry index restored");  // A session save rebases onto this tab's own folder save instead of being
+  // refused as stale when the folder save advances the revision.
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("model.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="model.g1m"'),"rebase model opened");
+  await waitFor(async()=>{try{return Number.isFinite((await readSession())?.camera?.distance);}catch{return false;}},"rebase camera saved");
+  const rebaseDistance=(await readSession()).camera.distance;
+  await delay(300);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Rebase game",{create:true});
+    const file=await dir.getFileHandle("rebase.g1m",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.rebaseDir=dir;window.showDirectoryPicker=async()=>dir;
+    return true;
+  })()`);
+  await evaluate(`{
+    delete window.releaseSave;
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    window.restoreOpen=()=>{IDBFactory.prototype.open=open;};window.holdNextOpen=true;
+    IDBFactory.prototype.open=function(...args){
+      const request=open.apply(this,args);
+      if(window.holdNextOpen){window.holdNextOpen=false;
+        Object.defineProperty(request,"onsuccess",{set(handler){success.set.call(request,event=>{window.releaseSave=()=>handler.call(request,event);});}});
+      }
+      return request;
+    };
+  }`);
+  await evaluate('document.querySelector("#folder-choose").click();true');
+  await waitFor(()=>evaluate('typeof window.releaseSave==="function"'),"held folder save");
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  // Let the debounced session save queue behind the held folder save.
+  await delay(600);
+  await evaluate('window.restoreOpen();window.releaseSave();true');
+  await waitFor(async()=>{try{return (await readSession())?.camera?.distance!==rebaseDistance;}catch{return false;}},"session rebased on the folder save");
+  // An older save from another tab is refused instead of overwriting the newer one.
   const guard=await evaluate(`(async()=>{
     const m=await import("./folder-store.js"),store=m.createFolderStore();
     const current=await store.loadSession(),future=Date.now()+1000;
@@ -1775,6 +1838,26 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#session-reset").click()');
   await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Session reset")'),"reset session");
   assert.equal(await readSession(),null);
+  // A delayed session write cannot land after Reset: the delete is serialized
+  // behind it and the queued write re-checks the authority.
+  await evaluate(`{
+    delete window.releaseSave;
+    document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:-120,cancelable:true}));
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    window.restoreOpen=()=>{IDBFactory.prototype.open=open;};window.holdNextOpen=true;
+    IDBFactory.prototype.open=function(...args){
+      const request=open.apply(this,args);
+      if(window.holdNextOpen){window.holdNextOpen=false;
+        Object.defineProperty(request,"onsuccess",{set(handler){success.set.call(request,event=>{window.releaseSave=()=>handler.call(request,event);});}});
+      }
+      return request;
+    };
+  }`);
+  await waitFor(()=>evaluate('typeof window.releaseSave==="function"'),"held session write");
+  await evaluate('document.querySelector("#session-reset").click();true');
+  await evaluate('window.restoreOpen();window.releaseSave();true');
+  await delay(600);
+  assert.equal(await readSession(),null,"A delayed session write cannot undo Reset session");
 
   // AC9: Forget removes the folder record and the session record together.
   await evaluate(`(async()=>{const m=await import("./folder-store.js");await m.createFolderStore().saveSession({version:1,
