@@ -19,7 +19,12 @@
 //     {pos[3], w, f4, fraction, length} (fraction and length are Verified), then
 //     typed blocks {u16 3, u16 declaredSize, u32 4, u32 count, count x (u32, f32)}
 //     whose declared size is 4 larger than the stored bytes (writer quirk).
-//   0x00030005 - the shared prefix only; the body is Unknown.
+//   0x00030005 - the shared prefix plus cloth solver grid objects. A grid is a
+//     w x r rectangle of 44-byte node records
+//     {f32 pos[3], f32 normal[3], i32 left, right, down, up, i32 flag}
+//     (link arithmetic Verified over 1,268 corpus grids). The object arrays
+//     after each node block (32-byte per-node records, mixed index lists,
+//     12-byte distance records) stay Unknown spans.
 //
 // Every byte of the chunk is either decoded or covered by an Unknown span.
 // Spans carry chunk-relative offsets. Sub-section boundaries are not stored:
@@ -45,6 +50,27 @@ const MAX_TOTAL_BLOCK_ENTRIES = 65536;
 const MAX_TOTAL_PARAMS = 262144;
 const TYPED_BLOCK_TYPE = 3;
 const TYPED_BLOCK_SUBTYPE = 4;
+// NUNO5 cloth grid objects: 44-byte nodes over a w x r rectangle. Widths 2-31
+// and rows 3-57 are the surveyed maximum: an uncapped read-only scan of 219
+// distinct ONUN payloads found 1,268 grids (1,139 at w <= 8, r <= 18 plus 129
+// wider ones), and every one passed the rectangle arithmetic, reciprocity,
+// finite/bounded positions, unit-ish normals and 0/1 flag checks - including
+// 31x15 and 5x57 grids. The wider grids sit in the same NUNO5 sub-sections as
+// narrow ones (never in separate objects), so the old 8/18 bound was a survey
+// limit, not a format limit. These caps remain as DoS bounds only; the work is
+// bounded by MAX_TOTAL_GRIDS and MAX_TOTAL_GRID_NODES.
+// Rows range from 2 to 57 in the corpus; the decoder conservatively requires at
+// least 3 rows because 2-row grids were not part of the validated survey set.
+// They pass the same structural checks, so they stay Unknown rather than being
+// misparsed.
+const GRID_NODE_BYTES = 44;
+const GRID_MIN_WIDTH = 2;
+const GRID_MAX_WIDTH = 31;
+const GRID_MIN_ROWS = 3;
+const GRID_MAX_ROWS = 57;
+const MAX_GRID_COORDINATE = 1e9;
+const MAX_TOTAL_GRIDS = 1024;
+const MAX_TOTAL_GRID_NODES = 65536;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -234,13 +260,119 @@ function parseNuno4(v, q, end, base, mapping, warnings, budget) {
   return sub;
 }
 
-function parseNuno5(v, q, end, base, mapping, warnings) {
+// One 44-byte NUNO5 grid node. The four links are row-major indices into the
+// same grid; flag is 0 or 1 (a prefix of 1s marks pinned rows - Hypothesis).
+function readGridNode(v, at, end) {
+  return {
+    position: [f32(v, at, end), f32(v, at + 4, end), f32(v, at + 8, end)],
+    normal: [f32(v, at + 12, end), f32(v, at + 16, end), f32(v, at + 20, end)],
+    left: i32(v, at + 24, end), right: i32(v, at + 28, end),
+    down: i32(v, at + 32, end), up: i32(v, at + 36, end),
+    flag: i32(v, at + 40, end)
+  };
+}
+
+// Detect one complete grid at byte offset g, or return null. A candidate must
+// have node 0 as the top-left corner, an up-chain fixing the row count, and
+// every node matching the rectangle link arithmetic exactly:
+//   left  = i-1 (col > 0)      else -1
+//   right = i+1 (col < w-1)    else -1
+//   down  = i-w (row > 0)      else -1
+//   up    = i+w (row < r-1)    else -1
+// That arithmetic makes every link reciprocal by construction (a link to a
+// neighbour is the neighbour's opposite link), which is what the corpus
+// verified: 100% reciprocity over 18,944 directed w = 2 links. Positions must
+// be finite, bounded and non-degenerate, normals near unit length and flags 0/1.
+function gridAt(v, g, end) {
+  if (g + GRID_NODE_BYTES > end) return null;
+  const first = readGridNode(v, g, end);
+  if (first.left !== -1 || first.right !== 1 || first.down !== -1) return null;
+  const width = first.up;
+  if (width < GRID_MIN_WIDTH || width > GRID_MAX_WIDTH) return null;
+  // Walk the up links of column 0: each must be exactly i + w until the last
+  // row's -1, which fixes the row count.
+  let rows = 1, at = 0;
+  while (g + (at + 1) * GRID_NODE_BYTES <= end) {
+    const up = i32(v, g + at * GRID_NODE_BYTES + 36, end);
+    if (up === -1) break;
+    if (up !== at + width || rows === GRID_MAX_ROWS) return null;
+    at = up;
+    rows++;
+  }
+  const count = width * rows;
+  if (rows < GRID_MIN_ROWS || g + count * GRID_NODE_BYTES > end) return null;
+  const nodes = [];
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  let pinned = 0, prefix = true, seenUnpinned = false, edges = 0;
+  for (let i = 0; i < count; i++) {
+    const node = readGridNode(v, g + i * GRID_NODE_BYTES, end);
+    const row = Math.floor(i / width), col = i % width;
+    if (node.left !== (col ? i - 1 : -1) || node.right !== (col < width - 1 ? i + 1 : -1) ||
+        node.down !== (row ? i - width : -1) || node.up !== (row < rows - 1 ? i + width : -1)) return null;
+    if (!node.position.every(Number.isFinite)) return null;
+    if (!node.position.every(x => Math.abs(x) <= MAX_GRID_COORDINATE)) return null;
+    const normalLength = Math.hypot(...node.normal);
+    if (!(normalLength > 0.9 && normalLength < 1.1)) return null;
+    if (node.flag !== 0 && node.flag !== 1) return null;
+    if (node.flag) { pinned++; if (seenUnpinned) prefix = false; } else seenUnpinned = true;
+    // Count each undirected edge once from its lower endpoint.
+    if (node.right >= 0) edges++;
+    if (node.up >= 0) edges++;
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], node.position[k]);
+      max[k] = Math.max(max[k], node.position[k]);
+    }
+    nodes.push(node);
+  }
+  // E = 2V - w - r for a w x r rectangle; the link count must agree.
+  if (edges !== 2 * count - width - rows) return null;
+  if (!(Math.hypot(...max.map((x, k) => x - min[k])) > 0)) return null;
+  return {offset: g, width, rows, nodeCount: count, edgeCount: edges,
+    pinnedNodes: pinned, pinnedRows: prefix && pinned % width === 0 ? pinned / width : null,
+    nodes};
+}
+
+// Scan a NUNO5 body for grid node blocks, left to right. Records are word
+// aligned in the corpus, so the scan steps by 4 between candidates.
+function scanGrids(v, from, end, base, budget, warnings) {
+  const grids = [];
+  let p = from;
+  while (p + GRID_NODE_BYTES <= end) {
+    const grid = gridAt(v, p, end);
+    if (!grid) { p += 4; continue; }
+    budget.grids = limited(budget.grids + 1, MAX_TOTAL_GRIDS, "NUNO total cloth grid count");
+    budget.gridNodes = limited(budget.gridNodes + grid.nodeCount, MAX_TOTAL_GRID_NODES, "NUNO total cloth grid node count");
+    grid.offset = p - base;
+    grids.push(grid);
+    if (grid.pinnedRows === null) {
+      warn(warnings, "NUNO5 grid " + grids.length + " flags are not a whole-row prefix; pinned rows Unknown.");
+    }
+    p += grid.nodeCount * GRID_NODE_BYTES;
+  }
+  return grids;
+}
+
+function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   const header = subHeader(v, q, end);
   span(v, q, 32, end);
   const words = Array.from({length: 5}, (_, i) => i32(v, q + 12 + i * 4, end));
   const bone = resolveBone(header.parentA, mapping);
-  return {index: 0, section: "NUNO5", ...header, words, parentLocal: bone.local, parentState: bone.state,
-    points: [], unknownSpans: [{offset: q + 32 - base, length: end - (q + 32), reason: "NUNO5 body; layout Unknown"}]};
+  const bodyAt = q + 32;
+  const grids = scanGrids(v, bodyAt, end, base, budget, warnings);
+  const sub = {index: 0, section: "NUNO5", ...header, words, parentLocal: bone.local, parentState: bone.state,
+    points: [], grids, unknownSpans: []};
+  // Everything that is not a decoded grid node block stays an explicit
+  // Unknown span: the per-grid object arrays (32-byte per-node records, mixed
+  // index lists, 12-byte distance records) are not decoded.
+  const reason = "NUNO5 object arrays after the grid (32-byte per-node records, index/distance arrays); layout Unknown";
+  let p = bodyAt;
+  for (const grid of grids) {
+    const at = base + grid.offset;
+    if (at > p) sub.unknownSpans.push({offset: p - base, length: at - p, reason});
+    p = at + grid.nodeCount * GRID_NODE_BYTES;
+  }
+  if (p < end) sub.unknownSpans.push({offset: p - base, length: end - p, reason});
+  return sub;
 }
 
 // Find the next 0x00030004 sub-section by its self-consistent header. The
@@ -271,7 +403,8 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
   }
   const sectionCount = limited(u32(v, start + 12, end), MAX_SECTIONS, "NUNO section count");
   let p = start + 16, controlPointCount = 0, collisionCount = 0;
-  const sections = [], warnings = [], budget = {subs: 0, points: 0, blocks: 0, entries: 0, params: 0};
+  let gridCount = 0, gridNodeCount = 0, gridEdgeCount = 0;
+  const sections = [], warnings = [], budget = {subs: 0, points: 0, blocks: 0, entries: 0, params: 0, grids: 0, gridNodes: 0};
   for (let s = 0; s < sectionCount; s++) {
     span(v, p, 12, end);
     const type = u32(v, p, end), size = u32(v, p + 4, end);
@@ -310,11 +443,12 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
       let sub;
       if (type === 0x00030003) sub = parseNuno3(v, q, subEnd, start, mapping, warnings);
       else if (type === 0x00030004) sub = parseNuno4(v, q, subEnd, start, mapping, warnings, budget);
-      else sub = parseNuno5(v, q, subEnd, start, mapping, warnings);
+      else sub = parseNuno5(v, q, subEnd, start, mapping, warnings, budget);
       sub.index = k;
       section.subs.push(sub);
       controlPointCount += sub.points.length;
       collisionCount += sub.collisionEntries?.length ?? 0;
+      for (const grid of sub.grids ?? []) { gridCount++; gridNodeCount += grid.nodeCount; gridEdgeCount += grid.edgeCount; }
       q = subEnd;
       // NUNO3/NUNO5 sub-sections have no stored boundary; the first parse
       // covers the remainder as Unknown spans, so stop after it.
@@ -332,10 +466,12 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
   }
   if (p !== end) throw new Error("NUNO sections do not tile the chunk (" + (end - p) + " trailing bytes).");
   return {
-    kind: "nuno", version, sectionCount, sections, controlPointCount, collisionCount, warnings,
+    kind: "nuno", version, sectionCount, sections, controlPointCount, collisionCount,
+    gridCount, gridNodeCount, gridEdgeCount, warnings,
     unknown: [
       "The internal version tags 3300/4300/5300 are not mapped to the public NUNO3/NUNO4/NUNO5 names with certainty.",
-      "Solver parameter meanings, the 7 NUNO4 header words and the NUNO5 body are Unknown.",
+      "Solver parameter meanings, the 7 NUNO4 header words and the NUNO5 object arrays (32-byte per-node records, index/distance lists) are Unknown.",
+      "NUNO5 grid flags mark a prefix of rows; pinned rows are a Hypothesis, not a verified meaning.",
       "NUNO3 control-point positions can lie far outside the mesh bounds; some chains are stored in a frame that is not model space (measured for NUNO3 by independent verification)."
     ]
   };
@@ -375,6 +511,40 @@ export function nunoOverlayShapes(nuno) {
   return shapes;
 }
 
+// Display-only line shapes for the NUNO5 cloth grid topology: one segment per
+// undirected grid edge (each edge once, from the right/up links) plus a small
+// three-axis cross per node. This is a rest-state topology preview of the
+// solver's grid, not a simulation: nothing moves and no solver state is read.
+export function clothTopologyShapes(nuno) {
+  const grids = [];
+  for (const section of nuno?.sections ?? []) {
+    for (const sub of section.subs ?? []) for (const grid of sub.grids ?? []) grids.push(grid);
+  }
+  if (!grids.length) return [];
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const grid of grids) for (const node of grid.nodes) for (let k = 0; k < 3; k++) {
+    min[k] = Math.min(min[k], node.position[k]);
+    max[k] = Math.max(max[k], node.position[k]);
+  }
+  const size = Math.max(Math.hypot(...max.map((x, i) => x - min[i])) * 0.002, 1e-4);
+  const edges = [], markers = [];
+  for (const grid of grids) {
+    for (const node of grid.nodes) {
+      if (node.right >= 0) edges.push(node.position, grid.nodes[node.right].position);
+      if (node.up >= 0) edges.push(node.position, grid.nodes[node.up].position);
+      for (let k = 0; k < 3; k++) {
+        const a = [...node.position], b = [...node.position];
+        a[k] -= size; b[k] += size;
+        markers.push(a, b);
+      }
+    }
+  }
+  const shapes = [];
+  if (edges.length) shapes.push({type: "segments", points: edges});
+  if (markers.length) shapes.push({type: "segments", points: markers});
+  return shapes;
+}
+
 // Rows for the NUNO listing panel. Unknown-meaning fields are labelled so the
 // panel never presents a guess as verified.
 export function nunoRows(nuno) {
@@ -405,7 +575,32 @@ export function nunoRows(nuno) {
         rows.push({scope: label, field: "Typed blocks", value: sub.typedBlocks.length ? sub.typedBlocks.map(block => block.count + " entries").join(", ") + " · values Hypothesis" : "none"});
       } else {
         rows.push({scope: label, field: "Header words", value: sub.words.map(String).join(", ") + " · meaning Unknown"});
-        rows.push({scope: label, field: "Body", value: "Unknown"});
+        const grids = sub.grids ?? [];
+        const nodes = grids.reduce((n, grid) => n + grid.nodeCount, 0);
+        const edges = grids.reduce((n, grid) => n + grid.edgeCount, 0);
+        const sizes = new Map(), pinned = new Map();
+        for (const grid of grids) {
+          const size = grid.width + "×" + grid.rows;
+          sizes.set(size, (sizes.get(size) ?? 0) + 1);
+          const key = grid.pinnedRows === null ? "Unknown" : String(grid.pinnedRows);
+          pinned.set(key, (pinned.get(key) ?? 0) + 1);
+        }
+        rows.push({scope: label, field: "Cloth grids", value: grids.length
+          ? grids.length + " grid" + (grids.length === 1 ? "" : "s") + " · " + nodes + " nodes · " + edges + " edges"
+          : "none"});
+        const bySize = (a, b) => {
+          const [aw, ar] = a[0].split("×").map(Number), [bw, br] = b[0].split("×").map(Number);
+          return aw - bw || ar - br;
+        };
+        const byRow = (a, b) => a[0] === "Unknown" ? 1 : b[0] === "Unknown" ? -1 : Number(a[0]) - Number(b[0]);
+        rows.push({scope: label, field: "Grid sizes (w×r)", value: sizes.size
+          ? [...sizes].sort(bySize).map(([size, n]) => size + ": " + n).join(", ") : "none"});
+        rows.push({scope: label, field: "Pinned rows", value: (pinned.size
+          ? [...pinned].sort(byRow).map(([n, c]) => (n === "Unknown" ? "Unknown" : n + " row" + (n === "1" ? "" : "s")) + ": " + c).join(", ")
+          : "none") + " · Hypothesis: attachment rows"});
+        rows.push({scope: label, field: "Grid links", value: grids.length ? "rectangle arithmetic, reciprocal · Verified" : "none"});
+        rows.push({scope: label, field: "Distance records", value: "Unknown"});
+        rows.push({scope: label, field: "Mixed index arrays", value: "Unknown"});
       }
     }
   }

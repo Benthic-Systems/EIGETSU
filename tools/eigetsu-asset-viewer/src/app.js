@@ -36,7 +36,7 @@ import {materialRampIndices} from "./ramp.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 import {collOverlayShapes,collRows} from "./coll.js";
-import {nunoOverlayShapes,nunoRows} from "./nuno.js";
+import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -1132,6 +1132,7 @@ function renderClothPanels(coll,nuno){
   if(nuno){
     $("nuno-summary").textContent=fmt(nuno.sectionCount)+" section"+(nuno.sectionCount===1?"":"s")+" · "+
       fmt(nuno.controlPointCount)+" control point"+(nuno.controlPointCount===1?"":"s")+" · "+
+      fmt(nuno.gridCount)+" cloth grid"+(nuno.gridCount===1?"":"s")+" ("+fmt(nuno.gridNodeCount)+" nodes, "+fmt(nuno.gridEdgeCount)+" edges) · "+
       fmt(nuno.collisionCount)+" collision entr"+(nuno.collisionCount===1?"y":"ies")+" · version "+nuno.version;
     const tbody=$("nuno-rows");tbody.replaceChildren();
     const rows=nunoRows(nuno);
@@ -1194,12 +1195,12 @@ function showModel(item){
     // of each other; each has its own checkbox.
     renderClothPanels(model.coll,model.nuno);
     $("cloth-coll-controls").hidden=!model.coll&&!model.nuno;
-    for(const [data,build,clear,visible,toggle] of [
-      [model.coll,collOverlayShapes,"clearClothOverlay","setClothVisible","coll-overlay"],
-      [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoVisible","nuno-overlay"]]) {
-      const set=clear==="clearClothOverlay"?"setClothOverlay":"setNunoOverlay";
+    for(const [data,build,clear,set,visible,toggle] of [
+      [model.coll,collOverlayShapes,"clearClothOverlay","setClothOverlay","setClothVisible","coll-overlay"],
+      [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoOverlay","setNunoVisible","nuno-overlay"],
+      [model.nuno,clothTopologyShapes,"clearTopologyOverlay","setTopologyOverlay","setTopologyVisible","topology-overlay"]]) {
       try{vp[set](build(data));vp[visible]($(toggle).checked);}
-      catch(e){vp[clear]();viewError((toggle==="coll-overlay"?"COLL":"NUNO")+" overlay: "+e.message);}
+      catch(e){vp[clear]();viewError((toggle==="coll-overlay"?"COLL":toggle==="nuno-overlay"?"NUNO":"cloth topology")+" overlay: "+e.message);}
     }
     vp.request();
     invalidSkeleton=hasSkin&&!validSkeleton;
@@ -2231,7 +2232,7 @@ function show(){
   // COLL and NUNO overlays belong to the displayed model, so a non-model
   // selection releases them as well.
   if(item.kind!=="model"){
-    viewport?.setClothOverlay(null);viewport?.setNunoOverlay(null);
+    viewport?.setClothOverlay(null);viewport?.setNunoOverlay(null);viewport?.setTopologyOverlay(null);
   }
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
@@ -2741,6 +2742,7 @@ $("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").ch
 $("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisible($("collision-overlay").checked);});
 $("coll-overlay").addEventListener("change",()=>{viewport?.setClothVisible($("coll-overlay").checked);});
 $("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nuno-overlay").checked);});
+$("topology-overlay").addEventListener("change",()=>{viewport?.setTopologyVisible($("topology-overlay").checked);});
 $("surface").addEventListener("change",()=>{
   autoSurfaces=[];
   const item=textureItem($("surface").value);
