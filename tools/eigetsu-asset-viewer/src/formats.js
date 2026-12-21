@@ -1075,7 +1075,28 @@ export function parseG1M(input) {
   const textureStages=materials?.flatMap((m,material)=>m.textures.map(t=>({...t,material})))??null;
   const materialParams=sectionOptional(0x10003,s=>parseG1MParams(v,s));
   const meshGroups=sectionOptional(0x10009,s=>parseG1MMeshGroups(v,s));
-  const buffers=[], layouts=[], indices=[], submeshes=[];
+  // Each 0x10009 mesh entry tags the submeshes it lists with a mesh kind in the
+  // low 16 bits of the record's first word: 0 ordinary, 1 NUN cloth solver mesh,
+  // 2 physics "dangly" mesh (prior-art names from Project-G1M; the split is
+  // measured - all 1,134 kind-1 records in the FSR corpus (805 unique payload
+  // contents) carry no valid ordinary skinning, and sampled ones carry
+  // solver-style attribute layers). A NUN cloth submesh does not store plain
+  // vertex positions: its attributes are mostly control-point weights (95.4% of
+  // sampled vertices) with 4.6% position-like values, plus indices that the
+  // engine reconstructs against the cloth solver. Drawing them as ordinary
+  // geometry piles them up at the model origin, so they are kept in a separate
+  // list instead (attachment unresolved, reported by the viewer).
+  const meshTypeOf=new Map();
+  const conflictingMeshTypes=new Set();
+  if(meshGroups)for(const group of meshGroups)for(const index of group.indices) {
+    const type=group.kind&0xffff;
+    if(!meshTypeOf.has(index))meshTypeOf.set(index,type);
+    else if(meshTypeOf.get(index)!==type)conflictingMeshTypes.add(index);
+  }
+  // Conflicting group references cannot establish that a source is cloth.
+  // Keep it drawable regardless of the order of the groups.
+  for(const index of conflictingMeshTypes)meshTypeOf.set(index,0);
+  const buffers=[], layouts=[], indices=[], submeshes=[], clothSubmeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
   for(let i=0;i<num;i++) {
@@ -1113,6 +1134,8 @@ export function parseG1M(input) {
       invalid+=group.indices.length-valid.length;group.indices=valid;
     }
     if(invalid)warnings.push(invalid+" out-of-range mesh group submesh reference"+(invalid===1?" was":"s were")+" ignored.");
+    const conflicts=[...conflictingMeshTypes].filter(index=>index<num).length;
+    if(conflicts)warnings.push(conflicts+" submesh"+(conflicts===1?" has":"es have")+" conflicting mesh group kinds; kept drawable.");
   }
   let renderedV=0, renderedI=0, totalPrimitives=0, extraPrimitives=0;
   // Submesh header fields 5 and 6 are the 0x10003 parameter-group index and
@@ -1286,12 +1309,18 @@ export function parseG1M(input) {
       }
       const faces=triangles.subarray(0,written);
       if(!hasNormals) computeNormals(positions,faces,normals);
-      if(faces.length)submeshes.push({index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],paletteIndex:a[2],skin:weights||joints?{weights,joints}:null});
+      if(faces.length) {
+        const record={index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],
+          paletteIndex:a[2],meshType:meshTypeOf.get(i)??0,skin:weights||joints?{weights,joints}:null};
+        // Cloth solver meshes are not drawable geometry (see the mesh-kind note
+        // above); they stay parsed and listed but never enter the model mesh.
+        if(record.meshType===1)clothSubmeshes.push(record); else submeshes.push(record);
+      }
     }
   }
   if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
-  if(!submeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,coll,nuno,
+  if(!submeshes.length && !clothSubmeshes.length) throw new Error("No supported static geometry found.");
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,clothSubmeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,coll,nuno,
     materialBindings:materialBindings.length?materialBindings:null,meshGroups:meshGroups?.length?meshGroups:null};
 }
 
@@ -1314,7 +1343,7 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
 
 // Decoded preview allocations retained in addition to the source buffer.
 export function estimateG1MPreviewBytes(model) {
-  let bytes=(model.submeshes??[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+  let bytes=[...(model.submeshes??[]),...(model.clothSubmeshes??[])].reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
   for(const set of model.coll?.sets??[]) {
     bytes+=128;
     for(const p of set.primitives) bytes+=256+p.matrix.byteLength+(p.world?.byteLength??0);
@@ -1323,7 +1352,7 @@ export function estimateG1MPreviewBytes(model) {
     bytes+=128;
     for(const sub of section.subs??[]) {
       bytes+=256+(sub.points?.length??0)*128+(sub.influences?.length??0)*96+
-        (sub.collisionEntries?.length??0)*64+(sub.params?.length??0)*8;
+        (sub.distanceLimits?.length??0)*64+(sub.params?.length??0)*8;
       for(const block of sub.typedBlocks??[]) bytes+=64+block.entries.length*64;
     }
   }

@@ -4,10 +4,10 @@ A living index of ecosystem projects. Status describes the state of the work, no
 
 | Project | Area | Status | Description |
 |---|---|---|---|
-| FateSR Enhanced | Graphics / performance | Planned: first priority | Investigate and improve anti-aliasing, image quality, and performance. |
-| Research Foundation | Research | Active foundation | Maintain verified technical findings, format notes, and compatibility records. |
+| FateSR Enhanced | Graphics / performance | Research | Investigate and improve anti-aliasing, image quality, and performance. Research reports and tooling in progress; no implementation selected. |
+| Research Foundation | Research | Active foundation | Maintain verified technical findings, format notes, and compatibility records. |\n| Resolution Helper | Tooling | Testing | Enumerate/switch/restore display resolutions (incl. DSR) and monitor the game via Steam; built and tested, live switch not yet validated. |\n| Visual QA Toolkit | Tooling | Testing | Non-invasive capture, image comparison, and PresentMon analysis utilities (tools/qa). |
 | Asset Studio | Asset tooling | Proposed | Inspect and work with supported game asset formats. |
-| Rendering Lab | Graphics research | Proposed | Develop repeatable rendering diagnostics and visual comparisons. |
+| Rendering Lab | Graphics research | Research | Repeatable rendering diagnostics and visual comparisons (tools/qa visual QA toolkit; PresentMon-based). |
 | Engine Explorer | Reverse engineering | Proposed | Document runtime behavior and relevant engine structures. |
 | Animation Lab | Asset tooling | Proposed | Investigate animation resources and authoring workflows. |
 | Mod Manager | Modding infrastructure | Proposed | Install, organize, back up, and check compatibility of modifications. |

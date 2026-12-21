@@ -112,11 +112,21 @@ test("folder traversal and saved indexes include loose GRP, SWG and G1EM files",
   const entries=result.files.map((f,i)=>({key:"listing-"+i,name:f.name,
     ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
 });
-test("folder traversal and saved indexes include loose G1MX, G1P and G1COX files",async()=>{
-  const root=directory("Game",[["breakables",directory("breakables",[["a.G1MX",file("a.G1MX")],
-    ["b.G1P",file("b.G1P")],["c.g1cox",file("c.g1cox")]])]]);
+test("folder traversal and saved indexes include loose RIGBIN, KIDS and KTF2 files",async()=>{
+  const root=directory("Game",[["rigs",directory("rigs",[["a.RIGBIN",file("a.RIGBIN")],
+    ["b.kidsrender",file("b.kidsrender")],["c.KIDSTASK",file("c.KIDSTASK")],["d.5b2970fc",file("d.5b2970fc")]])]]);
   const result=await collectFolderFiles(root);
-  assert.deepEqual(result.paths,["Game/breakables/a.G1MX","Game/breakables/b.G1P","Game/breakables/c.g1cox"]);
+  assert.deepEqual(result.paths,["Game/rigs/a.RIGBIN","Game/rigs/b.kidsrender","Game/rigs/c.KIDSTASK","Game/rigs/d.5b2970fc"]);
+  const entries=result.files.map((f,i)=>({key:"unviewed-"+i,name:f.name,
+    ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
+  const snapshot=folderSnapshot("Game",entries,true);
+  assert.deepEqual(readFolderSnapshot(snapshot).entries,entries);
+});
+test("folder traversal and saved indexes include loose G1MX, G1P, G1COX and KSCL files",async()=>{
+  const root=directory("Game",[["breakables",directory("breakables",[["a.G1MX",file("a.G1MX")],
+    ["b.G1P",file("b.G1P")],["c.g1cox",file("c.g1cox")],["d.KSCL",file("d.KSCL")]])]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/breakables/a.G1MX","Game/breakables/b.G1P","Game/breakables/c.g1cox","Game/breakables/d.KSCL"]);
   const entries=result.files.map((f,i)=>({key:"breakable-"+i,name:f.name,
     ext:f.name.split(".").pop().toLowerCase(),path:result.paths[i],fileId:null}));
   const snapshot=folderSnapshot("Game",entries,true);
@@ -168,6 +178,13 @@ test("folder traversal and saved indexes include MTL files",async()=>{
   assert.deepEqual(readFolderSnapshot(snapshot).entries,[entry]);
 });
 
+test("folder traversal and saved indexes include SID bind tables",async()=>{
+  const root=directory("Game",[["a.133d2c3b",file("a.133d2c3b")]]);
+  const result=await collectFolderFiles(root);
+  assert.deepEqual(result.paths,["Game/a.133d2c3b"]);
+  const entry={key:"sid-1",name:"a.133d2c3b",ext:"133d2c3b",path:"Game/a.133d2c3b",fileId:null};
+  assert.deepEqual(readFolderSnapshot(folderSnapshot("Game",[entry],true)).entries,[entry]);
+});
 test("folder traversal indexes sound banks and filters unrelated generic containers",async()=>{
   const raw=Buffer.alloc(76);raw.write("IDRK");raw.write("TSRS",56);raw.write("KTSR",72);
   const generic=(name,bytes)=>({kind:"file",async getFile(){return {name,

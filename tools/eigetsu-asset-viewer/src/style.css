@@ -259,6 +259,8 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .bind-table td:last-child{font-family:ui-monospace,Consolas,monospace;color:var(--paper)}
 .bind-table tbody tr:last-child td{border-bottom:0}
 .bind-more{color:var(--muted);font-style:italic}
+.oneoff-hex{margin:0;flex:0 1 auto;max-height:34%;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--dim);white-space:pre}
+.oneoff-hex:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(max-width:600px){.bind-wrap{padding:52px 10px 42px}.bind-table th,.bind-table td{padding:6px 8px}}
 
 /* G1S shader-set listing */
@@ -326,6 +328,12 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 
 /* .mtl material binding list */
 #mtl-rows td:first-child{width:auto;font-family:ui-monospace,Consolas,monospace;color:var(--paper)}
+
+/* EFPL classification listing */
+#efpl-rows td:first-child{width:auto;color:var(--paper)}
+#efpl-rows td:nth-child(3){color:var(--accent);font-variant-numeric:tabular-nums}
+#efpl-rows td:nth-child(4){font-family:inherit;color:var(--muted);font-size:12px;max-width:44ch}
+.efpl-hex{margin:0;padding:10px 12px;border-top:1px solid var(--line);font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.6;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
 #mtl-rows td:nth-child(2){width:8ch;color:var(--muted);font-variant-numeric:tabular-nums}
 /* 0x10009 mesh groups: one checkbox per tag, expandable into its submeshes. */
 .mesh-group-toolbar{display:flex;justify-content:flex-end;padding:0 0 4px}

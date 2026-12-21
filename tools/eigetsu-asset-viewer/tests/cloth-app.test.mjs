@@ -7,13 +7,14 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {parseG1MNuno} from "../src/nuno.js";
-import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength} from "../src/cloth-sim.js";
+import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "../src/cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "../src/cloth-anchor.js";
+import {collColliderShapes} from "../src/coll.js";
 import {nunoFixture} from "./fixtures.mjs";
 
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
 const start=app.indexOf("// ---- T2a cloth dynamics approximation");
-const end=app.indexOf("function showModel(item){");
+const end=app.indexOf("function showModel(item");
 const listenersStart=app.indexOf("// ---- T2a cloth dynamics controls ----");
 const listenersEnd=app.indexOf("// ---- end T2a cloth dynamics controls ----");
 assert.ok(start>=0&&end>start,"the T2a cloth dynamics block is present in app.js");
@@ -60,7 +61,7 @@ function harness(){
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   for(const [id,value] of [["dynamics-gravity","1"],["dynamics-compliance","40"],["dynamics-damping","0.5"],
     ["dynamics-substeps","4"],["dynamics-iterations","8"],["dynamics-anchoring","static"]])$(id).value=value;
-  const calls=[];
+  const calls=[],notices=[];
   const identity=new Float64Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
   const viewport={calls,bindWorlds:[identity],skinWorlds:[identity],
     setDynamicLineOverlay(key,capacity){calls.push(["allocate",key,capacity]);},
@@ -70,13 +71,13 @@ function harness(){
     request(){}};
   const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
   const context={$,node,option:(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;},
-    fmt:String,viewport,ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength,
+    fmt:String,viewport,ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,collColliderShapes,gridMedianRestLength,
     ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE,
-    shortNumber:String,emptyRow:(columns,text)=>{const row=element();row.text=text;return row;},notice(){},
+    shortNumber:String,emptyRow:(columns,text)=>{const row=element();row.text=text;return row;},notice(message){notices.push(message);},
     cancelAnimationFrame(){},requestAnimationFrame(){return 1;},performance:{now:()=>0}};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
     ";({setupClothDynamics,syncClothControls,clearClothDynamics,setAllClothGrids,toggleClothPlay,resetClothDynamics,currentSim:()=>clothDynamics?.sim})",context);
-  return {ui,$,calls,viewport};
+  return {ui,$,calls,viewport,notices};
 }
 
 test("the dynamics section appears only for a NUNO chunk with grids",()=>{
@@ -205,6 +206,51 @@ test("C3 constraint toggles are independent, off by default and labelled Viewer-
   assert.deepEqual(sim.constraintSummary(),{structural:sim.edgeCount,shear:0,bend:4,tethers:0});
 });
 
+test("COLL collision is an independent experimental toggle, off by default",()=>{
+  const {ui,$}=harness();
+  const identity=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  const coll={sets:[{primitives:[{type:6,scale:[2,2,2,0],world:identity,boneId:0,local:0}]}]};
+  ui.setupClothDynamics(nunoWithGrid(),coll);
+  $("dynamics-overlay").checked=true;$("dynamics-overlay").dispatch("change");
+  assert.equal($("dynamics-collision").checked,false,"off by default");
+  assert.equal($("dynamics-collision").disabled,false);
+  assert.match($("dynamics-collision-summary").textContent,/1 sphere/);
+  const sim=ui.currentSim();
+  assert.equal(sim.colliderCount,1);
+  assert.equal(sim.collisionEnabled,false);
+  $("dynamics-collision").checked=true;$("dynamics-collision").dispatch("change");
+  assert.equal(sim.collisionEnabled,true);
+  // The other optional toggles are unaffected.
+  assert.deepEqual([$("dynamics-shear").checked,$("dynamics-bend").checked,$("dynamics-tethers").checked],[false,false,false]);
+  $("dynamics-collision").checked=false;$("dynamics-collision").dispatch("change");
+  assert.equal(sim.collisionEnabled,false);
+  const note=$("dynamics-collision-note").children.map(row=>row.textContent).join(" ");
+  assert.match(note,/Viewer-defined/);
+  assert.match(note,/No restitution/);
+  // Without COLL sphere/capsule primitives the toggle is disabled and says so.
+  ui.setupClothDynamics(nunoWithGrid());
+  $("dynamics-overlay").checked=true;$("dynamics-overlay").dispatch("change");
+  assert.equal($("dynamics-collision").disabled,true);
+  assert.match($("dynamics-collision-summary").textContent,/No COLL sphere or capsule/);
+});
+
+test("collision guard errors clear the toggle and restore rejected solver settings",()=>{
+  const {ui,$,notices}=harness();
+  const identity=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  ui.setupClothDynamics(nunoWithGrid(),{sets:[{primitives:[{type:6,scale:[2,2,2,0],world:identity}]}]});
+  $("dynamics-overlay").checked=true;$("dynamics-overlay").dispatch("change");
+  const sim=ui.currentSim(),enable=sim.setCollisionEnabled.bind(sim);
+  sim.setCollisionEnabled=value=>{if(value)throw new Error("Collision workload exceeds limit.");return enable(value);};
+  $("dynamics-collision").checked=true;$("dynamics-collision").dispatch("change");
+  assert.equal($("dynamics-collision").checked,false);
+  assert.equal(sim.collisionEnabled,false);
+  assert.match(notices.at(-1),/Collision workload/);
+  const old=sim.params.substeps;
+  sim.setParameters=()=>{throw new Error("Collision workload exceeds limit.");};
+  $("dynamics-substeps").value="99";$("dynamics-substeps").dispatch("input");
+  assert.equal($("dynamics-substeps").value,String(old));
+  assert.match(notices.at(-1),/Collision workload/);
+});
 test("stored distance records are listed read-only and feed only the tether toggle",()=>{
   const {ui,$}=harness();
   ui.setupClothDynamics(nunoWithGrid({w:2,r:4,distance:true}));

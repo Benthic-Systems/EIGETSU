@@ -693,7 +693,46 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     swg.writeUInt16LE(205,8);swg.write("def013",12);
     const g1em=Buffer.alloc(80);g1em.write("ME1G1000");g1em.writeUInt32LE(17,8);
     g1em.writeUInt16LE(1,12);g1em.writeUInt16LE(3,14);
-    const files=[["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em]];
+    const rigbin=Buffer.alloc(32);rigbin.write("BGIR");rigbin.writeUInt32LE(2,4);
+    rigbin.writeUInt32LE(32,8);rigbin.writeUInt32LE(7,12);rigbin.writeFloatLE(0.5,16);
+    const kids=Buffer.alloc(48);kids.write("_RGK0000");kids.writeUInt32LE(32,8);
+    kids.writeUInt32LE(10,12);kids.writeUInt32LE(1,16);kids.writeUInt32LE(0x71d601ff,20);
+    kids.writeUInt32LE(0,24);kids.writeUInt32LE(48,28);kids.write("INGK0000",32);
+    kids.writeUInt32LE(16,40);kids.writeUInt32LE(0x102e0433,44);
+    const ktf2=Buffer.alloc(56);ktf2.write("2FTK0000");ktf2.writeUInt32LE(10,8);
+    ktf2.writeUInt32LE(56,12);ktf2.writeUInt32LE(32,28);ktf2.write("_MHK0100",32);
+    ktf2.writeUInt32LE(10,40);ktf2.writeUInt32LE(24,44);ktf2.writeUInt16LE(16,48);
+    ktf2.writeUInt16LE(16,50);ktf2.writeFloatLE(500,52);
+    const sid=Buffer.alloc(12+205*8);sid.writeUInt32LE(2,4);sid.writeUInt32LE(205,8);
+    for(let i=0;i<205;i++){sid.writeUInt32LE(i,12+i*8);sid.writeUInt32LE(i+1000,16+i*8);}
+    // Synthetic KSCL node table with a root and 204 children.
+    const count=205, names=Array.from({length:count},(_,i)=>Buffer.from("node"+i));
+    const nameBytes=names.reduce((n,b)=>n+4+b.length,0);
+    const nameBlock=8+4*(count-1)+nameBytes+8;
+    const sectionA=Buffer.alloc(count*22*4),sectionB=Buffer.alloc(nameBlock+4);
+    for(let i=0;i<count;i++){
+      const at=i*22*4;sectionA.writeUInt32LE(1,at);
+      sectionA.writeUInt32LE((i===0?count-1:0)<<16,at+12*4);
+      sectionA.writeUInt32LE(((i+1)<<16)|(i+1),at+21*4);
+    }
+    sectionB.writeUInt32LE(count,0);sectionB.writeUInt32LE(nameBlock,4);
+    let offset=12+4*(count-1),cumulative=0;
+    names.forEach((b,i)=>{
+      if(i>0)sectionB.writeUInt32LE(cumulative,12+(i-1)*4);
+      sectionB.writeUInt32LE(b.length,offset);b.copy(sectionB,offset+4);
+      offset+=4+b.length;cumulative+=4+b.length;
+    });
+    sectionB.writeUInt32LE(5,offset);
+    const kscl=Buffer.alloc(0x50+0x1c+sectionA.length+sectionB.length);
+    kscl.write("LCSK1600");kscl.writeUInt32LE(kscl.length,8);kscl.writeUInt32LE(1,12);
+    kscl.writeUInt32LE(count,0x14);kscl.writeUInt32LE(0x1c+sectionA.length+sectionB.length,0x50);
+    kscl.writeUInt32LE(sectionA.length,0x54);kscl.writeUInt32LE(sectionB.length,0x58);
+    kscl.writeUInt16LE(8,0x5c);kscl.writeUInt16LE(count,0x5e);kscl.writeUInt32LE(0x1c,0x60);
+    sectionA.copy(kscl,0x6c);sectionB.copy(kscl,0x6c+sectionA.length);
+    const efpl=Buffer.alloc(64,0xff);
+    const pairs=Buffer.alloc(8);pairs.writeUInt32LE(0x00010001,0);pairs.writeUInt32LE(0x00020001,4);
+    const files=[["pairs.6dbd6ea6",pairs],["payload.efpl",efpl],["layout.kscl",kscl],["groups.GRP",grp],["params.SWG",swg],["effects.G1EM",g1em],["binds.133d2c3b",sid],
+      ["rigs.RIGBIN",rigbin],["objects.kidsrender",kids],["container.5b2970fc",ktf2]];
     await evaluate(`(()=>{
       const transfer=new DataTransfer();
       for(const [name,base64] of ${JSON.stringify(files.map(([name,bytes])=>[name,bytes.toString("base64")]))}){
@@ -702,12 +741,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#folder-input");input.files=transfer.files;
       input.dispatchEvent(new Event("change"));
     })()`);
-    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 3 loose")'),"new loose folder formats");
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 10 loose")'),"new loose folder formats");
     const open=async(name,wrap)=>{
       await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
       await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
       assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
-      for(const other of ["grp","swg","g1em"].filter(x=>x!==wrap))
+      for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid","kscl","efpl","oneoff"].filter(x=>x!==wrap))
         assert.equal(await evaluate(`document.querySelector("#${other}-wrap").hidden`),true);
     };
     await open("groups.GRP","grp");
@@ -723,6 +762,35 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await evaluate('document.querySelector("#folder-tab").click()');
     await open("effects.G1EM","g1em");
     assert.match(await evaluate('document.querySelector("#g1em-summary").textContent'),/17 entries/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("rigs.RIGBIN","rigbin");
+    assert.match(await evaluate('document.querySelector("#rigbin-summary").textContent'),/1 record/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("objects.kidsrender","kidsdb");
+    assert.match(await evaluate('document.querySelector("#kidsdb-summary").textContent'),/1 INGK record/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("container.5b2970fc","ktf2");
+    assert.match(await evaluate('document.querySelector("#ktf2-summary").textContent'),/Strongly supported/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("payload.efpl","efpl");
+    assert.match(await evaluate('document.querySelector("#efpl-summary").textContent'),/filler/i);
+    assert.ok((await evaluate('document.querySelector("#efpl-hex").textContent')).length>0);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("pairs.6dbd6ea6","oneoff");
+    assert.match(await evaluate('document.querySelector("#oneoff-summary").textContent'),/2 words/);
+    assert.equal(await evaluate('document.querySelectorAll("#oneoff-rows tr").length'),2);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("layout.kscl","kscl");
+    assert.match(await evaluate('document.querySelector("#kscl-summary").textContent'),/205 nodes/);
+    assert.equal(await evaluate('document.querySelectorAll("#kscl-rows tr").length'),101);
+    await evaluate('[...document.querySelectorAll("#kscl-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#kscl-rows tr").textContent'),/^101/);
+    await evaluate('document.querySelector("#folder-tab").click()');
+    await open("binds.133d2c3b","sid");
+    assert.match(await evaluate('document.querySelector("#sid-summary").textContent'),/205 records/);
+    assert.equal(await evaluate('document.querySelectorAll("#sid-rows tr").length'),101);
+    await evaluate('[...document.querySelectorAll("#sid-rows button")].find(x=>x.textContent==="Next").click()');
+    assert.match(await evaluate('document.querySelector("#sid-rows tr").textContent'),/^100/);
   }
   // Exercise sound-bank selection, paging and playback lifecycle with a
   // synthetic decoder. The parser tests independently check Ogg bytes and CRCs.
@@ -985,6 +1053,53 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.match(selected.detail, /Linked LOD candidate/);
   await key("Tab", "Tab", 9);
   assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Seated candidate/);
+
+  // An FData extraction inventory loads directly, with or without archives.
+  {
+    const inventoryEntry = (over = {}) => ({
+      source: "a/0x0001.fdata", offset: 16, file_id: "2d442b8d", type_id: "563bdef1",
+      bytes: 160, sha256: "a".repeat(64), output: "payloads/a/0x0001/000000000010_2d442b8d.g1m", ...over
+    });
+    const inventoryArchive = {source: "a/0x0001.fdata", bytes: 50978, sha256: "b".repeat(64), unchanged: true, extracted: 5, errors: 0};
+    const loadInventory = files => evaluate(`(() => {
+      const transfer = new DataTransfer();
+      for (const [name, lines] of ${JSON.stringify(files)}) transfer.items.add(new File([lines.join("\\n") + "\\n"], name));
+      const input = document.querySelector("#catalog-input");
+      input.files = transfer.files; input.dispatchEvent(new Event("change"));
+    })()`);
+    await loadInventory([
+      ["entries.jsonl", [JSON.stringify(inventoryEntry()),
+        JSON.stringify(inventoryEntry({file_id: "afbec60c", type_id: "afbec60c", bytes: 20, sha256: "c".repeat(64), output: "payloads/a/0x0001/0000000000d0_afbec60c.g1t"}))]],
+      ["archives.jsonl", [JSON.stringify(inventoryArchive)]]
+    ]);
+    await waitFor(() => evaluate('document.querySelector("#catalog-import-status").textContent.includes("2 entries")'), "inventory catalog");
+    assert.match(await evaluate('document.querySelector("#catalog-import-status").textContent'),
+      /Loaded entries\.jsonl \+ archives\.jsonl: 2 entries · 2 extensions · 1 archives/);
+    assert.equal(await evaluate('document.querySelector("#library-count").textContent'), "2");
+    assert.match(await evaluate('document.querySelector("#filter-ext").textContent'), /g1m \(1\)/);
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'),
+      new RegExp("Archive SHA-256" + "b".repeat(64)));
+    // Selection updates the inspector without removing keyboard focus from the row.
+    await evaluate('document.querySelectorAll(".asset-row")[1].focus();document.querySelectorAll(".asset-row")[1].click()');
+    assert.equal(await evaluate('document.activeElement === document.querySelectorAll(".asset-row")[1]'), true);
+    assert.equal(await evaluate('document.querySelectorAll(".asset-row")[1].getAttribute("aria-current")'), "true");
+    await evaluate('document.querySelector("#filter-ext").value="g1m";document.querySelector("#filter-ext").dispatchEvent(new Event("change"))');
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'), /\.g1m/);
+    await evaluate('document.querySelector("#catalog-clear").click()');
+    await loadInventory([["entries.jsonl", [JSON.stringify(inventoryEntry())]]]);
+    await waitFor(() => evaluate('document.querySelector("#catalog-import-status").textContent.includes("archives.jsonl not loaded")'), "entries-only inventory");
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'), /Archive SHA-256Unknown/);
+    // Clearing while another import is reading must cancel its eventual result.
+    await evaluate(`(() => { const original=File.prototype.text;
+      File.prototype.text=function(){return new Promise(resolve=>{window.finishCatalogRead=()=>original.call(this).then(resolve);});};
+      window.restoreCatalogRead=()=>{File.prototype.text=original;}; })()`);
+    await loadInventory([["entries.jsonl", [JSON.stringify(inventoryEntry())]]]);
+    await evaluate(`(async()=>{document.querySelector("#catalog-clear").click(); await window.finishCatalogRead(); window.restoreCatalogRead(); await new Promise(resolve=>setTimeout(resolve,0));})()`);
+    assert.match(await evaluate('document.querySelector("#catalog-import-status").textContent'), /No catalog loaded/);
+  }
 
   // Exercise real IndexedDB, a metadata-only restore, reconnect and removal.
   await evaluate(`(async () => {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {folderAssetKind,filterSessionAssets,filterFolderAssets} from "../src/library-query.js";
 
 test("folder extensions map only supported assets",()=>{
@@ -10,6 +11,8 @@ test("folder extensions map only supported assets",()=>{
   assert.equal(folderAssetKind("G1E"),"effect");
   for(const ext of ["KTSR","srsa","sgcbin","file"])assert.equal(folderAssetKind(ext),"ktsr");
   assert.equal(folderAssetKind("KTS"),"texture-slots");
+  assert.equal(folderAssetKind("133d2c3b"),"sid");
+  assert.equal(folderAssetKind("133D2C3B"),"sid");
   assert.equal(folderAssetKind("fdata"),null);
   assert.equal(folderAssetKind(null),null);
 });
@@ -42,15 +45,46 @@ test("folder GRP, SWG and G1EM entries map to their listing kinds",()=>{
   assert.deepEqual(filterFolderAssets(entries,"","shader-params"),[entries[1]]);
   assert.deepEqual(filterFolderAssets(entries,"effect","effect-meta"),[entries[2]]);
 });
-test("folder G1MX, G1P and G1COX entries map to their preview kinds",()=>{
+test("folder RIGBIN, KIDS and KTF2 entries map to their inspector kinds",()=>{
+  assert.equal(folderAssetKind("RIGBIN"),"rig-table");
+  assert.equal(folderAssetKind("kidsrender"),"kids-records");
+  assert.equal(folderAssetKind("KIDSTASK"),"kids-records");
+  assert.equal(folderAssetKind("5B2970FC"),"ktf2");
+  const entries=[{ext:"rigbin",searchText:"rig"},{ext:"kidsrender",searchText:"render"},
+    {ext:"kidstask",searchText:"task"},{ext:"5b2970fc",searchText:"container"}];
+  assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
+  assert.deepEqual(filterFolderAssets(entries,"","rig-table"),[entries[0]]);
+  assert.deepEqual(filterFolderAssets(entries,"","kids-records"),[entries[1],entries[2]]);
+  assert.deepEqual(filterFolderAssets(entries,"task","kids-records"),[entries[2]]);
+  assert.deepEqual(filterFolderAssets(entries,"","ktf2"),[entries[3]]);
+});
+
+test("the asset type selector filters new inspector kinds in both libraries",()=>{
+  const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
+  const selector=/<select id="type-filter">([\s\S]*?)<\/select>/.exec(html)?.[1];
+  assert.ok(selector,"asset type selector exists");
+  const options=new Set([...selector.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]));
+  const entries=[{ext:"rigbin",kind:"rig-table"},{ext:"kidsrender",kind:"kids-records"},
+    {ext:"kidstask",kind:"kids-records"},{ext:"5b2970fc",kind:"ktf2"}];
+  const session=entries.map(e=>({...e,name:"sample."+e.ext,searchText:"sample."+e.ext}));
+  for(const kind of ["rig-table","kids-records","ktf2"]){
+    assert.ok(options.has(kind),kind+" is available in the selector");
+    const expected=session.filter(e=>e.kind===kind);
+    assert.deepEqual(filterSessionAssets(session,"",kind),expected);
+    assert.deepEqual(filterFolderAssets(session,"",kind),expected);
+  }
+});
+test("folder G1MX, G1P, G1COX and KSCL entries map to their preview kinds",()=>{
   assert.equal(folderAssetKind("G1MX"),"model-pack");
   assert.equal(folderAssetKind("g1p"),"physics");
   assert.equal(folderAssetKind("G1COX"),"g1cox");
-  const entries=[{ext:"g1mx",searchText:"pack"},{ext:"g1p",searchText:"physics"},{ext:"g1cox",searchText:"compound"}];
+  assert.equal(folderAssetKind("KSCL"),"kscl");
+  const entries=[{ext:"g1mx",searchText:"pack"},{ext:"g1p",searchText:"physics"},{ext:"g1cox",searchText:"compound"},{ext:"kscl",searchText:"tree"}];
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"","model-pack"),[entries[0]]);
   assert.deepEqual(filterFolderAssets(entries,"","physics"),[entries[1]]);
   assert.deepEqual(filterFolderAssets(entries,"compound","g1cox"),[entries[2]]);
+  assert.deepEqual(filterFolderAssets(entries,"tree","kscl"),[entries[3]]);
 });
 
 test("only .bin entries classified as movies map to the movie kind",()=>{

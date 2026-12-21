@@ -10,6 +10,7 @@ import {exportDAE} from "./export-dae.js";
 import {exportFBX} from "./export-fbx.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
+import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
 import {mergePersonalLabels} from "./model-labels.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
@@ -17,9 +18,15 @@ import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection,sampleCameraTrack,CAMERA_CHANNEL_NAMES} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
+import {parseEFPL,estimateEFPLBytes,efplRows,EFPL_UNKNOWN_NOTE} from "./efpl.js";
 import {parseGRP,estimateGRPBytes} from "./grp.js";
+import {parseSID,estimateSIDBytes,sidSummary,sidEvidenceLines} from "./sid.js";
 import {parseSWG,estimateSWGBytes} from "./swg.js";
 import {parseG1EM,estimateG1EMBytes} from "./g1em.js";
+import {parseRigbin,estimateRigbinBytes} from "./rigbin.js";
+import {parseKidsdb,estimateKidsdbBytes} from "./kidsdb.js";
+import {parseKTF2,estimateKTF2Bytes} from "./ktf2.js";
+import {parseMNS,parseG1N,parseSE1G,parseSclShape,parsePairWords,estimateOneoffBytes} from "./oneoffs.js";
 import {parseTexinfo,estimateTexinfoBytes} from "./texinfo.js";
 import {parseKTSR,buildOggStream,estimateKTSRBytes} from "./ktsr.js";
 import {parseG1CO,estimateG1COBytes} from "./g1co.js";
@@ -27,6 +34,7 @@ import {parseKTS,estimateKTSBytes,categoryLabel,layoutSignature} from "./kts.js"
 import {parseG1MX,estimateG1MXBytes} from "./g1mx.js";
 import {parseG1P,estimateG1PBytes} from "./g1p.js";
 import {parseG1COX,entryCollisionShapes,estimateG1COXBytes} from "./g1cox.js";
+import {parseKSCL,estimateKSCLBytes} from "./kscl.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
@@ -36,9 +44,9 @@ import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
-import {collOverlayShapes,collRows} from "./coll.js";
+import {collOverlayShapes,collColliderShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
-import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength} from "./cloth-sim.js";
+import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 
 const $=id=>document.getElementById(id);
@@ -57,7 +65,7 @@ let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
 const typeFilters={files:"all",folder:"all"};
-let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE;
+let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false};
 const MAX_CATALOG_BYTES=256*1024*1024;
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
@@ -241,8 +249,8 @@ function visibleAssets(){
 function listInventory(){
   const model=inventory.model,root=$("library-list"),matches=visibleAssets(),page=pageSlice(matches,catalogLimit);
   root.replaceChildren();
-  // Selection is an entry object, so paging and filtering never reselect it.
-  if(assetSelection&&!matches.includes(assetSelection))assetSelection=matches[0]??null;
+  // Keep the selection visible after filtering or resetting the page limit.
+  if(!assetSelection||!page.items.includes(assetSelection))assetSelection=page.items[0]??null;
   for(const asset of page.items){
     const identity=model.identityFor(asset),name=identity.entry?.name??"0x"+asset.fileId+"."+asset.ext;
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
@@ -250,10 +258,11 @@ function listInventory(){
     const text=node("span",undefined,"asset-text");
     text.append(node("span",name,"asset-name"),node("span",asset.ext.toUpperCase()+" · "+asset.archive,"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
-    b.append(ico,text);b.addEventListener("click",()=>{assetSelection=asset;listInventory();});root.append(b);
+    b.append(ico,text);b.addEventListener("click",()=>{
+      assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+    });root.append(b);
   }
-  if(!matches.length)root.append(node("p",catalogFilters.identity==="verified"?"No verified reference exists yet.":
-    inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
+  if(!matches.length)root.append(node("p",inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
   $("library-count").textContent=fmt(matches.length);
   $("folder-more").hidden=!page.hasMore;
   $("folder-more").textContent="Show more ("+fmt(page.remaining)+" remaining)";
@@ -298,14 +307,14 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo"||asset.ext==="mtl"||asset.ext==="g1co"||asset.ext==="kts"||asset.ext==="grp"||asset.ext==="swg"||asset.ext==="g1em"||asset.ext==="g1mx"||asset.ext==="g1p"||asset.ext==="g1cox";
+  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="efpl"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo"||asset.ext==="mtl"||asset.ext==="g1co"||asset.ext==="kts"||asset.ext==="grp"||asset.ext==="133d2c3b"||asset.ext==="swg"||asset.ext==="g1em"||asset.ext==="g1mx"||asset.ext==="g1p"||asset.ext==="g1cox"||asset.ext==="kscl"||asset.ext==="rigbin"||asset.ext==="kidsrender"||asset.ext==="kidstask"||asset.ext==="5b2970fc"||asset.ext==="2a7f3f74"||asset.ext==="g1n"||asset.ext==="1a6300fd"||asset.ext==="sclshape"||asset.ext==="6dbd6ea6";
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, G1MX, G1P, G1COX, GRP, SWG, G1EM, KTID, kidsobjdb, OID, TEXINFO, MTL or KTS file to match it by SHA-256, or find it in your indexed game folder.";
+  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, EFPL, G1MX, G1P, G1COX, GRP, SWG, G1EM, RIGBIN, KIDSRENDER, KIDSTASK, KTF2, KTID, kidsobjdb, OID, TEXINFO, MTL, KTS, SID, KSCL or one-off FSR file to match it by SHA-256, or find it in your indexed game folder.";
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
@@ -344,7 +353,7 @@ function list(){
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"||item.kind==="model-pack"?"cube":item.kind==="movie"?"film":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="grp"?"GRP group descriptors":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="movie"?"Movie":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="efpl"?"EFPL parameter payload":item.kind==="grp"?"GRP group descriptors":item.kind==="sid"?"SID shader bind table":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="rig-table"?"RIGBIN rig table":item.kind==="kids-records"?"KIDS object records":item.kind==="ktf2"?"KTF2 container":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="movie"?"Movie":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":item.kind==="kscl"?"KSCL node tree":item.kind==="oneoff"?"one-off FSR family":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       // Switching assets persists the new selection; the zero delay also
@@ -369,7 +378,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|g1co|kts|ktid|kidsobjdb|bin)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|efpl|g1co|kts|ktid|kidsobjdb|kscl|bin)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -939,12 +948,12 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     if(generation!==folderGeneration)return;
     if(/\.file$/i.test(file.name)&&!await isKTSRFile(file))continue;
     if(generation!==folderGeneration)return;
-    if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(file.name))relevant.push(file);
+    if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|efpl|g1mx|g1p|g1cox|grp|133d2c3b|swg|g1em|rigbin|kidsrender|kidstask|5b2970fc|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|kscl|bin|2a7f3f74|g1n|1a6300fd|sclshape|6dbd6ea6)$/i.test(file.name))relevant.push(file);
   }
   if(generation!==folderGeneration)return;
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
   folder.archiveFingerprints=folder.archives.map(f=>({path:localPath(f),size:f.size,lastModified:f.lastModified}));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|efpl|g1mx|g1p|g1cox|grp|133d2c3b|swg|g1em|rigbin|kidsrender|kidstask|5b2970fc|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|kscl|bin|2a7f3f74|g1n|1a6300fd|sclshape|6dbd6ea6)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   // Match the saved index against this selection. Only unchanged archives and
   // loose files are reused; changed or new archives are sent to the worker.
@@ -966,7 +975,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     if(ext==="bin"&&!movie)return;
     const entry={key:"folder-"+generation+"-loose-"+(looseCounter++),file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f),size:f.size,lastModified:f.lastModified};
     if(movie)entry.movie=movie;
-    if(["g1m","g1t","g1s","g1e","g1mx","g1p","g1cox","grp","swg","g1em","texinfo","mtl","g1a","g2a","g1co","kts","ktsr","srsa","sgcbin","file","bin"].includes(ext))addFolderEntry(entry);else addFolderDatabase(entry);
+    if(["g1m","g1t","g1s","g1e","efpl","g1mx","g1p","g1cox","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","texinfo","mtl","g1a","g2a","g1co","kts","ktsr","srsa","sgcbin","file","kscl","bin","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext))addFolderEntry(entry);else addFolderDatabase(entry);
   };
   if(plan){
     folder.reuse={reusedArchives:plan.reusedArchives,changedArchives:plan.newArchives.length,dropped:plan.dropped};
@@ -1530,9 +1539,32 @@ function renderMaterialParams(groups,bindings,materialCount){
 const CLOTH_COLL_LIST_LIMIT=200;
 // COLL and NUNO listing panels. Every field the survey did not verify keeps an
 // explicit Unknown label; the tables are read-only.
-function renderClothPanels(coll,nuno){
+function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false){
   $("coll-panel").hidden=!coll;
   $("nuno-panel").hidden=!nuno;
+  // NUN cloth submeshes carry solver reconstruction streams instead of plain
+  // vertex positions, so they are listed as unresolved attachments rather than
+  // drawn at the model origin. The mesh-kind split is measured (see formats.js).
+  const clothMeshes=clothSubmeshes??[];
+  $("cloth-mesh-panel").hidden=!clothMeshes.length;
+  if(clothMeshes.length){
+    const verts=clothMeshes.reduce((n,mesh)=>n+mesh.positions.length/3,0);
+    const tris=clothMeshes.reduce((n,mesh)=>n+mesh.indices.length/3,0);
+    const preview=rawCloth&&!!$("cloth-mesh-overlay")?.checked;
+    $("cloth-mesh-summary").textContent=fmt(clothMeshes.length)+" submesh"+(clothMeshes.length===1?"":"es")+
+      " · "+fmt(verts)+" vertices · "+fmt(tris)+" triangles · NUN mesh kind 1 · attachment unresolved · "+
+      (preview?"raw streams previewed (not model geometry)":"not drawn");
+    const tbody=$("cloth-mesh-rows");tbody.replaceChildren();
+    for(const mesh of clothMeshes.slice(0,CLOTH_COLL_LIST_LIMIT)){
+      const tr=node("tr");
+      tr.append(node("td","Submesh "+mesh.index),node("td",fmt(mesh.positions.length/3)),
+        node("td",fmt(mesh.indices.length/3)),
+        node("td","Unresolved · solver-driven geometry (Strongly supported); ordinary skinning "+(mesh.skin?"present but not valid for this layout":"absent")));
+      tbody.append(tr);
+    }
+    if(clothMeshes.length>CLOTH_COLL_LIST_LIMIT)
+      tbody.append(emptyRow(4,"Showing the first "+fmt(CLOTH_COLL_LIST_LIMIT)+" of "+fmt(clothMeshes.length)+" rows."));
+  }
   if(coll){
     const usages=new Set(coll.sets.map(set=>set.usage));
     const colours=new Set(), unknownWords=new Set();
@@ -1559,7 +1591,7 @@ function renderClothPanels(coll,nuno){
     $("nuno-summary").textContent=fmt(nuno.sectionCount)+" section"+(nuno.sectionCount===1?"":"s")+" · "+
       fmt(nuno.controlPointCount)+" control point"+(nuno.controlPointCount===1?"":"s")+" · "+
       fmt(nuno.gridCount)+" cloth grid"+(nuno.gridCount===1?"":"s")+" ("+fmt(nuno.gridNodeCount)+" nodes, "+fmt(nuno.gridEdgeCount)+" edges) · "+
-      fmt(nuno.collisionCount)+" collision entr"+(nuno.collisionCount===1?"y":"ies")+" · version "+nuno.version;
+      fmt(nuno.distanceLimitCount)+" point-pair distance limit"+(nuno.distanceLimitCount===1?"":"s")+" · version "+nuno.version;
     const tbody=$("nuno-rows");tbody.replaceChildren();
     const rows=nunoRows(nuno);
     let lastScope=null;
@@ -1617,19 +1649,22 @@ function clearClothDynamics(){
   $("dynamics-distances-summary").textContent="";
   $("dynamics-distances-note").replaceChildren();
   $("dynamics-shear").checked=false;$("dynamics-bend").checked=false;$("dynamics-tethers").checked=false;
+  $("dynamics-collision").checked=false;
+  $("dynamics-collision-summary").textContent="";
+  $("dynamics-collision-note").replaceChildren();
   $("dynamics-anchoring").value="static";
   $("dynamics-anchoring-note").textContent="";
   $("dynamics-status").textContent="";
   $("dynamics-all-grids").checked=false;
 }
 function currentClothEntry(){return clothDynamics?.entries[clothDynamics.index]??null;}
-function setupClothDynamics(nuno){
+function setupClothDynamics(nuno,coll=null){
   clearClothDynamics();
   const entries=clothGridEntries(nuno);
   $("dynamics-section").hidden=!entries.length;
   if(!entries.length)return;
   clothDynamics={entries,index:0,sim:null,playing:false,request:0,last:0,allGrids:false,solverMs:0,
-    edgeBuffer:new Float32Array(0),pinBuffer:new Float32Array(0)};
+    edgeBuffer:new Float32Array(0),pinBuffer:new Float32Array(0),colliderData:collColliderShapes(coll)};
   $("dynamics-grid").replaceChildren(...entries.map((entry,index)=>option(index,clothEntryLabel(entry,index))));
   $("dynamics-grid").value="0";
   $("dynamics-labels").replaceChildren(...CLOTH_LABEL_LINES.map(line=>node("p",line,"field-note")));
@@ -1657,6 +1692,9 @@ function buildClothSim(){
   sim.setShearEnabled($("dynamics-shear").checked);
   sim.setBendEnabled($("dynamics-bend").checked);
   sim.setTethersEnabled($("dynamics-tethers").checked);
+  if(state.colliderData?.shapes.length)sim.setColliders(state.colliderData.shapes);
+  try{sim.setCollisionEnabled($("dynamics-collision").checked);}
+  catch(error){$("dynamics-collision").checked=false;sim.setCollisionEnabled(false);notice(error.message);}
   state.sim=sim;state.solverMs=0;state.anchorMode=null;
   state.edgeBuffer=new Float32Array(sim.edgeCount*6);
   state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
@@ -1667,6 +1705,7 @@ function buildClothSim(){
   renderClothRecords(entry);
   renderClothDistances(entry);
   renderDerivedConstraints();
+  renderClothCollision();
   syncClothAnchoringNote();
   syncClothControls();
 }
@@ -1770,6 +1809,19 @@ function renderDerivedConstraints(){
   $("dynamics-derived-note").replaceChildren(...DERIVED_CONSTRAINTS.map(row=>
     node("p",row.label+" - "+row.evidence+". "+row.note,"field-note")));
 }
+// C4: the optional collision mode. COLL placement is Strongly supported; the
+// response is Viewer-defined and the NUNO3 pair records are never colliders.
+function renderClothCollision(){
+  const data=clothDynamics?.colliderData;
+  const shapes=data?.shapes??[];
+  const spheres=shapes.filter(shape=>shape.type==="sphere").length,capsules=shapes.length-spheres;
+  $("dynamics-collision-summary").textContent=shapes.length
+    ? fmt(spheres)+" sphere"+(spheres===1?"":"s")+" · "+fmt(capsules)+" capsule"+(capsules===1?"":"s")+
+      " · skipped: "+fmt(data.unresolved)+" unresolved bone, "+fmt(data.unsupported)+" unsupported shape family"
+    : "No COLL sphere or capsule primitive is available for this model.";
+  $("dynamics-collision-note").replaceChildren(
+    node("p",COLLISION_EVIDENCE.label+" - "+COLLISION_EVIDENCE.evidence+". "+COLLISION_EVIDENCE.note,"field-note"));
+}
 function updateClothOverlays(){
   const state=clothDynamics;
   if(!state||!viewport||state.allGrids)return;
@@ -1856,8 +1908,9 @@ function syncClothControls(){
   $("dynamics-play").setAttribute("aria-pressed",String(!!state?.playing));
   $("dynamics-reset").disabled=!on||!sim;
   $("dynamics-grid").disabled=!on||all||!state?.entries.length;
-  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations","dynamics-shear","dynamics-bend","dynamics-tethers"])
+  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations","dynamics-shear","dynamics-bend","dynamics-tethers","dynamics-collision"])
     $(id).disabled=!on||!state?.entries.length||(all&&id!=="dynamics-all-grids");
+  if(!state?.colliderData?.shapes.length)$("dynamics-collision").disabled=true;
   $("approx-badge").hidden=!on;
   const status=$("dynamics-status");
   if(!state||!on){status.textContent="";return;}
@@ -1877,12 +1930,23 @@ function syncClothControls(){
     shortNumber(sim.scale)+" · "+label+(state.solverMs?" · solver "+state.solverMs.toFixed(1)+" ms":"")+
     " · constraints "+fmt(counts.structural)+(counts.shear?" + "+fmt(counts.shear)+" shear":"")+
     (counts.bend?" + "+fmt(counts.bend)+" bend":"")+(counts.tethers?" + "+fmt(counts.tethers)+" tethers":"")+
+    (sim.collisionEnabled?" · colliders "+fmt(sim.colliderCount)+" · "+(sim.collisionContacts?fmt(sim.collisionContacts)+" contacts":"no contacts"):"")+
     " · max strain "+(strain.max*100).toFixed(2)+"%";
 }
-function showModel(item){
+function showModel(item,{keepCamera=false}={}){
   previewModelItem=item;
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
   const model=item.data,meshes=model.submeshes;
+  // When an asset has no ordinary geometry, the raw solver streams are the only
+  // preview available. They are solver inputs, not positions (95.4% of sampled
+  // vertices are weight-like, 4.6% position-like), so the preview is opt-in and
+  // explicitly labelled, never drawn silently.
+  const rawCloth=!meshes.length&&!!model.clothSubmeshes?.length;
+  // Raw cloth streams are never exportable, including while previewed.
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])
+    $(id).disabled=!meshes.length;
+  const clothPreview=rawCloth&&$("cloth-mesh-overlay").checked;
+  const drawMeshes=clothPreview?model.clothSubmeshes:meshes;
   $("viewport").classList.toggle("demo-preview",!!item.demo);
   $("label-model").hidden=!!item.demo;
   $("label-model").disabled=!item.sha256;
@@ -1900,9 +1964,11 @@ function showModel(item){
   if(item.demo)$("view-hint").append(node("span","F to reset","desktop-hint"));
   const vert=meshes.reduce((n,m)=>n+m.positions.length/3,0),tri=meshes.reduce((n,m)=>n+m.indices.length/3,0);
   details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
-  metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)]]);
+  metrics([["Submeshes",fmt(meshes.length)],["Vertices",fmt(vert)],["Triangles",fmt(tri)],
+    ...(model.clothSubmeshes?.length?[["Cloth solver meshes",fmt(model.clothSubmeshes.length)]]:[]),
+    ...(rawCloth?[["Cloth stream preview",clothPreview?"on (raw solver streams)":"off"]]:[])]);
   const select=$("submesh");select.replaceChildren(option(-1,"All submeshes"));
-  for(const m of meshes)select.append(option(m.index,"Submesh "+m.index));
+  for(const m of drawMeshes)select.append(option(m.index,"Submesh "+m.index));
   select.value="-1";$("wire").checked=false;surfaceOptions();buildMeshGroups(item);
   let invalidSkeleton=false;
   try{
@@ -1911,16 +1977,18 @@ function showModel(item){
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
     const validSkeleton=vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
-    vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
+    vp.setModel(drawMeshes,{demo:!!item.demo,keepCamera});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
     vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
     $("collision-controls").hidden=!collisionShapes;
     const collisionOwner=collisionShapes&&collisionItemId!==null?library.find(x=>x.id===collisionItemId):null;
     $("collision-source").textContent=collisionOwner?"Overlay from "+collisionOwner.name+".":"";
     // COLL and NUNO overlays are independent of the G1CO collision overlay and
     // of each other; each has its own checkbox.
-    renderClothPanels(model.coll,model.nuno);
-    $("cloth-coll-controls").hidden=!model.coll&&!model.nuno;
-    setupClothDynamics(model.nuno);
+    renderClothPanels(model.coll,model.nuno,model.clothSubmeshes,rawCloth);
+    $("cloth-coll-controls").hidden=!model.coll&&!model.nuno&&!model.clothSubmeshes?.length;
+    $("cloth-mesh-overlay").disabled=!rawCloth;
+    $("cloth-mesh-overlay").title=rawCloth?"":"Only used when an asset has no ordinary geometry.";
+    setupClothDynamics(model.nuno,model.coll);
     for(const [data,build,clear,set,visible,toggle] of [
       [model.coll,collOverlayShapes,"clearClothOverlay","setClothOverlay","setClothVisible","coll-overlay"],
       [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoOverlay","setNunoVisible","nuno-overlay"],
@@ -1936,7 +2004,14 @@ function showModel(item){
   if(!item.demo){
     const matches=matchCatalog(catalogEntries(),item.sha256);
     const labels=matches.length?" Catalog match: "+matches.map(e=>e.name+" ("+(e.status==="personal"?"personal label":"unverified reference")+")").join("; ")+".":"";
-    notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. ")+"Cloth and material effects are not applied."+labels);
+    const clothNote=model.clothSubmeshes?.length?(rawCloth?
+      (clothPreview?
+        "Only cloth solver submeshes are present; their raw solver streams are previewed and the NUN attachment is unresolved. ":
+        "Only cloth solver submeshes are present; they are not drawn (enable Cloth solver streams to preview the raw data) and the NUN attachment is unresolved. "):
+      fmt(model.clothSubmeshes.length)+" cloth solver submesh"+(model.clothSubmeshes.length===1?" is":"es are")+" listed but not drawn: the NUN attachment is unresolved. "):"";
+    notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+clothNote+
+      (meshes.length?(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. "):"")+
+      "Cloth and material effects are not applied."+labels);
   }
   refreshStagePanel();
   renderJoints(model.skeleton);
@@ -2619,6 +2694,42 @@ function showG1COX(item){
   $("collision-source").textContent=collisionShapes?"Overlay from "+item.name+".":"";
   if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
 }
+// KSCL is a node-tree inspector: the container, the type-8 node table and the
+// inline names are decoded, while geometry-like words stay labelled by their
+// evidence level and no 2D layout is drawn.
+function showKSCL(item){
+  const data=item.data;
+  $("kind-label").textContent="Node tree";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KSCL NODE TREE"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("kscl-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the node tree"));
+  const census=Object.entries(data.typeCensus).sort((a,b)=>Number(a[0])-Number(b[0]))
+    .map(([type,count])=>"type "+type+": "+fmt(count)).join(" · ");
+  details([["Format","KSCL node tree"],["Version",data.version],["Records",fmt(data.counts.records)+" ("+census+")"],
+    ["Nodes",fmt(data.counts.nodes)+" of "+fmt(data.counts.declaredNodes)],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(data.counts.records)],["Nodes",fmt(data.counts.nodes)],["Max depth",fmt(data.counts.maxDepth)]]);
+  $("kscl-summary").textContent="LCSK "+data.version+" · "+fmt(data.counts.records)+" records · "+
+    fmt(data.counts.nodes)+" nodes · max depth "+fmt(data.counts.maxDepth)+
+    " · "+fmt(data.nodeTable.names.length)+" names";
+  $("kscl-evidence").textContent="Evidence: child count = entry word [12] high u16 (Verified) · "+
+    "size (w,h) = word [10] u16 pair (Strongly supported) · "+
+    "node count = header @0x14 low u16 = record count = name-table count (Verified) · "+
+    "names are inline in section B (Verified).";
+  // Bound both DOM size and indentation for deeply nested layouts.
+  pagedList($("kscl-rows"),data.nodes.length,5,"Show more nodes",i=>{
+    const n=data.nodes[i],row=node("tr");
+    const indent="\u00a0\u00a0".repeat(Math.min(n.depth,16))+(n.depth>16?"… ":"");
+    row.append(node("td",fmt(n.ordinal)),node("td",indent+(n.name??"")),
+      node("td",fmt(n.depth)),node("td",fmt(n.childCount)),
+      node("td",n.size?"("+fmt(n.size[0])+", "+fmt(n.size[1])+")":"Unknown"));
+    $("kscl-rows").append(row);
+  },"This file has no decodable nodes.");
+  if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
+}
 const KTSR_LIST_LIMIT=100;
 let ktsrAudio=null,ktsrSource=null,ktsrCache=null,ktsrPlayback=0,ktsrPage=0;
 function stopKtsrSource(){
@@ -2859,6 +2970,35 @@ function showGRP(item){
     $("grp-rows").append(row);
   },"This descriptor table has no records.");
 }
+// SID (.133d2c3b) is a shader bind table: a 12-byte header
+// {u32 0, u32 strideWords, u32 count} then count records of strideWords u32
+// words. col0 is a shader ID and col1 a kidsobjdb object ID (both Strongly
+// supported); any further words are Unknown. The panel only lists structure.
+function showSID(item){
+  const data=item.data;
+  $("kind-label").textContent="Shader bind table";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SID LISTING"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("sid-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the bind table"));
+  details([["Format","SID shader bind table"],["Source",item.demo?"Synthetic":"Local file"],
+    ["Stride",data.strideWords+" words ("+data.recordBytes+" bytes per record)"],
+    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(data.recordCount)],["Stride",data.strideWords+" words"],
+    ["Distinct shader IDs",fmt(data.distinct[0])],["Distinct object IDs",fmt(data.distinct[1])]]);
+  $("sid-summary").textContent=sidSummary(data);
+  $("sid-columns").replaceChildren(...sidEvidenceLines(data).map(line=>node("p",line,"field-note")));
+  const head=node("tr");
+  head.append(node("th","#"),...data.columns.map(column=>node("th",column.label)));
+  $("sid-head").replaceChildren(head);
+  pagedList($("sid-rows"),data.recordCount,7,"Show more bind records",i=>{
+    const r=data.records[i],row=node("tr");
+    row.append(node("td",fmt(i)),...r.words.map(word=>node("td","0x"+word.toString(16).padStart(8,"0"))));
+    $("sid-rows").append(row);
+  },"This bind table has no records.");
+}
 // SWG records are packed (id, code) u16 fields, 15 f32 values and 8 raw tail
 // bytes. The whole-file endianness is detected from the record count.
 function showSWG(item){
@@ -2884,6 +3024,35 @@ function showSWG(item){
       node("td",r.floats.map(floatText).join(", ")),node("td",r.trailing));
     $("swg-rows").append(row);
   },"This shader parameter table has no records.");
+}
+// EFPL is a heterogeneous, listing-only payload: its structure is Unknown.
+// The panel shows the bounded classification from efpl.js (family, size,
+// float fraction, filler scan and hex preview) and never interprets the bytes
+// as an embedded asset or as effect semantics.
+function showEFPL(item){
+  const data=item.data;
+  $("kind-label").textContent="EFPL payload";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" EFPL LISTING"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("efpl-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the classification listing"));
+  details([["Format","EFPL parameter/payload"],["Source",item.demo?"Synthetic":"Local file"],
+    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  const percent=data.floats.fraction===null?"n/a":Math.round(data.floats.fraction*1000)/10+"%";
+  metrics([["Family",data.family.label],["Size",size(data.size)],["Float fraction",percent],
+    ["Family evidence",data.family.evidence]]);
+  $("efpl-summary").textContent=data.family.label+" · "+size(data.size)+" · float fraction "+percent+
+    " · family "+data.family.evidence;
+  $("efpl-note").textContent=EFPL_UNKNOWN_NOTE;
+  const rows=$("efpl-rows");rows.replaceChildren();
+  for(const row of efplRows(data)){
+    const tr=node("tr");
+    tr.append(node("td",row.label),node("td",row.value),node("td",row.evidence),node("td",row.note));
+    rows.append(tr);
+  }
+  $("efpl-hex").textContent=data.preview.hex||"(empty)";
 }
 // G1EM is a ME1G v1000 entry table. Entry 0 holds a count as data, entries
 // 12/14 are offset-shaped, and the payload extent is 0x50 to EOF because the
@@ -2922,6 +3091,145 @@ function showG1EM(item){
     const row=node("tr"),cell=node("td","This entry table is empty.","bind-more");
     cell.colSpan=5;row.append(cell);rows.append(row);
   }
+}
+// RIGBIN is a BGIR header and a table of 16-byte float4 records. The size
+// field is the verified length rule; the float4 reading is Strongly supported
+// and the column meanings are Unknown.
+function showRigbin(item){
+  const data=item.data;
+  $("kind-label").textContent="Rig metadata";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" RIGBIN TABLE"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("rigbin-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
+  details([["Format","RIGBIN rig metadata"],["Version",data.version],
+    ["Size field",fmt(data.declaredSize)+" bytes · "+data.evidence.container],
+    ["ID",data.idHex+" · Unknown"],
+    ["Records","16-byte float4 · "+data.evidence.records],
+    ["Semantics",data.evidence.semantics+" · rig/bone constraint metadata"],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(data.recordCount)],["Non-finite values",fmt(data.nonFinite)],["Warnings",fmt(data.warnings.length)]]);
+  $("rigbin-summary").textContent=fmt(data.recordCount)+" record"+(data.recordCount===1?"":"s")+
+    " · 16-byte float4 records ("+data.evidence.records+") · column meanings "+data.evidence.columns;
+  if(data.warnings.length)notice(data.warnings.join(" "));
+  pagedList($("rigbin-rows"),data.recordCount,6,"Show more records",i=>{
+    const r=data.records[i],row=node("tr");
+    row.append(node("td",fmt(i)),...r.values.map(value=>node("td",floatText(value))),
+      node("td",r.words.map(word=>"0x"+word.toString(16).padStart(8,"0")).join(" ")));
+    $("rigbin-rows").append(row);
+  },"This rig table has no records.");
+}
+// KIDS databases share one 32-byte header and INGK record framing. The count
+// and size fields are Verified; the record payload grammar is a Hypothesis.
+function showKidsdb(item){
+  const data=item.data;
+  $("kind-label").textContent="KIDS object database";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KIDS RECORDS"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("kidsdb-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
+  details([["Format","KIDS object database ("+data.magic+")"],["Family","."+data.family],
+    ["Version",data.version],
+    ["Size field",fmt(data.declaredSize)+" bytes · "+data.evidence.container],
+    ["Header count",fmt(data.declaredCount)+" · "+data.evidence.records+" against the record walk"],
+    ["Database ID",data.databaseIdHex+" · Unknown"],
+    ["Payload grammar",data.evidence.payloadGrammar+" · semantics "+data.evidence.semantics],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(data.recordCount)],["Distinct object IDs",fmt(data.distinctObjectIds)],["Payload",size(data.payloadBytes)]]);
+  $("kidsdb-summary").textContent=fmt(data.recordCount)+" INGK record"+(data.recordCount===1?"":"s")+
+    " · "+fmt(data.distinctObjectIds)+" distinct object ID"+(data.distinctObjectIds===1?"":"s")+
+    " · framing "+data.evidence.records+" · semantics "+data.evidence.semantics;
+  if(data.warnings.length)notice(data.warnings.join(" "));
+  pagedList($("kidsdb-rows"),data.recordCount,5,"Show more records",i=>{
+    const r=data.records[i],row=node("tr");
+    row.append(node("td",fmt(i)),node("td","0x"+r.offset.toString(16)),node("td",fmt(r.size)),
+      node("td",r.objectIdHex),node("td",(r.hex||"·")+(r.truncated?" …":"")));
+    $("kidsdb-rows").append(row);
+  },"This object database has no records.");
+}
+// KTF2 is a 2FTK header with an embedded _MHK0100 block at the offset in the
+// last header word. Both size rules are Verified; the block's meaning is
+// Unknown, so every block field is listed as data.
+function showKtf2(item){
+  const data=item.data;
+  $("kind-label").textContent="KTF2 container";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KTF2 SUMMARY"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("ktf2-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the field table"));
+  details([["Format","KTF2 container (2FTK0000)"],["Identity","KTF2 magic reverse-match · "+data.evidence.identity],
+    ["Version",data.version],
+    ["Size field",fmt(data.declaredSize)+" bytes · "+data.evidence.container],
+    ["_MHK0100 block",fmt(data.block.size)+" bytes at "+fmt(data.block.offset)],
+    ["Block meaning",data.evidence.block],["Semantics",data.evidence.semantics],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Block version",fmt(data.block.version)],["Pair words",data.block.pairA+" × "+data.block.pairB],
+    ["f32 value",floatText(data.block.value)],["Table words = 2",fmt(data.block.twoWords)]]);
+  $("ktf2-summary").textContent="2FTK header "+fmt(data.declaredSize)+" bytes · _MHK0100 block at 0x"+
+    data.block.offset.toString(16)+" ("+size(data.block.size)+") · identity "+data.evidence.identity+
+    " · block meaning "+data.evidence.block;
+  if(data.warnings.length)notice(data.warnings.join(" "));
+  const rows=$("ktf2-rows");rows.replaceChildren();
+  const add=(field,value,evidence)=>{
+    const row=node("tr");
+    row.append(node("td",field),node("td",value),node("td",evidence));
+    rows.append(row);
+  };
+  const hex=word=>"0x"+word.toString(16).padStart(8,"0");
+  add("Magic @0x00",data.magic,"Verified");
+  add("Version @0x08",fmt(data.version),data.version===10?"Verified":"Unknown");
+  add("Size @0x0C",fmt(data.declaredSize)+" bytes","Verified");
+  add("Word @0x10",hex(data.headerWords.at16),"Unknown");
+  add("Word @0x14",hex(data.headerWords.at20),"Unknown");
+  add("Word @0x18",hex(data.headerWords.at24),"Unknown");
+  add("_MHK0100 offset @0x1C",fmt(data.block.offset),"Verified");
+  add("_MHK0100 tag","_MHK0100","Verified");
+  add("_MHK0100 version",fmt(data.block.version),data.block.version===10?"Verified":"Unknown");
+  add("_MHK0100 size",fmt(data.block.size)+" bytes · ends at EOF","Verified");
+  add("Pair @block+0x10",data.block.pairA+" × "+data.block.pairB,"Unknown");
+  add("f32 @block+0x14",floatText(data.block.value),"Unknown");
+  add("Table @block+0x18",fmt(data.block.zeroWords)+" zero · "+fmt(data.block.nonZeroWords)+" non-zero · "+fmt(data.block.twoWords)+" equal 2","Unknown");
+  add("Prefix words",fmt(data.prefix.nonZeroWords)+" non-zero · "+fmt(data.prefix.sentinels)+" equal 0xFFFFFFFF","Unknown");
+}
+function showOneoff(item){
+  const data=item.data;
+  $("kind-label").textContent="One-off family";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" "+data.format+" LISTING"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("oneoff-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the listing"));
+  details([["Format",data.format+" one-off family"],["Source",item.demo?"Synthetic":"Local file"],
+    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Size",item.size===undefined?"-":size(item.size)],["Fields",fmt(data.fields.length)],["Unknowns",fmt(data.unknown.length)]]);
+  $("oneoff-summary").textContent=data.summary;
+  $("oneoff-evidence").textContent="Each field carries its own evidence label: Verified, Strongly supported, Hypothesis or Unknown.";
+  const fields=$("oneoff-fields");fields.replaceChildren();
+  for(const entry of data.fields){
+    const row=node("tr");
+    row.append(node("td",entry.label),node("td",entry.value),node("td",entry.evidence,"oneoff-evidence-cell"));
+    fields.append(row);
+  }
+  $("oneoff-caption").textContent=data.table.caption;
+  const head=$("oneoff-head");head.replaceChildren();
+  const headRow=node("tr");
+  for(const column of data.table.columns)headRow.append(node("th",column));
+  head.append(headRow);
+  pagedList($("oneoff-rows"),data.table.rows.length,data.table.columns.length,"Show more rows",i=>{
+    const row=node("tr");
+    for(const cell of data.table.rows[i])row.append(node("td",cell));
+    $("oneoff-rows").append(row);
+  },data.table.empty);
+  $("oneoff-unknown").textContent=data.unknown.length?"Unknown: "+data.unknown.join(" - "):"";
+  $("oneoff-hex").textContent=data.hex.text;
+  if(data.warnings.length)notice(data.warnings.join(" "));
 }
 // Movie preview: one selected movie streams through a blob URL. The URL is
 // created on selection and revoked when the selection changes or the page
@@ -3011,6 +3319,7 @@ function show(){
   previewModelItem=null;
   const changed=stageModelId!==item.id;
   if(changed){
+    $("cloth-mesh-overlay").checked=false;
     const previous=library.find(x=>x.id===stageModelId);
     collisionModelId=item.kind==="g1co"||item.kind==="g1cox"?
       (previous?.kind==="model"||previous?.kind==="model-pack"?previous.id:collisionModelId):null;
@@ -3026,10 +3335,10 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="grp"?"Group descriptor listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="efpl"?"EFPL parameter payload listing":item.kind==="grp"?"Group descriptor listing":item.kind==="sid"?"Shader bind table listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="rig-table"?"Rig metadata listing":item.kind==="kids-records"?"Object database listing":item.kind==="ktf2"?"KTF2 container summary":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":item.kind==="kscl"?"Node tree listing":item.kind==="oneoff"?"One-off family listing":"Texture preview");
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("sid-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("rigbin-wrap").hidden=true;$("kidsdb-wrap").hidden=true;$("ktf2-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;$("kscl-wrap").hidden=true;$("efpl-wrap").hidden=true;$("oneoff-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
-  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-coll-controls").hidden=true;
+  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-mesh-panel").hidden=true;$("cloth-coll-controls").hidden=true;
   // The selected G1CO owns the overlay while it stays in the session; any
   // other non-model selection releases it.
   if(item.kind!=="g1co"&&item.kind!=="g1cox"&&item.kind!=="model"&&item.kind!=="model-pack"){
@@ -3053,12 +3362,19 @@ function show(){
   else if(item.kind==="shader-set")showG1S(item);
   else if(item.kind==="effect")showG1E(item);
   else if(item.kind==="grp")showGRP(item);
+  else if(item.kind==="sid")showSID(item);
   else if(item.kind==="shader-params")showSWG(item);
+  else if(item.kind==="efpl")showEFPL(item);
   else if(item.kind==="effect-meta")showG1EM(item);
+  else if(item.kind==="rig-table")showRigbin(item);
+  else if(item.kind==="kids-records")showKidsdb(item);
+  else if(item.kind==="ktf2")showKtf2(item);
+  else if(item.kind==="oneoff")showOneoff(item);
   else if(item.kind==="texinfo")showTexinfo(item);
   else if(item.kind==="model-pack")showG1MX(item);
   else if(item.kind==="physics")showG1P(item);
   else if(item.kind==="g1cox")showG1COX(item);
+  else if(item.kind==="kscl")showKSCL(item);
   else if(item.kind==="g1co")showG1CO(item);
   else if(item.kind==="ktsr")showKTSR(item);
   else if(item.kind==="texture-slots")showKTS(item);
@@ -3079,7 +3395,7 @@ async function openFiles(files,folderKey=null){
   for(const file of files){
     if(generation!==loadGeneration||!folderLive())return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","g1s","g1e","g1mx","g1p","g1cox","grp","swg","g1em","ktid","kidsobjdb","oid","texinfo","mtl","g1co","kts","ktsr","srsa","sgcbin","file"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!["g1m","g1t","g1s","g1e","efpl","g1mx","g1p","g1cox","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","ktid","kidsobjdb","oid","texinfo","mtl","g1co","kts","ktsr","srsa","sgcbin","file","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -3088,10 +3404,10 @@ async function openFiles(files,folderKey=null){
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration||!folderLive())return;
       const ktsr=["ktsr","srsa","sgcbin","file"].includes(ext);
-      const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="grp"?parseGRP(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","swg","g1em"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="efpl"?parseEFPL(bytes):ext==="grp"?parseGRP(bytes):ext==="133d2c3b"?parseSID(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="rigbin"?parseRigbin(bytes):(ext==="kidsrender"||ext==="kidstask")?parseKidsdb(bytes):ext==="5b2970fc"?parseKTF2(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):ext==="kscl"?parseKSCL(bytes):ext==="2a7f3f74"?parseMNS(bytes):ext==="g1n"?parseG1N(bytes):ext==="1a6300fd"?parseSE1G(bytes):ext==="sclshape"?parseSclShape(bytes):ext==="6dbd6ea6"?parsePairWords(bytes):parseOID(bytes);
+      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","efpl","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration||!folderLive())return;
-      const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+      const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="efpl"?estimateEFPLBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="133d2c3b"?estimateSIDBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="rigbin"?estimateRigbinBytes(data):(ext==="kidsrender"||ext==="kidstask")?estimateKidsdbBytes(data):ext==="5b2970fc"?estimateKTF2Bytes(data):ext==="kscl"?estimateKSCLBytes(data):["2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)?estimateOneoffBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       library.push(item);openedItem=item;opened=true;
@@ -3309,14 +3625,42 @@ function resetCatalogFilters(){
 function refreshInventoryModel(){
   if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
 }
-async function loadCatalogFile(file){
+async function loadCatalogFiles(files){
+  const generation=++catalogLoadGeneration;
   const status=$("catalog-import-status");
   const fail=message=>{status.dataset.status="error";status.textContent=message+(inventory?" The previous catalog is still loaded.":"");};
-  if(file.size>MAX_CATALOG_BYTES){fail("Could not load "+file.name+": the file exceeds the 256 MiB limit.");return;}
-  let text;
-  try{text=await file.text();}catch(error){fail("Could not read "+file.name+": "+error.message);return;}
+  if(!files.length)return;
+  let total=0;
+  for(const file of files){
+    if(file.size>MAX_CATALOG_BYTES){fail("Could not load "+file.name+": the file exceeds the 256 MiB limit.");return;}
+    total+=file.size;
+  }
+  if(total>MAX_CATALOG_BYTES){fail("Could not load the selected files: together they exceed the 256 MiB limit.");return;}
+  let texts;
+  try{texts=await Promise.all(files.map(file=>file.text()));}
+  catch(error){if(generation===catalogLoadGeneration)fail("Could not read the selected files: "+error.message);return;}
+  if(generation!==catalogLoadGeneration)return;
   try{
-    const parsed=parseCatalog(text);
+    const picked={catalog:[],entries:[],archives:[]};
+    texts.forEach((text,index)=>{
+      const kind=catalogInputKind(text);
+      if(!kind)throw new Error(files[index].name+" is not an eigetsu catalog or FData extraction inventory file.");
+      picked[kind].push(index);
+    });
+    for(const [kind,label] of [["catalog","catalog"],["entries","entries inventory"],["archives","archives inventory"]])
+      if(picked[kind].length>1)throw new Error("Select only one "+label+" file.");
+    if(picked.catalog.length&&(picked.entries.length||picked.archives.length))throw new Error("Load either an eigetsu catalog or an extraction inventory, not both.");
+    if(picked.archives.length&&!picked.entries.length)throw new Error("archives.jsonl needs its matching entries.jsonl.");
+    let parsed,label,archiveNote="";
+    if(picked.catalog.length){
+      parsed=parseCatalog(texts[picked.catalog[0]]);
+      label=files[picked.catalog[0]].name;
+    }else if(picked.entries.length){
+      const assembled=assembleInventoryCatalog({entriesText:texts[picked.entries[0]],archivesText:picked.archives.length?texts[picked.archives[0]]:null});
+      parsed={meta:assembled.meta,entries:assembled.entries,identities:assembled.identities,errors:assembled.errors};
+      label=files[picked.entries[0]].name+(picked.archives.length?" + "+files[picked.archives[0]].name:"");
+      if(!assembled.archivesLoaded)archiveNote=" · archives.jsonl not loaded, archive SHA-256 values are unknown";
+    }else throw new Error("Select entries.jsonl, optionally with archives.jsonl.");
     inventory={meta:parsed.meta,entries:parsed.entries,identities:parsed.identities,errors:parsed.errors};
     refreshInventoryModel();
     assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
@@ -3324,18 +3668,19 @@ async function loadCatalogFile(file){
     $("filter-ext").replaceChildren(option("","All extensions"),...model.extensionList.map(x=>option(x.ext,x.ext+" ("+fmt(x.count)+")")));
     const stats=model.stats;
     status.dataset.status="ok";
-    status.textContent="Loaded "+file.name+": "+fmt(stats.entries)+" entries · "+fmt(stats.extensions)+" extensions · "+fmt(stats.archives)+" archives · "+fmt(stats.duplicateGroups)+" duplicate groups"+(stats.identities?" · "+fmt(stats.identities)+" identities":"")+(inventory.errors?" · "+fmt(inventory.errors)+" malformed lines skipped":"")+".";
+    status.textContent="Loaded "+label+": "+fmt(stats.entries)+" entries · "+fmt(stats.extensions)+" extensions · "+fmt(stats.archives)+" archives · "+fmt(stats.duplicateGroups)+" duplicate groups"+(stats.identities?" · "+fmt(stats.identities)+" identities":"")+(inventory.errors?" · "+fmt(inventory.errors)+" malformed lines skipped":"")+archiveNote+".";
     syncInventoryControls();
     if(libraryTab==="catalog")list();else setLibraryTab("catalog");
-  }catch(error){fail("Could not load "+file.name+": "+error.message);}
+  }catch(error){fail("Could not load "+files.map(file=>file.name).join(" + ")+": "+error.message);}
 }
 $("catalog-load").addEventListener("click",()=>{$("catalog-input").value="";$("catalog-input").click();});
-$("catalog-input").addEventListener("change",async e=>{const file=e.target.files[0];e.target.value="";if(file)await loadCatalogFile(file);});
+$("catalog-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";if(files.length)await loadCatalogFiles(files);});
 $("catalog-clear").addEventListener("click",()=>{
+  ++catalogLoadGeneration;
   inventory=null;assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
   $("filter-ext").replaceChildren(option("","All extensions"));
   $("catalog-import-status").dataset.status="";
-  $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 JSONL file to browse the full inventory.";
+  $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.";
   syncInventoryControls();
   if(libraryTab==="catalog")list();
 });
@@ -3591,6 +3936,13 @@ $("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisi
 $("coll-overlay").addEventListener("change",()=>{viewport?.setClothVisible($("coll-overlay").checked);});
 $("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nuno-overlay").checked);});
 $("topology-overlay").addEventListener("change",()=>{viewport?.setTopologyVisible($("topology-overlay").checked);});
+$("cloth-mesh-overlay").addEventListener("change",()=>{
+  const item=previewModelItem;
+  if(item?.kind==="model"&&!item.data.submeshes.length&&item.data.clothSubmeshes?.length){
+    showModel(item,{keepCamera:true});
+    if(currentMotion()||motionApplied)applyMotionFrame();
+  }
+});
 // ---- T2a cloth dynamics controls ----
 $("dynamics-overlay").addEventListener("change",()=>{
   const on=$("dynamics-overlay").checked;
@@ -3623,6 +3975,13 @@ for(const [id,setter] of [["dynamics-shear","setShearEnabled"],["dynamics-bend",
     updateClothOverlays();syncClothControls();
   });
 }
+// C4 optional collision: its own toggle, disabled by default.
+$("dynamics-collision").addEventListener("change",()=>{
+  const sim=clothDynamics?.sim;
+  try{sim?.setCollisionEnabled($("dynamics-collision").checked);}
+  catch(error){$("dynamics-collision").checked=false;sim?.setCollisionEnabled(false);notice(error.message);}
+  updateClothOverlays();syncClothControls();
+});
 for(const [id,key,read] of [
   ["dynamics-gravity","gravity",Number],
   ["dynamics-compliance","compliance",value=>complianceFromSlider(Number(value))],
@@ -3631,7 +3990,11 @@ for(const [id,key,read] of [
   ["dynamics-iterations","iterations",value=>Math.round(Number(value))]
 ]){
   $(id).addEventListener("input",()=>{
-    try{clothDynamics?.sim?.setParameters({[key]:read($(id).value)});}catch(error){notice(error.message);}
+    const sim=clothDynamics?.sim;
+    try{sim?.setParameters({[key]:read($(id).value)});}catch(error){
+      if(sim&&key in sim.params)$(id).value=String(sim.params[key]);
+      notice(error.message);
+    }
     syncClothParameterLabels();syncClothControls();
   });
 }
@@ -4109,7 +4472,7 @@ window.addEventListener("drop",async e=>{
   const items=[...(e.dataTransfer?.items||[])];
   if(items.some(x=>x.webkitGetAsEntry?.()?.isDirectory)){
     if(libraryTab!=="files")setLibraryTab("files");
-    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, G1MX, G1P, G1COX, GRP, SWG, G1EM, KTID, kidsobjdb, OID, TEXINFO, MTL, G1CO or KTS files.");return;
+    notice("Use Open game folder to select a folder. You can also drop individual G1M, G1T, G1S, G1E, EFPL, G1MX, G1P, G1COX, GRP, SWG, G1EM, RIGBIN, KIDSRENDER, KIDSTASK, KTF2, KTID, kidsobjdb, OID, TEXINFO, MTL, G1CO, KTS, SID, KSCL or one-off FSR files.");return;
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });

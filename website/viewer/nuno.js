@@ -13,8 +13,15 @@
 // What each section decodes to:
 //   0x00030003 - header, an opaque parameter block, control points, influence
 //     records, then the tail arrays. The tail is decoded only when the documented
-//     array sizes consume it exactly; the 12-byte collision entries are
-//     {f32 radius, u32 boneIndex, u32 sub} (Strongly supported).
+//     array sizes consume it exactly; the 12-byte entries are
+//     {u32 indexA, u32 indexB, f32 distance}: point-pair distance limits, where
+//     indexA/indexB are control-point indices of this sub-section and distance is
+//     the geodesic path length between them over the driver-mesh edges
+//     (Verified: 7,745 of 7,747 corpus entries equal the path length within 1e-6
+//     and all 7,747 index pairs are in range; see
+//     verification/cloth-collision-semantics-2026-12-21.md). They are not
+//     spheres or colliders - the earlier "radius" reading is Disproven - and the
+//     engine's use of the list stays Unknown.
 //   0x00030004 - header, solver parameter block, 3x3 frame, control points
 //     {pos[3], w, f4, fraction, length} (fraction and length are Verified), then
 //     typed blocks {u16 3, u16 declaredSize, u32 4, u32 count, count x (u32, f32)}
@@ -169,12 +176,12 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
   if (outOfRange) warn(warnings,outOfRange + " NUNO3 influence index" + (outOfRange === 1 ? " is" : "es are") + " outside the control point list.");
   const tail = influencesAt + count * 24;
   const sub = {index: 0, section: "NUNO3", offset: q - base, ...header, words, seekSize, unknownWord, blockSize, blockSpan,
-    points, influences, collisionEntries: [], unknownSpans: [blockSpan], warnings: []};
+    points, influences, distanceLimits: [], unknownSpans: [blockSpan], warnings: []};
   const bone = resolveBone(header.parentA, mapping);
   sub.parentLocal = bone.local; sub.parentState = bone.state;
   // The tail arrays: the documented reading that lands exactly on the section
   // end is unknownSectionCount * 48, words[2] * 8 and words[3] * 12 with the
-  // 12-byte collision entries last.
+  // 12-byte point-pair distance limits last.
   const expected = header.unknownSectionCount * 48 + Math.max(0, words[2]) * 8 + Math.max(0, words[3]) * 12;
   const nonNegative = words.every(x => x >= 0);
   if (tail + expected === end && nonNegative) {
@@ -184,7 +191,10 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
     if (words[2]) sub.unknownSpans.push({offset: p - base, length: words[2] * 8, reason: "NUNO3 tail array; meaning Unknown"});
     p += words[2] * 8;
     for (let i = 0; i < words[3]; i++) {
-      sub.collisionEntries.push({radius: f32(v, p, end), boneIndex: u32(v, p + 4, end), sub: u32(v, p + 8, end)});
+      // {indexA, indexB, distance}: the two are control-point indices and the
+      // float is the geodesic path length between them (Verified meaning; the
+      // engine's use of the pair list is Unknown).
+      sub.distanceLimits.push({indexA: u32(v, p, end), indexB: u32(v, p + 4, end), distance: f32(v, p + 8, end)});
       p += 12;
     }
     sub.tailDecoded = true;
@@ -608,7 +618,7 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
     throw new Error("NUNO chunk size " + chunkSize + " does not match its directory entry " + (end - start) + ".");
   }
   const sectionCount = limited(u32(v, start + 12, end), MAX_SECTIONS, "NUNO section count");
-  let p = start + 16, controlPointCount = 0, collisionCount = 0;
+  let p = start + 16, controlPointCount = 0, distanceLimitCount = 0;
   let gridCount = 0, gridNodeCount = 0, gridEdgeCount = 0;
   const sections = [], warnings = [], budget = {subs: 0, points: 0, blocks: 0, entries: 0, params: 0, grids: 0, gridNodes: 0};
   for (let s = 0; s < sectionCount; s++) {
@@ -653,7 +663,7 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
       sub.index = k;
       section.subs.push(sub);
       controlPointCount += sub.points.length;
-      collisionCount += sub.collisionEntries?.length ?? 0;
+      distanceLimitCount += sub.distanceLimits?.length ?? 0;
       for (const grid of sub.grids ?? []) { gridCount++; gridNodeCount += grid.nodeCount; gridEdgeCount += grid.edgeCount; }
       q = subEnd;
       // NUNO3/NUNO5 sub-sections have no stored boundary; the first parse
@@ -672,13 +682,14 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
   }
   if (p !== end) throw new Error("NUNO sections do not tile the chunk (" + (end - p) + " trailing bytes).");
   return {
-    kind: "nuno", version, sectionCount, sections, controlPointCount, collisionCount,
+    kind: "nuno", version, sectionCount, sections, controlPointCount, distanceLimitCount,
     gridCount, gridNodeCount, gridEdgeCount, warnings,
     unknown: [
       "The internal version tags 3300/4300/5300 are not mapped to the public NUNO3/NUNO4/NUNO5 names with certainty.",
       "Solver parameter meanings and the 7 NUNO4 header words are Unknown; in the NUNO5 object arrays the per-run scale factor of the stored distances and the undecoded index/trailer arrays are Unknown.",
       "NUNO5 grid flags mark a prefix of rows; pinned rows are a Hypothesis, not a verified meaning.",
-      "NUNO3 control-point positions can lie far outside the mesh bounds; some chains are stored in a frame that is not model space (measured for NUNO3 by independent verification)."
+      "NUNO3 control-point positions can lie far outside the mesh bounds; some chains are stored in a frame that is not model space (measured for NUNO3 by independent verification).",
+      "NUNO3 point-pair records are distance limits between control points (Verified); whether the engine uses them as constraints at all is Unknown."
     ]
   };
 }
@@ -769,8 +780,8 @@ export function nunoRows(nuno) {
         rows.push({scope: label, field: "Header words", value: sub.words.map(String).join(", ") + " · seek " + sub.seekSize + " · unknown word " + sub.unknownWord + " · meaning Unknown"});
         rows.push({scope: label, field: "Parameter block", value: sub.blockSize + " bytes · meaning Unknown"});
         rows.push({scope: label, field: "Influences", value: sub.influences.length + " records · semantics Strongly supported"});
-        rows.push({scope: label, field: "Collision entries", value: sub.collisionEntries.length
-          ? sub.collisionEntries.length + " · radius/bone/sub Strongly supported"
+        rows.push({scope: label, field: "Point-pair distance limits", value: sub.distanceLimits.length
+          ? sub.distanceLimits.length + " · {indexA, indexB, d} · d = geodesic between the points (Verified) · not colliders · engine use Unknown"
           : sub.tailDecoded ? "none" : "Unknown (tail not decoded)"});
       } else if (sub.section === "NUNO4") {
         rows.push({scope: label, field: "Header words", value: sub.headerWords.join(", ") + " · meaning Unknown"});

@@ -1,0 +1,22 @@
+LIBRARY dxgi
+EXPORTS
+    ApplyCompatResolutionQuirking=dxgi_orig.ApplyCompatResolutionQuirking
+    CompatString=dxgi_orig.CompatString
+    CompatValue=dxgi_orig.CompatValue
+    CreateDXGIFactory
+    CreateDXGIFactory1
+    CreateDXGIFactory2
+    DXGID3D10CreateDevice=dxgi_orig.DXGID3D10CreateDevice
+    DXGID3D10CreateLayeredDevice=dxgi_orig.DXGID3D10CreateLayeredDevice
+    DXGID3D10GetLayeredDeviceSize=dxgi_orig.DXGID3D10GetLayeredDeviceSize
+    DXGID3D10RegisterLayers=dxgi_orig.DXGID3D10RegisterLayers
+    DXGIDeclareAdapterRemovalSupport=dxgi_orig.DXGIDeclareAdapterRemovalSupport
+    DXGIDisableVBlankVirtualization=dxgi_orig.DXGIDisableVBlankVirtualization
+    DXGIDumpJournal=dxgi_orig.DXGIDumpJournal
+    DXGIGetDebugInterface1=dxgi_orig.DXGIGetDebugInterface1
+    DXGIReportAdapterConfiguration=dxgi_orig.DXGIReportAdapterConfiguration
+    PIXBeginCapture=dxgi_orig.PIXBeginCapture
+    PIXEndCapture=dxgi_orig.PIXEndCapture
+    PIXGetCaptureState=dxgi_orig.PIXGetCaptureState
+    SetAppCompatStringPointer=dxgi_orig.SetAppCompatStringPointer
+    UpdateHMDEmulationStatus=dxgi_orig.UpdateHMDEmulationStatus

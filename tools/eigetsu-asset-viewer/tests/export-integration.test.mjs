@@ -36,6 +36,15 @@ test("FBX exports a parsed G1M with its palette-resolved skin", () => {
   assert.ok(text.includes("Indexes") && text.includes("Weights"), "The resolved palette weights are written");
 });
 
+test("cloth solver submeshes are not exported as ordinary geometry", () => {
+  const parsed = parseG1M(g1m({meshGroups: [{name: "solver", kind: 1, indices: [0]}]}));
+  assert.equal(parsed.submeshes.length, 0);
+  assert.equal(parsed.clothSubmeshes.length, 1);
+  assert.throws(() => exportGLTF(parsed), /No geometry to export/);
+  assert.throws(() => exportDAE(parsed), /No geometry to export/);
+  assert.throws(() => exportFBX(parsed), /No geometry to export/);
+});
+
 test("both exporters use the submesh's palette index, independently of material", () => {
   const parsed = parseG1M(g1m({skeleton: 2, palettes: [[0], [1, 0]], paletteIndex: 1,
     materialIndex: 0, materials: [[]], blend: true, jointValue: 0}));

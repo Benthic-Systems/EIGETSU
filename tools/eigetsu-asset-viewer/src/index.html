@@ -40,7 +40,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.swg,.g1em,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -62,6 +62,7 @@
           <option value="model-pack">Model packs · G1MX</option>
           <option value="physics">Physics parameters · G1P</option>
           <option value="g1cox">Compound collision · G1COX</option>
+          <option value="kscl">Node trees · KSCL</option>
           <option value="texture">Textures · G1T</option>
           <option value="shader-set">Shader sets · G1S</option>
 <option value="mtl">Material bindings &#183; MTL</option>
@@ -69,10 +70,16 @@
           <option value="ktsr">Sound banks · KTSR</option>
           <option value="movie">Movies · BIN</option>
           <option value="effect">Effects · G1E</option>
+          <option value="efpl">EFPL payloads · EFPL</option>
           <option value="texture-slots">Texture slots · KTS</option>
           <option value="grp">Group descriptors · GRP</option>
+          <option value="sid">Shader bind tables &#183; SID</option>
           <option value="shader-params">Shader parameters · SWG</option>
           <option value="effect-meta">Effect metadata · G1EM</option>
+          <option value="rig-table">Rig tables · RIGBIN</option>
+          <option value="kids-records">Object records · KIDS</option>
+          <option value="ktf2">Containers · KTF2</option>
+          <option value="oneoff">One-off families</option>
         </select>
       </label>
       <div id="catalog-filters" class="catalog-filters" hidden>
@@ -181,6 +188,16 @@
             </table>
           </div>
         </div>
+        <div class="bind-wrap" id="sid-wrap" hidden>
+          <p id="sid-summary" class="bind-summary"></p>
+          <div id="sid-columns" class="bind-notes"></div>
+          <div id="sid-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="SID shader bind table records">
+            <table class="bind-table">
+              <thead id="sid-head"></thead>
+              <tbody id="sid-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div class="bind-wrap" id="swg-wrap" hidden>
           <p id="swg-summary" class="bind-summary"></p>
           <div id="swg-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="SWG shader parameter records">
@@ -188,6 +205,17 @@
               <thead><tr><th scope="col">#</th><th scope="col">ID</th><th scope="col">Code</th><th scope="col">Values (15 f32)</th><th scope="col">Tail</th></tr></thead>
               <tbody id="swg-rows"></tbody>
             </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="efpl-wrap" hidden>
+          <p id="efpl-summary" class="bind-summary"></p>
+          <p id="efpl-note" class="bind-summary"></p>
+          <div id="efpl-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="EFPL classification listing">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th><th scope="col">Note</th></tr></thead>
+              <tbody id="efpl-rows"></tbody>
+            </table>
+            <pre id="efpl-hex" class="efpl-hex" aria-label="Bounded hex preview"></pre>
           </div>
         </div>
         <div class="bind-wrap" id="g1em-wrap" hidden>
@@ -199,6 +227,51 @@
               <tbody id="g1em-rows"></tbody>
             </table>
           </div>
+        </div>
+        <div class="bind-wrap" id="rigbin-wrap" hidden>
+          <p id="rigbin-summary" class="bind-summary"></p>
+          <div id="rigbin-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="RIGBIN float4 records">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">x</th><th scope="col">y</th><th scope="col">z</th><th scope="col">w</th><th scope="col">Words</th></tr></thead>
+              <tbody id="rigbin-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="kidsdb-wrap" hidden>
+          <p id="kidsdb-summary" class="bind-summary"></p>
+          <div id="kidsdb-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KIDS object records">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Offset</th><th scope="col">Size</th><th scope="col">Object ID</th><th scope="col">Payload</th></tr></thead>
+              <tbody id="kidsdb-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="ktf2-wrap" hidden>
+          <p id="ktf2-summary" class="bind-summary"></p>
+          <div id="ktf2-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTF2 container fields">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
+              <tbody id="ktf2-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bind-wrap" id="oneoff-wrap" hidden>
+          <p id="oneoff-summary" class="bind-summary"></p>
+          <p id="oneoff-evidence" class="bind-summary"></p>
+          <div id="oneoff-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="One-off FSR family listing">
+            <table class="bind-table">
+              <caption class="bind-summary">Header fields</caption>
+              <thead><tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
+              <tbody id="oneoff-fields"></tbody>
+            </table>
+            <table class="bind-table">
+              <caption id="oneoff-caption" class="bind-summary"></caption>
+              <thead id="oneoff-head"></thead>
+              <tbody id="oneoff-rows"></tbody>
+            </table>
+            <p id="oneoff-unknown" class="field-note"></p>
+          </div>
+          <pre id="oneoff-hex" class="oneoff-hex" tabindex="0" aria-label="Bounded hex preview"></pre>
         </div>
         <div class="bind-wrap" id="texinfo-wrap" hidden>
           <p id="texinfo-summary" class="bind-summary"></p>
@@ -265,6 +338,17 @@
             </table>
           </div>
         </div>
+        <div class="bind-wrap" id="kscl-wrap" hidden>
+          <p id="kscl-summary" class="bind-summary"></p>
+          <div id="kscl-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KSCL node tree">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Depth</th><th scope="col">Children</th><th scope="col">Size (w,h)</th></tr></thead>
+              <tbody id="kscl-rows"></tbody>
+            </table>
+          </div>
+          <p id="kscl-evidence" class="field-note"></p>
+          <p class="field-note">Not interpreted: position-like words [1]/[2] and scale-like [7]-[9] (Hypothesis), word [11], word [12] low u16, word [13] high u16 and appended components (Unknown). No 2D layout preview is drawn.</p>
+        </div>
         <div class="bind-wrap" id="ktsr-wrap" hidden>
           <p id="ktsr-summary" class="bind-summary"></p>
           <div class="folder-actions" id="ktsr-controls" hidden>
@@ -325,6 +409,16 @@
             </table>
           </div>
         </div>
+        <div id="cloth-mesh-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
+          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry. A cloth-only asset can preview its raw streams with Cloth solver streams.</p>
+          <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
+              <tbody id="cloth-mesh-rows"></tbody>
+            </table>
+          </div>
+        </div>
         <div id="joints-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
           <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
@@ -376,12 +470,12 @@
         <p id="catalog-subtitle" class="subtitle"></p>
         <div class="catalog-card catalog-import">
           <h2>Inventory catalog</h2>
-          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 JSONL file to browse the full inventory.</p>
+          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.</p>
           <div class="folder-actions">
             <button id="catalog-load" class="primary" type="button">Load catalog</button>
             <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
           </div>
-          <input id="catalog-input" type="file" accept=".jsonl,.json" hidden>
+          <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
         </div>
         <div id="catalog-content" hidden>
           <div class="catalog-card">
@@ -496,7 +590,8 @@
         <label class="check-row"><span>COLL primitives</span><input type="checkbox" id="coll-overlay" checked></label>
         <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay" checked></label>
         <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay" checked></label>
-        <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. These overlays do not follow animation and are excluded from exports.</p>
+        <label class="check-row"><span>Cloth solver streams (raw preview)</span><input type="checkbox" id="cloth-mesh-overlay"></label>
+        <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. NUNO3 point-pair records are read-only distance limits between control points, not colliders, and they are never drawn as spheres. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. Cloth solver streams previews the raw NUN solver data only for assets with no ordinary geometry; it is off by default because those streams are solver inputs (95.4% weight-like, 4.6% position-like), not positions. These overlays do not follow animation and are excluded from exports.</p>
         <div id="dynamics-section" hidden>
           <label class="check-row"><span>Cloth dynamics (approximation)</span><input type="checkbox" id="dynamics-overlay"></label>
           <div id="dynamics-panel" hidden>
@@ -520,6 +615,9 @@
             <label class="check-row"><span>Derived shear constraints (Viewer-defined)</span><input id="dynamics-shear" type="checkbox"></label>
             <label class="check-row"><span>Derived bend constraints (Viewer-defined)</span><input id="dynamics-bend" type="checkbox"></label>
             <label class="check-row"><span>Stored-distance tethers (experimental)</span><input id="dynamics-tethers" type="checkbox"></label>
+            <label class="check-row"><span>Collide with COLL primitives (experimental · Viewer-defined)</span><input id="dynamics-collision" type="checkbox"></label>
+            <p class="field-note" id="dynamics-collision-summary"></p>
+            <div id="dynamics-collision-note"></div>
             <div id="dynamics-derived-note"></div>
             <details class="advanced-settings">
               <summary>Advanced solver settings</summary>
@@ -579,7 +677,7 @@
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
         <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M or G1T with the catalog. Files remain on your device.</p></div>
-        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
+        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog, or an FData extraction inventory (entries.jsonl with optional archives.jsonl) converted on import, is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
         <div class="inspector-section"><h3>Personal labels</h3><p class="field-note">Open a model and choose Label this model to save your own name and identification note in this browser.</p></div>
         <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Embedded names are strings found inside asset files, shown with their source format and confidence. A file ID hint is never an exact match. Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
       </div>
@@ -610,6 +708,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .g1mx, .g1p, .g1cox, .grp, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file) and one-off FSR families (.2a7f3f74, .g1n, .1a6300fd, .sclshape, .6dbd6ea6)</span></div></div>
 </body>
 </html>

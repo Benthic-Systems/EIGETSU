@@ -5,11 +5,13 @@
 // DWORD per selected component, and the operand token carries the register
 // type in bits 12-15. No game data is embedded.
 const OPCODE = {
-  add: 0, mad: 50, mov: 54, mul: 56, ret: 62,
-  dclConstantBuffer: 89, dclInput: 95, dclOutput: 101, dclOutputSiv: 103,
-  dclTemps: 104, dclGlobalFlags: 106
+  add: 0, ld: 45, mad: 50, mov: 54, mul: 56, ret: 62,
+  dclResource: 88, dclConstantBuffer: 89, dclInput: 95, dclOutput: 101, dclOutputSiv: 103,
+  dclTemps: 104, dclGlobalFlags: 106,
+  countbits: 134, firstbitHi: 135, firstbitLo: 136, firstbitShi: 137,
+  ubfe: 138, ibfe: 139, bfi: 140, bfrev: 141
 };
-const REGISTER = {temp: 0, input: 1, output: 2, immediate32: 4, constantBuffer: 8};
+const REGISTER = {temp: 0, input: 1, output: 2, immediate32: 4, sampler: 6, resource: 7, constantBuffer: 8};
 export const dxbcOpcode = OPCODE;
 export const dxbcRegisterType = REGISTER;
 
@@ -24,15 +26,49 @@ export function dxbcRegister(type, index, selection = 0xf, {swizzle = false, ind
   return [token, index >>> 0];
 }
 
-// One immediate32 operand: token + one DWORD per value.
+// One immediate32 operand: token + one DWORD per value. The vec4 form
+// (0x00004002) carries four values; dxbcScalarImmediate the scalar form.
 export function dxbcImmediate(...values) {
   return [0x00004002, ...values.map(value => value >>> 0)];
 }
+export function dxbcScalarImmediate(value) {
+  return [0x00004001, value >>> 0];
+}
 
 // One instruction: opcode token (length in DWORDs) followed by its operands.
+// An opcode with bit 31 set introduces extended modifiers, whose tokens are
+// passed as ordinary operands before the register operands.
 export function dxbcInstruction(opcode, ...operands) {
   const body = operands.flat();
   return [(((body.length + 1) << 24) | opcode) >>> 0, ...body];
+}
+
+// Resource declaration and ld encodings Verified from real FSR blobs and
+// vkd3d's SM4 parser: a declared t# is the plain token 0x00107000 + index;
+// ld carries resource-type (0x80000000 | type << 6 | 2) and data-type
+// (components << 6 | 3) modifiers, then dst, address and t#.swizzle.
+export function dxbcResourceDeclaration(index) {
+  return [0x00107000, index >>> 0];
+}
+export function dxbcResourceTypeModifier(type) {
+  return (0x80000000 | (type << 6) | 2) >>> 0;
+}
+export function dxbcDataTypeModifier(components) {
+  return ((components << 6) | 3) >>> 0;
+}
+export function dxbcDclResource({register = 0, components = 0x4444, type = 1} = {}) {
+  return dxbcInstruction(OPCODE.dclResource | (type << 11), dxbcResourceDeclaration(register), components);
+}
+export function dxbcBufferLd({
+  dst = dxbcRegister(REGISTER.temp, 0),
+  address = dxbcRegister(REGISTER.temp, 1, 0, {swizzle: true}),
+  resource = 0,
+  resourceSwizzle = 0xe4,
+  dataType = 0x4444
+} = {}) {
+  return dxbcInstruction(0x8000002d,
+    dxbcResourceTypeModifier(1), dxbcDataTypeModifier(dataType),
+    dst, address, dxbcRegister(REGISTER.resource, resource, resourceSwizzle, {swizzle: true}));
 }
 
 function dxbcWords(words) {

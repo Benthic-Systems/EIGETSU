@@ -855,6 +855,38 @@ test("G1M reads 0x10009 mesh groups",()=>{
   assert.deepEqual(m.meshGroups.map(g=>[g.name,g.indices]),[["@ABCDEF12",[0]],["DM",[]]]);
   assert.equal(parseG1M(g1m()).meshGroups,null);
 });
+test("NUN mesh-group submeshes are listed apart from drawable geometry",()=>{
+  const primitive={primitive:3,vertexStart:0,vertexCount:4,indexStart:0,indexCount:6};
+  const m=parseG1M(g1m({submeshes:[{paletteIndex:0,primitives:[primitive]},{paletteIndex:0,primitives:[primitive]}],
+    meshGroups:[{name:"solver",kind:1,indices:[0]},{name:"body",kind:0,indices:[1]}]}));
+  assert.deepEqual(m.submeshes.map(s=>s.sourceIndex),[1]);
+  assert.deepEqual(m.clothSubmeshes.map(s=>s.sourceIndex),[0]);
+  assert.equal(m.submeshes[0].meshType,0);
+  assert.equal(m.clothSubmeshes[0].meshType,1);
+  assert.equal(m.clothSubmeshes[0].skin,null);
+});
+test("physics mesh kind 2 stays drawable and ungrouped submeshes are kind 0",()=>{
+  const m=parseG1M(g1m({meshGroups:[{name:"dangly",kind:2,indices:[0]}]}));
+  assert.equal(m.submeshes.length,1);
+  assert.equal(m.submeshes[0].meshType,2);
+  assert.equal(m.clothSubmeshes.length,0);
+  assert.equal(parseG1M(g1m()).submeshes[0].meshType,0);
+});
+test("a model with only NUN cloth submeshes still parses",()=>{
+  const m=parseG1M(g1m({meshGroups:[{name:"solver",kind:1,indices:[0]}]}));
+  assert.equal(m.submeshes.length,0);
+  assert.equal(m.clothSubmeshes.length,1);
+});
+
+test("conflicting mesh group kinds preserve drawable geometry in either order",()=>{
+  for(const kinds of [[0,1],[1,0]]) {
+    const m=parseG1M(g1m({meshGroups:kinds.map(kind=>({name:"group",kind,indices:[0]}))}));
+    assert.equal(m.submeshes.length,1);
+    assert.equal(m.submeshes[0].meshType,0);
+    assert.equal(m.clothSubmeshes.length,0);
+    assert.ok(m.warnings.some(w=>/conflicting mesh group kinds/.test(w)));
+  }
+});
 
 test("mesh groups retain source indices across multiple primitives and ignore invalid references",()=>{
   const m=parseG1M(g1m({submeshes:[{primitives:[{},{}]},{primitives:[{}]}],
