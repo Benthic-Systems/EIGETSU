@@ -2,7 +2,8 @@
 import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
-import {ModelViewport,decodeBC7} from "./renderer.js";
+import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
+import {textureCache,textureCacheKey} from "./texture-cache.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
@@ -58,7 +59,7 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1, rampSlice=0;
@@ -491,6 +492,9 @@ function stopFolderWorker(){
 function resetFolder(){
   folderGeneration++;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
+  // Decoded textures and the BC7 decoder belong to the previous folder. The
+  // cache is memory-only and is never persisted.
+  textureCache.clear();disposeBC7Context();
   // Loaded and pending motion identities belong to the previous folder.
   clearMotions();
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
@@ -1181,9 +1185,14 @@ function folderAssetMap(){
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
 function getTexture(item,index,slice=0){
   if(item.demo)return item.data.image;
-  const key=item.id+":"+index+":"+slice;if(imageCache?.key===key)return imageCache.value;
+  const entry=item.folderKey?
+    folder.entries.find(e=>e.key===item.folderKey)??folder.databases.find(e=>e.key===item.folderKey):null;
+  const key=textureCacheKey({folderName:folder.name,entry,item,index,slice});
+  const cached=textureCache.get(key);
+  if(cached)return cached;
   let img=decodeTexture(item.data,index,slice);if(img.compressed)img=decodeBC7(img);
-  imageCache={key,value:img};return img;
+  textureCache.set(key,img);
+  return img;
 }
 function ensureViewport(){
   if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
@@ -3940,7 +3949,7 @@ $("clear").addEventListener("click",()=>{
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
-  current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
+  current=library[0].id;surface="";textureIndex=0;textureCache.clear();show();
 });
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
 $("g1mx-entry").addEventListener("change",()=>{

@@ -11,6 +11,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, waitFor} from "../tools/browser-harness.mjs";
 import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
 import {CHAIN} from "../src/autolink.js";
+import bc7Oracle from "./bc7-decode-oracle.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 // Synthetic G1A camera clip: dataType 1, one opcode-102 block with nine
@@ -400,6 +401,29 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.ok(graphics.normalCheck.difference<2,"Nonuniform skinning should match inverse-transpose reference: "+JSON.stringify(graphics.normalCheck));
     assert.equal(graphics.normalCheck.error,0,"Nonuniform WebGL draw error");
     assert.equal(graphics.selected,true);assert.equal(graphics.restored,true);
+    // BC7 decoding is byte-identical to the pre-change per-texture path (the
+    // oracle) and every decode shares one WebGL context.
+    const bc7=await evaluate(`(async()=>{
+      const {decodeBC7}=await import("./renderer.js");
+      const original=HTMLCanvasElement.prototype.getContext;
+      let contexts=0;
+      HTMLCanvasElement.prototype.getContext=function(...args){
+        const result=original.apply(this,args);
+        if(args[0]==="webgl2"&&result)contexts++;
+        return result;
+      };
+      try{
+        const output=${JSON.stringify(bc7Oracle.cases)}.map(c=>{
+          const compressed=Uint8Array.from(atob(c.compressed),x=>x.charCodeAt(0));
+          const decoded=decodeBC7({width:c.width,height:c.height,compressed});
+          return btoa(String.fromCharCode(...decoded.rgba));
+        });
+        return {output,contexts};
+      }finally{HTMLCanvasElement.prototype.getContext=original;}
+    })()`);
+    assert.equal(bc7.contexts,1,"Every BC7 decode shares one WebGL context");
+    for(const [i,c] of bc7Oracle.cases.entries())
+      assert.equal(bc7.output[i],c.rgba,"BC7 decode differs from the pre-change path for "+c.name);
   }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
 
   // Type filters are independent between the session and folder views.
@@ -2417,6 +2441,36 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#folder-forget").click()');
   await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
   assert.equal(await readObjectIndex(),null,"Forget removes the object index");
+  // Decoded textures are cached by stable identity, and a folder change clears
+  // the memory-only cache.
+  const cacheStats=()=>evaluate(`(async()=>{const {textureCache}=await import("./texture-cache.js");return textureCache.stats();})()`);
+  const openTextureRow=async name=>{
+    await evaluate(`document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
+    await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),"texture "+name+" opened");
+  };
+  const cacheBefore=await cacheStats();
+  await openTextureRow("0x33333333.g1t");
+  await openTextureRow("0x44444444.g1t");
+  const cacheMiddle=await cacheStats();
+  assert.ok(cacheMiddle.misses>cacheBefore.misses,"Textures decode on first use");
+  await openTextureRow("0x33333333.g1t");
+  const cacheAfter=await cacheStats();
+  assert.equal(cacheAfter.misses,cacheMiddle.misses,"Re-opening a texture decodes nothing new");
+  assert.ok(cacheAfter.hits>cacheMiddle.hits,"Re-opening a texture hits the cache");
+  assert.equal(cacheAfter.entries,2);
+  assert.ok(cacheAfter.bytes>0&&cacheAfter.bytes<=cacheAfter.maxBytes);
+  // A folder change clears the cache instead of serving the previous folder.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"folder reselected for the cache clear");
+  const cacheCleared=await cacheStats();
+  assert.equal(cacheCleared.entries,0,"A folder change clears the decoded texture cache");
+  assert.equal(cacheCleared.bytes,0);
+  assert.equal(cacheCleared.hits,cacheAfter.hits,"No cached texture is served after the folder change");
 
   // No-picker branch (Brave by default): labels say re-selection, the
   // explanation names the limitation, and one viewer click opens the dialog.
