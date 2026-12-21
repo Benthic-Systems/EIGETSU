@@ -166,3 +166,29 @@ test("per-node records are listed read-only with evidence labels",()=>{
   assert.match(summary,/8 records/);
   assert.match(summary,/index space Unknown/);
 });
+
+test("parent anchoring reports an unresolved bone and prevents playback",()=>{
+  const {ui,$,viewport}=harness();
+  viewport.bindWorlds=null;
+  ui.setupClothDynamics(nunoWithGrid({mapping:Uint16Array.of(0)}));
+  $("dynamics-overlay").checked=true;
+  $("dynamics-overlay").dispatch("change");
+  $("dynamics-anchoring").value="parent";
+  $("dynamics-anchoring").dispatch("change");
+  assert.match($("dynamics-anchoring-note").textContent,/Parent bone unavailable/);
+  assert.equal($("dynamics-play").disabled,true);
+  ui.toggleClothPlay();
+  assert.notEqual($("dynamics-play").textContent,"Pause");
+});
+
+test("reset uses the latest parent pose for the entire grid",()=>{
+  const {ui,$,viewport}=harness();
+  ui.setupClothDynamics(nunoWithGrid({mapping:Uint16Array.of(0)}));
+  $("dynamics-anchoring").value="parent";
+  $("dynamics-anchoring").dispatch("change");
+  viewport.skinWorlds=[new Float64Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1])];
+  ui.resetClothDynamics();
+  const sim=ui.currentSim(),positions=sim.copyModelPositions(new Float64Array(sim.nodeCount*3));
+  for(let i=0;i<positions.length;i++)
+    assert.ok(Math.abs(positions[i]-sim.modelRest[i]-(i%3===0?2:0))<1e-9);
+});

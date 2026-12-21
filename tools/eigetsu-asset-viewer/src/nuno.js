@@ -378,6 +378,7 @@ function readGridSkinRecords(v, at, count, end) {
       weights[i * 4 + k] = w;
     }
     counts[i] = v.getUint32(r + 16, true);
+    if (counts[i] > 4) return null;
     for (let k = 0; k < 4; k++) indices[i * 4 + k] = v.getUint8(r + 20 + k);
     if (v.getUint32(r + 24, true) !== 0 || v.getUint32(r + 28, true) !== 0) return null;
   }
@@ -398,11 +399,12 @@ function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   // lists, 12-byte distance records) are not decoded.
   const reason = "NUNO5 object arrays after the per-node records (index/distance arrays); layout Unknown";
   let p = bodyAt;
-  for (const grid of grids) {
-    const at = base + grid.offset;
+  for (let index = 0; index < grids.length; index++) {
+    const grid = grids[index], at = base + grid.offset;
     if (at > p) sub.unknownSpans.push({offset: p - base, length: at - p, reason});
     p = at + grid.nodeCount * GRID_NODE_BYTES;
-    const records = readGridSkinRecords(v, p, grid.nodeCount, end);
+    const nextGrid = index + 1 < grids.length ? base + grids[index + 1].offset : end;
+    const records = readGridSkinRecords(v, p, grid.nodeCount, nextGrid);
     if (records) {
       grid.skin = records;
       grid.skinOffset = p - base;

@@ -1263,7 +1263,8 @@ function currentAnchorMode(){
 function syncClothAnchoringNote(){
   let info;
   try{info=anchorMode(currentAnchorMode());}catch{return;}
-  $("dynamics-anchoring-note").textContent="Anchoring: "+info.label+" · "+info.evidence+". "+info.note;
+  $("dynamics-anchoring-note").textContent="Anchoring: "+info.label+" · "+info.evidence+". "+info.note+
+    (info.id==="parent"&&clothDynamics?.anchorAvailable===false?" Parent bone unavailable for this grid.":"");
 }
 function updateClothAnchoring({teleportLimit=4}={}){
   const state=clothDynamics,sim=state?.sim;
@@ -1273,13 +1274,20 @@ function updateClothAnchoring({teleportLimit=4}={}){
     try{sim.setAnchorMode(mode);state.anchorMode=mode;}
     catch(error){notice(error.message);return;}
   }
-  if(mode!=="parent")return;
+  const setAvailable=available=>{
+    if(state.anchorAvailable===available)return;
+    state.anchorAvailable=available;
+    if(!available)stopClothDynamics();
+    syncClothAnchoringNote();syncClothControls();
+  };
+  if(mode!=="parent"){setAvailable(true);return;}
   const parent=currentClothEntry()?.sub?.parentLocal;
   const bindWorld=parent!==null&&parent!==undefined?viewport?.bindWorlds?.[parent]:null;
   const world=parent!==null&&parent!==undefined?viewport?.skinWorlds?.[parent]:null;
-  if(!bindWorld||!world)return;
+  if(!bindWorld||!world){sim.clearParentAnchorMatrix();setAvailable(false);return;}
   try{sim.setParentAnchorMatrix(parentAnchorMatrix(bindWorld,world));}
-  catch(error){notice(error.message);return;}
+  catch(error){sim.clearParentAnchorMatrix();setAvailable(false);notice(error.message);return;}
+  setAvailable(true);
   const result=sim.updateAnchorTargets({teleportLimit});
   if(result.teleported)notice("Anchor jump detected: the cloth preview paused. Reset, then play again.");
 }
@@ -1342,7 +1350,7 @@ function toggleClothPlay(){
   if(!state)return;
   if(state.playing){stopClothDynamics();syncClothControls();return;}
   const sim=state.sim;
-  if(!sim||state.allGrids)return;
+  if(!sim||state.allGrids||state.anchorAvailable===false)return;
   if(sim.status==="stopped-nonfinite"||sim.status==="paused-teleport")return;
   state.last=0;state.playing=true;
   syncClothControls();
@@ -1350,10 +1358,10 @@ function toggleClothPlay(){
 }
 function resetClothDynamics(){
   stopClothDynamics();
+  // Refresh the parent transform before resetting the whole grid into its frame.
+  updateClothAnchoring({teleportLimit:Infinity});
   clothDynamics?.sim?.reset();
   if(clothDynamics)clothDynamics.solverMs=0;
-  // An explicit Reset accepts the current anchor pose as the new baseline.
-  updateClothAnchoring({teleportLimit:Infinity});
   updateClothOverlays();syncClothControls();
 }
 function tickCloth(now){
@@ -1383,7 +1391,7 @@ function syncClothParameterLabels(){
 }
 function syncClothControls(){
   const state=clothDynamics,sim=state?.sim,on=$("dynamics-overlay").checked,all=!!state?.allGrids;
-  const unusable=!sim||all||sim.status==="stopped-nonfinite"||sim.status==="paused-teleport";
+  const unusable=!sim||all||state?.anchorAvailable===false||sim.status==="stopped-nonfinite"||sim.status==="paused-teleport";
   $("dynamics-play").disabled=!on||unusable;
   $("dynamics-play").textContent=state?.playing?"Pause":"Play";
   $("dynamics-play").setAttribute("aria-pressed",String(!!state?.playing));
@@ -1439,8 +1447,9 @@ function showModel(item){
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
-    const hasSkin=!item.demo && !!model.skeleton && meshes.some(m=>m.skin?.joints && m.skin?.weights);
-    const validSkeleton=vp.setSkeleton(hasSkin?model.skeleton:null,hasSkin?model.palettes:null);
+    // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
+    const hasSkeleton=!item.demo && !!model.skeleton;
+    const validSkeleton=vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
     vp.setModel(meshes,{demo:!!item.demo});vp.setRampIndices(materialRampIndices(model));vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
     vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
     $("collision-controls").hidden=!collisionShapes;
@@ -1459,7 +1468,7 @@ function showModel(item){
       catch(e){vp[clear]();viewError((toggle==="coll-overlay"?"COLL":toggle==="nuno-overlay"?"NUNO":"cloth topology")+" overlay: "+e.message);}
     }
     vp.request();
-    invalidSkeleton=hasSkin&&!validSkeleton;
+    invalidSkeleton=hasSkeleton&&!validSkeleton;
   }catch(e){viewError(e.message);}
   const previewWarnings=[...(model.warnings??[]),...(model.coll?.warnings??[]),...(model.nuno?.warnings??[])];
   if(previewWarnings.length)notice(previewWarnings.slice(0,3).join(" ") +(previewWarnings.length>3?" Additional warnings omitted.":""));

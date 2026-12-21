@@ -389,3 +389,23 @@ test("per-node anchoring is refused while its index space is Unknown", () => {
   assert.throws(() => sim.setParentAnchorMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2]), /affine/);
   assert.throws(() => sim.setParentAnchorMatrix([NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), /finite/);
 });
+
+test("reset in parent mode restores the whole grid in the current frame",()=>{
+  const sim=ClampGrid();
+  sim.setAnchorMode("parent");
+  const matrix=new Float64Array([0,1,0,0, -1,0,0,0, 0,0,1,0, 2,1,0,1]);
+  sim.setParentAnchorMatrix(matrix);
+  sim.updateAnchorTargets({teleportLimit:Infinity});
+  sim.step(3);
+  sim.reset();
+  const positions=sim.copyModelPositions(new Float64Array(sim.nodeCount*3));
+  for(let i=0;i<sim.nodeCount;i++){
+    const at=i*3, x=sim.modelRest[at], y=sim.modelRest[at+1], z=sim.modelRest[at+2];
+    const expected=[2-y,1+x,z];
+    for(let k=0;k<3;k++)assert.ok(Math.abs(positions[at+k]-expected[k])<1e-9);
+  }
+  assert.deepEqual([...sim.prev],[...sim.positions]);
+  assert.deepEqual([...sim.targets],[...sim.positions]);
+  assert.deepEqual([...sim.lastGood],[...sim.positions]);
+  assert.equal(sim.status,"rest");
+});

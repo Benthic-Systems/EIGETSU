@@ -233,6 +233,11 @@ export class ClothSim {
     return this;
   }
 
+  clearParentAnchorMatrix() {
+    this.parentMatrix = null;
+    return this;
+  }
+
   // Recompute the pin targets from the current anchoring mode. Returns the
   // setPinTargets result ({teleported, maxMove}) so the caller can react to a
   // teleport exactly like any other anchor jump.
@@ -414,12 +419,28 @@ export class ClothSim {
     return this.step(updates);
   }
 
-  // Exact reset: the initial arrays are restored bit for bit.
+  // Reset to the rest shape in the current anchor frame. Static mode restores
+  // the original normalized arrays bit for bit; parent mode moves the entire
+  // grid before restarting so the free nodes and pins share the same frame.
   reset() {
-    this.positions.set(this.rest);
-    this.prev.set(this.rest);
-    this.targets.set(this.rest);
-    this.lastGood.set(this.rest);
+    if (this.anchorMode === "parent" && this.parentMatrix) {
+      const m = this.parentMatrix, rest = this.modelRest;
+      for (let i = 0; i < rest.length; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const value = m[k] * rest[i] + m[4 + k] * rest[i + 1] +
+            m[8 + k] * rest[i + 2] + m[12 + k];
+          this.positions[i + k] = (value - this.origin[k]) / this.scale;
+        }
+      }
+      this.prev.set(this.positions);
+      this.targets.set(this.positions);
+      this.lastGood.set(this.positions);
+    } else {
+      this.positions.set(this.rest);
+      this.prev.set(this.rest);
+      this.targets.set(this.rest);
+      this.lastGood.set(this.rest);
+    }
     this.lambda.fill(0);
     this.accumulator = 0;
     this.updateCount = 0;

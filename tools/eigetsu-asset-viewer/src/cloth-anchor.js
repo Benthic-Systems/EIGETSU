@@ -35,7 +35,8 @@ export function multiplyMat4(a, b) {
 // non-finite or (near-)singular matrix, so a bad bind pose can never turn into
 // a silently wrong anchor.
 export function invertAffineMat4(m) {
-  if (!m || m.length !== 16 || !Array.from(m).every(Number.isFinite)) return null;
+  if (!m || m.length !== 16 || !Array.from(m).every(Number.isFinite) ||
+      m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) return null;
   const a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], i = m[10];
   const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g;
   const det = a * A + b * B + c * C;
@@ -65,8 +66,9 @@ export function transformPoint(m, p) {
 export function parentAnchorMatrix(bindWorld, world) {
   const inverseBind = invertAffineMat4(bindWorld);
   if (!inverseBind) throw new Error("The parent bone's bind transform is not invertible; anchoring is disabled.");
-  if (!world || world.length !== 16 || !Array.from(world).every(Number.isFinite))
-    throw new Error("The parent bone's current transform is not finite.");
+  if (!world || world.length !== 16 || !Array.from(world).every(Number.isFinite) ||
+      world[3] !== 0 || world[7] !== 0 || world[11] !== 0 || world[15] !== 1)
+    throw new Error("The parent bone's current transform must be finite and affine.");
   return multiplyMat4(world, inverseBind);
 }
 

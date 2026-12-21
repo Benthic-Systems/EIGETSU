@@ -435,3 +435,11 @@ test("NUNO5 keeps a record block Unknown when a record breaks the measured struc
     assert.equal(cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0), records.length);
   }
 });
+
+test("NUNO5 leaves invalid per-node counts in the unknown span",()=>{
+  const body=cat(gridRecords({w:2,r:3}),skinRecords(6,{count:()=>5}));
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+  const sub=parsed.sections[0].subs[0];
+  assert.equal(sub.grids[0].skin,undefined);
+  assert.ok(sub.unknownSpans.some(span=>span.length===6*32));
+});

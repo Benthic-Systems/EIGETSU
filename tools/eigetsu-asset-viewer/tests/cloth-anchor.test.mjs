@@ -155,3 +155,10 @@ test("per-node records are exposed read-only with evidence labels", () => {
   assert.ok(PER_NODE_EVIDENCE.some(row => row.value.startsWith("Hypothesis")));
   assert.ok(PER_NODE_EVIDENCE.some(row => row.value.startsWith("Verified")));
 });
+
+test("parent anchors reject perspective matrices",()=>{
+  const perspective=identityMat4();
+  perspective[3]=0.25;
+  assert.equal(invertAffineMat4(perspective),null);
+  assert.throws(()=>parentAnchorMatrix(identityMat4(),perspective),/finite and affine/);
+});
