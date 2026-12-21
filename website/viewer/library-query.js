@@ -18,6 +18,7 @@ export function folderAssetKind(extension, entry = null) {
     case "sgcbin":
     case "file": return "ktsr";
     case "grp": return "grp";
+    case "133d2c3b": return "sid";
     case "swg": return "shader-params";
     case "g1em": return "effect-meta";
     case "rigbin": return "rig-table";

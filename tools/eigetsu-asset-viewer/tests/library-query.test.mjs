@@ -11,6 +11,8 @@ test("folder extensions map only supported assets",()=>{
   assert.equal(folderAssetKind("G1E"),"effect");
   for(const ext of ["KTSR","srsa","sgcbin","file"])assert.equal(folderAssetKind(ext),"ktsr");
   assert.equal(folderAssetKind("KTS"),"texture-slots");
+  assert.equal(folderAssetKind("133d2c3b"),"sid");
+  assert.equal(folderAssetKind("133D2C3B"),"sid");
   assert.equal(folderAssetKind("fdata"),null);
   assert.equal(folderAssetKind(null),null);
 });
