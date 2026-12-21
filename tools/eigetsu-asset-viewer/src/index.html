@@ -492,7 +492,12 @@
               <button id="dynamics-reset" class="secondary" type="button">Reset</button>
             </div>
             <label class="field">Grid<select id="dynamics-grid"></select></label>
-            <p class="field-note" id="dynamics-anchoring">Anchoring: static pins. The preview does not follow skeleton animation.</p>
+            <label class="field">Anchoring<select id="dynamics-anchoring">
+              <option value="static">Static pins (default)</option>
+              <option value="parent">Parent-bone following (approximation)</option>
+              <option value="per-node" disabled>Per-node records (experimental · index space Unknown)</option>
+            </select></label>
+            <p class="field-note" id="dynamics-anchoring-note">Anchoring: static pins. Pins stay at the stored rest positions.</p>
             <label class="check-row"><span>All grids at rest</span><input type="checkbox" id="dynamics-all-grids"></label>
             <label class="field"><span id="dynamics-gravity-label">Gravity (viewer units)</span><input id="dynamics-gravity" type="range" min="0" max="4" step="0.05" value="1"></label>
             <label class="field"><span id="dynamics-compliance-label">Compliance</span><input id="dynamics-compliance" type="range" min="0" max="100" step="1" value="40"></label>
@@ -512,6 +517,15 @@
                 <tbody id="dynamics-evidence"></tbody>
               </table>
             </div>
+            <details class="advanced-settings" id="dynamics-records">
+              <summary>Per-node records (read-only)</summary>
+              <p class="field-note" id="dynamics-records-summary"></p>
+              <div id="dynamics-records-note"></div>
+              <table class="bind-table">
+                <thead><tr><th scope="col">Node</th><th scope="col">Weights</th><th scope="col">Count field</th><th scope="col">Index bytes</th></tr></thead>
+                <tbody id="dynamics-record-rows"></tbody>
+              </table>
+            </details>
             <details class="advanced-settings" id="dynamics-raw">
               <summary>Raw solver data (stored words, meaning Unknown)</summary>
               <p class="field-note">Unnamed stored words of the selected grid's NUNO5 sub-section, with their chunk offsets. They are read-only and never feed the preview.</p>

@@ -8,6 +8,7 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {parseG1MNuno} from "../src/nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES} from "../src/cloth-sim.js";
+import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "../src/cloth-anchor.js";
 import {nunoFixture} from "./fixtures.mjs";
 
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
@@ -34,24 +35,28 @@ const u32=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n>>>0);return b;};
 const i32=n=>{const b=Buffer.alloc(4);b.writeInt32LE(n);return b;};
 const f32=n=>{const b=Buffer.alloc(4);b.writeFloatLE(n);return b;};
 const cat=(...parts)=>Buffer.concat(parts.flat(Infinity));
-function nunoWithGrid({w=2,r=4}={}){
+function nunoWithGrid({w=2,r=4,mapping=null}={}){
   const records=[];
   for(let i=0;i<w*r;i++){
     const row=Math.floor(i/w),col=i%w;
     records.push(cat(...[col,-row,0].map(f32),...[0,1,0].map(f32),
       i32(col?i-1:-1),i32(col<w-1?i+1:-1),i32(row?i-w:-1),i32(row<r-1?i+w:-1),i32(row<1?1:0)));
   }
-  const sub=cat(u16(0),u16(0),u32(0),u32(0),i32(2),i32(0),i32(0),i32(0),i32(0),...records);
-  return parseG1MNuno(nunoFixture({sections:[{type:0x00030005,subs:[sub]}]}));
+  // V 32-byte per-node records: weights, count field, four index bytes, zeros.
+  const skin=[];
+  for(let i=0;i<w*r;i++) skin.push(cat(f32(1),f32(0),f32(0),f32(0),u32(1),Buffer.from([0,0,0,0]),Buffer.alloc(8)));
+  const sub=cat(u16(0),u16(0),u32(0),u32(0),i32(2),i32(0),i32(0),i32(0),i32(0),...records,...skin);
+  return parseG1MNuno(nunoFixture({sections:[{type:0x00030005,subs:[sub]}]}),mapping?{mapping}:{});
 }
 
 function harness(){
   const elements=new Map();
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   for(const [id,value] of [["dynamics-gravity","1"],["dynamics-compliance","40"],["dynamics-damping","0.5"],
-    ["dynamics-substeps","4"],["dynamics-iterations","8"]])$(id).value=value;
+    ["dynamics-substeps","4"],["dynamics-iterations","8"],["dynamics-anchoring","static"]])$(id).value=value;
   const calls=[];
-  const viewport={calls,
+  const identity=new Float64Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  const viewport={calls,bindWorlds:[identity],skinWorlds:[identity],
     setDynamicLineOverlay(key,capacity){calls.push(["allocate",key,capacity]);},
     updateDynamicLineOverlay(key,positions){calls.push(["update",key,positions.length]);},
     setClothDynamicsVisible(visible){calls.push(["visible",visible]);},
@@ -60,10 +65,11 @@ function harness(){
   const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
   const context={$,node,option:(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;},
     fmt:String,viewport,ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,
+    ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE,
     shortNumber:String,emptyRow:(columns,text)=>{const row=element();row.text=text;return row;},notice(){},
     cancelAnimationFrame(){},requestAnimationFrame(){return 1;},performance:{now:()=>0}};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
-    ";({setupClothDynamics,syncClothControls,clearClothDynamics,setAllClothGrids,toggleClothPlay,resetClothDynamics})",context);
+    ";({setupClothDynamics,syncClothControls,clearClothDynamics,setAllClothGrids,toggleClothPlay,resetClothDynamics,currentSim:()=>clothDynamics?.sim})",context);
   return {ui,$,calls,viewport};
 }
 
@@ -129,4 +135,60 @@ test("a paused preview uploads its rest geometry before playback",()=>{
   ui.setupClothDynamics(nunoWithGrid());
   const upload=calls.find(call=>call[0]==="update"&&call[1]==="dynamics");
   assert.ok(upload&&upload[2]>0,"rest edges are uploaded during setup");
+});
+
+const clothDynamicsOf = ui => ui.currentSim();
+test("the anchoring selector is labelled and switches the mode",()=>{
+  const {ui,$}=harness();
+  ui.setupClothDynamics(nunoWithGrid({mapping:Uint16Array.of(0)}));
+  const sim=clothDynamicsOf(ui);
+  assert.match($("dynamics-anchoring-note").textContent,/Static pins/);
+  assert.match($("dynamics-anchoring-note").textContent,/Viewer-defined/);
+  $("dynamics-anchoring").value="parent";
+  $("dynamics-anchoring").dispatch("change");
+  assert.match($("dynamics-anchoring-note").textContent,/Parent-bone following \(approximation\)/);
+  assert.match($("dynamics-anchoring-note").textContent,/Strongly supported/);
+  assert.equal(sim.anchorMode,"parent");
+  // The per-node option is labelled Unknown and never becomes a solver mode.
+  $("dynamics-anchoring").value="per-node";
+  $("dynamics-anchoring").dispatch("change");
+  assert.match($("dynamics-anchoring-note").textContent,/index space is Unknown/);
+  assert.equal(sim.anchorMode,"parent");
+});
+
+test("per-node records are listed read-only with evidence labels",()=>{
+  const {ui,$}=harness();
+  ui.setupClothDynamics(nunoWithGrid({w:2,r:4}));
+  assert.equal($("dynamics-record-rows").children.length,8,"one row per node");
+  for(const row of $("dynamics-record-rows").children) assert.equal(row.children.length,4);
+  assert.equal($("dynamics-records-note").children.length,PER_NODE_EVIDENCE.length);
+  const summary=$("dynamics-records-summary").textContent;
+  assert.match(summary,/8 records/);
+  assert.match(summary,/index space Unknown/);
+});
+
+test("parent anchoring reports an unresolved bone and prevents playback",()=>{
+  const {ui,$,viewport}=harness();
+  viewport.bindWorlds=null;
+  ui.setupClothDynamics(nunoWithGrid({mapping:Uint16Array.of(0)}));
+  $("dynamics-overlay").checked=true;
+  $("dynamics-overlay").dispatch("change");
+  $("dynamics-anchoring").value="parent";
+  $("dynamics-anchoring").dispatch("change");
+  assert.match($("dynamics-anchoring-note").textContent,/Parent bone unavailable/);
+  assert.equal($("dynamics-play").disabled,true);
+  ui.toggleClothPlay();
+  assert.notEqual($("dynamics-play").textContent,"Pause");
+});
+
+test("reset uses the latest parent pose for the entire grid",()=>{
+  const {ui,$,viewport}=harness();
+  ui.setupClothDynamics(nunoWithGrid({mapping:Uint16Array.of(0)}));
+  $("dynamics-anchoring").value="parent";
+  $("dynamics-anchoring").dispatch("change");
+  viewport.skinWorlds=[new Float64Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1])];
+  ui.resetClothDynamics();
+  const sim=ui.currentSim(),positions=sim.copyModelPositions(new Float64Array(sim.nodeCount*3));
+  for(let i=0;i<positions.length;i++)
+    assert.ok(Math.abs(positions[i]-sim.modelRest[i]-(i%3===0?2:0))<1e-9);
 });

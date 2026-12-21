@@ -22,9 +22,14 @@
 //   0x00030005 - the shared prefix plus cloth solver grid objects. A grid is a
 //     w x r rectangle of 44-byte node records
 //     {f32 pos[3], f32 normal[3], i32 left, right, down, up, i32 flag}
-//     (link arithmetic Verified over 1,268 corpus grids). The object arrays
-//     after each node block (32-byte per-node records, mixed index lists,
-//     12-byte distance records) stay Unknown spans.
+//     (link arithmetic Verified over 1,268 corpus grids). Each node block is
+//     followed by V 32-byte per-node records: four f32 blend weights
+//     (Strongly supported), a u32 count-like field (Hypothesis: it is the
+//     number of nonzero weights - it equals that count in 88% of 45,478
+//     records), four u8 index values (index space Unknown; see
+//     research/cloth-anchoring-2026-12-21.md) and eight zero bytes
+//     (Verified). The rest of the object arrays (mixed index lists, 12-byte
+//     distance records) stay Unknown spans.
 //
 // Every byte of the chunk is either decoded or covered by an Unknown span.
 // Spans carry chunk-relative offsets. Sub-section boundaries are not stored:
@@ -352,6 +357,34 @@ function scanGrids(v, from, end, base, budget, warnings) {
   return grids;
 }
 
+// One 32-byte per-node record after a grid: {f32 w[4], u32 field, u8 index[4],
+// 8 zero bytes}. The weights are Strongly supported as blend weights; the u32
+// field is a count-like value (Hypothesis: the number of nonzero weights; it
+// equals that count in 88% of the 45,478 measured records and is never above
+// 4) and the four index bytes' index space is Unknown. Returns null - and the
+// caller keeps the whole block as an Unknown span - when any record breaks the
+// measured structure.
+const GRID_SKIN_RECORD_BYTES = 32;
+function readGridSkinRecords(v, at, count, end) {
+  if (count <= 0 || at + count * GRID_SKIN_RECORD_BYTES > end) return null;
+  const weights = new Float32Array(count * 4);
+  const counts = new Uint32Array(count);
+  const indices = new Uint8Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const r = at + i * GRID_SKIN_RECORD_BYTES;
+    for (let k = 0; k < 4; k++) {
+      const w = v.getFloat32(r + k * 4, true);
+      if (!Number.isFinite(w) || w < 0 || w > 1 + 1e-4) return null;
+      weights[i * 4 + k] = w;
+    }
+    counts[i] = v.getUint32(r + 16, true);
+    if (counts[i] > 4) return null;
+    for (let k = 0; k < 4; k++) indices[i * 4 + k] = v.getUint8(r + 20 + k);
+    if (v.getUint32(r + 24, true) !== 0 || v.getUint32(r + 28, true) !== 0) return null;
+  }
+  return {weights, counts, indices};
+}
+
 function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   const header = subHeader(v, q, end);
   span(v, q, 32, end);
@@ -361,15 +394,22 @@ function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   const grids = scanGrids(v, bodyAt, end, base, budget, warnings);
   const sub = {index: 0, section: "NUNO5", offset: q - base, ...header, words, parentLocal: bone.local, parentState: bone.state,
     points: [], grids, unknownSpans: []};
-  // Everything that is not a decoded grid node block stays an explicit
-  // Unknown span: the per-grid object arrays (32-byte per-node records, mixed
-  // index lists, 12-byte distance records) are not decoded.
-  const reason = "NUNO5 object arrays after the grid (32-byte per-node records, index/distance arrays); layout Unknown";
+  // Everything that is not a decoded grid node block or per-node record block
+  // stays an explicit Unknown span: the remaining object arrays (mixed index
+  // lists, 12-byte distance records) are not decoded.
+  const reason = "NUNO5 object arrays after the per-node records (index/distance arrays); layout Unknown";
   let p = bodyAt;
-  for (const grid of grids) {
-    const at = base + grid.offset;
+  for (let index = 0; index < grids.length; index++) {
+    const grid = grids[index], at = base + grid.offset;
     if (at > p) sub.unknownSpans.push({offset: p - base, length: at - p, reason});
     p = at + grid.nodeCount * GRID_NODE_BYTES;
+    const nextGrid = index + 1 < grids.length ? base + grids[index + 1].offset : end;
+    const records = readGridSkinRecords(v, p, grid.nodeCount, nextGrid);
+    if (records) {
+      grid.skin = records;
+      grid.skinOffset = p - base;
+      p += grid.nodeCount * GRID_SKIN_RECORD_BYTES;
+    }
   }
   if (p < end) sub.unknownSpans.push({offset: p - base, length: end - p, reason});
   return sub;
@@ -599,6 +639,9 @@ export function nunoRows(nuno) {
           ? [...pinned].sort(byRow).map(([n, c]) => (n === "Unknown" ? "Unknown" : n + " row" + (n === "1" ? "" : "s")) + ": " + c).join(", ")
           : "none") + " · Hypothesis: attachment rows"});
         rows.push({scope: label, field: "Grid links", value: grids.length ? "rectangle arithmetic, reciprocal · Verified" : "none"});
+        rows.push({scope: label, field: "Per-node records", value: grids.some(grid => grid.skin)
+          ? grids.reduce((n, grid) => n + (grid.skin ? grid.nodeCount : 0), 0) + " records · 4 blend weights Strongly supported · count field Hypothesis · index space Unknown · 8 zero bytes Verified"
+          : "Unknown (record block not decoded)"});
         rows.push({scope: label, field: "Distance records", value: "Unknown"});
         rows.push({scope: label, field: "Mixed index arrays", value: "Unknown"});
       }

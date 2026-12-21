@@ -164,7 +164,8 @@ function motionControls(customClips){
     return {name:`${index}.g2a`,size:5,
       async arrayBuffer(){return Uint8Array.from([95,65,50,71,index]).buffer;}};
   }
-  const context={...motionTools,bindPoseMap,$,viewport,
+  // The sliced motion block calls the C2 anchor refresh; it is a no-op here.
+  const context={...motionTools,bindPoseMap,$,viewport,updateClothAnchoring(){},
     selected:()=>({kind:"model",data:{skeleton}}),
     option:(value,label)=>({value:String(value),label}),
     node:(tag,text,cls)=>({tag,text,cls,children:[],append(...items){this.children.push(...items);}}),
