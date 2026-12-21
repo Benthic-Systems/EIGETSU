@@ -50,8 +50,16 @@ $sources = @(
     (Join-Path $src 'dxgi_proxy.def')
 )
 
+# Embed the official CMAA2 HLSL as a raw string so the proxy stays a single DLL.
+$cmaa2Hlsl = Get-Content (Join-Path $src 'CMAA2.hlsl') -Raw
+$cmaa2Header = Join-Path $build 'cmaa2_shader.h'
+$cmaa2Content = "#pragma once" + [Environment]::NewLine +
+    "static const char kCmaa2ShaderSource[] = R`"CMAA2_HLSL(" + [Environment]::NewLine +
+    $cmaa2Hlsl + [Environment]::NewLine + ")CMAA2_HLSL`";" + [Environment]::NewLine
+Set-Content -Path $cmaa2Header -Value $cmaa2Content -Encoding Ascii
+
 $proxy = Join-Path $build 'dxgi.dll'
-& $gpp -std=c++17 -O2 -shared -o $proxy @sources -static -ldxguid -lkernel32 -luser32
+& $gpp -std=c++17 -O2 -shared -o $proxy @sources -I $build -static -ldxguid -lkernel32 -luser32
 if ($LASTEXITCODE -ne 0) { throw "Proxy build failed with exit code $LASTEXITCODE" }
 Write-Host "Built $proxy"
 

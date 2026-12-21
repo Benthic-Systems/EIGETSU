@@ -18,6 +18,10 @@ public:
 
 private:
     bool CompileShaders();
+    bool CompileCmaa2();
+    bool CreateCmaa2Resources();
+    void ReleaseCmaa2Resources();
+    void RunCmaa2();
     bool CreateStates();
     bool EnsureTargets(ID3D11Texture2D* backBuffer);
     void ReleaseTargets();
@@ -39,6 +43,32 @@ private:
 
     ID3D11Texture2D*     m_source = nullptr;
     ID3D11ShaderResourceView* m_sourceSrv = nullptr;
+    ID3D11UnorderedAccessView* m_sourceUav = nullptr;
+
+    // CMAA2 (optional compute path, technique 4).
+    ID3D11ComputeShader* m_cmaaEdgesCs = nullptr;
+    ID3D11ComputeShader* m_cmaaProcessCs = nullptr;
+    ID3D11ComputeShader* m_cmaaDeferredCs = nullptr;
+    ID3D11ComputeShader* m_cmaaDispatchArgsCs = nullptr;
+    ID3D11Texture2D*     m_cmaaEdges = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaEdgesUav = nullptr;
+    ID3D11Texture2D*     m_cmaaHeads = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaHeadsUav = nullptr;
+    ID3D11Buffer*        m_cmaaCandidates = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaCandidatesUav = nullptr;
+    ID3D11Buffer*        m_cmaaLocations = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaLocationsUav = nullptr;
+    ID3D11Buffer*        m_cmaaItems = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaItemsUav = nullptr;
+    ID3D11Buffer*        m_cmaaControl = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaControlUav = nullptr;
+    ID3D11Buffer*        m_cmaaIndirect = nullptr;
+    ID3D11UnorderedAccessView* m_cmaaIndirectUav = nullptr;
+    ID3D11SamplerState*  m_pointSampler = nullptr;
+    D3D_FEATURE_LEVEL    m_featureLevel = D3D_FEATURE_LEVEL_10_0;
+    bool                 m_cmaa2Ready = false;
+    bool                 m_cmaa2Srgb = false;
+    bool                 m_cmaa2Logged = false;
     ID3D11Texture2D*     m_intermediate = nullptr;
     ID3D11RenderTargetView* m_intermediateRtv = nullptr;
 

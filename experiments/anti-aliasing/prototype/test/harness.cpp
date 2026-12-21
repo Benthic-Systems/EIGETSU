@@ -308,12 +308,14 @@ int main(int argc, char** argv)
     int capture     = (argc > 5) ? atoi(argv[5]) : 1;
     int debugMode   = (argc > 6) ? atoi(argv[6]) : 0;
     int enableAA    = (argc > 7) ? atoi(argv[7]) : 1;
-    const char* inputPath = (argc > 8) ? argv[8] : nullptr;
+    int enableSrgb = (argc > 8) ? atoi(argv[8]) : 0;
+    int resizeTest = (argc > 9) ? atoi(argv[9]) : 0;
+    const char* inputPath = (argc > 10) ? argv[10] : nullptr;
     WriteTestIni(threshold, strength, sharpness, technique, capture, debugMode, enableAA);
     DeleteFileW(L"capture_0000_before.bmp");
     DeleteFileW(L"capture_0000_after.bmp");
-    printf("config: threshold=%.3f strength=%.2f sharpness=%.2f technique=%d capture=%d debug=%d aa=%d\n",
-           threshold, strength, sharpness, technique, capture, debugMode, enableAA);
+    printf("config: threshold=%.3f strength=%.2f sharpness=%.2f technique=%d capture=%d debug=%d aa=%d srgb=%d resize=%d\n",
+           threshold, strength, sharpness, technique, capture, debugMode, enableAA, enableSrgb, resizeTest);
 
     WNDCLASSA windowClass = {};
     windowClass.lpfnWndProc = DefWindowProcA;
@@ -355,7 +357,7 @@ int main(int argc, char** argv)
     swapDesc.BufferCount = 1;
     swapDesc.BufferDesc.Width = kWidth;
     swapDesc.BufferDesc.Height = kHeight;
-    swapDesc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    swapDesc.BufferDesc.Format = enableSrgb ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
     swapDesc.BufferDesc.RefreshRate.Numerator = 60;
     swapDesc.BufferDesc.RefreshRate.Denominator = 1;
     swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -396,14 +398,14 @@ int main(int argc, char** argv)
     device->CreatePixelShader(scenePsBlob->GetBufferPointer(), scenePsBlob->GetBufferSize(), nullptr, &sceneShader);
     device->CreatePixelShader(downsamplePsBlob->GetBufferPointer(), downsamplePsBlob->GetBufferSize(), nullptr, &downsampleShader);
 
-    auto makeTarget = [&](UINT width, UINT height) -> ID3D11Texture2D*
+    auto makeTarget = [&](UINT width, UINT height, DXGI_FORMAT format) -> ID3D11Texture2D*
     {
         D3D11_TEXTURE2D_DESC desc = {};
         desc.Width = width;
         desc.Height = height;
         desc.MipLevels = 1;
         desc.ArraySize = 1;
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.Format = format;
         desc.SampleDesc.Count = 1;
         desc.Usage = D3D11_USAGE_DEFAULT;
         desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -413,9 +415,10 @@ int main(int argc, char** argv)
         return texture;
     };
 
-    ID3D11Texture2D* scene1080 = makeTarget(kWidth, kHeight);
-    ID3D11Texture2D* reference4x = makeTarget(kWidth * 4, kHeight * 4);
-    ID3D11Texture2D* reference1080 = makeTarget(kWidth, kHeight);
+    const DXGI_FORMAT sceneFormat = enableSrgb ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+    ID3D11Texture2D* scene1080 = makeTarget(kWidth, kHeight, sceneFormat);
+    ID3D11Texture2D* reference4x = makeTarget(kWidth * 4, kHeight * 4, DXGI_FORMAT_R8G8B8A8_UNORM);
+    ID3D11Texture2D* reference1080 = makeTarget(kWidth, kHeight, DXGI_FORMAT_R8G8B8A8_UNORM);
     if (!scene1080 || !reference4x || !reference1080)
     {
         printf("texture creation failed\n");
@@ -454,6 +457,11 @@ int main(int argc, char** argv)
     context->PSSetShader(sceneShader, nullptr, 0);
     context->Draw(3, 0);
 
+    if (inputPath && enableSrgb)
+    {
+        printf("input frame mode is not supported with the sRGB swap chain\n");
+        return 1;
+    }
     if (inputPath)
     {
         std::vector<unsigned char> pixels;
@@ -535,6 +543,24 @@ int main(int argc, char** argv)
     bool before = GetFileAttributesExW(L"capture_0000_before.bmp", GetFileExInfoStandard, &beforeData) != 0;
     bool after = GetFileAttributesExW(L"capture_0000_after.bmp", GetFileExInfoStandard, &afterData) != 0;
     printf("capture before: %s, capture after: %s\n", before ? "yes" : "no", after ? "yes" : "no");
+
+    if (resizeTest)
+    {
+        context->Flush();
+        backBufferView->Release();
+        backBufferView = nullptr;
+        backBuffer->Release();
+        hr = swapChain->ResizeBuffers(0, 1280, 720, DXGI_FORMAT_UNKNOWN, 0);
+        printf("ResizeBuffers(1280x720): 0x%08lX\n", (unsigned long)hr);
+        swapChain->GetBuffer(0, IID_ID3D11Texture2D, (void**)&backBuffer);
+        swapChain->Present(0, 0);
+        backBuffer->Release();
+        hr = swapChain->ResizeBuffers(0, kWidth, kHeight, DXGI_FORMAT_UNKNOWN, 0);
+        printf("ResizeBuffers(1920x1080): 0x%08lX\n", (unsigned long)hr);
+        swapChain->GetBuffer(0, IID_ID3D11Texture2D, (void**)&backBuffer);
+        swapChain->Present(0, 0);
+        printf("resize test completed\n");
+    }
 
     // GPU timing of a short present loop, with the AA pass on or off.
     {

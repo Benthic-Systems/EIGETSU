@@ -1,6 +1,7 @@
 #include "common.h"
 #include "aa_pass.h"
 #include "aa_shader.h"
+#include "cmaa2_shader.h"
 #include "config.h"
 #include "log.h"
 
@@ -60,6 +61,12 @@ namespace
         ID3D11SamplerState* pixelSampler = nullptr;
         ID3D11Buffer* pixelConstantBuffer = nullptr;
 
+        ID3D11ComputeShader* computeShader = nullptr;
+        ID3D11UnorderedAccessView* computeUavs[8] = {};
+        ID3D11ShaderResourceView* computeResources[4] = {};
+        ID3D11SamplerState* computeSampler = nullptr;
+        ID3D11Buffer* computeConstantBuffer = nullptr;
+
         void Save(ID3D11DeviceContext* context)
         {
             UINT count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
@@ -78,6 +85,12 @@ namespace
             context->PSGetShaderResources(0, 2, pixelResources);
             context->PSGetSamplers(0, 1, &pixelSampler);
             context->PSGetConstantBuffers(0, 1, &pixelConstantBuffer);
+
+            context->CSGetShader(&computeShader, nullptr, nullptr);
+            context->CSGetUnorderedAccessViews(0, 8, computeUavs);
+            context->CSGetShaderResources(0, 4, computeResources);
+            context->CSGetSamplers(0, 1, &computeSampler);
+            context->CSGetConstantBuffers(0, 1, &computeConstantBuffer);
         }
 
         void Restore(ID3D11DeviceContext* context)
@@ -96,6 +109,12 @@ namespace
             context->PSSetSamplers(0, 1, &pixelSampler);
             context->PSSetConstantBuffers(0, 1, &pixelConstantBuffer);
 
+            context->CSSetShader(computeShader, nullptr, 0);
+            context->CSSetUnorderedAccessViews(0, 8, computeUavs, nullptr);
+            context->CSSetShaderResources(0, 4, computeResources);
+            context->CSSetSamplers(0, 1, &computeSampler);
+            context->CSSetConstantBuffers(0, 1, &computeConstantBuffer);
+
             for (auto& target : renderTargets)
                 SafeRelease(target);
             SafeRelease(depthStencil);
@@ -109,6 +128,13 @@ namespace
                 SafeRelease(resource);
             SafeRelease(pixelSampler);
             SafeRelease(pixelConstantBuffer);
+            SafeRelease(computeShader);
+            for (auto& uav : computeUavs)
+                SafeRelease(uav);
+            for (auto& resource : computeResources)
+                SafeRelease(resource);
+            SafeRelease(computeSampler);
+            SafeRelease(computeConstantBuffer);
         }
     };
 }
@@ -128,6 +154,7 @@ bool AaPass::Initialize(IDXGISwapChain* swapChain)
         }
         device->GetImmediateContext(&m_context);
         m_device = device;
+        m_featureLevel = m_device->GetFeatureLevel();
         QueryPerformanceFrequency(&m_frequency);
 
         LogMessage("AA: D3D11 device acquired");
@@ -251,6 +278,301 @@ bool AaPass::CreateStates()
     return true;
 }
 
+namespace
+{
+    ID3D11UnorderedAccessView* CreateTexture2DUav(ID3D11Device* device, ID3D11Texture2D* texture, DXGI_FORMAT format)
+    {
+        D3D11_UNORDERED_ACCESS_VIEW_DESC desc = {};
+        desc.Format = format;
+        desc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
+        desc.Texture2D.MipSlice = 0;
+        ID3D11UnorderedAccessView* uav = nullptr;
+        device->CreateUnorderedAccessView(texture, &desc, &uav);
+        return uav;
+    }
+
+    ID3D11UnorderedAccessView* CreateBufferUav(ID3D11Device* device, ID3D11Buffer* buffer, UINT numElements,
+                                              UINT flags, DXGI_FORMAT format)
+    {
+        D3D11_UNORDERED_ACCESS_VIEW_DESC desc = {};
+        desc.Format = format;
+        desc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+        desc.Buffer.FirstElement = 0;
+        desc.Buffer.NumElements = numElements;
+        desc.Buffer.Flags = flags;
+        ID3D11UnorderedAccessView* uav = nullptr;
+        device->CreateUnorderedAccessView(buffer, &desc, &uav);
+        return uav;
+    }
+}
+
+bool AaPass::CompileCmaa2()
+{
+    D3DCompileFn compile = LoadD3DCompile();
+    if (!compile)
+    {
+        LogMessage("AA: CMAA2 needs d3dcompiler_47.dll");
+        return false;
+    }
+
+    D3D_SHADER_MACRO macros[] = {
+        { "CMAA2_STATIC_QUALITY_PRESET", "2" },
+        { "CMAA2_EXTRA_SHARPNESS", "0" },
+        { "CMAA2_UAV_STORE_TYPED", "1" },
+        { "CMAA2_UAV_STORE_TYPED_UNORM_FLOAT", "1" },
+        { "CMAA2_UAV_STORE_CONVERT_TO_SRGB", m_cmaa2Srgb ? "1" : "0" },
+        { "CMAA2_SUPPORT_HDR_COLOR_RANGE", "0" },
+        { "CMAA2_EDGE_DETECTION_LUMA_PATH", "1" },
+        { nullptr, nullptr }
+    };
+
+    struct Entry { const char* name; ID3D11ComputeShader** shader; };
+    Entry entries[] = {
+        { "EdgesColor2x2CS", &m_cmaaEdgesCs },
+        { "ProcessCandidatesCS", &m_cmaaProcessCs },
+        { "DeferredColorApply2x2CS", &m_cmaaDeferredCs },
+        { "ComputeDispatchArgsCS", &m_cmaaDispatchArgsCs },
+    };
+
+    const char* source = kCmaa2ShaderSource;
+    for (Entry& entry : entries)
+    {
+        ID3DBlob* blob = nullptr;
+        ID3DBlob* errors = nullptr;
+        HRESULT hr = compile(source, strlen(source), "CMAA2.hlsl", macros, nullptr, entry.name, "cs_5_0",
+                             D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
+        if (FAILED(hr))
+        {
+            LogMessage("AA: CMAA2 %s compile failed (0x%08lX): %s", entry.name,
+                       static_cast<unsigned long>(hr),
+                       errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
+            SafeRelease(errors);
+            SafeRelease(blob);
+            return false;
+        }
+        hr = m_device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, entry.shader);
+        SafeRelease(errors);
+        SafeRelease(blob);
+        if (FAILED(hr))
+        {
+            LogMessage("AA: CMAA2 %s creation failed (0x%08lX)", entry.name, static_cast<unsigned long>(hr));
+            return false;
+        }
+    }
+    LogMessage("AA: CMAA2 shaders compiled (sRGB output conversion: %d)", m_cmaa2Srgb ? 1 : 0);
+    return true;
+}
+
+bool AaPass::CreateCmaa2Resources()
+{
+    if (m_cmaa2Ready)
+        return true;
+    if (m_featureLevel < D3D_FEATURE_LEVEL_11_0)
+    {
+        LogMessage("AA: CMAA2 requires feature level 11.0, device is 0x%X", static_cast<unsigned>(m_featureLevel));
+        return false;
+    }
+
+    DXGI_FORMAT uavFormat = m_format;
+    m_cmaa2Srgb = false;
+    switch (m_format)
+    {
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: uavFormat = DXGI_FORMAT_R8G8B8A8_UNORM; m_cmaa2Srgb = true; break;
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: uavFormat = DXGI_FORMAT_B8G8R8A8_UNORM; m_cmaa2Srgb = true; break;
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+        break;
+    default:
+        LogMessage("AA: CMAA2 unsupported swap chain format %u", static_cast<unsigned>(m_format));
+        return false;
+    }
+
+    if (!m_cmaaEdgesCs && !CompileCmaa2())
+        return false;
+
+    m_sourceUav = CreateTexture2DUav(m_device, m_source, uavFormat);
+    if (!m_sourceUav)
+    {
+        LogMessage("AA: CMAA2 color UAV creation failed (texture format %u, UAV format %u)",
+                   static_cast<unsigned>(m_format), static_cast<unsigned>(uavFormat));
+        return false;
+    }
+
+    HRESULT hr = S_OK;
+    D3D11_TEXTURE2D_DESC texDesc = {};
+    texDesc.MipLevels = 1;
+    texDesc.ArraySize = 1;
+    texDesc.SampleDesc.Count = 1;
+    texDesc.Usage = D3D11_USAGE_DEFAULT;
+    texDesc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+
+    texDesc.Width = (m_width + 1) / 2;
+    texDesc.Height = m_height;
+    texDesc.Format = DXGI_FORMAT_R8_UINT;
+    hr = m_device->CreateTexture2D(&texDesc, nullptr, &m_cmaaEdges);
+    if (SUCCEEDED(hr))
+        m_cmaaEdgesUav = CreateTexture2DUav(m_device, m_cmaaEdges, DXGI_FORMAT_R8_UINT);
+    if (FAILED(hr) || !m_cmaaEdgesUav)
+    {
+        LogMessage("AA: CMAA2 edges resource failed (0x%08lX)", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    texDesc.Width = (m_width + 1) / 2;
+    texDesc.Height = (m_height + 1) / 2;
+    texDesc.Format = DXGI_FORMAT_R32_UINT;
+    hr = m_device->CreateTexture2D(&texDesc, nullptr, &m_cmaaHeads);
+    if (SUCCEEDED(hr))
+        m_cmaaHeadsUav = CreateTexture2DUav(m_device, m_cmaaHeads, DXGI_FORMAT_R32_UINT);
+    if (FAILED(hr) || !m_cmaaHeadsUav)
+    {
+        LogMessage("AA: CMAA2 heads resource failed (0x%08lX)", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    const UINT candidateCount = m_width * m_height / 4;
+    const UINT locationCount = (m_width * m_height + 3) / 6;
+    const UINT itemCount = m_width * m_height / 2;
+
+    auto createStructured = [&](UINT bytes, UINT stride, ID3D11Buffer** buffer) -> HRESULT
+    {
+        D3D11_BUFFER_DESC desc = {};
+        desc.ByteWidth = bytes;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        desc.StructureByteStride = stride;
+        return m_device->CreateBuffer(&desc, nullptr, buffer);
+    };
+
+    hr = createStructured(candidateCount * 4, 4, &m_cmaaCandidates);
+    if (SUCCEEDED(hr))
+        m_cmaaCandidatesUav = CreateBufferUav(m_device, m_cmaaCandidates, candidateCount, 0, DXGI_FORMAT_UNKNOWN);
+    hr = createStructured(locationCount * 4, 4, &m_cmaaLocations);
+    if (SUCCEEDED(hr))
+        m_cmaaLocationsUav = CreateBufferUav(m_device, m_cmaaLocations, locationCount, 0, DXGI_FORMAT_UNKNOWN);
+    hr = createStructured(itemCount * 8, 8, &m_cmaaItems);
+    if (SUCCEEDED(hr))
+        m_cmaaItemsUav = CreateBufferUav(m_device, m_cmaaItems, itemCount, 0, DXGI_FORMAT_UNKNOWN);
+
+    {
+        D3D11_BUFFER_DESC desc = {};
+        desc.ByteWidth = 16 * sizeof(UINT);
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        desc.StructureByteStride = sizeof(UINT);
+        UINT zeros[16] = {};
+        D3D11_SUBRESOURCE_DATA init = {};
+        init.pSysMem = zeros;
+        hr = m_device->CreateBuffer(&desc, &init, &m_cmaaControl);
+        if (SUCCEEDED(hr))
+            m_cmaaControlUav = CreateBufferUav(m_device, m_cmaaControl, 16, D3D11_BUFFER_UAV_FLAG_RAW, DXGI_FORMAT_R32_TYPELESS);
+    }
+    {
+        D3D11_BUFFER_DESC desc = {};
+        desc.ByteWidth = 4 * sizeof(UINT);
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS | D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS;
+        desc.StructureByteStride = sizeof(UINT);
+        hr = m_device->CreateBuffer(&desc, nullptr, &m_cmaaIndirect);
+        if (SUCCEEDED(hr))
+            m_cmaaIndirectUav = CreateBufferUav(m_device, m_cmaaIndirect, 4, D3D11_BUFFER_UAV_FLAG_RAW, DXGI_FORMAT_R32_TYPELESS);
+    }
+
+    if (!m_cmaaCandidatesUav || !m_cmaaLocationsUav || !m_cmaaItemsUav || !m_cmaaControlUav || !m_cmaaIndirectUav)
+    {
+        LogMessage("AA: CMAA2 buffer or UAV creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    D3D11_SAMPLER_DESC samplerDesc = {};
+    samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+    hr = m_device->CreateSamplerState(&samplerDesc, &m_pointSampler);
+    if (FAILED(hr))
+        return false;
+
+    m_cmaa2Ready = true;
+    LogMessage("AA: CMAA2 resources ready %ux%u format %u%s", m_width, m_height,
+               static_cast<unsigned>(m_format), m_cmaa2Srgb ? " (sRGB output)" : "");
+    return true;
+}
+
+void AaPass::ReleaseCmaa2Resources()
+{
+    SafeRelease(m_sourceUav);
+    SafeRelease(m_cmaaEdgesUav);
+    SafeRelease(m_cmaaEdges);
+    SafeRelease(m_cmaaHeadsUav);
+    SafeRelease(m_cmaaHeads);
+    SafeRelease(m_cmaaCandidatesUav);
+    SafeRelease(m_cmaaCandidates);
+    SafeRelease(m_cmaaLocationsUav);
+    SafeRelease(m_cmaaLocations);
+    SafeRelease(m_cmaaItemsUav);
+    SafeRelease(m_cmaaItems);
+    SafeRelease(m_cmaaControlUav);
+    SafeRelease(m_cmaaControl);
+    SafeRelease(m_cmaaIndirectUav);
+    SafeRelease(m_cmaaIndirect);
+    SafeRelease(m_cmaaEdgesCs);
+    SafeRelease(m_cmaaProcessCs);
+    SafeRelease(m_cmaaDeferredCs);
+    SafeRelease(m_cmaaDispatchArgsCs);
+    SafeRelease(m_pointSampler);
+    m_cmaa2Ready = false;
+}
+
+void AaPass::RunCmaa2()
+{
+    ID3D11DeviceContext* context = m_context;
+    const UINT candidateCount = m_width * m_height / 4;
+    const UINT locationCount = (m_width * m_height + 3) / 6;
+
+    const UINT clearValues[4] = { 0xFFFFFFFFu, 0, 0, 0 };
+    context->ClearUnorderedAccessViewUint(m_cmaaHeadsUav, clearValues);
+
+    ID3D11UnorderedAccessView* uavs[8] = { nullptr, m_cmaaEdgesUav, m_cmaaCandidatesUav, m_cmaaLocationsUav,
+                                          m_cmaaItemsUav, m_cmaaHeadsUav, m_cmaaControlUav, m_cmaaIndirectUav };
+    context->CSSetUnorderedAccessViews(0, 8, uavs, nullptr);
+    ID3D11ShaderResourceView* srvs[4] = { m_sourceSrv, nullptr, nullptr, nullptr };
+    context->CSSetShaderResources(0, 4, srvs);
+    context->CSSetSamplers(0, 1, &m_pointSampler);
+
+    context->CSSetShader(m_cmaaEdgesCs, nullptr, 0);
+    context->Dispatch((m_width + 27) / 28, (m_height + 27) / 28, 1);
+
+    context->CSSetShader(m_cmaaDispatchArgsCs, nullptr, 0);
+    context->Dispatch(2, 1, 1);
+
+    // Fixed upper-bound dispatches: the official shader bounds-checks against
+    // the counters. DispatchIndirect is avoided because this driver does not
+    // reliably order UAV writes before an indirect dispatch.
+    context->CSSetShader(m_cmaaProcessCs, nullptr, 0);
+    context->Dispatch((candidateCount + 127) / 128, 1, 1);
+
+    context->CSSetShader(m_cmaaDispatchArgsCs, nullptr, 0);
+    context->Dispatch(1, 2, 1);
+
+    ID3D11ShaderResourceView* nullSrv = nullptr;
+    context->CSSetShaderResources(0, 1, &nullSrv);
+    ID3D11UnorderedAccessView* colorUav = m_sourceUav;
+    context->CSSetUnorderedAccessViews(0, 1, &colorUav, nullptr);
+
+    context->CSSetShader(m_cmaaDeferredCs, nullptr, 0);
+    context->Dispatch(1, (locationCount + 31) / 32, 1);
+
+    ID3D11UnorderedAccessView* nullUavs[8] = {};
+    context->CSSetUnorderedAccessViews(0, 8, nullUavs, nullptr);
+    context->CSSetShaderResources(0, 1, &nullSrv);
+    context->CSSetShader(nullptr, nullptr, 0);
+}
+
 bool AaPass::EnsureTargets(ID3D11Texture2D* backBuffer)
 {
     D3D11_TEXTURE2D_DESC desc = {};
@@ -290,11 +612,39 @@ bool AaPass::EnsureTargets(ID3D11Texture2D* backBuffer)
 
     // A swap chain back buffer normally has only the render-target bind flag,
     // so it cannot be read directly. Copy it into a shader-readable texture.
+    // The working texture is typeless so the same surface can be read through
+    // an sRGB SRV and written through a matching UNORM UAV (CMAA2 needs an
+    // untyped-store-compatible view on the sRGB swap chain).
     D3D11_TEXTURE2D_DESC sourceDesc = targetDesc;
-    sourceDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    switch (desc.Format)
+    {
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        sourceDesc.Format = DXGI_FORMAT_B8G8R8A8_TYPELESS;
+        break;
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        sourceDesc.Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        break;
+    default:
+        break;
+    }
+    sourceDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
     hr = m_device->CreateTexture2D(&sourceDesc, nullptr, &m_source);
+    if (FAILED(hr))
+    {
+        LogMessage("AA: source UAV texture failed (0x%08lX), retrying SRV only", static_cast<unsigned long>(hr));
+        sourceDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        hr = m_device->CreateTexture2D(&sourceDesc, nullptr, &m_source);
+    }
     if (SUCCEEDED(hr))
-        hr = m_device->CreateShaderResourceView(m_source, nullptr, &m_sourceSrv);
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+        srvDesc.Format = desc.Format;
+        srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        srvDesc.Texture2D.MipLevels = 1;
+        hr = m_device->CreateShaderResourceView(m_source, &srvDesc, &m_sourceSrv);
+    }
     if (FAILED(hr))
     {
         LogMessage("AA: source texture creation failed (0x%08lX)", static_cast<unsigned long>(hr));
@@ -372,7 +722,39 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
         }
     }
 
-    if (runAa)
+    bool useCmaa2 = false;
+    if (runAa && g_config.Technique == 4)
+    {
+        if (!m_cmaa2Logged)
+        {
+            if (GetEnvironmentVariableA("FATESRAA_FORCE_CMAA2_FAIL", nullptr, 0) > 0)
+            {
+                LogMessage("AA: CMAA2 disabled by FATESRAA_FORCE_CMAA2_FAIL (test hook)");
+                LogMessage("AA: CMAA2 FAILED - falling back to technique 2; the captured result is NOT CMAA2");
+            }
+            else if (CreateCmaa2Resources())
+            {
+                LogMessage("AA: CMAA2 applied %ux%u format %u%s", m_width, m_height,
+                           static_cast<unsigned>(m_format), m_cmaa2Srgb ? " (sRGB)" : "");
+            }
+            else
+            {
+                // Release anything a partial initialization created. The
+                // attempt is not repeated until the targets are recreated.
+                ReleaseCmaa2Resources();
+                LogMessage("AA: CMAA2 FAILED - falling back to technique 2; the captured result is NOT CMAA2");
+            }
+            m_cmaa2Logged = true;
+        }
+        useCmaa2 = m_cmaa2Ready;
+    }
+    if (useCmaa2)
+    {
+        context->CopyResource(m_source, backBuffer);
+        RunCmaa2();
+        context->CopyResource(backBuffer, m_source);
+    }
+    else if (runAa)
     {
         context->CopyResource(m_source, backBuffer);
 
@@ -383,7 +765,7 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
         params.Strength = g_config.Strength;
         params.Sharpness = g_config.Sharpness;
         params.DebugMode = static_cast<float>(g_config.DebugMode);
-        params.Technique = static_cast<float>(g_config.Technique);
+        params.Technique = static_cast<float>((g_config.Technique == 4 && !useCmaa2) ? 2 : g_config.Technique);
 
         D3D11_MAPPED_SUBRESOURCE mapped = {};
         if (SUCCEEDED(context->Map(m_constantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
@@ -452,6 +834,8 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
 
 void AaPass::ReleaseTargets()
 {
+    m_cmaa2Logged = false;
+    ReleaseCmaa2Resources();
     SafeRelease(m_sourceSrv);
     SafeRelease(m_source);
     SafeRelease(m_intermediateRtv);

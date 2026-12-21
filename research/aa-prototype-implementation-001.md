@@ -5,7 +5,7 @@
 | Report ID | research-aa-prototype-001 |
 | Date | 2026-12-16 |
 | Game edition/build | Fate/Samurai Remnant, Steam AppID 1902690, installed build 15597839, executable FileVersion 1.0.0.0 |
-| Status | Prototype built and validated offline; in-game load and application verified at 1080p. The default filter is visually negligible; the stronger comparison mode is visible. |
+| Status | Prototype built and validated offline; in-game load and application verified at 1080p. The default filter is visually negligible; the stronger comparison mode is visible. CMAA2 (Intel, Apache-2.0) is integrated as the opt-in Technique 4 and validated offline and in game (section 11). |
 | Scope | Select an AA approach, build a minimal reversible prototype, validate it outside the game, and define the in-game test |
 | Companion reports | [Rendering and frame-rate investigation](rendering-and-frame-rate-investigation-001.md), [Offline shader inventory](shader-inventory-triage-001.md), [FateSamuraiRemnantFix integration review](lyall-integration-review-001.md), [Permission and modding policy review](permission-and-modding-policy-review-001.md) |
 
@@ -18,6 +18,7 @@ Evidence labels follow [research/README.md](README.md): **Verified**, **Strongly
 - **The selected filter is a step-adaptive cross-edge blend.** On the synthetic 1080p scene, compared with a 4x supersampled and box-downsampled reference, it raised PSNR from 18.54 to 21.75 dB and SSIM from 0.889 to 0.929. Edge-region PSNR rose from 18.54 to 21.74 dB and flat-region PSNR from 25.88 to 31.47 dB. **Verified** for that scene.
 - **The measured GPU cost is small.** At 1080p the AA pass adds roughly 0.04 to 0.10 ms per frame over the copy-only path on the RTX 5070, against a 16.7 ms frame budget. **Verified** in the harness, with run-to-run noise.
 - **In-game loading and hooking are verified, but the default filter is visually negligible.** The proxy loaded in Fate/Samurai Remnant, hooked the swap chain, logged 67 `F7` toggles, and wrote capture pairs at 1920x1080 with swap chain format 91 (`B8G8R8A8_UNORM_SRGB`). On the captured frame the filter changed edge pixels by a mean absolute error of 0.415 of 255, and the operator reported no visible difference. UI readability and motion still need judging, but the default setting is not a compelling visible improvement on this content. **Verified** for the captures; generalisation is **Unknown**.
+- **CMAA2 is integrated as an opt-in technique and is the strongest candidate so far.** Intel's official CMAA2 2.3 (Apache-2.0, upstream `071c6b0`) runs as `Technique=4` and is not the default. In the proxy harness it beats the existing filter (22.01 dB / SSIM 0.9412 versus 21.75 dB / 0.9352), the sRGB path decodes correctly (21.98 dB / 0.9410), a resize round-trip and 240 presents run cleanly, and a forced failure falls back with an explicit log line. A controlled gameplay comparison found it comparable to official SMAA 1x HIGH, sharper than the game's native FXAA, with zero ringing and a median CPU submit time of 0.017 ms. **Verified** offline and in gameplay; see section 11.
 - **Nothing in the game installation was modified by this report.** Installation is an explicit, reversible step that adds `dxgi.dll`, `dxgi_orig.dll`, and `FateSRAA.ini`.
 - **Distribution is still governed by the permission position.** This is a local prototype. The EULA question in the permission review is unchanged, and no permission has been granted.
 
@@ -264,6 +265,85 @@ The in-game result changes the priority. The default filter works but is not vis
 3. If neither setting produces a convincing improvement, record the negative result and stop pursuing additive post-process AA. The remaining options would be replacing the game's AA pass, which needs pass identification, or temporal reconstruction, which needs motion vectors and depth. Both are outside the current evidence and permission boundary.
 
 If the proxy fails to load in a later build, the log shows which step failed (DXGI forwarding, factory hook, swap chain hook, shader compile, or target creation), and that failure is the next debugging target.
+
+
+## 11. CMAA2 integration (2026-12-21)
+
+Intel's Conservative Morphological Anti-Aliasing 2 is integrated as the
+opt-in \`Technique=4\`. The default stays \`Technique=2\`, so existing behaviour
+is unchanged unless the INI selects it.
+
+### 11.1 Provenance and licensing
+
+| Field | Value |
+|---|---|
+| Upstream | [GameTechDev/CMAA2](https://github.com/GameTechDev/CMAA2) |
+| Commit | \`071c6b0857559f4e36f614362e6d2aab1b61938a\` |
+| File | \`src/CMAA2.hlsl\`, official version 2.3, used unchanged |
+| File SHA256 | \`f11f0965bc0ecde08d9a167346b7083f64eef5d8205e3f0285cf97cc9afc4896\` |
+| License | Apache-2.0 (Intel Corporation), see \`LICENSE-CMAA2.txt\` and \`THIRD-PARTY-NOTICES.md\` |
+
+Only the host-side defines (HIGH preset, typed UNORM UAV stores, sRGB store
+conversion, luma edge-detection path), the resource setup and the dispatch
+strategy are prototype code. The HLSL is embedded at build time, so the proxy
+ships as one DLL plus the INI.
+
+### 11.2 Implementation notes
+
+- The working texture is typeless on 8-bit swap chains. On an sRGB swap chain
+  the SRV uses the sRGB format (hardware decode) and the UAV uses the
+  matching UNORM format; CMAA2 converts linear results back to sRGB on store.
+- Fixed upper-bound direct dispatches are used instead of \`DispatchIndirect\`,
+  because this D3D11 driver does not reliably order UAV writes before an
+  indirect dispatch. The official shader bounds-checks against the counters.
+- CMAA2 filters in place: the back buffer is copied into the working texture,
+  CMAA2 reads and writes it, and it is copied back.
+- If CMAA2 cannot initialize, the log records
+  \`AA: CMAA2 FAILED - falling back to technique 2; the captured result is NOT CMAA2\`
+  and technique 2 runs. \`FATESRAA_FORCE_CMAA2_FAIL=1\` exercises this path.
+
+### 11.3 Offline regression results
+
+Harness: 1920x1080, 4x SSAA reference. sRGB captures are decoded to linear
+before comparison. Every run also executes a 240-present loop.
+
+| Case | PSNR vs reference | SSIM | Notes |
+|---|---:|---:|---|
+| UNORM, technique 2 | 21.753 dB | 0.9352 | existing default, unchanged |
+| UNORM, CMAA2 | **22.013 dB** | **0.9412** | no fallback |
+| sRGB, technique 2 | 21.722 dB | 0.9351 | decoded |
+| sRGB, CMAA2 | **21.976 dB** | **0.9410** | decoded; logs sRGB conversion |
+| sRGB, CMAA2, resize round-trip | n/a | n/a | \`ResizeBuffers\` 1280x720 and back both succeed; resources recreated; capture identical to the pre-resize capture |
+| sRGB, CMAA2, forced failure | n/a | n/a | explicit fallback log; output byte-identical to technique 2 (MAD 0.0) |
+
+The UNORM and decoded sRGB CMAA2 results agree, which shows the sRGB
+decode/encode path is correct rather than merely active.
+
+### 11.4 Gameplay comparison summary
+
+A controlled comparison on real gameplay (Chapter II Edo street scene: tree
+foliage, roof tiles and lattice, HUD and speech-bubble text; 1920x1080
+BGRA8 sRGB; native FXAA versus CMAA2 versus official SMAA 1x HIGH on the same
+source frames) is summarized here; the full evidence is archived in the Edo
+Research Division repository.
+
+| Method | Changed pixels | Gradient-energy ratio | High-frequency ratio | Ringing |
+|---|---:|---:|---:|---:|
+| CMAA2 | 2.10% | 0.985 | 0.728 | 0 |
+| SMAA 1x HIGH | 1.85% | 0.981 | 0.736 | 0 |
+| FXAA 3.11 preset 39 | 6.75% | 0.944 | 0.597 | 0 |
+
+CMAA2 keeps UI text crisp, adds no temporal instability on stationary frames,
+and cost a median 0.017 ms CPU submit time per frame (p95 0.024 ms) over a
+session averaging about 59 FPS.
+
+### 11.5 Remaining limitations
+
+- One synthetic scene offline and one gameplay location; more scenes would strengthen the result.
+- In-game GPU time and a like-for-like native-FXAA timing were not measured.
+- Motion sequences in the gameplay round were short (three frames), so shimmering was assessed visually, not statistically.
+- Overlay and hook compatibility beyond the tested setup is unverified.
+- CMAA2 is not bit-reproducible (parallel atomics and list ordering); aggregate metrics vary by at most about 3e-5.
 
 ## References
 

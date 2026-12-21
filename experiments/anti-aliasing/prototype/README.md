@@ -19,7 +19,13 @@ two DLLs and one INI restores the game completely.
   255, and was not visible to the operator. Technique 3 was then tested: it
   changed edge pixels by 3.078 of 255 and was visible, but it is a general edge
   softening and has not been validated against a reference.
-- The remaining in-game questions (UI text, motion, cutscenes, 1440p and 4K DSR)
+- CMAA2 (Intel, Apache-2.0) is integrated as `Technique=4` and validated
+  offline and in game: on the BGRA8 sRGB swap chain of FateSR it preserves
+  detail (gradient-energy ratio 0.985, high-frequency ratio 0.728) with zero
+  ringing, matches official SMAA 1x HIGH on the same frames, and stays sharper
+  than the game's native FXAA. It is opt-in; the default remains
+  `Technique=2`. Median CPU submit time in game was 0.017 ms per frame.
+- The remaining in-game questions (cutscenes, 1440p and 4K DSR, overlays)
   are open. See `research/aa-prototype-implementation-001.md`.
 
 The permission review in `research/permission-and-modding-policy-review-001.md`
@@ -77,7 +83,7 @@ The INI controls the filter:
 | Key | Meaning |
 |---|---|
 | `Enabled` | Master switch. |
-| `Technique` | 2 is the validated step-adaptive cross-edge blend. 0 and 1 are comparison modes. |
+| `Technique` | 2 is the validated step-adaptive cross-edge blend (default). 4 selects CMAA2 (see below). 0 and 1 are comparison modes. |
 | `Strength` | Filter amount, 0.0 to 1.0. |
 | `Threshold` | Luma contrast below which nothing is filtered. |
 | `Sharpness` | Optional unsharp amount after filtering. |
@@ -110,6 +116,37 @@ The pass is purely spatial. It keeps no history, so it cannot ghost. It runs
 after the game has composed its frame, including the UI, which is the main
 compatibility trade-off.
 
+## CMAA2 (Technique 4)
+
+`Technique=4` runs Intel's official CMAA2 2.3 at the HIGH quality preset
+instead of the custom pixel-shader filter. It is opt-in; `Technique=2` is
+still the default.
+
+- **Upstream:** [GameTechDev/CMAA2](https://github.com/GameTechDev/CMAA2) at
+  commit `071c6b0857559f4e36f614362e6d2aab1b61938a`, Apache-2.0.
+  `src/CMAA2.hlsl` is the official file, used unchanged. See
+  `THIRD-PARTY-NOTICES.md`.
+- **Embedding:** `build.ps1` embeds the HLSL as a raw string, so the proxy
+  stays a single `dxgi.dll` plus the INI.
+- **Host-side defines:** HIGH preset, no extra sharpness, luma edge-detection
+  path, typed UNORM UAV stores, and linear-to-sRGB conversion on store when
+  the swap chain is sRGB. The defines and the dispatch strategy are the only
+  prototype-specific parts.
+- **sRGB path:** on an sRGB swap chain the working texture is typeless, the
+  SRV uses the sRGB format (hardware decode) and the UAV uses the matching
+  UNORM format, so CMAA2 works in linear space and converts back on store.
+- **Dispatch:** fixed upper-bound direct dispatches. `DispatchIndirect` is
+  avoided because this D3D11 driver does not reliably order UAV writes before
+  an indirect dispatch.
+- **Fallback:** if CMAA2 cannot initialize (unsupported format or feature
+  level, missing `d3dcompiler_47.dll`, resource failure), the log records
+  `AA: CMAA2 FAILED - falling back to technique 2; the captured result is
+  NOT CMAA2` and the technique-2 filter runs instead. Setting the
+  `FATESRAA_FORCE_CMAA2_FAIL=1` environment variable exercises this path in
+  the harness.
+- **In place:** the back buffer is copied into the working texture, CMAA2
+  reads and writes it, and the result is copied back.
+
 ## Test harness
 
 `test\harness.cpp` renders a procedural scene at 1080p, renders the identical
@@ -123,8 +160,10 @@ cd build\test
 ..\..\..\test\compare-bmp.ps1 -Baseline baseline.bmp -After capture_0000_after.bmp -Reference reference.bmp
 ```
 
-Arguments are threshold, strength, sharpness, technique, capture frames, and
-debug mode.
+Arguments are threshold, strength, sharpness, technique, capture frames,
+debug mode, AA enabled, sRGB swap chain, resize round-trip, and an optional
+input BMP path. For example, `0.08 1.0 0.0 4 1 0 1 1 1` runs CMAA2 on an sRGB
+swap chain with a 1280x720 resize round-trip.
 
 ## Known limitations
 
@@ -133,6 +172,8 @@ debug mode.
 - The swap chain format must be an 8-bit BGRA/RGBA format for capture. The AA
   pass itself handles other renderable formats but the threshold is tuned for
   SDR content.
+- CMAA2 needs feature level 11.0 and `d3dcompiler_47.dll`. Below that, or
+  on a non-8-bit swap chain format, it logs the fallback and runs technique 2.
 - Overlays that patch the same swap chain vtable after this proxy may replace
   the hook.
 - The proxy forwards the DXGI export set observed on this Windows
