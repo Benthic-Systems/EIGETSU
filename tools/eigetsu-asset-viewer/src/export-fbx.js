@@ -189,26 +189,18 @@ function invertAffine(m) {
 }
 
 // Quaternion to FBX Euler degrees for R = Rz * Ry * Rx (RotationOrder 0).
-// The input must be a unit quaternion (bind and pose rotations are normalized
-// before they reach this function). At |m[2]| = 1 the rotation is gimbal
-// locked and the ordinary atan2 pair is 0/0, so the fallback reconstructs the
-// twist from m[4], m[5] instead, which is exact there. Near gimbal the
-// ordinary branch stays exact for a unit quaternion: its error grows only as
-// the double rounding eps / sqrt(1 - |m[2]|) (eps = 2.2e-16), while the
-// fallback is off by O(sqrt(1 - |m[2]|)) - at 1 - |m[2]| = 1e-6 that is ~3e-13
-// versus ~3e-3, measured. The two cross over around 1e-16, so the threshold
-// below is deliberately tight: widening it would make near-gimbal joints less
-// accurate, not more.
-function eulerDegrees(rotation) {
-  const m = quatMatrix(rotation);
-  // atan2 instead of asin: asin has an infinite derivative at +-1, so next to
-  // gimbal lock it turns 1e-16 of matrix rounding into ~1e-8 of angle error.
-  const y = Math.atan2(-m[2], Math.hypot(m[0], m[1]));
-  const x = Math.abs(m[2]) < 1 - 1e-9
-    ? Math.atan2(m[6], m[10])
-    : Math.atan2(m[2] < 0 ? m[4] : -m[4], m[5]);
-  const z = Math.abs(m[2]) < 1 - 1e-9 ? Math.atan2(m[1], m[0]) : 0;
-  return [x, y, z].map(value => {
+// The sums and differences below recover half of (x-z) and (x+z)
+// directly from a unit quaternion. Each pair is scaled by cos(y/2) +/-
+// sin(y/2), so the well-conditioned pair retains the combined twist at
+// gimbal lock. This also avoids discarding a small but nonzero rotation
+// near the singularity.
+function eulerDegrees([x, y, z, w]) {
+  const a = Math.atan2(x - z, w + y);
+  const b = Math.atan2(x + z, w - y);
+  const plus = Math.hypot(x - z, w + y);
+  const minus = Math.hypot(x + z, w - y);
+  const angles = [a + b, 2 * Math.atan2(plus - minus, plus + minus), b - a];
+  return angles.map(value => {
     const degrees = value * 180 / Math.PI;
     return degrees === 0 ? 0 : degrees;
   });

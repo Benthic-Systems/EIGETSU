@@ -471,7 +471,7 @@ test("a pose Map is baked into bone local transforms without touching clusters",
   assert.ok(!connections.some(props => props[1] === poseId || props[2] === poseId), "The Pose is not connected (Blender writes none)");
 });
 
-test("gimbal-locked rotations still reconstruct from the Euler fallback", () => {
+test("gimbal-locked rotations reconstruct from Euler angles", () => {
   const cases = [
     ["Y +90", [0, half, 0, half]],
     ["Y -90", [0, -half, 0, half]],
@@ -575,4 +575,38 @@ test("invalid exports fail with clear errors", () => {
   assert.throws(() => exportFBX(model(), {textures: [{material: 0, texture: {width: 2, height: 2, rgba: new Uint8Array(3)}}]}), /RGBA bytes/);
   assert.throws(() => exportFBX(model(), {pose: new Map([[9, [0, 0, 0, 1]]])}), /outside the skeleton/);
   assert.throws(() => exportFBX(model(), {textures: [{material: 1, texture: {width: 1, height: 1, rgba: Uint8Array.of(0, 0, 0, 255)}}]}), /no UVs/);
+});
+
+test("near-gimbal bind rotations preserve mixed-axis twists", () => {
+  for (const y of [89.999, -89.999, 89.99999, -89.99999]) {
+    const [xHalf, yHalf, zHalf] = [35, y, 20].map(v => v * Math.PI / 360);
+    const [sx, sy, sz] = [xHalf, yHalf, zHalf].map(Math.sin);
+    const [cx, cy, cz] = [xHalf, yHalf, zHalf].map(Math.cos);
+    const q = [sx*cy*cz-cx*sy*sz, cx*sy*cz+sx*cy*sz,
+      cx*cy*sz-sx*sy*cz, cx*cy*cz+sx*sy*sz];
+    const source = {submeshes: [{positions: new Float32Array([0,0,0,1,0,0,0,1,0]), indices: Uint32Array.of(0,1,2)}],
+      skeleton: {joints: [{translation:[0,0,0], rotation:q, scale:[1,1,1], parent:-1}]}};
+    const bone = findAll(find(readFBX(Buffer.from(exportFBX(source))).nodes, "Objects"), "Model")[0];
+    const actual = eulerMatrix(property(bone, "Lcl Rotation"));
+    const expected = worldMatrix([0,0,0], q, [1,1,1]);
+    const error = Math.max(...actual.map((v, i) => Math.abs(v - expected[i])));
+    assert.ok(error < 1e-8, `Y=${y} degrees: matrix error ${error}`);
+  }
+});
+
+test("Euler export reconstructs arbitrary quaternion rotations", () => {
+  let seed = 123456789;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000 * 2 - 1;
+  };
+  for (let i = 0; i < 100; i++) {
+    const q = Array.from({length: 4}, random);
+    const source = {submeshes: [{positions: new Float32Array([0,0,0,1,0,0,0,1,0]), indices: Uint32Array.of(0,1,2)}],
+      skeleton: {joints: [{translation:[0,0,0], rotation:q, scale:[1,1,1], parent:-1}]}};
+    const bone = findAll(find(readFBX(Buffer.from(exportFBX(source))).nodes, "Objects"), "Model")[0];
+    const actual = eulerMatrix(property(bone, "Lcl Rotation"));
+    const expected = worldMatrix([0,0,0], q, [1,1,1]);
+    assert.ok(Math.max(...actual.map((v, k) => Math.abs(v - expected[k]))) < 1e-9, "rotation " + i);
+  }
 });
