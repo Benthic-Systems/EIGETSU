@@ -174,7 +174,12 @@ catch {
     return
 }
 
+# Only files this installation backed up are deleted; anything else in
+# .fatesraa-backup belongs to someone else and is preserved.
 foreach ($entry in $entries) {
+    if ($entry.action -ne 'replaced') {
+        continue
+    }
     $backup = Join-Path $backupDir $entry.name
     if (Test-Path -LiteralPath $backup) {
         Remove-Item -LiteralPath $backup -Force

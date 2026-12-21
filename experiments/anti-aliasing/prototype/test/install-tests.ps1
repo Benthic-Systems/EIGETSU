@@ -204,6 +204,18 @@ try {
         Assert-True ($retry -notmatch 'missing') 'retry reports no missing backup'
     }
 
+    Check 'unrelated files in .fatesraa-backup are preserved' {
+        $game = New-GameDir 'kept-backup' @{
+            'FateSRAA.ini' = 'USER-INI'
+            '.fatesraa-backup\FateSRAA.ini' = 'UNRELATED'
+        }
+        & $install -GameDir $game -BuildDir $build -SkipProcessCheck | Out-Null
+        & $uninstall -GameDir $game -SkipProcessCheck | Out-Null
+        Assert-Equal 'USER-INI' (Get-Content -LiteralPath (Join-Path $game 'FateSRAA.ini')) 'kept ini untouched'
+        Assert-Equal 'UNRELATED' (Get-Content -LiteralPath (Join-Path $game '.fatesraa-backup\FateSRAA.ini')) 'unrelated backup preserved'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json'))) 'manifest removed'
+    }
+
     Check 'uninstall without a manifest removes nothing' {
         $game = New-GameDir 'no-manifest' @{ 'dxgi.dll' = 'USER-PROXY'; 'FateSRAA.ini' = 'USER-INI' }
         & $uninstall -GameDir $game -SkipProcessCheck | Out-Null
