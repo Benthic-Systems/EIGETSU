@@ -34,7 +34,7 @@ function nuno3Sub({parent=0,cpc=2,unknownSections=1,words=[0,0,2,1,0],blockBody=
   const blockSize=4+blockBody.length;
   const list=points??Array.from({length:cpc},(_,i)=>({position:[i,1,2],weight:1}));
   const inf=influences??Array.from({length:cpc},(_,i)=>({p1:i,p2:-1,p3:i,p4:-1,p5:0,p6:1}));
-  const tailBytes=tail??cat(Buffer.alloc(unknownSections*48),Buffer.alloc(words[2]*8),f32(73.17),u32(5),u32(0));
+  const tailBytes=tail??cat(Buffer.alloc(unknownSections*48),Buffer.alloc(words[2]*8),u32(5),u32(0),f32(73.17));
   // w8 is the survey's seek word, w9 is Unknown and w10 is the block size.
   return cat(u16(parent),u16(0),u32(cpc),u32(unknownSections),...words.map(i32),u32(0),u32(0),u32(blockSize),blockBody,
     list.map(point=>cat(...point.position.map(f32),f32(point.weight))),
@@ -119,13 +119,24 @@ test("NUNO3 decodes points, influences and the exact tail arrays",()=>{
   assert.deepEqual(cloth.points[0].position,[0,1,2]);
   assert.equal(cloth.influences.length,2);
   assert.equal(cloth.collisionEntries.length,1);
-  assert.equal(cloth.collisionEntries[0].boneIndex,5);
-  assert.equal(cloth.collisionEntries[0].sub,0);
+  assert.equal(cloth.collisionEntries[0].indexA,5);
+  assert.equal(cloth.collisionEntries[0].indexB,0);
   assert.ok(Math.abs(cloth.collisionEntries[0].radius-73.17)<1e-4);
   assert.equal(cloth.tailDecoded,true);
   assert.equal(parsed.collisionCount,1);
   assert.ok(cloth.unknownSpans.some(entry=>entry.reason.includes("parameter block")));
   assert.ok(cloth.unknownSpans.some(entry=>entry.reason.includes("48-byte sections")));
+});
+
+test("NUNO3 reads collision entries as {index, index, radius}, not the swapped order",()=>{
+  // Distinctive words: reading them as {f32, u32, u32} would turn the first
+  // index into a denormal radius and the radius bits into a huge second index.
+  const tail=cat(Buffer.alloc(48),Buffer.alloc(16),u32(9),u32(4),f32(12.5));
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO3,subs:[nuno3Sub({tail})]}]}));
+  const entry=parsed.sections[0].subs[0].collisionEntries[0];
+  assert.deepEqual({...entry},{indexA:9,indexB:4,radius:12.5});
+  assert.ok(entry.radius>1,"the radius is the trailing f32 word");
+  assert.ok(entry.indexA>entry.indexB,"the ints are the leading words");
 });
 
 test("NUNO3 flags a tail that does not match the documented array sizes",()=>{
