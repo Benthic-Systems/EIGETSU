@@ -88,6 +88,7 @@ export const sharedTests = [
   "catalog-focus.browser.mjs",
   "dxbc-glsl.browser.mjs",
   "movie.browser.mjs",
+  "cloth-mesh.browser.mjs",
   "dxbc-fixtures.mjs",
   "fixtures.mjs",
   "skin-fallback.test.mjs",

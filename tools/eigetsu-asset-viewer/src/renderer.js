@@ -353,12 +353,16 @@ export class ModelViewport {
     this.box={center,scale};this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];
     this.request();return true;
   }
-  setModel(meshes,{demo=false}={}) {
+  // keepCamera restores the orbit state after a model swap, so a display
+  // toggle can re-upload the same asset without reframing it.
+  setModel(meshes,{demo=false,keepCamera=false}={}) {
     this.clearMeshes();
     try{for(const m of meshes)this.meshes.push(this.upload(m));}
     catch(e){this.clearMeshes();throw e;}
+    const camera=keepCamera?{yaw:this.yaw,pitch:this.pitch,distance:this.distance,pan:this.pan.slice()}:null;
     this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
     this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.rampIndices=null;this.reset();
+    if(camera){this.yaw=camera.yaw;this.pitch=camera.pitch;this.distance=camera.distance;this.pan=camera.pan;this.request();}
   }
   // Bind-pose skeleton from G1MS plus the joint palettes. Pose overrides are
   // local rotations keyed by local joint index; the inverse bind matrices come
