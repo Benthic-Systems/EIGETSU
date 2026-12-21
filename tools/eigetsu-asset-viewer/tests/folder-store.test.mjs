@@ -227,6 +227,33 @@ function listingFile(name,size,lastModified){return {name,size,lastModified};}
 function listing(name,pairs){
   return {name,files:pairs.map(([file])=>file),paths:pairs.map(([,path])=>path)};
 }
+test("version 3 snapshots round-trip database entries and older versions still read",()=>{
+  const database={key:"db-1",name:"0x22222222.ktid",ext:"ktid",path:"Game/data.fdata",fileId:"22222222",
+    descriptor:{...descriptor,id:0x22222222,type:0x8e39aa37}};
+  const archives=[{path:"Game/data.fdata",size:1000,lastModified:2000}];
+  const snapshot=folderSnapshot("Game",[archiveEntry],[ ],[...archives],[database]);
+  assert.equal(snapshot.version,3);
+  const read=readFolderSnapshot(snapshot);
+  assert.deepEqual(read.databases,[database]);
+  assert.deepEqual(read.entries,[archiveEntry]);
+  assert.deepEqual(read.archives,archives);
+  // A version 2 snapshot reads with no databases field, as before.
+  const v2=folderSnapshot("Game",[archiveEntry],true,archives);
+  assert.equal(v2.version,2);
+  assert.equal("databases" in readFolderSnapshot(v2),false);
+  // The version 1 shape is unchanged.
+  const v1=folderSnapshot("Game",[entry],true);
+  assert.equal(v1.version,1);
+  assert.deepEqual(readFolderSnapshot(v1),v1);
+  // Databases must be well-formed ktid/kidsobjdb entries.
+  for(const bad of [
+    {...snapshot,databases:[{...database,ext:"g1m"}]},
+    {...snapshot,databases:[{...database,descriptor:{...database.descriptor,flags:2**32}}]},
+    {...snapshot,databases:undefined},
+    {...snapshot,archives:undefined}
+  ]) assert.equal(readFolderSnapshot(bad),null);
+  assert.throws(()=>folderSnapshot("Game",[archiveEntry],[],null,[database]),/invalid to remember/);
+});
 test("incremental reuse keeps unchanged archives and loose entries",()=>{
   const saved=folderSnapshot("Game",[archiveEntry,looseEntry],true,[
     {path:"Game/data.fdata",size:1000,lastModified:2000}
@@ -274,6 +301,30 @@ test("incremental reuse falls back on identity mismatch, version 1 and partial i
   const partial=folderSnapshot("Game",[archiveEntry],false,[{path:"Game/data.fdata",size:1000,lastModified:2000}]);
   assert.equal(planFolderReuse(partial,listing("Game",pairs)),null,"A partial index cannot be verified");
   assert.equal(planFolderReuse(saved,{name:"Game",files:[],paths:[]}).dropped,1,"An empty listing drops every saved entry");
+});
+test("incremental reuse keeps database entries of unchanged archives",()=>{
+  const database={key:"db-1",name:"0x22222222.ktid",ext:"ktid",path:"Game/data.fdata",fileId:"22222222",
+    descriptor:{...descriptor,id:0x22222222,type:0x8e39aa37}};
+  const saved=folderSnapshot("Game",[archiveEntry],true,[{path:"Game/data.fdata",size:1000,lastModified:2000}],[database]);
+  const unchanged=planFolderReuse(saved,listing("Game",[[listingFile("data.fdata",1000,2000),"Game/data.fdata"]]));
+  assert.deepEqual(unchanged.reusedDatabaseEntries.map(e=>e.key),["db-1"]);
+  assert.equal(unchanged.droppedDatabases,0);
+  assert.equal(unchanged.reusedArchives,1);
+  const changed=planFolderReuse(saved,listing("Game",[[listingFile("data.fdata",1001,2000),"Game/data.fdata"]]));
+  assert.deepEqual(changed.reusedDatabaseEntries,[]);
+  assert.equal(changed.droppedDatabases,1);
+  const removed=planFolderReuse(saved,listing("Game",[]));
+  assert.equal(removed.removedArchives,1);
+  assert.equal(removed.droppedDatabases,1);
+});
+test("unchanged indexes compare saved databases",()=>{
+  const database={key:"db-1",name:"0x22222222.ktid",ext:"ktid",path:"Game/data.fdata",fileId:"22222222",descriptor};
+  const snapshot=folderSnapshot("Game",[archiveEntry],true,[{path:"Game/data.fdata",size:1000,lastModified:2000}],[database]);
+  const archives=[{path:"Game/data.fdata",size:1000,lastModified:2000}];
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[archiveEntry],true,archives,[{...database,key:"new"}]),true);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[archiveEntry],true,archives,[]),false);
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[archiveEntry],true,archives),false,"Missing databases are not assumed unchanged");
+  assert.equal(matchesFolderSnapshot(snapshot,"Game",[archiveEntry],true,archives,[{...database,name:"other.ktid"}]),false);
 });
 test("version 2 snapshots keep movie metadata beside fingerprints",()=>{
   const movie={container:"webm",playable:true,durationSeconds:12.345,width:1920,height:1080,

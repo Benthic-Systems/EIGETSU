@@ -10,6 +10,7 @@ import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, waitFor} from "../tools/browser-harness.mjs";
 import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
+import {CHAIN} from "../src/autolink.js";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 // Synthetic G1A camera clip: dataType 1, one opcode-102 block with nine
@@ -34,6 +35,47 @@ function cameraMotionFixture(){
   return file;
 }
 
+// Minimal synthetic kidsobjdb and bind-table payloads (same layout as the
+// autolink unit fixtures): no game data is embedded.
+const VALUE_SIZES={0:1,1:1,2:2,3:2,4:4,5:4,6:8,7:8,8:4,10:16,12:8,13:12};
+function dokValueBytes(props){
+  const parts=[];
+  for(const prop of props){
+    const size=VALUE_SIZES[prop.type];
+    for(const value of prop.values??[]){
+      const b=Buffer.alloc(size);
+      if(size===1)b.writeUInt8(value);
+      else if(size===2)b.writeUInt16LE(value);
+      else if(size===4)b.writeUInt32LE(value>>>0);
+      parts.push(b);
+    }
+  }
+  return Buffer.concat(parts);
+}
+function dokRecord(kind,{object,typeInfo=0,props=[]}){
+  const head=kind==="IDOK"?24:28,values=dokValueBytes(props);
+  const size=head+props.length*12+values.length;
+  const bytes=Buffer.alloc(size+((4-size%4)%4));
+  bytes.write(kind,0,"ascii");bytes.write("0100",4,"ascii");
+  bytes.writeUInt32LE(size,8);bytes.writeUInt32LE(object>>>0,12);bytes.writeUInt32LE(typeInfo>>>0,16);
+  bytes.writeUInt32LE(props.length,head-4);
+  props.forEach((prop,i)=>{
+    const at=head+i*12;
+    bytes.writeUInt32LE(prop.type,at);bytes.writeUInt32LE(prop.values?.length??0,at+4);bytes.writeUInt32LE(prop.name>>>0,at+8);
+  });
+  values.copy(bytes,head+props.length*12);
+  return bytes;
+}
+function dokDatabase(...records){
+  const header=Buffer.alloc(28);
+  header.write("_DOK0000",0,"ascii");header.writeUInt32LE(28,8);header.writeUInt32LE(10,12);
+  return Buffer.concat([header,...records]);
+}
+function ktidTable(...records){
+  const bytes=Buffer.alloc(records.length*8);
+  records.forEach((rec,i)=>{bytes.writeUInt32LE(rec.slot,i*8);bytes.writeUInt32LE(rec.object>>>0,i*8+4);});
+  return bytes;
+}
 // Synthetic two-key translation clip for exercising the playback controls.
 function motionFixture(fps=60){
   const bytes=Buffer.alloc(112);
@@ -1660,6 +1702,25 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     header.writeUInt32LE(0x563bdef1,56);header.writeUInt32LE(0,60);
     return Buffer.concat([header,payload]);
   };
+  // FData archive with several uncompressed entries: [{payload,id,type}].
+  const fdataArchive=entries=>{
+    const parts=[];let offset=16;
+    for(const {payload,id,type} of entries){
+      const header=Buffer.alloc(48);
+      header.write("IDRK",0);header.write("0000",4);
+      header.writeBigUInt64LE(BigInt(48+payload.length),8);
+      header.writeBigUInt64LE(BigInt(payload.length),16);
+      header.writeBigUInt64LE(BigInt(payload.length),24);
+      header.writeUInt32LE(1,32);header.writeUInt32LE(id,36);
+      header.writeUInt32LE(type,40);header.writeUInt32LE(0,44);
+      parts.push(header,payload);
+      offset+=48+payload.length;
+      const pad=(16-offset%16)%16;
+      if(pad)parts.push(Buffer.alloc(pad));
+      offset+=pad;
+    }
+    return Buffer.concat([Buffer.alloc(16),...parts]);
+  };
 
   // A version 2 database must survive the version 3 upgrade untouched.
   // Seed it from the blank fixture page so no live viewer holds the database.
@@ -2166,7 +2227,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await waitFor(folderSettled,"reuse folder indexed");
   const firstSnapshot=await readSnapshot();
-  assert.equal(firstSnapshot.version,2);
+  assert.equal(firstSnapshot.version,3);
+  assert.equal(firstSnapshot.databases.length,0,"This folder has no database entries");
   assert.equal(firstSnapshot.archives.length,2);
   assert.equal(firstSnapshot.entries.filter(entry=>entry.descriptor).length,2);
   assert.equal(firstSnapshot.entries.filter(entry=>!entry.descriptor&&Number.isSafeInteger(entry.size)).length,1);
@@ -2191,6 +2253,79 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const dir=await root.getDirectoryHandle("Reuse game");await dir.removeEntry("b.fdata");return true;})()`);
   await evaluate('window.showDirectoryPicker=async()=>window.reuseDir;document.querySelector("#folder-reconnect").click();true');
   await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed (1 removed)")'),"removed archive reuse");
+  // Database entries survive a reuse-only reconnect: automatic linking works
+  // without a worker pass.
+  const databaseModel=0x11111111,databaseKtid=0x22222222,databaseG1t=0x33333333,databaseG1tB=0x44444444;
+  const databaseModelObject=0xA0000001,databaseTexturesObject=0xB0000002,databaseTextureObject=0xC0000003,databaseTextureObjectB=0xC0000004;
+  const kidsobjdbPayload=dokDatabase(
+    dokRecord("IDOK",{object:databaseModelObject,typeInfo:CHAIN.typeModel,props:[
+      {type:4,name:CHAIN.modelData,values:[databaseModel]},
+      {type:4,name:CHAIN.texturesState,values:[databaseTexturesObject]}]}),
+    dokRecord("IDOK",{object:databaseTexturesObject,typeInfo:CHAIN.typeTextures,props:[
+      {type:4,name:CHAIN.bindTable,values:[databaseKtid]}]}),
+    dokRecord("IDOK",{object:databaseTextureObject,typeInfo:CHAIN.typeTextureStatic,props:[
+      {type:4,name:CHAIN.texContext,values:[databaseG1t]}]}),
+    dokRecord("IDOK",{object:databaseTextureObjectB,typeInfo:CHAIN.typeTextureStatic,props:[
+      {type:4,name:CHAIN.texContext,values:[databaseG1tB]}]}));
+  // The archived KTID table points at texture B; the loose KTID below points
+  // at texture A with the same file ID, so only the order decides.
+  const databaseArchive=fdataArchive([
+    {payload:kidsobjdbPayload,id:0x44444444,type:0x20a6a0bb},
+    {payload:ktidTable({slot:0,object:databaseTextureObjectB}),id:databaseKtid,type:0x8e39aa37}
+  ]);
+  await navigateQuery("?databases=1");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game",{create:true});
+    const put=async(name,base64)=>{
+      const file=await dir.getFileHandle(name,{create:true});
+      const writer=await file.createWritable();
+      await writer.write(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));
+      await writer.close();
+    };
+    await put("data.fdata",${JSON.stringify(databaseArchive.toString("base64"))});
+    await put("0x11111111.g1m",${JSON.stringify(g1m().toString("base64"))});
+    await put("0x33333333.g1t",${JSON.stringify(g1t({format:0,blocks:red}).toString("base64"))});
+    await put("0x44444444.g1t",${JSON.stringify(g1t({format:0,blocks:blue}).toString("base64"))});
+    // A loose KTID with the same file ID as the archived one.
+    await put("0x22222222.ktid",${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject}).toString("base64"))});
+    window.databaseDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder indexed");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
+  const surfaceNames=()=>evaluate('[...document.querySelectorAll("#surface option")].map(o=>o.textContent).join(",")');
+  await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the full index");
+  assert.match(await surfaceNames(),/0x33333333\.g1t/,"The loose KTID wins in a fresh index");
+  assert.doesNotMatch(await surfaceNames(),/0x44444444\.g1t/);
+  await waitFor(async()=>{try{const s=await readSnapshot();return s?.version===3&&s.databases?.length===3;}catch{return false;}},"database snapshot saved");
+  const databaseSnapshot=await readSnapshot();
+  assert.equal(databaseSnapshot.databases.filter(entry=>entry.descriptor).length,2,"Archive database entries keep their descriptors");
+  assert.equal(databaseSnapshot.databases[0].descriptor,undefined,"Loose databases come first in the snapshot");
+  const revisionWithDatabases=await readRevision();
+  // Re-select unchanged: reuse only, no worker pass, databases from the snapshot.
+  await evaluate('document.querySelector("#autolink-status").textContent="";true');
+  await evaluate('window.showDirectoryPicker=async()=>window.databaseDir;document.querySelector("#folder-reconnect").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed")'),"database reuse");
+  assert.equal(await readRevision(),revisionWithDatabases,"Database reuse does not rewrite the index");
+  await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after reuse");
+  assert.match(await surfaceNames(),/0x33333333\.g1t/,"A reopen resolves the same KTID table as a fresh index");
+  assert.doesNotMatch(await surfaceNames(),/0x44444444\.g1t/);
+
+  // A version 2 snapshot without databases is upgraded once with a full index.
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const state=await store.state(),saved=state.record.snapshot;
+    const v2=m.folderSnapshot(saved.name,saved.entries,true,saved.archives);
+    const result=await store.save(v2,state.record.handle,state.revision);
+    if(!result.saved)throw Error("v2 seed failed");
+    return true;
+  })()`);
+  await navigateQuery("?databases=2");
+  await waitFor(async()=>{try{return (await readSnapshot())?.version===3&&(await readSnapshot())?.databases?.length===3;}catch{return false;}},"migrated snapshot saved");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the migration");
 
   // No-picker branch (Brave by default): labels say re-selection, the
   // explanation names the limitation, and one viewer click opens the dialog.
@@ -2223,6 +2358,6 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("cannot keep folder access")'),"handle-less save message");
   const handleless=await evaluate(`(async()=>{const m=await import("./folder-store.js");const s=await m.createFolderStore().state();return {handle:s.record?.handle??null,remember:s.remember,version:s.record?.snapshot?.version??null};})()`);
-  assert.deepEqual(handleless,{handle:null,remember:true,version:2});
+  assert.deepEqual(handleless,{handle:null,remember:true,version:3});
   await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:noPicker.identifier});
 });
