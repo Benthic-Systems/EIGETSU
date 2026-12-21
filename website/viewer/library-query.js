@@ -12,6 +12,7 @@ export function folderAssetKind(extension, entry = null) {
     case "g1mx": return "model-pack";
     case "g1p": return "physics";
     case "g1cox": return "g1cox";
+    case "kscl": return "kscl";
     case "g1co": return "g1co";
     case "ktsr":
     case "srsa":
