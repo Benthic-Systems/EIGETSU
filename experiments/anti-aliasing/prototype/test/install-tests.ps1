@@ -179,6 +179,31 @@ try {
         Assert-True (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json')) 'manifest untouched'
     }
 
+    Check 'a locked file keeps every backup for a safe retry' {
+        $game = New-GameDir 'locked-retry' @{ 'dxgi.dll' = 'OLD-PROXY'; 'dxgi_orig.dll' = 'OLD-ORIG' }
+        & $install -GameDir $game -BuildDir $build -SkipProcessCheck -Force | Out-Null
+        $backupDir = Join-Path $game '.fatesraa-backup'
+        $lock = [System.IO.File]::Open((Join-Path $game 'dxgi_orig.dll'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+        try {
+            $output = & $uninstall -GameDir $game -SkipProcessCheck 3>&1 | Out-String
+        }
+        finally {
+            $lock.Dispose()
+        }
+        Assert-Equal 'OLD-PROXY' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'first file restored'
+        Assert-True (Test-Path -LiteralPath (Join-Path $backupDir 'dxgi.dll')) 'first backup retained'
+        Assert-True (Test-Path -LiteralPath (Join-Path $backupDir 'dxgi_orig.dll')) 'second backup retained'
+        Assert-True (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json')) 'manifest kept'
+        Assert-True ($output -match 'Uninstall incomplete') 'failure reported'
+        $retry = & $uninstall -GameDir $game -SkipProcessCheck 3>&1 | Out-String
+        Assert-Equal 'OLD-PROXY' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'proxy restored on retry'
+        Assert-Equal 'OLD-ORIG' (Get-Content -LiteralPath (Join-Path $game 'dxgi_orig.dll')) 'original restored on retry'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game 'FateSRAA.ini'))) 'created ini removed on retry'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json'))) 'manifest removed on retry'
+        Assert-True (-not (Test-Path -LiteralPath $backupDir)) 'backup dir removed on retry'
+        Assert-True ($retry -notmatch 'missing') 'retry reports no missing backup'
+    }
+
     Check 'uninstall without a manifest removes nothing' {
         $game = New-GameDir 'no-manifest' @{ 'dxgi.dll' = 'USER-PROXY'; 'FateSRAA.ini' = 'USER-INI' }
         & $uninstall -GameDir $game -SkipProcessCheck | Out-Null

@@ -110,7 +110,9 @@ files existed before installation, so its files are moved to a
 `.fatesraa-backup-legacy-<timestamp>` folder; pass `-LegacyRemove` to delete
 them instead. If a required backup is missing, nothing is changed and the
 manifest is kept so the installation can be recovered; restore the backup and
-run the script again.
+run the script again. Backups are kept until every file has been restored, so
+an uninstall that fails part way (for example on a file locked by another
+process) can be retried after closing the program: nothing is consumed twice.
 
 ## How it works
 

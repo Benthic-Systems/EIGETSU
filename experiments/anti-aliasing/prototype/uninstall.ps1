@@ -112,40 +112,74 @@ if ($missing.Count -gt 0) {
     return
 }
 
+# Restore by copying each backup rather than moving it, so that a failure
+# part way through (for example a file locked by another process) consumes
+# nothing and the uninstall can simply be retried. Backups are deleted only
+# after every restoration succeeded.
+$failures = [System.Collections.Generic.List[object]]::new()
 foreach ($entry in $entries) {
     if ($entry.name -eq '.fatesraa-install.json') {
         continue
     }
     $target = Join-Path $GameDir $entry.name
-    switch ($entry.action) {
-        'kept' {
-            Write-Host "Kept $target (pre-existing file)"
-        }
-        'created' {
-            if (Test-Path -LiteralPath $target) {
-                Remove-Item -LiteralPath $target -Force
-                Write-Host "Removed $target"
+    try {
+        switch ($entry.action) {
+            'kept' {
+                Write-Host "Kept $target (pre-existing file)"
+            }
+            'created' {
+                if (Test-Path -LiteralPath $target) {
+                    Remove-Item -LiteralPath $target -Force
+                    Write-Host "Removed $target"
+                }
+            }
+            'replaced' {
+                if (Test-Path -LiteralPath $target) {
+                    Remove-Item -LiteralPath $target -Force
+                }
+                Copy-Item -LiteralPath (Join-Path $backupDir $entry.name) -Destination $target -Force
+                Write-Host "Restored $target"
             }
         }
-        'replaced' {
-            if (Test-Path -LiteralPath $target) {
-                Remove-Item -LiteralPath $target -Force
-            }
-            Move-Item -LiteralPath (Join-Path $backupDir $entry.name) -Destination $target -Force
-            Write-Host "Restored $target"
-        }
+    }
+    catch {
+        Write-Warning "Could not process $($entry.name): $($_.Exception.Message)"
+        $failures.Add($entry)
     }
 }
 
-$manifestEntry = $entries | Where-Object { $_.name -eq '.fatesraa-install.json' } | Select-Object -First 1
-if ($manifestEntry -and $manifestEntry.action -eq 'replaced') {
-    Move-Item -LiteralPath (Join-Path $backupDir '.fatesraa-install.json') -Destination $manifestPath -Force
-    Write-Host "Restored $manifestPath"
-}
-else {
-    Remove-Item -LiteralPath $manifestPath -Force
+if ($failures.Count -gt 0) {
+    Write-Warning "Uninstall incomplete: $($failures.Count) file(s) could not be processed:"
+    foreach ($entry in $failures) {
+        Write-Warning "  failed: $($entry.name)"
+    }
+    Write-Warning 'No backup was consumed. The manifest was kept; close anything using these files'
+    Write-Warning 'and run uninstall.ps1 again to retry.'
+    return
 }
 
+$manifestEntry = $entries | Where-Object { $_.name -eq '.fatesraa-install.json' } | Select-Object -First 1
+try {
+    if ($manifestEntry -and $manifestEntry.action -eq 'replaced') {
+        Move-Item -LiteralPath (Join-Path $backupDir '.fatesraa-install.json') -Destination $manifestPath -Force
+        Write-Host "Restored $manifestPath"
+    }
+    else {
+        Remove-Item -LiteralPath $manifestPath -Force
+    }
+}
+catch {
+    Write-Warning "Could not update $($manifestPath): $($_.Exception.Message)"
+    Write-Warning 'All files were restored, but the manifest and backups were kept; run uninstall.ps1 again.'
+    return
+}
+
+foreach ($entry in $entries) {
+    $backup = Join-Path $backupDir $entry.name
+    if (Test-Path -LiteralPath $backup) {
+        Remove-Item -LiteralPath $backup -Force
+    }
+}
 if (Test-Path -LiteralPath $backupDir) {
     if (Get-ChildItem -LiteralPath $backupDir -Force) {
         Write-Warning "Files remain in $backupDir; they were not created by this install."
