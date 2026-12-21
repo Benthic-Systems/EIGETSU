@@ -104,9 +104,8 @@ export function parseG1T(input) {
     const length = levelBytes(0);
     let sliceBytes = 0;
     for (let level = 0; level < Math.max(1, mips); level++) sliceBytes += levelBytes(level);
-    // Non-planar entries (system 1/2/3) store whole slices - cube faces, array
-    // layers or volume depth slices - back to back after the header. The slice
-    // count is derived from the stored bytes, not from the extra-header word:
+    // Non-planar entries contain the same number of slices at each mip level.
+    // The slice count is derived from the stored byte count, not the extra-header word:
     // that word is zero for the common 32x32 payloads that still hold 16 slices.
     const stored = stop - data;
     const wholeSlices = sliceBytes > 0 && stored >= sliceBytes && stored % sliceBytes === 0;
@@ -119,7 +118,7 @@ export function parseG1T(input) {
       system !== 0 && !wholeSlices ? "Non-planar texture data does not match whole slices." :
       data + length > stop ? "Texture data is truncated." : "";
     return {index:i, width, height, format, formatName:desc?.[0] ?? hex(format),
-      mips, system, slices, data, length, supported:!reason, reason};
+      mips, system, slices, data, length, sliceBytes, dataEnd:stop, supported:!reason, reason};
   });
   return {kind:"texture", version, platform, textures, view:v};
 }
@@ -631,14 +630,24 @@ function bc6hBlock(v, at) {
 }
 
 // BC7 is decoded by the browser's optional GPU extension in renderer.js.
-export function decodeTexture(parsed, index = 0) {
+// Decodes one stored face/slice of one texture entry. Cube faces, array
+// layers and volume depth slices each store a full mip chain back to back, so
+// the slice offset is slice * sliceBytes. Slice 0 keeps the original behavior;
+// an absent or short slice is a documented error, never a crash.
+export function decodeTexture(parsed, index = 0, slice = 0) {
   const t=parsed.textures[index], v=parsed.view;
   if (!t) throw new Error("Texture index is out of range.");
   if (!t.supported) throw new Error(t.reason);
-  const {width:w,height:h,data:at,format,length,formatName,slices}=t;
-  span(v,at,length);
+  if (!Number.isSafeInteger(slice) || slice < 0) throw new Error("Face/slice index must be a non-negative integer.");
+  const sliceCount=Math.max(1,t.slices);
+  if (slice >= sliceCount) throw new Error("Face/slice "+slice+" is out of range: the texture stores "+sliceCount+" face/slice"+(sliceCount===1?"":"s")+".");
+  const {width:w,height:h,format,length,formatName,slices}=t;
+  // Multi-slice G1T entries store each mip for all slices before the next
+  // mip. The preview uses mip 0, so its slice stride is the mip 0 byte size.
+  const at=t.data+slice*length;
+  span(v,at,length,t.dataEnd);
   if (formatName==="BC7") {
-    return {width:w,height:h,format:formatName,slices, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
+    return {width:w,height:h,format:formatName,slices,slice, compressed:new Uint8Array(v.buffer,v.byteOffset+at,length)};
   }
   const rgba=new Uint8ClampedArray(w*h*4);
   if (formatName==="RGBA8" || formatName==="BGRA8") {
@@ -723,7 +732,7 @@ export function decodeTexture(parsed, index = 0) {
       }
     }
   }
-  return {width:w,height:h,format:formatName,slices,rgba};
+  return {width:w,height:h,format:formatName,slices,slice,rgba};
 }
 
 // ktid bind tables carry no magic or header: just repeating 8-byte

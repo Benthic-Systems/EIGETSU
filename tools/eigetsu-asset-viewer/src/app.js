@@ -33,6 +33,7 @@ import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} fr
 import {jointRows} from "./joints.js";
 import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
+import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 import {collOverlayShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows} from "./nuno.js";
@@ -44,10 +45,10 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
-let rampItemId="", rampTextureIndex=-1;
+let rampItemId="", rampTextureIndex=-1, rampSlice=0;
 const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
@@ -711,10 +712,10 @@ function folderAssetMap(){
   return indexFolderAssets([...folder.entries,...folder.databases]);
 }
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
-function getTexture(item,index){
+function getTexture(item,index,slice=0){
   if(item.demo)return item.data.image;
-  const key=item.id+":"+index;if(imageCache?.key===key)return imageCache.value;
-  let img=decodeTexture(item.data,index);if(img.compressed)img=decodeBC7(img);
+  const key=item.id+":"+index+":"+slice;if(imageCache?.key===key)return imageCache.value;
+  let img=decodeTexture(item.data,index,slice);if(img.compressed)img=decodeBC7(img);
   imageCache={key,value:img};return img;
 }
 function ensureViewport(){
@@ -782,7 +783,7 @@ function refreshToonStatus(){
   const item=library.find(x=>x.id===rampItemId),status=$("toon-status");
   if(!status)return;
   status.textContent=rampItemId&&item
-    ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+" · "+fmt(viewport?.rampHeight||0)+" rows."
+    ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+(item.data.textures[rampTextureIndex]?.slices>1?" · Face/slice "+(rampSlice+1):"")+" · "+fmt(viewport?.rampHeight||0)+" rows."
     :"No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.";
 }
 // Manual and automatic assignment share this path, so the renderer always
@@ -1214,8 +1215,8 @@ function showModel(item){
   renderJoints(model.skeleton);
   renderMaterialParams(model.materialParams,model.materialBindings,model.materialCount);
 }
-function drawTexture(item,index){
-  const canvas=$("texture-canvas"),image=getTexture(item,index);
+function drawTexture(item,index,slice=0){
+  const canvas=$("texture-canvas"),image=getTexture(item,index,slice);
   canvas.width=image.width;canvas.height=image.height;
   const ctx=canvas.getContext("2d");ctx.putImageData(new ImageData(image.rgba,image.width,image.height),0,0);
   const zoom=$("texture-zoom").value;canvas.style.width=zoom==="fit"?"":(image.width*Number(zoom))+"px";
@@ -1224,7 +1225,21 @@ function drawTexture(item,index){
   $("png-export").disabled=false;
   const t=item.data.textures[index];
   details([["Format",t.formatName],["Container","G1T"],["Version",item.data.version],["Source",item.demo?"Synthetic":"Local file"]]);
-  metrics([["Dimensions",t.width+" × "+t.height],["Entries",fmt(item.data.textures.length)],["Mip levels",fmt(t.mips||1)]]);
+  metrics([["Dimensions",t.width+" × "+t.height],["Entries",fmt(item.data.textures.length)],["Mip levels",fmt(t.mips||1)],
+    ...(t.slices>1?[["Faces/slices",fmt(t.slices)],["Showing",fmt(slice+1)+" of "+fmt(t.slices)]]:[])]);
+}
+// The face/slice selector only appears for layered entries (cube/array/volume)
+// that store more than one face/slice. The count comes from the parser, never
+// from the unreliable extra-header word.
+function textureSliceOptions(texture){
+  const state=sliceSelector(texture,textureSlice),sel=$("texture-slice");
+  textureSlice=state.value;
+  $("texture-slice-label").hidden=!state.visible;
+  $("texture-slice-note").hidden=!state.capped;
+  $("texture-slice-note").textContent=state.capped?"Showing the first "+fmt(state.options.length)+" of "+fmt(state.slices)+" slices.":"";
+  sel.replaceChildren(...state.options.map(({value,label})=>option(value,label)));
+  sel.value=String(state.value);
+  return state;
 }
 function showTexture(item){
   $("viewport").classList.remove("demo-preview");
@@ -1236,8 +1251,9 @@ function showTexture(item){
   ts.forEach((t,i)=>sel.append(option(i,"Texture "+i+" · "+t.width+" × "+t.height+" · "+t.formatName,!t.supported)));
   if(!ts[textureIndex]?.supported)textureIndex=ts.findIndex(t=>t.supported);
   sel.value=String(textureIndex);$("texture-zoom").value="fit";$("png-export").disabled=true;
-  if(textureIndex<0){viewError("No supported planar textures in this file.");return;}
-  try{drawTexture(item,textureIndex);}catch(e){viewError(e.message);}
+  textureSlice=0;
+  if(textureIndex<0){textureSliceOptions(null);viewError("No supported textures in this file.");return;}
+  try{drawTexture(item,textureIndex,textureSliceOptions(ts[textureIndex]).value);}catch(e){viewError(e.message);}
 }
 const BIND_LIST_LIMIT=2000;
 function showKTID(item){
@@ -2559,7 +2575,7 @@ $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
   autoLinkToken++;linkedTextures=[];linkedBytes=0;
-  rampItemId="";rampTextureIndex=-1;
+  rampItemId="";rampTextureIndex=-1;rampSlice=0;
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
@@ -2754,11 +2770,12 @@ $("joints-list").addEventListener("keydown",moveJointFocus);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
-$("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);viewError("");try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
-$("texture-zoom").addEventListener("change",()=>{try{drawTexture(selected(),textureIndex);}catch(e){viewError(e.message);}});
+$("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);textureSlice=0;viewError("");try{drawTexture(selected(),textureIndex,textureSliceOptions(selected()?.data.textures[textureIndex]).value);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
+$("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture-slice").value);viewError("");try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
+$("texture-zoom").addEventListener("change",()=>{try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);}});
 $("png-export").addEventListener("click",()=>{
   const item=selected();if(item?.kind!=="texture")return;
-  const name=item.name.replace(/\.[^.]+$/,"")+"_"+textureIndex+".png";
+  const name=texturePngName(item.name,textureIndex,textureSlice,item.data.textures[textureIndex]?.slices);
   $("texture-canvas").toBlob(b=>{if(b)saveBlob(b,name);},"image/png");
 });
 $("toon-toggle").addEventListener("change",()=>{
@@ -2772,8 +2789,8 @@ $("toon-toggle").addEventListener("change",()=>{
 $("ramp-use").addEventListener("click",()=>{
   const item=selected();if(item?.kind!=="texture")return;
   try{
-    ensureViewport().setRampTexture(getTexture(item,textureIndex));
-    rampItemId=item.id;rampTextureIndex=textureIndex;refreshToonStatus();
+    ensureViewport().setRampTexture(getTexture(item,textureIndex,textureSlice));
+    rampItemId=item.id;rampTextureIndex=textureIndex;rampSlice=textureSlice;refreshToonStatus();
     notice("Texture "+textureIndex+" of "+item.name+" is now the experimental toon ramp. The row mapping is unverified.");
   }catch(e){notice(e.message);}
 });
