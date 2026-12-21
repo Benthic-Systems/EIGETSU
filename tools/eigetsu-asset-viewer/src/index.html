@@ -40,7 +40,7 @@
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file" multiple hidden>
+      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -62,6 +62,7 @@
           <option value="model-pack">Model packs · G1MX</option>
           <option value="physics">Physics parameters · G1P</option>
           <option value="g1cox">Compound collision · G1COX</option>
+          <option value="kscl">Node trees · KSCL</option>
           <option value="texture">Textures · G1T</option>
           <option value="shader-set">Shader sets · G1S</option>
 <option value="mtl">Material bindings &#183; MTL</option>
@@ -305,6 +306,17 @@
               <tbody id="g1cox-rows"></tbody>
             </table>
           </div>
+        </div>
+        <div class="bind-wrap" id="kscl-wrap" hidden>
+          <p id="kscl-summary" class="bind-summary"></p>
+          <div id="kscl-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KSCL node tree">
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Depth</th><th scope="col">Children</th><th scope="col">Size (w,h)</th></tr></thead>
+              <tbody id="kscl-rows"></tbody>
+            </table>
+          </div>
+          <p id="kscl-evidence" class="field-note"></p>
+          <p class="field-note">Not interpreted: position-like words [1]/[2] and scale-like [7]-[9] (Hypothesis), word [11], word [12] low u16, word [13] high u16 and appended components (Unknown). No 2D layout preview is drawn.</p>
         </div>
         <div class="bind-wrap" id="ktsr-wrap" hidden>
           <p id="ktsr-summary" class="bind-summary"></p>
@@ -644,6 +656,6 @@
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file)</span></div></div>
 </body>
 </html>

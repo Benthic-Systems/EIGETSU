@@ -74,15 +74,17 @@ test("the asset type selector filters new inspector kinds in both libraries",()=
     assert.deepEqual(filterFolderAssets(session,"",kind),expected);
   }
 });
-test("folder G1MX, G1P and G1COX entries map to their preview kinds",()=>{
+test("folder G1MX, G1P, G1COX and KSCL entries map to their preview kinds",()=>{
   assert.equal(folderAssetKind("G1MX"),"model-pack");
   assert.equal(folderAssetKind("g1p"),"physics");
   assert.equal(folderAssetKind("G1COX"),"g1cox");
-  const entries=[{ext:"g1mx",searchText:"pack"},{ext:"g1p",searchText:"physics"},{ext:"g1cox",searchText:"compound"}];
+  assert.equal(folderAssetKind("KSCL"),"kscl");
+  const entries=[{ext:"g1mx",searchText:"pack"},{ext:"g1p",searchText:"physics"},{ext:"g1cox",searchText:"compound"},{ext:"kscl",searchText:"tree"}];
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"","model-pack"),[entries[0]]);
   assert.deepEqual(filterFolderAssets(entries,"","physics"),[entries[1]]);
   assert.deepEqual(filterFolderAssets(entries,"compound","g1cox"),[entries[2]]);
+  assert.deepEqual(filterFolderAssets(entries,"tree","kscl"),[entries[3]]);
 });
 
 test("only .bin entries classified as movies map to the movie kind",()=>{
