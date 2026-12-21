@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Folder entries describe files by extension; session entries already have a kind.
-export function folderAssetKind(extension) {
+// .bin is shared with the FData inventory, so only an entry whose header was
+// classified as a movie is a movie.
+export function folderAssetKind(extension, entry = null) {
   switch (String(extension ?? "").toLowerCase()) {
     case "g1m": return "model";
     case "g1t": return "texture";
@@ -21,6 +23,7 @@ export function folderAssetKind(extension) {
     case "texinfo": return "texinfo";
     case "mtl": return "mtl";
     case "kts": return "texture-slots";
+    case "bin": return entry?.movie ? "movie" : null;
     default: return null;
   }
 }
@@ -45,5 +48,5 @@ export function filterSessionAssets(entries, query = "", filter = "all") {
 
 export function filterFolderAssets(entries, query = "", filter = "all") {
   const matches = queryMatcher(query);
-  return entries.filter(entry => matchesType(folderAssetKind(entry.ext), filter) && matches(entry.searchText));
+  return entries.filter(entry => matchesType(folderAssetKind(entry.ext, entry), filter) && matches(entry.searchText));
 }

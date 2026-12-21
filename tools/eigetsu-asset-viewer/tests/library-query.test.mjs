@@ -53,6 +53,15 @@ test("folder G1MX, G1P and G1COX entries map to their preview kinds",()=>{
   assert.deepEqual(filterFolderAssets(entries,"compound","g1cox"),[entries[2]]);
 });
 
+test("only .bin entries classified as movies map to the movie kind",()=>{
+  assert.equal(folderAssetKind("BIN"),null);
+  assert.equal(folderAssetKind("bin",{movie:{container:"webm"}}),"movie");
+  const entries=[{ext:"bin",movie:{container:"webm"},searchText:"4bce0ba6 webm"},
+    {ext:"bin",searchText:"unclassified"},{ext:"g1m",searchText:"model"}];
+  assert.deepEqual(filterFolderAssets(entries,"","movie"),[entries[0]]);
+  assert.equal(filterFolderAssets(entries,"","all").length,2);
+});
+
 test("session type and case-insensitive search compose",()=>{
   const entries=[{name:"Wave pattern",kind:"texture"},{name:"Wave gate",kind:"model"},{name:"Gate",kind:"model"}];
   assert.deepEqual(filterSessionAssets(entries," WAVE  gate ","model"),[entries[1]]);

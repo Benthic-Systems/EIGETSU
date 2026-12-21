@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="EIGETSU Asset Viewer previews G1 models and textures locally in your browser.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>EIGETSU Asset Viewer</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
@@ -24,6 +24,7 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></symbol>
     <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></symbol>
   </svg>
   <header class="topbar">
     <a class="brand" href="../" aria-label="Asset Viewer, EIGETSU home">
@@ -66,6 +67,7 @@
 <option value="mtl">Material bindings &#183; MTL</option>
 <option value="texinfo">Texture info · TEXINFO</option>
           <option value="ktsr">Sound banks · KTSR</option>
+          <option value="movie">Movies · BIN</option>
           <option value="effect">Effects · G1E</option>
           <option value="texture-slots">Texture slots · KTS</option>
           <option value="grp">Group descriptors · GRP</option>
@@ -219,6 +221,11 @@
               <tbody id="mtl-trailing-rows"></tbody>
             </table>
           </div>
+        </div>
+        <div class="bind-wrap movie-wrap" id="movie-wrap" hidden>
+          <video id="movie-video" class="movie-video" controls preload="metadata" hidden></video>
+          <p id="movie-summary" class="bind-summary"></p>
+          <p id="movie-note" class="field-note movie-note"></p>
         </div>
         <div class="bind-wrap" id="g1co-wrap" hidden>
           <p id="g1co-view-note" class="bind-summary"></p>

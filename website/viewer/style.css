@@ -242,6 +242,8 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 
 /* KTID bind-table preview */
 .bind-wrap{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;padding:58px 15px 46px}
+.movie-wrap .movie-video{width:100%;max-height:calc(100% - 96px);min-height:0;background:#000;border:1px solid var(--line);border-radius:8px}
+.movie-note[data-state="warning"]{color:var(--focus)}
 .bind-summary{margin:0;color:var(--muted);font-size:13px;line-height:1.4}
 .bind-scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .bind-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

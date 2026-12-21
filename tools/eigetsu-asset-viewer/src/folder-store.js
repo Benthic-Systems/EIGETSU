@@ -2,17 +2,42 @@
 // Only index metadata and an optional read-only directory handle are stored.
 // Files and decoded game data are never passed to this module's storage API.
 export const MAX_SAVED_ENTRIES = 200000;
-const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "g1mx", "g1p", "g1cox", "grp", "swg", "g1em", "texinfo", "mtl", "g1co", "kts", "ktsr", "srsa", "sgcbin", "file"]);
+const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "g1mx", "g1p", "g1cox", "grp", "swg", "g1em", "texinfo", "mtl", "g1co", "kts", "ktsr", "srsa", "sgcbin", "file", "bin"]);
 const boundedText = (value, limit = 4096) =>
   typeof value === "string" && value.length > 0 && value.length <= limit;
+
+// Movie entries are .bin files whose header classified as WebM or ASF/WMV.
+// Only the bounded header fields needed to list them are remembered; the movie
+// bytes are always re-read from the folder. Older viewers do not know the bin
+// extension, so they treat a snapshot containing movies as unreadable, the same
+// as any index written by a newer viewer with a new extension.
+const movieContainers = new Set(["webm", "asf"]);
+function snapshotMovie(movie) {
+  if (!movie || typeof movie !== "object" || !movieContainers.has(movie.container)) return null;
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const dimension = value => Number.isSafeInteger(value) && value > 0 ? value : null;
+  return {
+    container: movie.container,
+    playable: movie.playable === true,
+    durationSeconds: typeof movie.durationSeconds === "number" &&
+      Number.isFinite(movie.durationSeconds) && movie.durationSeconds >= 0 ? movie.durationSeconds : null,
+    width: dimension(movie.width), height: dimension(movie.height),
+    codecId: typeof movie.codecId === "string" && movie.codecId.length > 0 &&
+      movie.codecId.length <= 64 ? movie.codecId : null,
+    trackCount: count(movie.trackCount), audioTrackCount: count(movie.audioTrackCount)
+  };
+}
+function snapshotEntry(entry) {
+  const movie = snapshotMovie(entry.movie);
+  return {key: entry.key, name: entry.name, ext: entry.ext, path: entry.path,
+    fileId: entry.fileId ?? null, ...(movie ? {movie} : {})};
+}
 
 export function folderSnapshot(name, entries, complete = false) {
   if (!boundedText(name, 256) || !Array.isArray(entries) || entries.length > MAX_SAVED_ENTRIES) {
     throw new Error("The folder index is too large or invalid to remember.");
   }
-  const result = {version: 1, name, complete: complete === true, entries: entries.map(entry => ({
-    key: entry.key, name: entry.name, ext: entry.ext, path: entry.path, fileId: entry.fileId ?? null
-  }))};
+  const result = {version: 1, name, complete: complete === true, entries: entries.map(snapshotEntry)};
   if (!readFolderSnapshot(result)) throw new Error("The folder index contains invalid metadata.");
   return result;
 }
@@ -26,7 +51,12 @@ export function readFolderSnapshot(value) {
     if (!e || !boundedText(e.key, 256) || !boundedText(e.name, 512) || !boundedText(e.path) ||
         !extensions.has(e.ext) || !(e.fileId === null ||
           (typeof e.fileId === "string" && /^[0-9a-f]{8}$/i.test(e.fileId)))) return null;
-    entries.push({key:e.key, name:e.name, ext:e.ext, path:e.path, fileId:e.fileId?.toLowerCase() ?? null});
+    const movie = e.movie === undefined ? null : snapshotMovie(e.movie);
+    // Only .bin entries carry movie metadata, and every saved .bin is a movie.
+    if (e.movie !== undefined && (e.ext !== "bin" || !movie)) return null;
+    if (e.ext === "bin" && !movie) return null;
+    entries.push({key:e.key, name:e.name, ext:e.ext, path:e.path,
+      fileId:e.fileId?.toLowerCase() ?? null, ...(movie ? {movie} : {})});
   }
   return {version:1, name:value.name, complete:value.complete, entries};
 }
@@ -81,7 +111,7 @@ export async function collectFolderFiles(root, {maxFiles = 200000, maxDepth = 64
       if (!shouldContinue()) throw new Error("Folder reading was canceled.");
       const relative = prefix + "/" + name;
       if (entry.kind === "directory") await visit(entry, relative, depth + 1);
-      else if (entry.kind === "file" && /\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a|g1s|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(name)) {
+      else if (entry.kind === "file" && /\.(fdata|g1m|g1t|ktid|kidsobjdb|g1a|g2a|g1s|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(name)) {
         if (files.length >= maxFiles) throw new Error("The folder exceeds the supported file limit.");
         const file=await entry.getFile();
         // Generic .file containers may hold unrelated assets. Inspect only the
