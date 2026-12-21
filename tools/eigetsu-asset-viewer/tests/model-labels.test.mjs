@@ -49,3 +49,17 @@ test("inventory searches aliases of secondary matching identities", () => {
   assert.equal(model.identityFor(asset).kind,"verified");
   assert.deepEqual(searchAssets(model.entries,builtin.aliases[0],model.identityFor,model.namesFor),[asset]);
 });
+
+test("curated file IDs survive label construction and catalog resolution", () => {
+  const ids = modelLabelRows.map(row => row.fileId);
+  assert.ok(ids.length > 0);
+  for (const id of ids) assert.match(id, /^[0-9a-f]{8}$/);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const row of modelLabelRows) {
+    const label = curatedLabels.find(entry => entry.sha256 === row.sha256);
+    assert.equal(label?.fileId, row.fileId);
+    const asset = {fileId: row.fileId, sha256: row.sha256, ext: "g1m", archive: "synthetic", size: 1};
+    const model = buildCatalogModel({entries: [asset], personal: [label]});
+    assert.equal(model.identityFor(asset).entry?.fileId, row.fileId);
+  }
+});
