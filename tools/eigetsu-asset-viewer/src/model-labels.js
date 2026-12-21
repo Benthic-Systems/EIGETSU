@@ -49,7 +49,8 @@ export const curatedLabels = modelLabelRows.map(row => {
       aliases: (row.aliases || []).join(","),
       variant: "Contact sheet",
       evidence: "Character label supplied by the project owner from the model contact sheet (2026-12-20); the identity is not independently verified.",
-      sha256: row.sha256
+      sha256: row.sha256,
+      fileId: row.fileId
     }), builtin: true};
   } catch { return null; }
 }).filter(Boolean);
