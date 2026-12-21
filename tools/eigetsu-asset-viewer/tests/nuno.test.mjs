@@ -390,3 +390,48 @@ test("NUNO limits total control points across sections",()=>{
   const bytes=nunoFixture({sections:[{type:NUNO4,subs:[sub]},{type:NUNO4,subs:[sub]}]});
   assert.throws(()=>parseG1MNuno(bytes),/total control point count exceeds/);
 });
+
+// V 32-byte per-node records: {f32 w[4], u32 field, u8 index[4], 8 zero bytes}.
+function skinRecords(V, {weights = () => [1, 0, 0, 0], count = () => 1, indices = () => [0, 0, 0, 0], tail = () => Buffer.alloc(8)} = {}) {
+  return cat(Array.from({length: V}, (_, i) => cat(...weights(i).map(f32), u32(count(i)),
+    ...indices(i).map(x => Buffer.from([x])), tail(i))));
+}
+
+test("NUNO5 decodes the per-node record block after each grid", () => {
+  const V = 2 * 3;
+  const records = skinRecords(V, {
+    weights: i => i % 2 ? [0.25, 0.75, 0, 0] : [1, 0, 0, 0],
+    count: i => i % 2 ? 2 : 1,
+    indices: i => i % 2 ? [1, 2, 0, 0] : [0, 0, 0, 0]
+  });
+  const residual = Buffer.alloc(8, 0x22);
+  const body = cat(gridRecords({w: 2, r: 3, flagRows: 1}), records, residual);
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [nuno5Sub({body})]}]}));
+  const cloth = parsed.sections[0].subs[0];
+  const [grid] = cloth.grids;
+  assert.ok(grid.skin, "the record block is decoded");
+  assert.equal(grid.skinOffset, grid.offset + grid.nodeCount * 44);
+  assert.equal(grid.skin.weights.length, V * 4);
+  assert.ok(Math.abs(grid.skin.weights[4] - 0.25) < 1e-6);
+  assert.equal(grid.skin.counts[0], 1);
+  assert.equal(grid.skin.counts[1], 2);
+  assert.deepEqual([...grid.skin.indices.slice(4, 8)], [1, 2, 0, 0]);
+  const covered = cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0);
+  assert.equal(covered, residual.length, "only the undecoded tail stays Unknown");
+});
+
+test("NUNO5 keeps a record block Unknown when a record breaks the measured structure", () => {
+  for (const options of [
+    {weights: () => [1.5, 0, 0, 0]},          // weight outside [0, 1]
+    {weights: () => [NaN, 0, 0, 0]},          // non-finite weight
+    {tail: () => cat(u32(0), u32(1))}         // last 8 bytes are not zero
+  ]) {
+    const V = 2 * 3;
+    const records = skinRecords(V, options);
+    const body = cat(gridRecords({w: 2, r: 3}), records);
+    const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [nuno5Sub({body})]}]}));
+    const cloth = parsed.sections[0].subs[0];
+    assert.equal(cloth.grids[0].skin, undefined, "the block is not partially decoded");
+    assert.equal(cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0), records.length);
+  }
+});

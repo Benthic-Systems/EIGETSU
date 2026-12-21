@@ -38,6 +38,7 @@ import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS
 import {collOverlayShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES} from "./cloth-sim.js";
+import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling archive. The hosted viewer does.
@@ -1185,6 +1186,11 @@ function clearClothDynamics(){
   $("dynamics-grid").replaceChildren();
   $("dynamics-labels").replaceChildren();
   $("dynamics-evidence").replaceChildren();$("dynamics-raw-rows").replaceChildren();
+  $("dynamics-record-rows").replaceChildren();
+  $("dynamics-records-summary").textContent="";
+  $("dynamics-records-note").replaceChildren();
+  $("dynamics-anchoring").value="static";
+  $("dynamics-anchoring-note").textContent="";
   $("dynamics-status").textContent="";
   $("dynamics-all-grids").checked=false;
 }
@@ -1220,12 +1226,15 @@ function buildClothSim(){
     iterations:Number($("dynamics-iterations").value)
   });
   sim.setPinRows($("dynamics-pins").checked);
-  state.sim=sim;state.solverMs=0;
+  state.sim=sim;state.solverMs=0;state.anchorMode=null;
   state.edgeBuffer=new Float32Array(sim.edgeCount*6);
   state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
   bindClothOverlayBuffers();
+  updateClothAnchoring();
   updateClothOverlays();
   renderClothRaw(entry);
+  renderClothRecords(entry);
+  syncClothAnchoringNote();
   syncClothControls();
 }
 function bindClothOverlayBuffers(){
@@ -1243,6 +1252,56 @@ function renderClothRaw(entry){
     rows.append(tr);
   }
   if(!data.length)rows.append(emptyRow(5,"No raw words available for this sub-section."));
+}
+// C2 anchoring: static pins by default, or pins following the sub-section's
+// stored parent bone through B(t) B(0)^-1. The parent joint comes from the
+// Verified G1MS mapping; the pose comes from the viewport's current worlds.
+function currentAnchorMode(){
+  const value=$("dynamics-anchoring").value;
+  return ANCHOR_MODES.some(mode=>mode.id===value)?value:"static";
+}
+function syncClothAnchoringNote(){
+  let info;
+  try{info=anchorMode(currentAnchorMode());}catch{return;}
+  $("dynamics-anchoring-note").textContent="Anchoring: "+info.label+" · "+info.evidence+". "+info.note;
+}
+function updateClothAnchoring({teleportLimit=4}={}){
+  const state=clothDynamics,sim=state?.sim;
+  if(!state||!sim)return;
+  const mode=currentAnchorMode();
+  if(state.anchorMode!==mode){
+    try{sim.setAnchorMode(mode);state.anchorMode=mode;}
+    catch(error){notice(error.message);return;}
+  }
+  if(mode!=="parent")return;
+  const parent=currentClothEntry()?.sub?.parentLocal;
+  const bindWorld=parent!==null&&parent!==undefined?viewport?.bindWorlds?.[parent]:null;
+  const world=parent!==null&&parent!==undefined?viewport?.skinWorlds?.[parent]:null;
+  if(!bindWorld||!world)return;
+  try{sim.setParentAnchorMatrix(parentAnchorMatrix(bindWorld,world));}
+  catch(error){notice(error.message);return;}
+  const result=sim.updateAnchorTargets({teleportLimit});
+  if(result.teleported)notice("Anchor jump detected: the cloth preview paused. Reset, then play again.");
+}
+// Read-only per-node record table with its evidence labels. The records never
+// feed the solver: their index space is Unknown.
+function renderClothRecords(entry){
+  const summary=$("dynamics-records-summary"),note=$("dynamics-records-note"),rows=$("dynamics-record-rows");
+  const grid=entry?.grid;
+  summary.textContent=perNodeRecordSummary(grid);
+  note.replaceChildren(...PER_NODE_EVIDENCE.map(row=>node("p",row.label+" - "+row.value,"field-note")));
+  rows.replaceChildren();
+  const data=perNodeRecordRows(grid);
+  for(const row of data.rows){
+    const tr=node("tr");
+    tr.append(node("td",String(row.node)+(row.pinned?" · pin":"")),
+      node("td",row.weights.map(w=>w.toFixed(3)).join(" ")),
+      node("td",String(row.count)),
+      node("td",row.indices.join(" ")));
+    rows.append(tr);
+  }
+  if(!data.rows.length)rows.append(emptyRow(4,"No per-node records decoded for this grid."));
+  else if(data.total>data.shown)rows.append(emptyRow(4,"Showing the first "+fmt(data.shown)+" of "+fmt(data.total)+" records."));
 }
 function updateClothOverlays(){
   const state=clothDynamics;
@@ -1293,6 +1352,8 @@ function resetClothDynamics(){
   stopClothDynamics();
   clothDynamics?.sim?.reset();
   if(clothDynamics)clothDynamics.solverMs=0;
+  // An explicit Reset accepts the current anchor pose as the new baseline.
+  updateClothAnchoring({teleportLimit:Infinity});
   updateClothOverlays();syncClothControls();
 }
 function tickCloth(now){
@@ -1304,6 +1365,7 @@ function tickCloth(now){
   const elapsed=state.last?Math.min((now-state.last)/1000,1):0;
   state.last=now;
   const started=performance.now();
+  updateClothAnchoring();
   sim.advance(elapsed);
   state.solverMs=performance.now()-started;
   updateClothOverlays();
@@ -1327,7 +1389,7 @@ function syncClothControls(){
   $("dynamics-play").setAttribute("aria-pressed",String(!!state?.playing));
   $("dynamics-reset").disabled=!on||!sim;
   $("dynamics-grid").disabled=!on||all||!state?.entries.length;
-  for(const id of ["dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations"])
+  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations"])
     $(id).disabled=!on||!state?.entries.length||(all&&id!=="dynamics-all-grids");
   $("approx-badge").hidden=!on;
   const status=$("dynamics-status");
@@ -2956,6 +3018,9 @@ $("dynamics-grid").addEventListener("change",()=>{
   updateClothOverlays();
 });
 $("dynamics-all-grids").addEventListener("change",()=>setAllClothGrids($("dynamics-all-grids").checked));
+$("dynamics-anchoring").addEventListener("change",()=>{
+  updateClothAnchoring();syncClothAnchoringNote();updateClothOverlays();syncClothControls();
+});
 $("dynamics-pins").addEventListener("change",()=>{
   clothDynamics?.sim?.setPinRows($("dynamics-pins").checked);
   updateClothOverlays();syncClothControls();
@@ -3089,7 +3154,9 @@ function stopMotion(){
 function resetMotion(){
   stopMotion();motionFrame=0;
   if(motionApplied)viewport?.setPose(new Map());
-  motionApplied=false;motionMatched=false;syncMotionControls();
+  motionApplied=false;motionMatched=false;
+  updateClothAnchoring();
+  syncMotionControls();
 }
 function syncMotionControls(){
   const motion=currentMotion(),item=selected(),camera=!!motion?.motion.cameraTracks?.length;
@@ -3215,6 +3282,7 @@ function applyMotionFrame(){
     const final=blend?blendPoses(pose,blend,motionBlendWeight,cachedBindPose(item.data.skeleton)):pose;
     motionMatched=final.size>0;
     motionApplied=viewport.setPose(final);
+    updateClothAnchoring();
     const percent=Math.round(motionBlendWeight*100);
     if(!motionMatched)motionStatus(camera?"Camera motion sampled.":"No motion joints match this skeleton.");
     else if(blend&&blend.size===0)motionStatus("The second clip matches no skeleton joints; blending at "+percent+"% fades the primary motion toward the bind pose.");

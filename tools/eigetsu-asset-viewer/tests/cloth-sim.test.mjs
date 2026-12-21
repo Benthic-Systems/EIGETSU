@@ -9,6 +9,7 @@ import {
   ClothSim, NEAR_RIGID, CLOTH_DEFAULTS, CLOTH_EVIDENCE, CLOTH_LABEL_LINES, CLOTH_LABEL_TEXT,
   clothGridEntries, gridMedianRestLength, restOverlaySegments, rawSolverRows
 } from "../src/cloth-sim.js";
+import {identityMat4, parentAnchorMatrix, multiplyMat4} from "../src/cloth-anchor.js";
 import {nunoFixture} from "./fixtures.mjs";
 
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
@@ -324,4 +325,67 @@ test("a failed update retains the count of completed updates",()=>{
   sim.integrateAndSolve=()=>++calls===3?false:integrate();
   assert.equal(sim.step(5),2);
   assert.equal(sim.updateCount,2);
+});
+
+// ---- C2 anchoring ----
+const ClampGrid = (options = {}) => new ClothSim(syntheticGrid({w: 4, r: 6, ...options}));
+test("static pins are the default anchoring mode", () => {
+  const sim = new ClothSim(syntheticGrid({w: 2, r: 4}));
+  assert.equal(sim.anchorMode, "static");
+  assert.equal(sim.parentMatrix, null);
+  assert.deepEqual(sim.updateAnchorTargets(), {teleported: false, maxMove: 0});
+});
+
+test("parent anchoring is the identity at rest and tracks a moved parent bone", () => {
+  const sim = ClampGrid();
+  // Rest identity: B(0) B(0)^-1 = I leaves every target bitwise at rest.
+  sim.setAnchorMode("parent");
+  sim.setParentAnchorMatrix(parentAnchorMatrix(identityMat4(), identityMat4()));
+  sim.updateAnchorTargets();
+  assert.deepEqual([...sim.targets], [...sim.rest], "identity anchor keeps the rest targets");
+  // A modest rigid motion of the parent bone (below the teleport limit).
+  const angle = 0.2, c = Math.cos(angle), s = Math.sin(angle);
+  const world = new Float64Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0.5, 0.25, -0.5, 1]);
+  const matrix = parentAnchorMatrix(identityMat4(), world);
+  sim.setParentAnchorMatrix(matrix);
+  const result = sim.updateAnchorTargets();
+  assert.equal(result.teleported, false);
+  // The targets are exactly the stored rest positions through the matrix.
+  for (let i = 0; i < sim.nodeCount; i++) {
+    const p = [sim.modelRest[i * 3], sim.modelRest[i * 3 + 1], sim.modelRest[i * 3 + 2]];
+    const expected = [
+      matrix[0] * p[0] + matrix[4] * p[1] + matrix[8] * p[2] + matrix[12],
+      matrix[1] * p[0] + matrix[5] * p[1] + matrix[9] * p[2] + matrix[13],
+      matrix[2] * p[0] + matrix[6] * p[1] + matrix[10] * p[2] + matrix[14]
+    ];
+    for (let k = 0; k < 3; k++)
+      assert.ok(Math.abs(sim.targets[i * 3 + k] - (expected[k] - sim.origin[k]) / sim.scale) <= 1e-9);
+  }
+  // After stepping, every pinned node sits on its target.
+  sim.step(30);
+  for (let i = 0; i < sim.nodeCount; i++) {
+    if (!sim.pinned[i]) continue;
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(sim.positions[i * 3 + k] - sim.targets[i * 3 + k]) <= 1e-9);
+  }
+  // Switching back to static restores the rest targets exactly.
+  sim.setAnchorMode("static");
+  assert.deepEqual([...sim.targets], [...sim.rest]);
+});
+
+test("a parent anchor jump pauses the preview like any teleport", () => {
+  const sim = ClampGrid();
+  sim.setAnchorMode("parent");
+  sim.setParentAnchorMatrix(parentAnchorMatrix(identityMat4(), new Float64Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 500,0,0,1])));
+  assert.equal(sim.updateAnchorTargets().teleported, true);
+  assert.equal(sim.status, "paused-teleport");
+  assert.equal(sim.step(1), 0);
+});
+
+test("per-node anchoring is refused while its index space is Unknown", () => {
+  const sim = new ClothSim(syntheticGrid({w: 2, r: 4}));
+  assert.throws(() => sim.setAnchorMode("per-node"), /not selectable/);
+  assert.throws(() => sim.setAnchorMode("nope"), /Unknown anchoring mode/);
+  assert.equal(sim.anchorMode, "static");
+  assert.throws(() => sim.setParentAnchorMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2]), /affine/);
+  assert.throws(() => sim.setParentAnchorMatrix([NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), /finite/);
 });

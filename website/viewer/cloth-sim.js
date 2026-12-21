@@ -16,6 +16,8 @@
 // This is a plausible approximation, not the game's cloth solver, and it does
 // not predict in-game cloth motion.
 
+import {anchorMode} from "./cloth-anchor.js";
+
 const EPS = 1e-12;
 
 // Viewer defaults. None of these is a recovered KTGL value.
@@ -158,9 +160,18 @@ export class ClothSim {
     this.scale = scale > 0 ? scale : 1;
     this.zeroLengthEdges = lengths.filter(length => !(length > 0)).length;
 
+    // Per-node records (C2): exposed read-only. They never drive the solver -
+    // their index space is Unknown (see cloth-anchor.js).
+    this.skin = grid.skin ?? null;
+    // Anchoring (C2): static pins by default; parent-bone following is an
+    // explicitly labelled approximation.
+    this.anchorMode = "static";
+    this.parentMatrix = null;
+
     // Normalized rest state, the immutable reference for reset and identity.
     this.rest = new Float64Array(nodeCount * 3);
     for (let i = 0; i < nodeCount * 3; i++) this.rest[i] = (rest[i] - origin[i % 3]) / this.scale;
+    this.modelRest = rest;
     this.positions = new Float64Array(this.rest);
     this.prev = new Float64Array(this.rest);
     this.targets = new Float64Array(this.rest);
@@ -194,6 +205,47 @@ export class ClothSim {
     this.pinRows = !!enabled;
     this.refreshInverseMass();
     return this;
+  }
+
+  // C2 anchoring modes. "static" restores the C1 behavior; "parent" applies a
+  // caller-supplied B(t) B(0)^-1 matrix to the pin targets; "per-node" is
+  // rejected because the record index space is Unknown.
+  setAnchorMode(mode) {
+    const info = anchorMode(mode);
+    if (!info.selectable) throw new Error("Anchoring mode " + JSON.stringify(mode) + " is not selectable: " + info.note);
+    this.anchorMode = mode;
+    if (mode === "static") {
+      this.parentMatrix = null;
+      this.setPinTargets(null);
+    }
+    return this;
+  }
+
+  // The parent joint's anchor matrix M = B(t) B(0)^-1 (column-major mat4), as
+  // composed by cloth-anchor.js parentAnchorMatrix. A non-finite or
+  // non-affine matrix is rejected.
+  setParentAnchorMatrix(matrix) {
+    if (!matrix || matrix.length !== 16 || !Array.from(matrix).every(Number.isFinite))
+      throw new Error("The parent anchor matrix must be a finite 4x4 matrix.");
+    if (matrix[3] !== 0 || matrix[7] !== 0 || matrix[11] !== 0 || matrix[15] !== 1)
+      throw new Error("The parent anchor matrix must be affine (last row 0, 0, 0, 1).");
+    this.parentMatrix = Float64Array.from(matrix);
+    return this;
+  }
+
+  // Recompute the pin targets from the current anchoring mode. Returns the
+  // setPinTargets result ({teleported, maxMove}) so the caller can react to a
+  // teleport exactly like any other anchor jump.
+  updateAnchorTargets({teleportLimit = 4} = {}) {
+    if (this.anchorMode !== "parent" || !this.parentMatrix) return {teleported: false, maxMove: 0};
+    const m = this.parentMatrix, rest = this.modelRest;
+    const next = new Float64Array(rest.length);
+    for (let i = 0; i < rest.length; i += 3) {
+      next[i] = m[0] * rest[i] + m[4] * rest[i + 1] + m[8] * rest[i + 2] + m[12];
+      next[i + 1] = m[1] * rest[i] + m[5] * rest[i + 1] + m[9] * rest[i + 2] + m[13];
+      next[i + 2] = m[2] * rest[i] + m[6] * rest[i + 1] + m[10] * rest[i + 2] + m[14];
+    }
+    return this.setPinTargets(next, {teleportLimit});
   }
 
   setParameters(partial = {}) {
