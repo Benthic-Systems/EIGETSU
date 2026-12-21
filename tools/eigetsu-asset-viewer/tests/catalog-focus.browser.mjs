@@ -1970,6 +1970,49 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(stale.saved.saved,true);
   assert.equal(stale.staleRevision.saved,false);
   assert.equal(stale.staleRevision.reason,"stale");
+  // An asset open that finishes after a folder switch is neither noted nor
+  // saved into the new folder's session.
+  const holdOpen=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const arrayBuffer=Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer=async function(...args){
+      if(window.holdAssetRead&&typeof this.name==="string"&&this.name==="held.g1m")
+        await new Promise(resolve=>{window.releaseAssetRead=resolve;});
+      return arrayBuffer.apply(this,args);
+    };
+    window.holdAssetRead=true;
+  }`});
+  await navigateQuery("?openrace=1");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    for(const [folderName,fileName] of [["Open race game","held.g1m"],["Switch target","target.g1m"]]){
+      const dir=await root.getDirectoryHandle(folderName,{create:true});
+      const file=await dir.getFileHandle(fileName,{create:true});
+      const writer=await file.createWritable();
+      await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+      await writer.close();
+    }
+    const dir=await root.getDirectoryHandle("Open race game");
+    window.openRaceDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"open race folder indexed");
+  await navigateQuery("?openrace=2");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"open race folder reconnected");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("held.g1m")).click()');
+  await waitFor(async()=>{try{return await evaluate('typeof window.releaseAssetRead==="function"');}catch{return false;}},"held asset open");
+  // Switch folders while the open is pending.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Switch target");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"folder switched during open");
+  await evaluate('window.releaseAssetRead();true');
+  await delay(500);
+  assert.notEqual((await readSession())?.asset?.name,"held.g1m","A late open from the previous folder is not noted or saved");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:holdOpen.identifier});
 
   // Saved-index reuse: unchanged archives keep their saved descriptors and are
   // not sent through the worker again.

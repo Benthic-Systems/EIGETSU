@@ -752,6 +752,9 @@ async function restoreSession(){
       // The asset moved or was removed: drop the record and say so once.
       initialSession=null;
       try{await folderStore.clearSession();}catch{}
+      // The folder may have changed during the clear; the message belongs to
+      // the folder this restore was for.
+      if(!live()||generation!==folderGeneration)return;
       sessionStatus("The saved session asset is no longer in this folder. The session was cleared.");
       return;
     }
@@ -1095,7 +1098,7 @@ async function openFolderEntry(entry,{save=true}={}){
     if(save)void saveSession();
     focusPreview();return;
   }
-  folderOpening=true;const generation=folderGeneration;
+  folderOpening=true;const generation=folderGeneration,authority=sessionAuthority;
   const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
   try{
     let file=entry.file;
@@ -1105,6 +1108,9 @@ async function openFolderEntry(entry,{save=true}={}){
     }
     if(generation!==folderGeneration)return;
     await openFiles([file],entry.key);
+    // A folder switch during the read/open must not note or save an asset from
+    // the previous folder into the new one.
+    if(generation!==folderGeneration)return;
     const opened=library.find(x=>x.folderKey===entry.key);
     if(!opened){
       folder.status="Could not open "+entry.name+". Check the file format and session limits.";
@@ -1112,7 +1118,8 @@ async function openFolderEntry(entry,{save=true}={}){
       if(opened.sha256){entry.sha256=opened.sha256;refreshFolderEntryLabels(entry);}
       if(folder.status===openingStatus)folder.status=prior;
       noteSessionAsset(entry);
-      if(save)void saveSession();
+      // Reset/Forget during the open also invalidates its save.
+      if(save&&authority===sessionAuthority)void saveSession();
     }
   }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
   finally{if(generation===folderGeneration){folderOpening=false;folderStatus();}}
