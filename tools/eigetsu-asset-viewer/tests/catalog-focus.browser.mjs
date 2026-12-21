@@ -1692,19 +1692,75 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate(`(async()=>{
     const root=await navigator.storage.getDirectory();
     const dir=await root.getDirectoryHandle("Leak game",{create:true});
-    const file=await dir.getFileHandle("other.g1m",{create:true});
-    const writer=await file.createWritable();
-    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
-    await writer.close();
+    for(const name of ["other.g1m","other2.g1m"]){
+      const file=await dir.getFileHandle(name,{create:true});
+      const writer=await file.createWritable();
+      await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+      await writer.close();
+    }
     window.leakDir=dir;
     window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"second folder indexed");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 2 loose")'),"second folder indexed");
   await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
   await waitFor(async()=>{try{return (await readSession())?.folderName==="Leak game";}catch{return false;}},"session saved for the second folder");
   assert.equal((await readSession()).motion,null,"A pending motion identity does not leak into another folder");
-  // An older save from another tab is refused instead of overwriting the newer one.
+  // Switching between opened assets persists the latest selection.
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other.g1m"'),"first asset opened");
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"first asset saved");
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other2.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"second asset opened");
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"second asset saved");
+  // Switching back through the session list must save the change itself.
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other.g1m")).click()');
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"switched asset saved");
+  // Reset invalidates a restore that is still awaiting a file read.
+  const holdRead=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const arrayBuffer=Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer=async function(...args){
+      if(window.holdAssetRead&&typeof this.name==="string"&&this.name==="other.g1m")
+        await new Promise(resolve=>{window.releaseAssetRead=resolve;});
+      return arrayBuffer.apply(this,args);
+    };
+    window.holdAssetRead=true;
+  }`});
+  await navigateQuery("?session=hold");
+  await waitFor(async()=>{try{return await evaluate('typeof window.releaseAssetRead==="function"');}catch{return false;}},"held asset read");
+  await evaluate('document.querySelector("#session-reset").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Session reset")'),"reset during restore");
+  await evaluate('window.releaseAssetRead();true');
+  await delay(800);
+  assert.equal(await readSession(),null,"An in-flight restore cannot undo Reset session");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:holdRead.identifier});
+
+  // Texture surface selection restores by stable identity and saved entry index.
+  await navigateQuery("?texture=1");
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Texture game",{create:true});
+    const file=await dir.getFileHandle("surface.g1t",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1tCollection(g1t({format:0,blocks:red}),g1t({format:0,blocks:blue})).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.textureDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"texture folder indexed");
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js");
+    const result=await m.createFolderStore().saveSession({version:1,folderName:"Texture game",
+      asset:{path:"Texture game/surface.g1t",name:"surface.g1t",ext:"g1t",fileId:null},
+      camera:null,motion:null,
+      texture:{index:0,slice:0,surface:{path:"Texture game/surface.g1t",name:"surface.g1t",fileId:null,index:1,slice:0}},
+      panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
+    if(result?.saved===false)throw Error("seed refused");
+    return true;
+  })()`);
+  await navigateQuery("?texture=2");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="surface.g1t"'),"texture asset restored");
+  await waitFor(()=>evaluate('document.querySelector("#surface-entry").value==="1"'),"surface entry index restored");  // An older save from another tab is refused instead of overwriting the newer one.
   const guard=await evaluate(`(async()=>{
     const m=await import("./folder-store.js"),store=m.createFolderStore();
     const current=await store.loadSession(),future=Date.now()+1000;
@@ -1731,6 +1787,25 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
   await delay(700);
   assert.equal(await readSession(),null,"No session is saved after Forget");
+  // A stale tab cannot recreate a forgotten session: writes follow the folder
+  // tombstone and the revision the session was captured under.
+  const stale=await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const base={version:1,folderName:"Leak game",asset:null,camera:null,motion:null,texture:null,
+      panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()};
+    const afterForget=await store.saveSession(base,0);
+    const state=await store.state();
+    await store.enable(state.revision);
+    const enabled=await store.state();
+    const saved=await store.saveSession(base,enabled.revision);
+    const staleRevision=await store.saveSession({...base,savedAt:Date.now()+1},enabled.revision-1);
+    return {afterForget,saved,staleRevision,loaded:(await store.loadSession())?.savedAt??null};
+  })()`);
+  assert.equal(stale.afterForget.saved,false);
+  assert.equal(stale.afterForget.reason,"forgotten");
+  assert.equal(stale.saved.saved,true);
+  assert.equal(stale.staleRevision.saved,false);
+  assert.equal(stale.staleRevision.reason,"stale");
 
   // Saved-index reuse: unchanged archives keep their saved descriptors and are
   // not sent through the worker again.

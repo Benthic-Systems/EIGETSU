@@ -347,6 +347,9 @@ function list(){
     const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="grp"?"GRP group descriptors":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="movie"?"Movie":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
+      // Switching assets persists the new selection; the zero delay also
+      // replaces any debounced write still holding the previous asset.
+      scheduleSessionSave(0);
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
       else root.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
     });root.append(b);
@@ -605,6 +608,23 @@ function currentFolderEntry(){
   if(!item||item.demo||!item.folderKey)return null;
   return folder.entries.find(entry=>entry.key===item.folderKey)??null;
 }
+const folderEntryPath=item=>item?.folderKey?
+  folder.entries.find(entry=>entry.key===item.folderKey)?.path??null:null;
+// Prefer the folder path, then the file ID, then the name. A saved identity
+// from a session file has no path and falls back to the latter two.
+function resolveSurfaceIdentity(saved){
+  if(!saved)return null;
+  const items=allTextureItems();
+  if(saved.path){
+    const byPath=items.find(item=>item.name===saved.name&&folderEntryPath(item)===saved.path);
+    if(byPath)return byPath;
+  }
+  if(saved.fileId){
+    const byId=items.find(item=>item.name===saved.name&&item.fileId===saved.fileId);
+    if(byId)return byId;
+  }
+  return items.find(item=>item.name===saved.name)??null;
+}
 // The last folder asset survives camera-only saves after a demo or session
 // file preview, so its identity is not lost.
 let sessionAsset=null;
@@ -626,9 +646,15 @@ function sessionRecord(){
   const motion=clip?{clip:clip.name,source:clip.source??"file",path:clip.folderPath??null,blend,
     blendWeight,frame:motionFrame,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:
     pendingMotion?{...pendingMotion,blend,blendWeight,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:null;
+  // The applied surface is stored by stable identity (folder path, file ID,
+  // name, entry index), never by the transient library item ID.
+  const surfaceItem=surface?textureItem(surface):null;
+  const surfaceEntry=surfaceItem?.folderKey?folder.entries.find(entry=>entry.key===surfaceItem.folderKey):null;
   // Panel size and workspace mode are reserved for a later phase.
   return {version:1,folderName:folder.name,asset,camera,motion,
-    texture:item&&(item.kind==="texture"||surface)?{index:textureIndex,slice:textureSlice,surface}:null,
+    texture:item&&(item.kind==="texture"||surfaceItem)?{index:textureIndex,slice:textureSlice,
+      surface:surfaceItem?{path:surfaceEntry?.path??null,name:surfaceItem.name,
+        fileId:surfaceItem.fileId??null,index:surfaceIndex,slice:textureSlice}:null}:null,
     panel:null,workspace:null,restoreEnabled:sessionRestoreEnabled,savedAt:Date.now()};
 }
 async function saveSession(){
@@ -636,13 +662,17 @@ async function saveSession(){
   // off or the folder was forgotten.
   if(!sessionRestoreEnabled||!storageReady||!folder.connected||!rememberEnabled)return;
   const record=sessionRecord();
+  // Tie the write to the folder revision this session was captured under.
+  const expected=folder.storageRevision??storageVersion??null;
   const authority=sessionAuthority,revision=++sessionRevision;
   await queueStorage(async()=>{
     // A newer save, Forget or Reset supersedes this queued one.
     if(authority!==sessionAuthority||revision!==sessionRevision)return;
     try{
-      const result=await folderStore.saveSession(record);
-      if(result?.saved===false)sessionStatus("Another tab saved a newer session. This tab's changes were not saved.");
+      const result=await folderStore.saveSession(record,expected);
+      if(result?.saved===false)sessionStatus(result.reason==="newer"?
+        "Another tab saved a newer session. This tab's changes were not saved.":
+        "The saved folder changed in another tab. This tab's session was not saved.");
     }catch{}
   });
 }
@@ -662,6 +692,8 @@ async function restoreSession(){
   if(!saved||!sessionRestoreEnabled||saved.folderName!==folder.name||sessionRestoreFor===folder.name)return;
   sessionRestoreFor=folder.name;
   if(!saved.asset)return;
+  // Reset or Forget invalidates this restore even while it awaits a file read.
+  const authority=sessionAuthority,live=()=>authority===sessionAuthority;
   try{
     const generation=folderGeneration;
     const entry=folder.entries.find(x=>x.path===saved.asset.path&&x.name===saved.asset.name);
@@ -672,8 +704,8 @@ async function restoreSession(){
       sessionStatus("The saved session asset is no longer in this folder. The session was cleared.");
       return;
     }
-    await openFolderEntry(entry);
-    if(generation!==folderGeneration)return;
+    await openFolderEntry(entry,{save:false});
+    if(!live()||generation!==folderGeneration)return;
     if(!library.some(x=>x.folderKey===entry.key))return;
     noteSessionAsset(entry);
     if(saved.camera&&viewport){
@@ -695,9 +727,13 @@ async function restoreSession(){
           try{drawTexture(item,textureIndex,textureSliceOptions(textures[textureIndex]).value);}catch{}
         }
       }
-      const surfaceItem=saved.texture.surface?textureItem(saved.texture.surface):null;
+      // Resolve the surface after reconnect by stable identity, keeping the
+      // saved texture entry index.
+      const surfaceItem=resolveSurfaceIdentity(saved.texture.surface);
       if(surfaceItem){
-        const index=surfaceItem.data.textures.findIndex(x=>x.supported);
+        const textures=surfaceItem.data.textures;
+        let index=Number.isSafeInteger(saved.texture.surface.index)?saved.texture.surface.index:0;
+        if(!textures[index]?.supported)index=textures.findIndex(x=>x.supported);
         if(index>=0)setSurface(surfaceItem.id,index);
       }
     }
@@ -719,7 +755,7 @@ async function restoreSession(){
           (e.ext==="g1a"||e.ext==="g2a"));
         if(motionEntry){
           await loadDiscoveredMotion(motionEntry);
-          if(generation!==folderGeneration)return;
+          if(!live()||generation!==folderGeneration)return;
         }
       }
       const index=motions.findIndex(m=>m.name===saved.motion.clip);
@@ -740,6 +776,7 @@ async function restoreSession(){
       if(notes.length)motionStatus(notes.join(" "));
       else pendingBlend=null;
     }
+    if(!live())return;
     sessionStatus("Restored the last session"+(saved.asset?" for "+saved.asset.name:"")+".");
     void saveSession();
   }catch{}
@@ -972,7 +1009,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   }catch(error){folder.indexing=false;stopFolderWorker();folder.status="Unable to start the indexer: "+error.message;
     pendingFolderMessage(folder.name,"Indexing could not start.");folderStatus();}
 }
-async function openFolderEntry(entry){
+async function openFolderEntry(entry,{save=true}={}){
   if(!folder.connected){
     folder.status=savedRecord&&!savedRecord.handle?"Re-select the saved folder before opening an asset.":
       savedRecord?"Reconnect the saved folder before opening an asset.":"Choose the game folder before opening an asset.";
@@ -980,7 +1017,13 @@ async function openFolderEntry(entry){
   }
   if(folderOpening||loading)return;
   const existing=library.find(x=>x.folderKey===entry.key);
-  if(existing){if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
+  if(existing){
+    if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}
+    current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();
+    // Re-selecting an opened asset is a selection change and must persist it.
+    noteSessionAsset(entry);if(save)void saveSession();
+    return;
+  }
   if(entry.movie){
     if(!entry.file){folder.status="Reconnect the saved folder before opening an asset.";folderStatus();return;}
     if(library.filter(x=>!x.demo).length>=MAX_FILES){folder.status="Session limit of 32 files reached. Clear the session to open another movie.";folderStatus();return;}
@@ -992,7 +1035,7 @@ async function openFolderEntry(entry){
     revealCurrent();
     if(libraryTab!=="files")setLibraryTab("files");else{list();show();}
     noteSessionAsset(entry);
-    void saveSession();
+    if(save)void saveSession();
     focusPreview();return;
   }
   folderOpening=true;const generation=folderGeneration;
@@ -1012,7 +1055,7 @@ async function openFolderEntry(entry){
       if(opened.sha256){entry.sha256=opened.sha256;refreshFolderEntryLabels(entry);}
       if(folder.status===openingStatus)folder.status=prior;
       noteSessionAsset(entry);
-      void saveSession();
+      if(save)void saveSession();
     }
   }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
   finally{if(generation===folderGeneration){folderOpening=false;folderStatus();}}

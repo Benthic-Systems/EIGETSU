@@ -278,9 +278,15 @@ test("session records are validated and keep only bounded metadata",()=>{
     asset:{path:"Game/data.fdata",name:"0x12345678.g1m",ext:"g1m",fileId:"12345678"},
     camera:{yaw:.5,pitch:.2,distance:4,pan:[1,2,3]},
     motion:{clip:"a.g1a",source:"file",path:null,blend:null,frame:3,blendWeight:.5,loop:true,camera:false},
-    texture:{index:1,slice:0,surface:"file-3"},panel:null,workspace:null,
+    texture:{index:1,slice:0,surface:{path:"Game/surface.g1t",name:"surface.g1t",fileId:null,index:2,slice:0}},
+    panel:null,workspace:null,
     restoreEnabled:true,savedAt:1234};
   assert.deepEqual(readSessionRecord(record),record);
+  assert.deepEqual(readSessionRecord({...record,texture:{...record.texture,
+    surface:{...record.texture.surface,path:null,fileId:"12345678"}}}).texture.surface,
+  {path:null,name:"surface.g1t",fileId:"12345678",index:2,slice:0});
+  // A legacy transient surface ID cannot be resolved after a reload.
+  assert.equal(readSessionRecord({...record,texture:{...record.texture,surface:"file-3"}}).texture.surface,null);
   assert.equal(readSessionRecord({...record,motion:{...record.motion,source:"folder",path:"Game/clip.g1a"}}).motion.path,"Game/clip.g1a");
   assert.deepEqual(readSessionRecord({...record,motion:{...record.motion,
     blend:{clip:"b.g1a",source:"folder",path:"Game/b.g1a"}}}).motion.blend,
@@ -296,6 +302,9 @@ test("session records are validated and keep only bounded metadata",()=>{
     {...record,camera:{...record.camera,pan:[1,2]}},{...record,camera:{...record.camera,pitch:3}},
     {...record,motion:{...record.motion,blendWeight:2}},{...record,motion:{...record.motion,source:"memory"}},
     {...record,texture:{...record.texture,index:-1}},{...record,texture:{...record.texture,surface:5}},
+    {...record,texture:{...record.texture,surface:{...record.texture.surface,name:""}}},
+    {...record,texture:{...record.texture,surface:{...record.texture.surface,index:-1}}},
+    {...record,texture:{...record.texture,surface:{...record.texture.surface,fileId:"bad"}}},
     {...record,panel:{width:-1,height:2}},{...record,savedAt:-1}])
     assert.equal(readSessionRecord(bad),null);
 });

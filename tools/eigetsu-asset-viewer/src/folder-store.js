@@ -247,9 +247,24 @@ export function readSessionRecord(value) {
   let texture = null;
   if (value.texture !== null && value.texture !== undefined) {
     const t = value.texture;
-    if (!t || !boundedCount(t.index, 1e6) || !boundedCount(t.slice, 1e6) ||
-        typeof t.surface !== "string" || t.surface.length > 256) return null;
-    texture = {index:t.index, slice:t.slice, surface:t.surface};
+    if (!t || !boundedCount(t.index, 1e6) || !boundedCount(t.slice, 1e6)) return null;
+    let surface = null;
+    if (typeof t.surface === "string") {
+      // Legacy transient item ID: it cannot be resolved after a reload, so it
+      // is not kept.
+      if (t.surface.length > 256) return null;
+    } else if (t.surface !== null && t.surface !== undefined) {
+      const s = t.surface;
+      if (!s || !(s.path === null || s.path === undefined || boundedText(s.path)) ||
+          !boundedText(s.name, 512) ||
+          !(s.fileId === null || s.fileId === undefined ||
+            (typeof s.fileId === "string" && /^[0-9a-f]{8}$/i.test(s.fileId))) ||
+          !boundedCount(s.index, 1e6) || !boundedCount(s.slice, 1e6)) return null;
+      // Stable identity only: no transient library item ID and no file contents.
+      surface = {path:s.path ?? null, name:s.name, fileId:s.fileId?.toLowerCase() ?? null,
+        index:s.index, slice:s.slice};
+    }
+    texture = {index:t.index, slice:t.slice, surface};
   }
   let panel = null;
   if (value.panel !== null && value.panel !== undefined) {
@@ -510,28 +525,48 @@ export function createFolderStore(factory) {
       }
     });
   }
-  async function sessionWrite(record) {
+  // Session data follows the folder record: it is refused after a Forget
+  // tombstone and when the folder revision changed since the session was
+  // captured, so a stale tab cannot resurrect forgotten data. expectedRevision
+  // is the folder revision the record belongs to; null skips only that check.
+  async function sessionWrite(record, expectedRevision = null) {
     const clean = readSessionRecord(record);
     if (!clean) throw new Error("Invalid session record.");
+    const expected = Number.isSafeInteger(expectedRevision) && expectedRevision >= 0 ? expectedRevision : null;
     const db = await open();
     return new Promise((resolve, reject) => {
       let tx, failure, result;
       try {
         tx = db.transaction("folder", "readwrite");
-        const store = tx.objectStore("folder"), read = store.get("session");
-        read.onerror = () => { failure = read.error; };
-        read.onsuccess = () => {
+        const store = tx.objectStore("folder"), folderRead = store.get("remembered");
+        folderRead.onerror = () => { failure = folderRead.error; };
+        folderRead.onsuccess = () => {
           try {
-            const previous = readSessionRecord(read.result);
-            // Last-writer-wins would silently drop a newer session written by
-            // another tab. A save older than the stored one is refused.
-            if (previous && previous.savedAt > clean.savedAt) {
-              result = {saved:false, savedAt:previous.savedAt};
+            const previous = folderRead.result, revision = revisionOf(previous);
+            if (!remembers(previous)) {
+              result = {saved:false, reason:"forgotten", revision};
               return;
             }
-            const request = store.put(clean, "session");
-            request.onerror = () => { failure = request.error; };
-            result = {saved:true};
+            if (expected !== null && expected !== revision) {
+              result = {saved:false, reason:"stale", revision};
+              return;
+            }
+            const read = store.get("session");
+            read.onerror = () => { failure = read.error; };
+            read.onsuccess = () => {
+              try {
+                const saved = readSessionRecord(read.result);
+                // Last-writer-wins would silently drop a newer session written
+                // by another tab. A save older than the stored one is refused.
+                if (saved && saved.savedAt > clean.savedAt) {
+                  result = {saved:false, reason:"newer", savedAt:saved.savedAt};
+                  return;
+                }
+                const request = store.put(clean, "session");
+                request.onerror = () => { failure = request.error; };
+                result = {saved:true};
+              } catch (error) { failure = error; try { tx.abort(); } catch {} }
+            };
           } catch (error) { failure = error; try { tx.abort(); } catch {} }
         };
         tx.oncomplete = () => { db.close(); resolve(result); };
@@ -563,7 +598,7 @@ export function createFolderStore(factory) {
     revision:currentRevision,
     async load() { return (await state()).record; },
     async loadSession() { return sessionRead(); },
-    async saveSession(record) { return sessionWrite(record); },
+    async saveSession(record, expectedRevision = null) { return sessionWrite(record, expectedRevision); },
     async clearSession() { return sessionDelete(); },
     async initialize(legacyPreference = null) {
       return change("initialize", null, null, null, ["on", "off", "unavailable"].includes(legacyPreference) ? legacyPreference : null);
