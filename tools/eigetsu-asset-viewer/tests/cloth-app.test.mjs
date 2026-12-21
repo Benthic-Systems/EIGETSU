@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {parseG1MNuno} from "../src/nuno.js";
-import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES} from "../src/cloth-sim.js";
+import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength} from "../src/cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "../src/cloth-anchor.js";
 import {nunoFixture} from "./fixtures.mjs";
 
@@ -35,7 +35,7 @@ const u32=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n>>>0);return b;};
 const i32=n=>{const b=Buffer.alloc(4);b.writeInt32LE(n);return b;};
 const f32=n=>{const b=Buffer.alloc(4);b.writeFloatLE(n);return b;};
 const cat=(...parts)=>Buffer.concat(parts.flat(Infinity));
-function nunoWithGrid({w=2,r=4,mapping=null}={}){
+function nunoWithGrid({w=2,r=4,mapping=null,distance=false}={}){
   const records=[];
   for(let i=0;i<w*r;i++){
     const row=Math.floor(i/w),col=i%w;
@@ -45,7 +45,13 @@ function nunoWithGrid({w=2,r=4,mapping=null}={}){
   // V 32-byte per-node records: weights, count field, four index bytes, zeros.
   const skin=[];
   for(let i=0;i<w*r;i++) skin.push(cat(f32(1),f32(0),f32(0),f32(0),u32(1),Buffer.from([0,0,0,0]),Buffer.alloc(8)));
-  const sub=cat(u16(0),u16(0),u32(0),u32(0),i32(2),i32(0),i32(0),i32(0),i32(0),...records,...skin);
+  // Optional stored distance records {node, anchor, d} for every free node.
+  const tail=[];
+  if(distance) for(let k=0;k<w*r-w;k++){
+    const n=w+k;
+    tail.push(u32(n),u32(n%w),f32(1+Math.floor(n/w)-1));
+  }
+  const sub=cat(u16(0),u16(0),u32(0),u32(0),i32(2),i32(0),i32(0),i32(0),i32(0),...records,...skin,...tail);
   return parseG1MNuno(nunoFixture({sections:[{type:0x00030005,subs:[sub]}]}),mapping?{mapping}:{});
 }
 
@@ -64,7 +70,7 @@ function harness(){
     request(){}};
   const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
   const context={$,node,option:(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;},
-    fmt:String,viewport,ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,
+    fmt:String,viewport,ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength,
     ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE,
     shortNumber:String,emptyRow:(columns,text)=>{const row=element();row.text=text;return row;},notice(){},
     cancelAnimationFrame(){},requestAnimationFrame(){return 1;},performance:{now:()=>0}};
@@ -179,6 +185,40 @@ test("parent anchoring reports an unresolved bone and prevents playback",()=>{
   assert.equal($("dynamics-play").disabled,true);
   ui.toggleClothPlay();
   assert.notEqual($("dynamics-play").textContent,"Pause");
+});
+
+test("C3 constraint toggles are independent, off by default and labelled Viewer-defined",()=>{
+  const {ui,$}=harness();
+  ui.setupClothDynamics(nunoWithGrid());
+  const sim=clothDynamicsOf(ui);
+  for(const id of ["dynamics-shear","dynamics-bend","dynamics-tethers"])
+    assert.equal($(id).checked,false,id+" is off by default");
+  assert.deepEqual(sim.constraintSummary(),{structural:sim.edgeCount,shear:0,bend:0,tethers:0});
+  const note=$("dynamics-derived-note").children.map(row=>row.textContent).join(" ");
+  for(const phrase of ["Viewer-defined","Derived diagonal shear","Derived long-range bend","triangle inequality","never a stiffness"])
+    assert.ok(note.includes(phrase),"missing note phrase: "+phrase);
+  $("dynamics-shear").checked=true;$("dynamics-shear").dispatch("change");
+  assert.deepEqual(sim.constraintSummary(),{structural:sim.edgeCount,shear:6,bend:0,tethers:0});
+  $("dynamics-bend").checked=true;$("dynamics-bend").dispatch("change");
+  assert.deepEqual(sim.constraintSummary(),{structural:sim.edgeCount,shear:6,bend:4,tethers:0});
+  $("dynamics-shear").checked=false;$("dynamics-shear").dispatch("change");
+  assert.deepEqual(sim.constraintSummary(),{structural:sim.edgeCount,shear:0,bend:4,tethers:0});
+});
+
+test("stored distance records are listed read-only and feed only the tether toggle",()=>{
+  const {ui,$}=harness();
+  ui.setupClothDynamics(nunoWithGrid({w:2,r:4,distance:true}));
+  const rows=$("dynamics-distance-rows").children;
+  assert.equal(rows.length,6,"one row per free node");
+  for(const row of rows) assert.equal(row.children.length,5);
+  assert.match($("dynamics-distances-summary").textContent,/records/);
+  assert.match($("dynamics-distances-note").children.map(row=>row.textContent).join(" "),/triangle inequality/);
+  const sim=clothDynamicsOf(ui);
+  assert.equal(sim.constraintSummary().tethers,0,"the tether stays off by default");
+  $("dynamics-tethers").checked=true;$("dynamics-tethers").dispatch("change");
+  assert.equal(sim.constraintSummary().tethers,6);
+  $("dynamics-tethers").checked=false;$("dynamics-tethers").dispatch("change");
+  assert.equal(sim.constraintSummary().tethers,0);
 });
 
 test("reset uses the latest parent pose for the entire grid",()=>{

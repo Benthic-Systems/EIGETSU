@@ -35,6 +35,20 @@ export const CLOTH_DEFAULTS = Object.freeze({
 // concept, not a stored value.
 export const NEAR_RIGID = Object.freeze({compliance: 0, iterations: 16});
 
+// C3 optional constraints. Each is its own toggle, disabled by default, and
+// Viewer-defined: the derived ones come uniformly from the grid's rest
+// geometry, never from a stored list (the stored index lists are inspected
+// data only), and the tethers reuse the stored distance records as a
+// geometric limit, never as a stiffness.
+export const DERIVED_CONSTRAINTS = Object.freeze([
+  Object.freeze({id: "shear", label: "Derived diagonal shear", evidence: "Viewer-defined",
+    note: "Both diagonals of every quad, derived uniformly from the grid. The stored quad-diagonal list never enables this."}),
+  Object.freeze({id: "bend", label: "Derived long-range bend", evidence: "Viewer-defined",
+    note: "Two-step links (a to a+2 across a row, a to a+2w down a column), derived uniformly from the grid. The stored bend entries never enable this."}),
+  Object.freeze({id: "tethers", label: "Stored-distance tethers (experimental)", evidence: "Viewer-defined",
+    note: "|x_i - x_a| <= d for every stored distance record; d is the stored rest geodesic (Strongly supported) and a stored length, never a stiffness. With fully inextensible edges and an anchor-connected graph the bound already follows from the triangle inequality at rest, so the tether only matters under finite iterations, compliance and numerical error."})
+]);
+
 // Provenance rows for the evidence table. "Viewer-defined" is a separate
 // category from the research confidence levels: an invented gravity value is
 // not a hypothesis about the original game.
@@ -79,6 +93,17 @@ function median(values) {
   const sorted = values.slice().sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// Grid width and row count. The decoded fields are used when present; the
+// Verified link arithmetic is the fallback (node 0's row runs until right=-1).
+function gridShape(grid) {
+  if (Number.isInteger(grid?.width) && grid.width > 0 && Number.isInteger(grid?.rows) && grid.rows > 0)
+    return {width: grid.width, rows: grid.rows};
+  const nodes = grid?.nodes ?? [];
+  let width = 1;
+  while (width < nodes.length && nodes[width - 1]?.right === width) width++;
+  return {width, rows: Math.floor(nodes.length / width)};
 }
 
 // Read the grid's stored node positions and structural links. The link
@@ -143,6 +168,8 @@ function validateParameters(params) {
 export class ClothSim {
   constructor(grid, options = {}) {
     const {nodeCount, rest, edgeA, edgeB} = gridGeometry(grid);
+    const {width, rows} = gridShape(grid);
+    this.width = width; this.rows = rows;
     this.nodeCount = nodeCount;
     this.edgeA = edgeA; this.edgeB = edgeB;
     this.edgeCount = edgeA.length;
@@ -163,6 +190,9 @@ export class ClothSim {
     // Per-node records (C2): exposed read-only. They never drive the solver -
     // their index space is Unknown (see cloth-anchor.js).
     this.skin = grid.skin ?? null;
+    // Stored distance records (C3): {node, anchor, d} per record, read-only.
+    // They feed only the optional tethers, as a geometric limit.
+    this.distanceRecords = grid.distance ?? null;
     // Anchoring (C2): static pins by default; parent-bone following is an
     // explicitly labelled approximation.
     this.anchorMode = "static";
@@ -192,7 +222,124 @@ export class ClothSim {
     this.updateCount = 0;
     this.status = "rest";
     this.params = {...CLOTH_DEFAULTS};
+    // C3 toggles: independent, all disabled by default.
+    this.shearEnabled = false;
+    this.bendEnabled = false;
+    this.tethersEnabled = false;
+    this.derived = null;
+    this.tethers = null;
+    this.shearLambda = null;
+    this.bendLambda = null;
     if (Object.keys(options).length) this.setParameters(options);
+  }
+
+  // ---- C3: optional derived constraints and stored-distance tethers --------
+  setShearEnabled(enabled) {
+    this.shearEnabled = !!enabled;
+    if (this.shearEnabled) this.buildDerived();
+    return this;
+  }
+
+  setBendEnabled(enabled) {
+    this.bendEnabled = !!enabled;
+    if (this.bendEnabled) this.buildDerived();
+    return this;
+  }
+
+  setTethersEnabled(enabled) {
+    this.tethersEnabled = !!enabled;
+    if (this.tethersEnabled) this.buildTethers();
+    return this;
+  }
+
+  // Shear: both diagonals of every quad. Bend: two-step row and column links.
+  // Both are derived uniformly from the grid and use the same rest geometry.
+  buildDerived() {
+    if (this.derived) return this.derived;
+    const w = this.width, rows = this.rows;
+    const shearA = [], shearB = [], bendA = [], bendB = [];
+    for (let row = 0; row < rows - 1; row++) for (let col = 0; col < w - 1; col++) {
+      const i = row * w + col;
+      shearA.push(i, i + 1); shearB.push(i + w + 1, i + w);
+    }
+    for (let row = 0; row < rows; row++) for (let col = 0; col < w; col++) {
+      const i = row * w + col;
+      if (col + 2 < w) { bendA.push(i); bendB.push(i + 2); }
+      if (row + 2 < rows) { bendA.push(i); bendB.push(i + 2 * w); }
+    }
+    const restOf = (A, B) => {
+      const out = new Float64Array(A.length);
+      for (let k = 0; k < A.length; k++) {
+        const a = A[k] * 3, b = B[k] * 3;
+        out[k] = Math.hypot(this.rest[b] - this.rest[a], this.rest[b + 1] - this.rest[a + 1], this.rest[b + 2] - this.rest[a + 2]);
+      }
+      return out;
+    };
+    this.derived = {
+      shearA: Uint32Array.from(shearA), shearB: Uint32Array.from(shearB), shearRest: restOf(shearA, shearB),
+      bendA: Uint32Array.from(bendA), bendB: Uint32Array.from(bendB), bendRest: restOf(bendA, bendB)
+    };
+    this.shearLambda = new Float64Array(shearA.length);
+    this.bendLambda = new Float64Array(bendA.length);
+    return this.derived;
+  }
+
+  // One tether per stored distance record: |x_node - x_anchor| <= d. d is
+  // divided by the grid's L* to run in the normalized space; the unexplained
+  // per-run scale factor is NOT applied and d is never used as a stiffness.
+  buildTethers() {
+    const records = this.distanceRecords;
+    if (!records || !records.count) { this.tethers = null; return null; }
+    const node = new Uint32Array(records.count), anchor = new Uint32Array(records.count), limit = new Float64Array(records.count);
+    for (let k = 0; k < records.count; k++) {
+      node[k] = records.node[k]; anchor[k] = records.anchor[k]; limit[k] = records.d[k] / this.scale;
+    }
+    this.tethers = {node, anchor, limit};
+    return this.tethers;
+  }
+
+  // Counts of the constraints actually active this step.
+  constraintSummary() {
+    return {
+      structural: this.edgeCount,
+      shear: this.shearEnabled && this.derived ? this.derived.shearA.length : 0,
+      bend: this.bendEnabled && this.derived ? this.derived.bendA.length : 0,
+      tethers: this.tethersEnabled && this.tethers ? this.tethers.node.length : 0
+    };
+  }
+
+  projectDistanceConstraints(A, B, rest, lambda, alphaTilde) {
+    const pos = this.positions, inv = this.invMass;
+    for (let e = 0; e < A.length; e++) {
+      const i = A[e], j = B[e], wi = inv[i], wj = inv[j], wSum = wi + wj;
+      if (wSum === 0) continue;
+      const a = i * 3, b = j * 3;
+      const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
+      const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(length > EPS)) continue;
+      const constraint = length - rest[e];
+      const delta = (-constraint - alphaTilde * lambda[e]) / (wSum + alphaTilde);
+      lambda[e] += delta;
+      const factor = delta / length;
+      pos[a] -= wi * dx * factor; pos[a + 1] -= wi * dy * factor; pos[a + 2] -= wi * dz * factor;
+      pos[b] += wj * dx * factor; pos[b + 1] += wj * dy * factor; pos[b + 2] += wj * dz * factor;
+    }
+  }
+
+  // One-sided max-distance projection: only a violated bound moves the nodes.
+  projectTethers() {
+    const {node, anchor, limit} = this.tethers, pos = this.positions, inv = this.invMass;
+    for (let e = 0; e < node.length; e++) {
+      const i = node[e], j = anchor[e], wi = inv[i], wj = inv[j], wSum = wi + wj;
+      if (wSum === 0) continue;
+      const a = i * 3, b = j * 3;
+      const dx = pos[a] - pos[b], dy = pos[a + 1] - pos[b + 1], dz = pos[a + 2] - pos[b + 2];
+      const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(length > limit[e]) || !(length > EPS)) continue;
+      const factor = (length - limit[e]) / (length * wSum);
+      pos[a] -= wi * dx * factor; pos[a + 1] -= wi * dy * factor; pos[a + 2] -= wi * dz * factor;
+      pos[b] += wj * dx * factor; pos[b + 1] += wj * dy * factor; pos[b + 2] += wj * dz * factor;
+    }
   }
 
   refreshInverseMass() {
@@ -347,6 +494,8 @@ export class ClothSim {
       }
       this.projectPins();
       lambda.fill(0);
+      this.shearLambda?.fill(0);
+      this.bendLambda?.fill(0);
       for (let it = 0; it < iterations; it++) {
         for (let e = 0; e < E; e++) {
           const i = edgeA[e], j = edgeB[e], wi = inv[i], wj = inv[j], wSum = wi + wj;
@@ -364,6 +513,11 @@ export class ClothSim {
           pos[a] -= wi * dx * factor; pos[a + 1] -= wi * dy * factor; pos[a + 2] -= wi * dz * factor;
           pos[b] += wj * dx * factor; pos[b + 1] += wj * dy * factor; pos[b + 2] += wj * dz * factor;
         }
+        if (this.shearEnabled && this.derived)
+          this.projectDistanceConstraints(this.derived.shearA, this.derived.shearB, this.derived.shearRest, this.shearLambda, alphaTilde);
+        if (this.bendEnabled && this.derived)
+          this.projectDistanceConstraints(this.derived.bendA, this.derived.bendB, this.derived.bendRest, this.bendLambda, alphaTilde);
+        if (this.tethersEnabled && this.tethers) this.projectTethers();
         this.projectPins();
       }
       // Pinned nodes carry no velocity; keep the Verlet history consistent so
@@ -442,6 +596,8 @@ export class ClothSim {
       this.lastGood.set(this.rest);
     }
     this.lambda.fill(0);
+    this.shearLambda?.fill(0);
+    this.bendLambda?.fill(0);
     this.accumulator = 0;
     this.updateCount = 0;
     this.status = "rest";

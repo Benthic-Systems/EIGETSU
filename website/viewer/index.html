@@ -510,6 +510,10 @@
             <label class="field"><span id="dynamics-compliance-label">Compliance</span><input id="dynamics-compliance" type="range" min="0" max="100" step="1" value="40"></label>
             <label class="field"><span id="dynamics-damping-label">Velocity half-life</span><input id="dynamics-damping" type="range" min="0.1" max="2" step="0.05" value="0.5"></label>
             <label class="check-row"><span>Pinned rows (Hypothesis)</span><input id="dynamics-pins" type="checkbox" checked></label>
+            <label class="check-row"><span>Derived shear constraints (Viewer-defined)</span><input id="dynamics-shear" type="checkbox"></label>
+            <label class="check-row"><span>Derived bend constraints (Viewer-defined)</span><input id="dynamics-bend" type="checkbox"></label>
+            <label class="check-row"><span>Stored-distance tethers (experimental)</span><input id="dynamics-tethers" type="checkbox"></label>
+            <div id="dynamics-derived-note"></div>
             <details class="advanced-settings">
               <summary>Advanced solver settings</summary>
               <label class="field"><span id="dynamics-substeps-label">Substeps per update</span><input id="dynamics-substeps" type="range" min="1" max="8" step="1" value="4"></label>
@@ -531,6 +535,15 @@
               <table class="bind-table">
                 <thead><tr><th scope="col">Node</th><th scope="col">Weights</th><th scope="col">Count field</th><th scope="col">Index bytes</th></tr></thead>
                 <tbody id="dynamics-record-rows"></tbody>
+              </table>
+            </details>
+            <details class="advanced-settings" id="dynamics-distances">
+              <summary>Stored distance records (read-only)</summary>
+              <p class="field-note" id="dynamics-distances-summary"></p>
+              <div id="dynamics-distances-note"></div>
+              <table class="bind-table">
+                <thead><tr><th scope="col">#</th><th scope="col">Node</th><th scope="col">Anchor</th><th scope="col">Stored d</th><th scope="col">d / L*</th></tr></thead>
+                <tbody id="dynamics-distance-rows"></tbody>
               </table>
             </details>
             <details class="advanced-settings" id="dynamics-raw">

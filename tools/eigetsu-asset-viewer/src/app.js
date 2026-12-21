@@ -38,7 +38,7 @@ import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 import {collOverlayShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
-import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES} from "./cloth-sim.js";
+import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 
 const $=id=>document.getElementById(id);
@@ -1211,6 +1211,10 @@ function clearClothDynamics(){
   $("dynamics-record-rows").replaceChildren();
   $("dynamics-records-summary").textContent="";
   $("dynamics-records-note").replaceChildren();
+  $("dynamics-distance-rows").replaceChildren();
+  $("dynamics-distances-summary").textContent="";
+  $("dynamics-distances-note").replaceChildren();
+  $("dynamics-shear").checked=false;$("dynamics-bend").checked=false;$("dynamics-tethers").checked=false;
   $("dynamics-anchoring").value="static";
   $("dynamics-anchoring-note").textContent="";
   $("dynamics-status").textContent="";
@@ -1248,6 +1252,9 @@ function buildClothSim(){
     iterations:Number($("dynamics-iterations").value)
   });
   sim.setPinRows($("dynamics-pins").checked);
+  sim.setShearEnabled($("dynamics-shear").checked);
+  sim.setBendEnabled($("dynamics-bend").checked);
+  sim.setTethersEnabled($("dynamics-tethers").checked);
   state.sim=sim;state.solverMs=0;state.anchorMode=null;
   state.edgeBuffer=new Float32Array(sim.edgeCount*6);
   state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
@@ -1256,6 +1263,8 @@ function buildClothSim(){
   updateClothOverlays();
   renderClothRaw(entry);
   renderClothRecords(entry);
+  renderClothDistances(entry);
+  renderDerivedConstraints();
   syncClothAnchoringNote();
   syncClothControls();
 }
@@ -1332,6 +1341,32 @@ function renderClothRecords(entry){
   }
   if(!data.rows.length)rows.append(emptyRow(4,"No per-node records decoded for this grid."));
   else if(data.total>data.shown)rows.append(emptyRow(4,"Showing the first "+fmt(data.shown)+" of "+fmt(data.total)+" records."));
+}
+// C3: the stored distance records are read-only inspected data. The optional
+// tether mode reuses them as a geometric upper bound; the table never becomes
+// an editable control.
+function renderClothDistances(entry){
+  const grid=entry?.grid,summary=$("dynamics-distances-summary"),note=$("dynamics-distances-note"),rows=$("dynamics-distance-rows");
+  const records=grid?.distance??null;
+  rows.replaceChildren();note.replaceChildren();
+  if(!records){summary.textContent="No stored distance records decoded for this grid.";return;}
+  const scale=gridMedianRestLength(grid);
+  summary.textContent=fmt(records.count)+" records · {node, anchor, d} · d = rest geodesic (Strongly supported) · per-run scale factor Unknown and not applied";
+  note.append(node("p","The optional tether mode enforces |x_node - x_anchor| <= d. With fully inextensible edges and an anchor-connected graph the bound already follows from the triangle inequality at rest, so it only matters under finite iterations, compliance and numerical error. d is a stored length, never a stiffness.","field-note"));
+  const limit=Math.min(records.count,64);
+  for(let k=0;k<limit;k++){
+    const tr=node("tr");
+    tr.append(node("td",String(k)),node("td",String(records.node[k])),node("td",String(records.anchor[k])),
+      node("td",shortNumber(records.d[k])),node("td",shortNumber(records.d[k]/scale)));
+    rows.append(tr);
+  }
+  if(records.count>limit)rows.append(emptyRow(5,"Showing the first "+fmt(limit)+" of "+fmt(records.count)+" records."));
+}
+// C3: the three optional constraints are Viewer-defined toggles, disabled by
+// default; this note states what each one is and is not.
+function renderDerivedConstraints(){
+  $("dynamics-derived-note").replaceChildren(...DERIVED_CONSTRAINTS.map(row=>
+    node("p",row.label+" - "+row.evidence+". "+row.note,"field-note")));
 }
 function updateClothOverlays(){
   const state=clothDynamics;
@@ -1419,7 +1454,7 @@ function syncClothControls(){
   $("dynamics-play").setAttribute("aria-pressed",String(!!state?.playing));
   $("dynamics-reset").disabled=!on||!sim;
   $("dynamics-grid").disabled=!on||all||!state?.entries.length;
-  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations"])
+  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations","dynamics-shear","dynamics-bend","dynamics-tethers"])
     $(id).disabled=!on||!state?.entries.length||(all&&id!=="dynamics-all-grids");
   $("approx-badge").hidden=!on;
   const status=$("dynamics-status");
@@ -1435,9 +1470,11 @@ function syncClothControls(){
     sim.status==="running"?(state.playing?"running":"paused"):
     sim.status==="paused-teleport"?"paused: anchor jump detected":
     sim.status==="stopped-nonfinite"?"stopped: non-finite positions":"paused";
-  const strain=sim.strainStats();
+  const strain=sim.strainStats(),counts=sim.constraintSummary();
   status.textContent="Grid "+(state.index+1)+" · "+fmt(sim.nodeCount)+" nodes · "+fmt(sim.edgeCount)+" edges · median rest length "+
     shortNumber(sim.scale)+" · "+label+(state.solverMs?" · solver "+state.solverMs.toFixed(1)+" ms":"")+
+    " · constraints "+fmt(counts.structural)+(counts.shear?" + "+fmt(counts.shear)+" shear":"")+
+    (counts.bend?" + "+fmt(counts.bend)+" bend":"")+(counts.tethers?" + "+fmt(counts.tethers)+" tethers":"")+
     " · max strain "+(strain.max*100).toFixed(2)+"%";
 }
 function showModel(item){
@@ -3138,6 +3175,13 @@ $("dynamics-pins").addEventListener("change",()=>{
   clothDynamics?.sim?.setPinRows($("dynamics-pins").checked);
   updateClothOverlays();syncClothControls();
 });
+// C3 optional constraints: independent toggles, all disabled by default.
+for(const [id,setter] of [["dynamics-shear","setShearEnabled"],["dynamics-bend","setBendEnabled"],["dynamics-tethers","setTethersEnabled"]]){
+  $(id).addEventListener("change",()=>{
+    clothDynamics?.sim?.[setter]($(id).checked);
+    updateClothOverlays();syncClothControls();
+  });
+}
 for(const [id,key,read] of [
   ["dynamics-gravity","gravity",Number],
   ["dynamics-compliance","compliance",value=>complianceFromSlider(Number(value))],

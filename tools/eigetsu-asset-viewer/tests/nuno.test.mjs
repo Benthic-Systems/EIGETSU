@@ -443,3 +443,84 @@ test("NUNO5 leaves invalid per-node counts in the unknown span",()=>{
   assert.equal(sub.grids[0].skin,undefined);
   assert.ok(sub.unknownSpans.some(span=>span.length===6*32));
 });
+// ---- C3: the object arrays after the per-node records ----
+// Structural edge triples, alternating quad diagonals, column bends, then the
+// distance records {node, anchor, d}. Synthetic; no game data.
+function objectArrays({w = 3, r = 5, flagRows = 1, prefix = Buffer.alloc(0), tail = Buffer.alloc(0),
+  breakEdge = -1, withDistance = true} = {}) {
+  const V = w * r;
+  const edges = [];
+  for (let i = 0; i < V; i++) {
+    const row = Math.floor(i / w), col = i % w;
+    if (col < w - 1) edges.push([i, i + 1, 0]);
+    if (row < r - 1) edges.push([i, i + w, 1]);
+  }
+  const diagonals = [];
+  for (let row = 0; row < r - 1; row++) for (let col = 0; col < w - 1; col++) {
+    const i = row * w + col;
+    diagonals.push(row % 2 ? [i + 1, i + w, 2] : [i, i + w + 1, 2]);
+  }
+  const bends = [];
+  for (let a = 0; a + 2 * w < V; a++) bends.push([a, a + w, a + 2 * w, 1]);
+  if (breakEdge >= 0) edges[breakEdge][2] = 3;
+  const records = [];
+  if (withDistance) for (let k = 0; k < V - flagRows * w; k++) {
+    const node = flagRows * w + k;
+    records.push([node, (flagRows - 1) * w + node % w, 1 + Math.floor(node / w) - flagRows]);
+  }
+  return cat(prefix, ...edges.map(t => cat(...t.map(u32))), ...diagonals.map(t => cat(...t.map(u32))),
+    ...bends.map(t => cat(...t.map(u32))), ...records.map(([n, a, d]) => cat(u32(n), u32(a), f32(d))), tail);
+}
+function parsedArrays(options = {}) {
+  const {w = 3, r = 5, flagRows = 2} = options;
+  const body = cat(gridRecords({w, r, flagRows}), skinRecords(w * r), objectArrays({w, r, flagRows, ...options}));
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [nuno5Sub({body})]}]}));
+  return {parsed, cloth: parsed.sections[0].subs[0], grid: parsed.sections[0].subs[0].grids[0]};
+}
+
+test("NUNO5 decodes the index lists and the distance records", () => {
+  const w = 3, r = 5, flagRows = 2, V = w * r;
+  const {cloth, grid} = parsedArrays({w, r, flagRows, tail: Buffer.alloc(8, 0x44)});
+  assert.ok(grid.distance, "the distance list is decoded");
+  assert.equal(grid.distance.count, V - flagRows * w);
+  assert.deepEqual([...grid.distance.node], Array.from({length: V - flagRows * w}, (_, k) => flagRows * w + k));
+  assert.ok([...grid.distance.anchor].every((anchor, k) => anchor === (flagRows - 1) * w + (flagRows * w + k) % w));
+  assert.ok([...grid.distance.d].every(d => d > 0));
+  assert.ok(grid.indexLists, "the edge run is decoded");
+  assert.equal(grid.indexLists.edgeCount, grid.indexLists.edgeExpected);
+  assert.equal(grid.indexLists.edgeExpected, 2 * V - w - r);
+  assert.equal(grid.indexLists.diagonalCount, (w - 1) * (r - 1));
+  assert.equal(grid.indexLists.bendCount, V - 2 * w);
+  const covered = cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0);
+  assert.equal(covered, 8, "only the undecoded trailer stays Unknown");
+});
+
+test("NUNO5 keeps a broken distance sequence Unknown", () => {
+  const w = 2, r = 4, V = w * r, m = V - w;
+  const records = [];
+  for (let k = 0; k < m; k++) records.push([k === 2 ? w + 3 : w + k, k % w, 1 + k]);
+  const body = cat(gridRecords({w, r}), skinRecords(V), objectArrays({w, r, withDistance: false}),
+    ...records.map(([n, a, d]) => cat(u32(n), u32(a), f32(d))));
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [nuno5Sub({body})]}]}));
+  const cloth = parsed.sections[0].subs[0], grid = cloth.grids[0];
+  assert.equal(grid.distance, undefined);
+  const covered = cloth.unknownSpans.reduce((n, entry) => n + entry.length, 0);
+  assert.ok(covered >= records.length * 12, "the records stay inside an Unknown span");
+});
+
+test("NUNO5 never reports a partial edge run as the edge list", () => {
+  const w = 3, r = 4, V = w * r;
+  const {grid} = parsedArrays({w, r, flagRows: 1, breakEdge: 5});
+  assert.equal(grid.indexLists, undefined, "a run missing an edge is not decoded");
+  assert.ok(grid.distance, "the distance list is independent of the edge run");
+});
+
+test("NUNO5 does not decode distance records when the pinned rows are Unknown", () => {
+  const w = 2, r = 4, V = w * r;
+  const irregular = nodes => { nodes[4].flag = 1; nodes[5].flag = 1; };
+  const body = cat(gridRecords({w, r, edit: irregular}), skinRecords(V), objectArrays({w, r, flagRows: 1}));
+  const parsed = parseG1MNuno(nunoFixture({sections: [{type: NUNO5, subs: [nuno5Sub({body})]}]}));
+  const grid = parsed.sections[0].subs[0].grids[0];
+  assert.equal(grid.pinnedRows, null);
+  assert.equal(grid.distance, undefined);
+});

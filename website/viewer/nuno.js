@@ -28,8 +28,17 @@
 //     number of nonzero weights - it equals that count in 88% of 45,478
 //     records), four u8 index values (index space Unknown; see
 //     research/cloth-anchoring-2026-12-21.md) and eight zero bytes
-//     (Verified). The rest of the object arrays (mixed index lists, 12-byte
-//     distance records) stay Unknown spans.
+//     (Verified).
+//
+//     After those records come mixed index lists, the 12-byte distance
+//     records and a trailer. Only the parts that validate against the grid
+//     arithmetic are decoded (see decodeGridArrays below): the structural
+//     edge run, the quad-diagonal entries, bend entries, and the distance
+//     list {u32 node, u32 anchor, f32 d} whose field structure is Verified and
+//     whose d is the rest geodesic (Strongly supported, cloth-c0). The rest of
+//     the object arrays stay explicit Unknown spans, and the per-run
+//     multiplicative factor carried by some stored d values is Unknown and is
+//     never applied.
 //
 // Every byte of the chunk is either decoded or covered by an Unknown span.
 // Spans carry chunk-relative offsets. Sub-section boundaries are not stored:
@@ -385,6 +394,161 @@ function readGridSkinRecords(v, at, count, end) {
   return {weights, counts, indices};
 }
 
+// ---- the object arrays after the per-node records ---------------------------
+// Everything here is read-only and validated against the grid arithmetic; no
+// array is exposed as an editable control and no meaning is assigned beyond
+// what was measured.
+//
+// Distance records (field structure Verified, values Strongly supported):
+//   m = V - pinnedRows*w records {u32 node, u32 anchor, f32 d}, in node order
+//   from the first node below the pinned rows, each anchor in the last pinned
+//   row and (measured) the same column. d is the rest geodesic length
+//   (verification/cloth-c0-rest-validation-2026-12-21.md). Some stored d carry
+//   a per-run multiplicative factor s ~ 1 whose origin is Unknown; it is not
+//   corrected or reused here.
+// Mixed index lists (decoded only where exact):
+//   a contiguous run of {u32 a, u32 b, u32 type} triples covering the grid's
+//   structural edge set (type 0 = row edge, 1 = column edge - Verified shape
+//   in the earlier survey), then quad-diagonal entries {a, b, 2} (Strongly
+//   supported), then bend entries {a, a+w, a+2w, 1} (Strongly supported).
+// Any byte not covered by these stays an explicit Unknown span.
+const DISTANCE_RECORD_BYTES = 12;
+
+function structuralEdgeMap(grid) {
+  const map = new Map(), w = grid.width, V = grid.nodeCount;
+  for (let i = 0; i < V; i++) {
+    const row = Math.floor(i / w), col = i % w;
+    if (col < w - 1) map.set(i + "," + (i + 1), 0);
+    if (row < grid.rows - 1) map.set(i + "," + (i + w), 1);
+  }
+  return map;
+}
+function quadDiagonalSet(grid) {
+  const set = new Set(), w = grid.width;
+  for (let row = 0; row < grid.rows - 1; row++) for (let col = 0; col < w - 1; col++) {
+    const i = row * w + col;
+    set.add(i + "," + (i + w + 1));
+    set.add((i + 1) + "," + (i + w));
+  }
+  return set;
+}
+const pairKey = (a, b) => a < b ? a + "," + b : b + "," + a;
+
+// Locate the distance list: m records in node order, anchored in the last
+// pinned row. Returns the byte offset or -1 when there is no unique match.
+function findDistanceList(v, from, to, grid) {
+  const w = grid.width, V = grid.nodeCount, pr = grid.pinnedRows;
+  if (pr === null || pr < 1) return -1;
+  const m = V - pr * w;
+  if (m <= 0) return -1;
+  const candidates = [];
+  let work = 0;
+  for (let p = from; p + m * DISTANCE_RECORD_BYTES <= to; p += 4) {
+    if (v.getUint32(p, true) !== pr * w) continue;
+    let ok = true, sameColumn = 0;
+    for (let k = 0; k < m; k++) {
+      if (++work > 4000000) return -1;
+      const at = p + k * DISTANCE_RECORD_BYTES;
+      const nodeIndex = v.getUint32(at, true), anchor = v.getUint32(at + 4, true), d = v.getFloat32(at + 8, true);
+      if (nodeIndex !== pr * w + k || anchor < (pr - 1) * w || anchor >= pr * w ||
+          !(d > 0) || !Number.isFinite(d)) { ok = false; break; }
+      if (anchor % w === nodeIndex % w) sameColumn++;
+    }
+    if (ok) candidates.push({p, sameColumn});
+  }
+  if (candidates.length === 1) return candidates[0].p;
+  const exact = candidates.filter(candidate => candidate.sameColumn === m);
+  return candidates.length > 1 && exact.length === 1 ? exact[0].p : -1;
+}
+
+// Decode the object arrays of one grid in [from, to). Returns the Unknown
+// spans it leaves behind (chunk-relative); decoded fields are stored on the
+// grid as grid.distance and grid.indexLists.
+function decodeGridArrays(v, from, to, grid, base) {
+  const spans = [];
+  const unknown = (start, length, reason) => {
+    if (length > 0) spans.push({offset: start - base, length, reason});
+  };
+  const w = grid.width, V = grid.nodeCount, pr = grid.pinnedRows;
+  const m = pr === null ? 0 : V - pr * w;
+  const distanceAt = findDistanceList(v, from, to, grid);
+  const limit = distanceAt >= 0 ? distanceAt : to;
+
+  // Structural edge run, anchored on the last edge in (b, a) order.
+  const edges = structuralEdgeMap(grid);
+  let best = null, tie = false, exhausted = false, work = 0;
+  for (let p = from; p + 12 <= limit; p += 4) {
+    if (v.getUint32(p, true) !== V - 2 || v.getUint32(p + 4, true) !== V - 1 || v.getUint32(p + 8, true) !== 0) continue;
+    const seen = new Set([V - 2 + "," + (V - 1)]);
+    let start = p, stop = p + 12;
+    while (start - 12 >= from) {
+      if (++work > 4000000) { exhausted = true; break; }
+      const a = v.getUint32(start - 12, true), b = v.getUint32(start - 8, true), t = v.getUint32(start - 4, true);
+      const key = pairKey(a, b);
+      if (a === b || edges.get(key) !== t || seen.has(key)) break;
+      seen.add(key); start -= 12;
+    }
+    if (exhausted) break;
+    while (stop + 12 <= limit) {
+      if (++work > 4000000) { exhausted = true; break; }
+      const a = v.getUint32(stop, true), b = v.getUint32(stop + 4, true), t = v.getUint32(stop + 8, true);
+      const key = pairKey(a, b);
+      if (a === b || edges.get(key) !== t || seen.has(key)) break;
+      seen.add(key); stop += 12;
+    }
+    if (exhausted) break;
+    if (!best || seen.size > best.count) { best = {start, stop, count: seen.size}; tie = false; }
+    else if (seen.size === best.count && start !== best.start) tie = true;
+  }
+  if (exhausted) { best = null; tie = false; }
+  // A partial run is never reported as the edge list: like the per-node
+  // records, the decode is all-or-nothing for the validated array.
+  let edgeStart = -1, edgeEnd = -1, edgeCount = 0;
+  if (best && !tie && best.count === edges.size) { edgeStart = best.start; edgeEnd = best.stop; edgeCount = best.count; }
+
+  // Quad diagonals, then bends, immediately after the edge run.
+  let diagonalEnd = edgeEnd, diagonalCount = 0;
+  if (edgeStart >= 0) {
+    const diagonals = quadDiagonalSet(grid), seen = new Set();
+    while (diagonalEnd + 12 <= limit) {
+      const a = v.getUint32(diagonalEnd, true), b = v.getUint32(diagonalEnd + 4, true), t = v.getUint32(diagonalEnd + 8, true);
+      const key = pairKey(a, b);
+      if (t !== 2 || !diagonals.has(key) || seen.has(key)) break;
+      seen.add(key); diagonalCount++; diagonalEnd += 12;
+    }
+  }
+  let bendEnd = edgeStart >= 0 ? diagonalEnd : limit, bendCount = 0;
+  while (bendEnd + 16 <= limit) {
+    const a = v.getUint32(bendEnd, true), b = v.getUint32(bendEnd + 4, true), c = v.getUint32(bendEnd + 8, true), t = v.getUint32(bendEnd + 12, true);
+    if (t !== 1 || b !== a + w || c !== a + 2 * w || c >= V) break;
+    bendCount++; bendEnd += 16;
+  }
+
+  if (edgeStart >= 0) {
+    unknown(from, edgeStart - from, "NUNO5 object array prefix; layout Unknown");
+    unknown(bendEnd, limit - bendEnd, "NUNO5 object arrays after the decoded lists; layout Unknown");
+  } else {
+    unknown(from, limit - from, "NUNO5 object arrays after the per-node records (index/distance arrays); layout Unknown");
+  }
+  if (distanceAt >= 0) {
+    const nodeIndex = new Uint32Array(m), anchor = new Uint32Array(m), d = new Float32Array(m);
+    for (let k = 0; k < m; k++) {
+      const at = distanceAt + k * DISTANCE_RECORD_BYTES;
+      nodeIndex[k] = v.getUint32(at, true); anchor[k] = v.getUint32(at + 4, true); d[k] = v.getFloat32(at + 8, true);
+    }
+    grid.distance = {offset: distanceAt - base, count: m, node: nodeIndex, anchor, d};
+    unknown(distanceAt + m * DISTANCE_RECORD_BYTES, to - (distanceAt + m * DISTANCE_RECORD_BYTES), "NUNO5 object trailer; layout Unknown");
+  } else {
+    unknown(limit, to - limit, "NUNO5 object arrays (distance list not located); layout Unknown");
+  }
+  if (edgeStart >= 0) {
+    grid.indexLists = {edgeOffset: edgeStart - base, edgeCount, edgeExpected: edges.size,
+      diagonalOffset: diagonalEnd - diagonalCount * 12 - base, diagonalCount,
+      bendOffset: bendEnd - bendCount * 16 - base, bendCount};
+  }
+  return spans;
+}
+
 function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   const header = subHeader(v, q, end);
   span(v, q, 32, end);
@@ -394,9 +558,9 @@ function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   const grids = scanGrids(v, bodyAt, end, base, budget, warnings);
   const sub = {index: 0, section: "NUNO5", offset: q - base, ...header, words, parentLocal: bone.local, parentState: bone.state,
     points: [], grids, unknownSpans: []};
-  // Everything that is not a decoded grid node block or per-node record block
-  // stays an explicit Unknown span: the remaining object arrays (mixed index
-  // lists, 12-byte distance records) are not decoded.
+  // Every byte is either decoded or covered by an explicit Unknown span. The
+  // object arrays after the per-node records are decoded where they validate
+  // against the grid arithmetic (decodeGridArrays); the rest stays Unknown.
   const reason = "NUNO5 object arrays after the per-node records (index/distance arrays); layout Unknown";
   let p = bodyAt;
   for (let index = 0; index < grids.length; index++) {
@@ -410,6 +574,8 @@ function parseNuno5(v, q, end, base, mapping, warnings, budget) {
       grid.skinOffset = p - base;
       p += grid.nodeCount * GRID_SKIN_RECORD_BYTES;
     }
+    sub.unknownSpans.push(...decodeGridArrays(v, p, nextGrid, grid, base));
+    p = nextGrid;
   }
   if (p < end) sub.unknownSpans.push({offset: p - base, length: end - p, reason});
   return sub;
@@ -510,7 +676,7 @@ export function parseG1MNuno(input, {start = 0, end, mapping = null, worlds = nu
     gridCount, gridNodeCount, gridEdgeCount, warnings,
     unknown: [
       "The internal version tags 3300/4300/5300 are not mapped to the public NUNO3/NUNO4/NUNO5 names with certainty.",
-      "Solver parameter meanings, the 7 NUNO4 header words and the NUNO5 object arrays (32-byte per-node records, index/distance lists) are Unknown.",
+      "Solver parameter meanings and the 7 NUNO4 header words are Unknown; in the NUNO5 object arrays the per-run scale factor of the stored distances and the undecoded index/trailer arrays are Unknown.",
       "NUNO5 grid flags mark a prefix of rows; pinned rows are a Hypothesis, not a verified meaning.",
       "NUNO3 control-point positions can lie far outside the mesh bounds; some chains are stored in a frame that is not model space (measured for NUNO3 by independent verification)."
     ]
@@ -642,8 +808,17 @@ export function nunoRows(nuno) {
         rows.push({scope: label, field: "Per-node records", value: grids.some(grid => grid.skin)
           ? grids.reduce((n, grid) => n + (grid.skin ? grid.nodeCount : 0), 0) + " records · 4 blend weights Strongly supported · count field Hypothesis · index space Unknown · 8 zero bytes Verified"
           : "Unknown (record block not decoded)"});
-        rows.push({scope: label, field: "Distance records", value: "Unknown"});
-        rows.push({scope: label, field: "Mixed index arrays", value: "Unknown"});
+        const distances = grids.filter(grid => grid.distance);
+        const distanceCount = distances.reduce((n, grid) => n + grid.distance.count, 0);
+        rows.push({scope: label, field: "Distance records", value: distances.length
+          ? distanceCount + " records over " + distances.length + " of " + grids.length + " grids · {node, anchor, d} · d = rest geodesic Strongly supported · per-run scale factor Unknown"
+          : "Unknown"});
+        const indexed = grids.filter(grid => grid.indexLists);
+        rows.push({scope: label, field: "Mixed index arrays", value: indexed.length
+          ? indexed.reduce((n, grid) => n + grid.indexLists.edgeCount, 0) + " edge entries · " +
+            indexed.reduce((n, grid) => n + grid.indexLists.diagonalCount, 0) + " quad diagonals · " +
+            indexed.reduce((n, grid) => n + grid.indexLists.bendCount, 0) + " bends · edge type = orientation Verified · diagonals/bends Strongly supported · remainder Unknown"
+          : "Unknown"});
       }
     }
   }
