@@ -14,7 +14,10 @@
 //   0x00030003 - header, an opaque parameter block, control points, influence
 //     records, then the tail arrays. The tail is decoded only when the documented
 //     array sizes consume it exactly; the 12-byte collision entries are
-//     {f32 radius, u32 boneIndex, u32 sub} (Strongly supported).
+//     {u32 indexA, u32 indexB, f32 radius} (field order Verified over 1,519
+//     entries in 39 distinct single-sub payloads: both ints stay below the
+//     control point count and radius is a positive f32 in every entry; the
+//     index meanings and the radius unit stay Unknown).
 //   0x00030004 - header, solver parameter block, 3x3 frame, control points
 //     {pos[3], w, f4, fraction, length} (fraction and length are Verified), then
 //     typed blocks {u16 3, u16 declaredSize, u32 4, u32 count, count x (u32, f32)}
@@ -184,7 +187,7 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
     if (words[2]) sub.unknownSpans.push({offset: p - base, length: words[2] * 8, reason: "NUNO3 tail array; meaning Unknown"});
     p += words[2] * 8;
     for (let i = 0; i < words[3]; i++) {
-      sub.collisionEntries.push({radius: f32(v, p, end), boneIndex: u32(v, p + 4, end), sub: u32(v, p + 8, end)});
+      sub.collisionEntries.push({indexA: u32(v, p, end), indexB: u32(v, p + 4, end), radius: f32(v, p + 8, end)});
       p += 12;
     }
     sub.tailDecoded = true;
@@ -770,7 +773,7 @@ export function nunoRows(nuno) {
         rows.push({scope: label, field: "Parameter block", value: sub.blockSize + " bytes · meaning Unknown"});
         rows.push({scope: label, field: "Influences", value: sub.influences.length + " records · semantics Strongly supported"});
         rows.push({scope: label, field: "Collision entries", value: sub.collisionEntries.length
-          ? sub.collisionEntries.length + " · radius/bone/sub Strongly supported"
+          ? sub.collisionEntries.length + " · index/index/radius · field order Verified · index meanings and radius unit Unknown"
           : sub.tailDecoded ? "none" : "Unknown (tail not decoded)"});
       } else if (sub.section === "NUNO4") {
         rows.push({scope: label, field: "Header words", value: sub.headerWords.join(", ") + " · meaning Unknown"});
