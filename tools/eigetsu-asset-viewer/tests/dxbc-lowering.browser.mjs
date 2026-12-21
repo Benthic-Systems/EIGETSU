@@ -51,6 +51,9 @@ const bitsOf = value => { scratchF32[0] = value; return scratchU32[0]; };
 
 // Deterministic buffer words: 8 RGBA32UI texels = 32 words.
 const BUFFER_WORDS = Array.from({length: 32}, (_, i) => Math.imul(0x9e3779b9, i + 1) >>> 0);
+// Exercise raw payloads without passing them through floating-point attributes.
+BUFFER_WORDS.splice(0, 8, 0x7fc12345, 0x7f812345, 0xffc54321, 0x00000001,
+  0x80000001, 0x007fffff, 0x7f800000, 0xff800000);
 const bufferWord = word => word < BUFFER_WORDS.length ? BUFFER_WORDS[word] : 0;
 const isDenormal = bits => (bits & 0x7f800000) === 0 && (bits & 0x007fffff) !== 0;
 
@@ -76,7 +79,7 @@ function vertexShader(code, inputs) {
       dxbcInstruction(dxbcOpcode.dclTemps, 2),
       ...code,
       dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 4), dxbcScalar(0), dxbcScalar(0), dxbcScalar(0), dxbcScalar(0)),
-      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 8), dxbcScalar(0x7f800000), dxbcScalar(0), dxbcScalar(0), dxbcScalar(0)),
+      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 8), dxbcScalar(0), dxbcScalar(0), dxbcScalar(0), dxbcScalar(0x7f800000)),
       dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), temp(0, 0xe4)),
       dxbcInstruction(dxbcOpcode.ret)
     ]
@@ -98,7 +101,7 @@ const CASES = [
     width3: WIDTHS[(i * 13) % WIDTHS.length],
     element: i % 9
   })),
-  // Identity cases: offset 0, width 32 return the fetched words unchanged.
+  // Boundary cases: width 32 has low five bits zero.
   ...Array.from({length: 9}, (_, element) => ({base: 0, offset: 0, width: 32, offset2: 0, width2: 32, offset3: 0, width3: 32, element}))
 ];
 
@@ -111,12 +114,31 @@ const fourLoads = [
 
 const SCENARIOS = [
   {
+    name: "raw NaN and subnormal buffer words through chained integer operations",
+    inputs: [3],
+    code: [
+      dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.temp, 1, 0xf), address: input(3)}),
+      dxbcInstruction(dxbcOpcode.bfrev, dxbcRegister(dxbcRegisterType.temp, 1, 0xf), temp(1)),
+      dxbcInstruction(dxbcOpcode.bfrev, dxbcRegister(dxbcRegisterType.temp, 1, 0xf), temp(1)),
+      // Encode each half-word in the mantissa of a normal finite float so
+      // transform feedback can observe every bit without NaN canonicalization.
+      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 1), dxbcScalar(16), dxbcScalar(0), temp(1, 0), dxbcScalar(0x3f800000)),
+      dxbcInstruction(dxbcOpcode.ubfe, dxbcRegister(dxbcRegisterType.temp, 0, 2), dxbcScalar(16), dxbcScalar(16), temp(1, 0)),
+      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 2), dxbcScalar(16), dxbcScalar(0), temp(0, 0x55), dxbcScalar(0x3f800000))
+    ],
+    attributes: item => [[item.element, 0, 0, 0]],
+    expected: item => {
+      const word = bufferWord(item.element * 4);
+      return [(0x3f800000 | (word & 0xffff)) >>> 0, (0x3f800000 | (word >>> 16)) >>> 0];
+    }
+  },
+  {
     name: "bfi + ubfe over buffer words",
     inputs: [0, 1, 3],
     code: [
       ...fourLoads,
-      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 1), input(0), temp(1, 0), input(1), input(1, 0x55)),
-      dxbcInstruction(dxbcOpcode.ubfe, dxbcRegister(dxbcRegisterType.temp, 0, 2), temp(1, 0x55), input(1, 0xaa), input(1, 0xff))
+      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 1), input(1, 0x55), input(1, 0), temp(1, 0), input(0)),
+      dxbcInstruction(dxbcOpcode.ubfe, dxbcRegister(dxbcRegisterType.temp, 0, 2), input(1, 0xff), input(1, 0xaa), temp(1, 0x55))
     ],
     attributes: item => [[item.base, 0, 0, 0], [item.offset, item.width, item.offset2, item.width2], [item.element, 0, 0, 0]],
     expected: item => [
@@ -129,7 +151,7 @@ const SCENARIOS = [
     inputs: [2, 3],
     code: [
       ...fourLoads,
-      dxbcInstruction(dxbcOpcode.ibfe, dxbcRegister(dxbcRegisterType.temp, 0, 1), temp(1, 0xaa), input(2), input(2, 0x55)),
+      dxbcInstruction(dxbcOpcode.ibfe, dxbcRegister(dxbcRegisterType.temp, 0, 1), input(2, 0x55), input(2, 0), temp(1, 0xaa)),
       dxbcInstruction(dxbcOpcode.bfrev, dxbcRegister(dxbcRegisterType.temp, 0, 2), temp(1, 0xff))
     ],
     attributes: item => [[item.offset3, item.width3, 0, 0], [item.element, 0, 0, 0]],
@@ -143,7 +165,7 @@ const SCENARIOS = [
     inputs: [3],
     code: [
       dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.temp, 1, 0xf), address: input(3)}),
-      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 1), temp(1, 0), temp(1, 0x55), input(3), input(3, 0x55)),
+      dxbcInstruction(dxbcOpcode.bfi, dxbcRegister(dxbcRegisterType.temp, 0, 1), input(3, 0x55), input(3, 0), temp(1, 0x55), temp(1, 0)),
       dxbcInstruction(dxbcOpcode.bfrev, dxbcRegister(dxbcRegisterType.temp, 0, 2), temp(1, 0xaa))
     ],
     attributes: item => [[item.element, 8, 16, 32]],

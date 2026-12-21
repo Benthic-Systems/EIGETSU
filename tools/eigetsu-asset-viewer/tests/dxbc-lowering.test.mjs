@@ -27,8 +27,8 @@ import {
 
 // --- transcription of the shipped GLSL polyfills ---------------------------
 const clampRange = (offset, bits) => {
-  const off = Math.min(Math.max(offset, 0), 32);
-  const w = Math.min(Math.max(bits, 0), 32 - off);
+  const off = offset & 31;
+  const w = Math.min(bits & 31, 32 - off);
   return {off, w};
 };
 function modelBfeU(v, offset, bits) {
@@ -146,29 +146,30 @@ test("the bitfield polyfill model is bit-equivalent to the D3D reference", t => 
 // --- bitfield lowering text ------------------------------------------------
 test("bfi lowers to the bfi4 polyfill with per-component offset and width", () => {
   const vs = vertexShader([
-    dxbcInstruction(dxbcOpcode.bfi, full(dxbcRegisterType.temp), input(0), input(1), dxbcScalarImmediate(8), dxbcImmediate(1, 2, 3, 4)),
+    dxbcInstruction(dxbcOpcode.bfi, full(dxbcRegisterType.temp), dxbcImmediate(1, 2, 3, 4), dxbcScalarImmediate(8), input(1), input(0)),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.temp, 0, 0xe4, {swizzle: true}))
   ], {inputs: [
     {name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f},
     {name: "TEXCOORD", register: 1, mask: 0x0f, usedMask: 0x0f}
   ]});
   const source = translate(vs).vertexShader;
-  assert.match(source, /r0 = uintBitsToFloat\(bfi4\(floatBitsToUint\(a_position0\), floatBitsToUint\(a_texcoord0\), ivec4\(8, 8, 8, 8\), ivec4\(1, 2, 3, 4\)\)\);/);
+  assert.match(source, /r0 = bfi4\(floatBitsToUint\(a_position0\), floatBitsToUint\(a_texcoord0\), ivec4\(8, 8, 8, 8\), ivec4\(1, 2, 3, 4\)\);/);
   assert.match(source, /^uint bfi\(uint base, uint ins, int offset, int bits\)$/m);
   assert.match(source, /if \(w == 0\) return base;/);
-  assert.match(source, /uint mask = \(\(w == 32\) \? 0xFFFFFFFFu : \(\(1u << uint\(w\)\) - 1u\)\) << uint\(off\);/);
+  assert.match(source, /uint mask = \(\(1u << uint\(w\)\) - 1u\) << uint\(off\);/);
 });
 
 test("partial destination masks lower per component with the matching swizzle entry", () => {
   const vs = vertexShader([
     dxbcInstruction(dxbcOpcode.ubfe, dxbcRegister(dxbcRegisterType.temp, 0, 0x4),
-      input(0, 0x1b), dxbcScalarImmediate(32), dxbcScalarImmediate(8)),
+      dxbcScalarImmediate(8), dxbcScalarImmediate(32), input(0, 0x1b)),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.temp, 0, 0xaa, {swizzle: true}))
   ]);
   const source = translate(vs).vertexShader;
   // The destination is .z, so the source component is swizzle[2] - the .wzyx
   // source's y entry - not the first swizzle entry (.w).
-  assert.match(source, /r0.z = uintBitsToFloat\(bfe_u\(floatBitsToUint\(a_position0\.y\), 32, 8\)\);/);
+  assert.match(source, /uint value_2 = bfe_u\(floatBitsToUint\(a_position0\.y\), 32, 8\);/);
+  assert.match(source, /r0\.z = value_2;/);
 });
 
 test("every bitfield opcode lowers to its polyfill", () => {
@@ -210,10 +211,10 @@ test("bitfield edge cases lower with clamping arithmetic, not shifts by 32", () 
     dxbcInstruction(dxbcOpcode.ubfe, full(dxbcRegisterType.temp), input(0), dxbcScalarImmediate(0), dxbcScalarImmediate(32)),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.temp, 0, 0xe4, {swizzle: true}))
   ])).vertexShader;
-  assert.match(source, /int off = clamp\(offset, 0, 32\);/);
-  assert.match(source, /int w = clamp\(bits, 0, 32 - off\);/);
+  assert.match(source, /int off = offset & 31;/);
+  assert.match(source, /int w = min\(bits & 31, 32 - off\);/);
   assert.match(source, /if \(w == 0\) return 0u;/);
-  assert.match(source, /\(w == 32\) \? 0xFFFFFFFFu/);
+  assert.match(source, /uint mask = \(1u << uint\(w\)\) - 1u;/);
 });
 
 // --- buffer-texture lowering ----------------------------------------------
@@ -235,9 +236,10 @@ test("buffer loads lower to texelFetch of packed RGBA32UI words", () => {
   assert.match(source, /highp uvec4 texel = texelFetch\(buf, ivec2\(int\(\(word >> 2u\) & rowMask\), int\(word >> \(w \+ 2u\)\)\), 0\);/);
   assert.match(source, /return texel\[int\(word & 3u\)\];/);
   // Four words of the element, one fetch each.
-  assert.match(source, /r0.x = uintBitsToFloat\(buf_word\(u_buf_t0, u_buf_t0_wlog2, u_buf_t0_words, \(floatBitsToUint\(a_position0\.x\)\) \* 4u\)\);/);
-  assert.match(source, /r0.y = uintBitsToFloat\(buf_word\(u_buf_t0, u_buf_t0_wlog2, u_buf_t0_words, \(floatBitsToUint\(a_position0\.x\)\) \* 4u \+ 1u\)\);/);
-  assert.match(source, /r0.w = uintBitsToFloat\(buf_word\(u_buf_t0, u_buf_t0_wlog2, u_buf_t0_words, \(floatBitsToUint\(a_position0\.x\)\) \* 4u \+ 3u\)\);/);
+  for (const [component, word] of [[0, 0], [1, 1], [2, 2], [3, 3]]) {
+    assert.match(source, new RegExp("uint value_" + component + " = buf_word\\(u_buf_t0, u_buf_t0_wlog2, u_buf_t0_words, [^;]*\\* 4u" + (word ? " \\+ " + word + "u" : "") + "[^;]*\\);"));
+    assert.match(source, new RegExp("r0\\." + "xyzw"[component] + " = value_" + component + ";"));
+  }
   assert.deepEqual(result.buffers, [{
     register: 0, semantic: "t0", uniform: "u_buf_t0",
     wlog2Uniform: "u_buf_t0_wlog2", wordsUniform: "u_buf_t0_words",
@@ -250,10 +252,10 @@ test("the resource swizzle selects the fetched component per destination compone
     load: dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.temp, 0, 0xf), address: input(0), resourceSwizzle: 0x1b})
   })).vertexShader;
   // .wzyx -> destination x reads component w (word 3), destination w reads x (word 0).
-  assert.match(source, /r0.x = uintBitsToFloat\(buf_word\([^;]*\+ 3u\)\);/);
-  assert.match(source, /r0.y = uintBitsToFloat\(buf_word\([^;]*\+ 2u\)\);/);
-  assert.match(source, /r0.z = uintBitsToFloat\(buf_word\([^;]*\+ 1u\)\);/);
-  assert.match(source, /r0.w = uintBitsToFloat\(buf_word\([^;]*\)\);/);
+  for (const [component, word] of [[0, 3], [1, 2], [2, 1], [3, 0]]) {
+    assert.match(source, new RegExp("uint value_" + component + " = buf_word\\([^;]*" + (word ? "\\+ " + word + "u" : "\\* 4u") + "[^;]*\\);"));
+    assert.match(source, new RegExp("r0\\." + "xyzw"[component] + " = value_" + component + ";"));
+  }
 });
 
 test("a one-component buffer uses the element index as the word index", () => {
@@ -262,14 +264,15 @@ test("a one-component buffer uses the element index as the word index", () => {
     load: dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.temp, 0, 1), address: input(0), resourceSwizzle: 0x0, dataType: 0x0005}),
     readSwizzle: 0x0
   })).vertexShader;
-  assert.match(source, /r0.x = uintBitsToFloat\(buf_word\(u_buf_t0, u_buf_t0_wlog2, u_buf_t0_words, \(floatBitsToUint\(a_position0\.x\)\)\)\);/);
+  assert.match(source, /uint value_0 = buf_word\(u_buf_t0, u_buf_t0_wlog2, u_buf_t0_words, [^;]*floatBitsToUint\(a_position0\.x\)[^;]*\);/);
+  assert.match(source, /r0\.x = value_0;/);
 });
 
 test("a buffer declaration and load can target the position output", () => {
   const source = translate(vertexShader([
     dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.output, 0), address: input(0)})
   ], {declarations: [dxbcDclResource({register: 0})]})).vertexShader;
-  assert.match(source, /vec4 position = vec4\(uintBitsToFloat\(buf_word\([^;]*\+ 1u\)\), [^;]*\);/);
+  assert.match(source, /vec4 position = uintBitsToFloat\(uvec4\(buf_word\([^;]*\+ 1u/);
 });
 
 test("buffer loads accept partial destination masks", () => {
@@ -277,8 +280,21 @@ test("buffer loads accept partial destination masks", () => {
     dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.temp, 0, 1), address: input(0)}),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.temp, 0, 0x00, {swizzle: true}))
   ], {declarations: [dxbcDclResource({register: 0})]})).vertexShader;
-  assert.match(source, /r0.x = uintBitsToFloat\(buf_word\([^;]*\)\);/);
-  assert.doesNotMatch(source, /r0\.y = uintBitsToFloat/);
+  assert.match(source, /uint value_0 = buf_word\(/);
+  assert.match(source, /r0\.x = value_0;/);
+  assert.doesNotMatch(source, /r0\.y = value_/);
+});
+
+test("scalar buffer loads ignore unused resource swizzle components", () => {
+  const source = translate(bufferShader({
+    components: 0x0005,
+    load: dxbcBufferLd({dst: dxbcRegister(dxbcRegisterType.temp, 0, 1), address: input(0),
+      resourceSwizzle: 0xe4, dataType: 0x0005}),
+    readSwizzle: 0
+  })).vertexShader;
+  assert.match(source, /uint value_0 = buf_word\(/);
+  assert.match(source, /r0\.x = value_0;/);
+  assert.doesNotMatch(source, /r0\.y = value_/);
 });
 
 test("multiple buffer registers get independent uniforms", () => {
@@ -365,4 +381,14 @@ test("unsupported buffer and bitfield forms throw with the DWORD offset", () => 
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true})),
     dxbcInstruction(dxbcOpcode.ret)
   ], inputs: [positionElement], outputs: [{name: "SV_Target", register: 0}]})}), /must write a constant colour/);
+});
+
+test("pixel constant colour must write an output register", () => {
+  const vs = vertexShader([dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), input(0))]);
+  const ps = dxbcShader({stage: "ps", code: [
+    dxbcInstruction(dxbcOpcode.dclOutput, dxbcRegister(dxbcRegisterType.output, 0)),
+    dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.temp, 0), dxbcImmediate(0, 0, 0, 0)),
+    dxbcInstruction(dxbcOpcode.ret)
+  ], inputs: [positionElement], outputs: [{name: "SV_Target", register: 0}]});
+  assert.throws(() => translateShaderPair({vs, ps}), /mov must write the declared target o0/);
 });

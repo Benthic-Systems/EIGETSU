@@ -25,6 +25,30 @@ const P1_G1S = process.env.EIGETSU_P1_G1S ??
 const positionElement = (extra = {}) =>
   ({name: "SV_Position", index: 0, systemValue: 1, componentType: 3, register: 0, mask: "xyzw", usedMask: "", ...extra});
 
+test("integer vertex inputs retain signedness and raw register metadata", () => {
+  const {ps} = dxbcP0Pair();
+  const inputs = [
+    {name: "UINT", register: 0, componentType: 1, mask: 15, usedMask: 15},
+    {name: "SINT", register: 1, componentType: 2, mask: 15, usedMask: 15}
+  ];
+  const source = register => dxbcRegister(dxbcRegisterType.input, register, 0xe4, {swizzle: true});
+  const vs = dxbcShader({stage:"vs", inputs, outputs:[positionElement({mask:15,usedMask:0})], code:[
+    dxbcInstruction(dxbcOpcode.dclGlobalFlags),
+    ...inputs.map(input => dxbcInstruction(dxbcOpcode.dclInput, dxbcRegister(dxbcRegisterType.input, input.register))),
+    dxbcInstruction(dxbcOpcode.dclOutputSiv, dxbcRegister(dxbcRegisterType.output, 0), 1),
+    dxbcInstruction(dxbcOpcode.dclTemps, 1),
+    dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.temp, 0), source(0)),
+    dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), source(1)),
+    dxbcInstruction(dxbcOpcode.ret)
+  ]});
+  const result = translateShaderPair({vs, ps});
+  assert.match(result.vertexShader, /in uvec4 a_uint0;/);
+  assert.match(result.vertexShader, /in ivec4 a_sint0;/);
+  assert.match(result.vertexShader, /r0 = uvec4\(a_uint0\);/);
+  assert.match(result.vertexShader, /uintBitsToFloat\(uvec4\(a_sint0\)\)/);
+  assert.deepEqual(result.attributes.map(a => a.componentType), [1, 2]);
+});
+
 test("P0 pair translates to GLSL ES 3.00 with one D3D->GL depth conversion", () => {
   const {vs, ps} = dxbcP0Pair();
   const result = translateShaderPair({vs, ps});
@@ -36,7 +60,7 @@ test("P0 pair translates to GLSL ES 3.00 with one D3D->GL depth conversion", () 
     "layout(location = 0) in vec4 a_position0;",
     "",
     "void main() {",
-    "  vec4 position = a_position0;",
+    "  vec4 position = uintBitsToFloat(floatBitsToUint(a_position0));",
     "  gl_Position = vec4(position.x, position.y, 2.0 * position.z - position.w, position.w);",
     "}",
     ""
@@ -59,14 +83,14 @@ test("P0 pair translates to GLSL ES 3.00 with one D3D->GL depth conversion", () 
   assert.doesNotMatch(result.vertexShader, /-\s*position\.y|position\.y\s*\*-/);
   assert.deepEqual(result.linkage.varyings, []);
   assert.deepEqual(result.linkage.systemValues.map(entry => entry.semantic), ["SV_Position"]);
-  assert.deepEqual(result.attributes, [{name: "a_position0", location: 0, semantic: "POSITION", index: 0, register: 0, mask: "xyzw"}]);
+  assert.deepEqual(result.attributes, [{name: "a_position0", location: 0, semantic: "POSITION", index: 0, register: 0, mask: "xyzw", componentType: 3}]);
   assert.deepEqual(result.targets, [{name: "o_target0", location: 0, register: 0}]);
 });
 
 test("source swizzles are applied before the position conversion", () => {
   const {vs, ps} = dxbcP0Pair({vsSwizzle: 0x1b}); // .wzyx
   const result = translateShaderPair({vs, ps});
-  assert.match(result.vertexShader, /vec4 position = a_position0\.wzyx;/);
+  assert.match(result.vertexShader, /vec4 position = uintBitsToFloat\(floatBitsToUint\(a_position0\.wzyx\)\);/);
   assert.match(result.vertexShader, /gl_Position = vec4\(position\.x, position\.y, 2\.0 \* position\.z - position\.w, position\.w\);/);
 });
 
@@ -97,14 +121,14 @@ test("constant-buffer operands throw", () => {
   assert.throws(() => translateShaderPair({vs, ps}), /constant-buffer source operand/);
 });
 
-test("temp registers and partial masks throw", () => {
+test("invalid temp programs and partial output declarations throw", () => {
   const {ps} = dxbcP0Pair();
   const temp = dxbcShader({stage: "vs", code: [
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.temp, 0),
       dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true})),
     dxbcInstruction(dxbcOpcode.ret)
   ]});
-  assert.throws(() => translateShaderPair({vs: temp, ps}), /temp operand in mov destination/);
+  assert.throws(() => translateShaderPair({vs: temp, ps}), /vertex subset declares exactly one output/);
   const partial = dxbcShader({stage: "vs", code: [
     dxbcInstruction(dxbcOpcode.dclOutputSiv, dxbcRegister(dxbcRegisterType.output, 0, 0x3), 1),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0),
@@ -177,7 +201,7 @@ test("the real P0 pair from the extraction translates (skipped when absent)", as
   assert.equal(createHash("sha1").update(vs).digest("hex"), P0_VS_ID);
   assert.equal(createHash("sha1").update(ps).digest("hex"), P0_PS_ID);
   const result = translateShaderPair({vs, ps});
-  assert.match(result.vertexShader, /vec4 position = a_position0;/);
+  assert.match(result.vertexShader, /vec4 position = uintBitsToFloat\(floatBitsToUint\(a_position0\)\);/);
   assert.match(result.vertexShader, /gl_Position = vec4\(position\.x, position\.y, 2\.0 \* position\.z - position\.w, position\.w\);/);
   assert.match(result.fragmentShader, /o_target0 = vec4\(0\.0, 0\.0, 0\.0, 0\.0\);/);
   assert.deepEqual(result.linkage.varyings, []);
@@ -232,7 +256,7 @@ test("vertex input signatures produce valid unique GLSL attributes", () => {
   for (const inputs of [
     [{name:"BAD-NAME",register:0}],
     [{name:"POSITION",register:0},{name:"position",register:1}],
-    [{name:"POSITION",register:0,componentType:1}]
+    [{name:"POSITION",register:0,componentType:0}]
   ]) {
     const vs = dxbcShader({stage:"vs",code,inputs,
       outputs:[{name:"SV_Position",systemValue:1,register:0}]});
@@ -254,11 +278,11 @@ test("P1 pair translates to register-weighted GLSL with an mW2P mat4 uniform", (
     "uniform mat4 mW2P;",
     "",
     "void main() {",
-    "  vec4 r0;",
-    "  r0 = a_position0.yyyy * mW2P[1];",
-    "  r0 = a_position0.xxxx * mW2P[0] + r0;",
-    "  r0 = a_position0.zzzz * mW2P[2] + r0;",
-    "  vec4 position = a_position0.wwww * mW2P[3] + r0;",
+    "  uvec4 r0;",
+    "  r0 = floatBitsToUint(a_position0.yyyy * mW2P[1]);",
+    "  r0 = floatBitsToUint(a_position0.xxxx * mW2P[0] + uintBitsToFloat(r0));",
+    "  r0 = floatBitsToUint(a_position0.zzzz * mW2P[2] + uintBitsToFloat(r0));",
+    "  vec4 position = uintBitsToFloat(floatBitsToUint(a_position0.wwww * mW2P[3] + uintBitsToFloat(r0)));",
     "  gl_Position = vec4(position.x, position.y, 2.0 * position.z - position.w, position.w);",
     "}",
     ""
@@ -355,8 +379,8 @@ test("add and immediate constants translate", () => {
     ]});
   const result = translateShaderPair({vs, ps});
   assert.match(result.vertexShader, /uniform vec4 mColor;/);
-  assert.match(result.vertexShader, /r0 = a_position0 \+ mColor;/);
-  assert.match(result.vertexShader, /vec4 position = r0 \* vec4\(1\.0, 2\.0, 3\.0, 4\.0\) \+ a_position0;/);
+  assert.match(result.vertexShader, /r0 = floatBitsToUint\(a_position0 \+ mColor\);/);
+  assert.match(result.vertexShader, /uintBitsToFloat\(r0\) \* vec4\(1\.0, 2\.0, 3\.0, 4\.0\) \+ a_position0/);
   assert.equal(result.uniforms[0].glslType, "vec4");
 });
 
@@ -447,8 +471,8 @@ test("the real P1 pair from the extraction translates (skipped when absent)", as
   assert.equal(result.constantBuffers[0].name, "$Globals");
   assert.equal(result.constantBuffers[0].registers, 4);
   assert.match(result.vertexShader, /uniform mat4 mW2P;/);
-  assert.match(result.vertexShader, /r0 = a_position0\.yyyy \* mW2P\[1\];/);
-  assert.match(result.vertexShader, /vec4 position = a_position0\.wwww \* mW2P\[3\] \+ r0;/);
+  assert.match(result.vertexShader, /r0 = floatBitsToUint\(a_position0\.yyyy \* mW2P\[1\]\);/);
+  assert.match(result.vertexShader, /a_position0\.wwww \* mW2P\[3\] \+ uintBitsToFloat\(r0\)/);
   assert.match(result.fragmentShader, /o_target0 = vec4\(0\.0, 0\.0, 0\.0, 1\.0\);/);
 });
 

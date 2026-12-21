@@ -44,9 +44,9 @@ import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
-import {collOverlayShapes,collRows} from "./coll.js";
+import {collOverlayShapes,collColliderShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
-import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,gridMedianRestLength} from "./cloth-sim.js";
+import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 
 const $=id=>document.getElementById(id);
@@ -1189,7 +1189,7 @@ function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false){
     $("nuno-summary").textContent=fmt(nuno.sectionCount)+" section"+(nuno.sectionCount===1?"":"s")+" · "+
       fmt(nuno.controlPointCount)+" control point"+(nuno.controlPointCount===1?"":"s")+" · "+
       fmt(nuno.gridCount)+" cloth grid"+(nuno.gridCount===1?"":"s")+" ("+fmt(nuno.gridNodeCount)+" nodes, "+fmt(nuno.gridEdgeCount)+" edges) · "+
-      fmt(nuno.collisionCount)+" collision entr"+(nuno.collisionCount===1?"y":"ies")+" · version "+nuno.version;
+      fmt(nuno.distanceLimitCount)+" point-pair distance limit"+(nuno.distanceLimitCount===1?"":"s")+" · version "+nuno.version;
     const tbody=$("nuno-rows");tbody.replaceChildren();
     const rows=nunoRows(nuno);
     let lastScope=null;
@@ -1247,19 +1247,22 @@ function clearClothDynamics(){
   $("dynamics-distances-summary").textContent="";
   $("dynamics-distances-note").replaceChildren();
   $("dynamics-shear").checked=false;$("dynamics-bend").checked=false;$("dynamics-tethers").checked=false;
+  $("dynamics-collision").checked=false;
+  $("dynamics-collision-summary").textContent="";
+  $("dynamics-collision-note").replaceChildren();
   $("dynamics-anchoring").value="static";
   $("dynamics-anchoring-note").textContent="";
   $("dynamics-status").textContent="";
   $("dynamics-all-grids").checked=false;
 }
 function currentClothEntry(){return clothDynamics?.entries[clothDynamics.index]??null;}
-function setupClothDynamics(nuno){
+function setupClothDynamics(nuno,coll=null){
   clearClothDynamics();
   const entries=clothGridEntries(nuno);
   $("dynamics-section").hidden=!entries.length;
   if(!entries.length)return;
   clothDynamics={entries,index:0,sim:null,playing:false,request:0,last:0,allGrids:false,solverMs:0,
-    edgeBuffer:new Float32Array(0),pinBuffer:new Float32Array(0)};
+    edgeBuffer:new Float32Array(0),pinBuffer:new Float32Array(0),colliderData:collColliderShapes(coll)};
   $("dynamics-grid").replaceChildren(...entries.map((entry,index)=>option(index,clothEntryLabel(entry,index))));
   $("dynamics-grid").value="0";
   $("dynamics-labels").replaceChildren(...CLOTH_LABEL_LINES.map(line=>node("p",line,"field-note")));
@@ -1287,6 +1290,9 @@ function buildClothSim(){
   sim.setShearEnabled($("dynamics-shear").checked);
   sim.setBendEnabled($("dynamics-bend").checked);
   sim.setTethersEnabled($("dynamics-tethers").checked);
+  if(state.colliderData?.shapes.length)sim.setColliders(state.colliderData.shapes);
+  try{sim.setCollisionEnabled($("dynamics-collision").checked);}
+  catch(error){$("dynamics-collision").checked=false;sim.setCollisionEnabled(false);notice(error.message);}
   state.sim=sim;state.solverMs=0;state.anchorMode=null;
   state.edgeBuffer=new Float32Array(sim.edgeCount*6);
   state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
@@ -1297,6 +1303,7 @@ function buildClothSim(){
   renderClothRecords(entry);
   renderClothDistances(entry);
   renderDerivedConstraints();
+  renderClothCollision();
   syncClothAnchoringNote();
   syncClothControls();
 }
@@ -1400,6 +1407,19 @@ function renderDerivedConstraints(){
   $("dynamics-derived-note").replaceChildren(...DERIVED_CONSTRAINTS.map(row=>
     node("p",row.label+" - "+row.evidence+". "+row.note,"field-note")));
 }
+// C4: the optional collision mode. COLL placement is Strongly supported; the
+// response is Viewer-defined and the NUNO3 pair records are never colliders.
+function renderClothCollision(){
+  const data=clothDynamics?.colliderData;
+  const shapes=data?.shapes??[];
+  const spheres=shapes.filter(shape=>shape.type==="sphere").length,capsules=shapes.length-spheres;
+  $("dynamics-collision-summary").textContent=shapes.length
+    ? fmt(spheres)+" sphere"+(spheres===1?"":"s")+" · "+fmt(capsules)+" capsule"+(capsules===1?"":"s")+
+      " · skipped: "+fmt(data.unresolved)+" unresolved bone, "+fmt(data.unsupported)+" unsupported shape family"
+    : "No COLL sphere or capsule primitive is available for this model.";
+  $("dynamics-collision-note").replaceChildren(
+    node("p",COLLISION_EVIDENCE.label+" - "+COLLISION_EVIDENCE.evidence+". "+COLLISION_EVIDENCE.note,"field-note"));
+}
 function updateClothOverlays(){
   const state=clothDynamics;
   if(!state||!viewport||state.allGrids)return;
@@ -1486,8 +1506,9 @@ function syncClothControls(){
   $("dynamics-play").setAttribute("aria-pressed",String(!!state?.playing));
   $("dynamics-reset").disabled=!on||!sim;
   $("dynamics-grid").disabled=!on||all||!state?.entries.length;
-  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations","dynamics-shear","dynamics-bend","dynamics-tethers"])
+  for(const id of ["dynamics-anchoring","dynamics-all-grids","dynamics-gravity","dynamics-compliance","dynamics-damping","dynamics-pins","dynamics-substeps","dynamics-iterations","dynamics-shear","dynamics-bend","dynamics-tethers","dynamics-collision"])
     $(id).disabled=!on||!state?.entries.length||(all&&id!=="dynamics-all-grids");
+  if(!state?.colliderData?.shapes.length)$("dynamics-collision").disabled=true;
   $("approx-badge").hidden=!on;
   const status=$("dynamics-status");
   if(!state||!on){status.textContent="";return;}
@@ -1507,6 +1528,7 @@ function syncClothControls(){
     shortNumber(sim.scale)+" · "+label+(state.solverMs?" · solver "+state.solverMs.toFixed(1)+" ms":"")+
     " · constraints "+fmt(counts.structural)+(counts.shear?" + "+fmt(counts.shear)+" shear":"")+
     (counts.bend?" + "+fmt(counts.bend)+" bend":"")+(counts.tethers?" + "+fmt(counts.tethers)+" tethers":"")+
+    (sim.collisionEnabled?" · colliders "+fmt(sim.colliderCount)+" · "+(sim.collisionContacts?fmt(sim.collisionContacts)+" contacts":"no contacts"):"")+
     " · max strain "+(strain.max*100).toFixed(2)+"%";
 }
 function showModel(item,{keepCamera=false}={}){
@@ -1564,7 +1586,7 @@ function showModel(item,{keepCamera=false}={}){
     $("cloth-coll-controls").hidden=!model.coll&&!model.nuno&&!model.clothSubmeshes?.length;
     $("cloth-mesh-overlay").disabled=!rawCloth;
     $("cloth-mesh-overlay").title=rawCloth?"":"Only used when an asset has no ordinary geometry.";
-    setupClothDynamics(model.nuno);
+    setupClothDynamics(model.nuno,model.coll);
     for(const [data,build,clear,set,visible,toggle] of [
       [model.coll,collOverlayShapes,"clearClothOverlay","setClothOverlay","setClothVisible","coll-overlay"],
       [model.nuno,nunoOverlayShapes,"clearNunoOverlay","setNunoOverlay","setNunoVisible","nuno-overlay"],
@@ -3512,6 +3534,13 @@ for(const [id,setter] of [["dynamics-shear","setShearEnabled"],["dynamics-bend",
     updateClothOverlays();syncClothControls();
   });
 }
+// C4 optional collision: its own toggle, disabled by default.
+$("dynamics-collision").addEventListener("change",()=>{
+  const sim=clothDynamics?.sim;
+  try{sim?.setCollisionEnabled($("dynamics-collision").checked);}
+  catch(error){$("dynamics-collision").checked=false;sim?.setCollisionEnabled(false);notice(error.message);}
+  updateClothOverlays();syncClothControls();
+});
 for(const [id,key,read] of [
   ["dynamics-gravity","gravity",Number],
   ["dynamics-compliance","compliance",value=>complianceFromSlider(Number(value))],
@@ -3520,7 +3549,11 @@ for(const [id,key,read] of [
   ["dynamics-iterations","iterations",value=>Math.round(Number(value))]
 ]){
   $(id).addEventListener("input",()=>{
-    try{clothDynamics?.sim?.setParameters({[key]:read($(id).value)});}catch(error){notice(error.message);}
+    const sim=clothDynamics?.sim;
+    try{sim?.setParameters({[key]:read($(id).value)});}catch(error){
+      if(sim&&key in sim.params)$(id).value=String(sim.params[key]);
+      notice(error.message);
+    }
     syncClothParameterLabels();syncClothControls();
   });
 }

@@ -17,10 +17,11 @@ export const BITFIELD_VALUES = [
 export const BITFIELD_OFFSETS = [-2, -1, 0, 1, 7, 8, 15, 16, 30, 31, 32, 33, 64];
 export const BITFIELD_WIDTHS = [-2, -1, 0, 1, 7, 8, 15, 16, 30, 31, 32, 33, 64];
 
-// D3D clamps the offset into [0, 32] and the width into [0, 32 - offset].
+// SM5 uses the low five bits of both operands (including negative inputs).
+// Bits extending beyond the word are discarded.
 function clampRange(offset, bits) {
-  const start = Math.min(Math.max(offset, 0), 32);
-  const width = Math.min(Math.max(bits, 0), 32 - start);
+  const start = offset & 31;
+  const width = Math.min(bits & 31, 32 - start);
   return {start, width};
 }
 

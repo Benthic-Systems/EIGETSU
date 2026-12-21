@@ -458,18 +458,13 @@ function decodeInstruction(words, at, stage) {
       return {kind: "temps", offset: at, length, count};
     }
     case OPCODE.MOV: {
-      const dst = readRegister(words, at + 1, {types: REGISTER.OUTPUT, mode: SELECTION.MASK, role: "mov destination"});
-      if (dst.selection === 0) fail("mov at DWORD " + at + " writes no components.");
-      if (dst.selection !== FULL_MASK) {
-        fail("unsupported partial write mask " + hex8(dst.selection) + " in mov destination at DWORD " + at +
-          ": mov writes full xyzw output registers.");
-      }
+      const dst = readMaskedDestination(words, at + 1, "mov");
       const cursor = at + 3;
       const source = readSource(words, cursor, "mov at DWORD " + at);
       if (cursor + source.size - at !== length) {
         fail("mov at DWORD " + at + " has length " + length + " but its operands span " + (cursor + source.size - at) + ".");
       }
-      return {kind: "mov", offset: at, length, dst: {type: dst.type, register: dst.index, mask: dst.selection}, sources: [source]};
+      return {kind: "mov", offset: at, length, dst, sources: [source]};
     }
     case OPCODE.MUL:
     case OPCODE.MAD:
@@ -500,6 +495,9 @@ function decodeInstruction(words, at, stage) {
       const components = words[at + 3];
       const componentTypes = [0, 1, 2, 3].map(i => (components >>> (i * 4)) & 0xf);
       const used = componentTypes.filter(type => type !== 0 && type !== 9);
+      if (componentTypes.slice(0, used.length).some(type => type === 0 || type === 9)) {
+        fail("non-contiguous dcl_resource components at DWORD " + at + ".");
+      }
       if (used.length === 0) fail("dcl_resource at DWORD " + at + " declares no component types.");
       if (new Set(used).size !== 1 || !BUFFER_COMPONENT_TYPES.has(used[0])) {
         fail("unsupported dcl_resource component types " + hex8(components) + " at DWORD " + at +
@@ -723,7 +721,7 @@ function validateVertexInputs(program) {
   for (const element of program.signature.inputs) {
     const name = attributeName(element);
     if (!/^[a-z_][a-z0-9_]*$/.test(name) || name.includes("__") ||
-        names.has(name) || registers.has(element.register) || element.componentType !== 3) {
+        names.has(name) || registers.has(element.register) || ![1, 2, 3].includes(element.componentType)) {
       fail("unsupported or duplicate vertex input signature element " + element.name + element.index + ".");
     }
     names.add(name);
@@ -881,26 +879,26 @@ function instructionExpression(kind, sources) {
 const BITFIELD_PRELUDE = [
   "uint bfe_u(uint v, int offset, int bits)",
   "{",
-  "    int off = clamp(offset, 0, 32);",
-  "    int w = clamp(bits, 0, 32 - off);",
+  "    int off = offset & 31;",
+  "    int w = min(bits & 31, 32 - off);",
   "    if (w == 0) return 0u;",
-  "    uint mask = (w == 32) ? 0xFFFFFFFFu : ((1u << uint(w)) - 1u);",
+  "    uint mask = (1u << uint(w)) - 1u;",
   "    return (v >> uint(off)) & mask;",
   "}",
   "int bfe_i(int v, int offset, int bits)",
   "{",
   "    uint u = bfe_u(uint(v), offset, bits);",
-  "    int off = clamp(offset, 0, 32);",
-  "    int w = clamp(bits, 0, 32 - off);",
+  "    int off = offset & 31;",
+  "    int w = min(bits & 31, 32 - off);",
   "    if (w > 0 && w < 32 && ((u >> uint(w - 1)) & 1u) != 0u) u |= 0xFFFFFFFFu << uint(w);",
   "    return int(u);",
   "}",
   "uint bfi(uint base, uint ins, int offset, int bits)",
   "{",
-  "    int off = clamp(offset, 0, 32);",
-  "    int w = clamp(bits, 0, 32 - off);",
+  "    int off = offset & 31;",
+  "    int w = min(bits & 31, 32 - off);",
   "    if (w == 0) return base;",
-  "    uint mask = ((w == 32) ? 0xFFFFFFFFu : ((1u << uint(w)) - 1u)) << uint(off);",
+  "    uint mask = ((1u << uint(w)) - 1u) << uint(off);",
   "    return (base & ~mask) | ((ins << uint(off)) & mask);",
   "}",
   "uint brev(uint v)",
@@ -985,9 +983,11 @@ function sourceBaseExpression(source, program, constantPlan, role) {
     const mask = program.inputs.get(source.register);
     if (mask === undefined) fail("source v" + source.register + " is read without a dcl_input declaration in " + role + ".");
     if (mask !== FULL_MASK) fail("dcl_input v" + source.register + " must be xyzw in the subset.");
-    return attributeName(signatureElement(program.signature.inputs, source.register, "vertex input"));
+    const element = signatureElement(program.signature.inputs, source.register, "vertex input");
+    const name = attributeName(element);
+    return element.componentType === 3 ? name : "uintBitsToFloat(uvec4(" + name + "))";
   }
-  if (source.kind === "temp") return "r" + source.register;
+  if (source.kind === "temp") return "uintBitsToFloat(r" + source.register + ")";
   if (source.kind === "constant") return constantRegisterExpression(constantPlan, source.register, 0xe4, role);
   fail("unsupported source operand in " + role + ".");
 }
@@ -1009,19 +1009,41 @@ function sourceComponentExpression(source, component, program, constantPlan, rol
 }
 
 function sourceIntExpression(source, signed, program, constantPlan, role) {
+  if (source.kind === "input") {
+    const element = signatureElement(program.signature.inputs, source.register, "vertex input");
+    if (element.componentType !== 3) {
+      const raw = "uvec4(" + attributeName(element) + swizzleSuffix(source.swizzle) + ")";
+      return signed ? "ivec4(" + raw + ")" : raw;
+    }
+  }
+  if (source.kind === "temp") {
+    const raw = "r" + source.register + swizzleSuffix(source.swizzle);
+    return signed ? "ivec4(" + raw + ")" : raw;
+  }
   if (source.kind === "immediate") {
     const values = [0, 1, 2, 3].map(component => immediateComponent(source, component));
     return signed
-      ? "ivec4(" + values.map(value => value | 0).join(", ") + ")"
+      ? "ivec4(" + values.map(value => (value | 0) === -2147483648 ? "int(0x80000000u)" : String(value | 0)).join(", ") + ")"
       : "uvec4(" + values.map(value => (value >>> 0) + "u").join(", ") + ")";
   }
   return (signed ? "floatBitsToInt(" : "floatBitsToUint(") + sourceFloatExpression(source, program, constantPlan, role) + ")";
 }
 
 function sourceIntComponent(source, component, signed, program, constantPlan, role) {
+  if (source.kind === "input") {
+    const element = signatureElement(program.signature.inputs, source.register, "vertex input");
+    if (element.componentType !== 3) {
+      const raw = "uint(" + attributeName(element) + "." + swizzleText(source.swizzle)[component] + ")";
+      return signed ? "int(" + raw + ")" : raw;
+    }
+  }
+  if (source.kind === "temp") {
+    const raw = "r" + source.register + "." + swizzleText(source.swizzle)[component];
+    return signed ? "int(" + raw + ")" : raw;
+  }
   if (source.kind === "immediate") {
     const value = immediateComponent(source, component);
-    return signed ? String(value | 0) : (value >>> 0) + "u";
+    return signed ? ((value | 0) === -2147483648 ? "int(0x80000000u)" : String(value | 0)) : (value >>> 0) + "u";
   }
   return (signed ? "floatBitsToInt(" : "floatBitsToUint(") + sourceComponentExpression(source, component, program, constantPlan, role) + ")";
 }
@@ -1031,14 +1053,14 @@ function bitfieldVectorExpression(instruction, program, constantPlan, role) {
   const u = index => sourceIntExpression(sources[index], false, program, constantPlan, role);
   const s = index => sourceIntExpression(sources[index], true, program, constantPlan, role);
   switch (instruction.kind) {
-    case "bfi": return "uintBitsToFloat(bfi4(" + u(0) + ", " + u(1) + ", " + s(2) + ", " + s(3) + "))";
-    case "ubfe": return "uintBitsToFloat(bfe_u4(" + u(0) + ", " + s(1) + ", " + s(2) + "))";
-    case "ibfe": return "intBitsToFloat(bfe_i4(" + s(0) + ", " + s(1) + ", " + s(2) + "))";
-    case "bfrev": return "uintBitsToFloat(brev4(" + u(0) + "))";
-    case "countbits": return "intBitsToFloat(popc4(" + u(0) + "))";
-    case "firstbit_hi": return "intBitsToFloat(msb_u4(" + u(0) + "))";
-    case "firstbit_lo": return "intBitsToFloat(lsb_u4(" + u(0) + "))";
-    case "firstbit_shi": return "intBitsToFloat(msb_i4(" + s(0) + "))";
+    case "bfi": return "bfi4(" + u(3) + ", " + u(2) + ", " + s(1) + ", " + s(0) + ")";
+    case "ubfe": return "bfe_u4(" + u(2) + ", " + s(1) + ", " + s(0) + ")";
+    case "ibfe": return "uvec4(bfe_i4(" + s(2) + ", " + s(1) + ", " + s(0) + "))";
+    case "bfrev": return "brev4(" + u(0) + ")";
+    case "countbits": return "uvec4(popc4(" + u(0) + "))";
+    case "firstbit_hi": return "uvec4(msb_u4(" + u(0) + "))";
+    case "firstbit_lo": return "uvec4(lsb_u4(" + u(0) + "))";
+    case "firstbit_shi": return "uvec4(msb_i4(" + s(0) + "))";
   }
   fail("unsupported bitfield instruction " + instruction.kind + ".");
 }
@@ -1048,14 +1070,14 @@ function bitfieldComponentExpression(instruction, component, program, constantPl
   const u = index => sourceIntComponent(sources[index], component, false, program, constantPlan, role);
   const s = index => sourceIntComponent(sources[index], component, true, program, constantPlan, role);
   switch (instruction.kind) {
-    case "bfi": return "uintBitsToFloat(bfi(" + u(0) + ", " + u(1) + ", " + s(2) + ", " + s(3) + "))";
-    case "ubfe": return "uintBitsToFloat(bfe_u(" + u(0) + ", " + s(1) + ", " + s(2) + "))";
-    case "ibfe": return "intBitsToFloat(bfe_i(" + s(0) + ", " + s(1) + ", " + s(2) + "))";
-    case "bfrev": return "uintBitsToFloat(brev(" + u(0) + "))";
-    case "countbits": return "intBitsToFloat(popc(" + u(0) + "))";
-    case "firstbit_hi": return "intBitsToFloat(msb_u(" + u(0) + "))";
-    case "firstbit_lo": return "intBitsToFloat(lsb_u(" + u(0) + "))";
-    case "firstbit_shi": return "intBitsToFloat(msb_i(" + s(0) + "))";
+    case "bfi": return "bfi(" + u(3) + ", " + u(2) + ", " + s(1) + ", " + s(0) + ")";
+    case "ubfe": return "bfe_u(" + u(2) + ", " + s(1) + ", " + s(0) + ")";
+    case "ibfe": return "uint(bfe_i(" + s(2) + ", " + s(1) + ", " + s(0) + "))";
+    case "bfrev": return "brev(" + u(0) + ")";
+    case "countbits": return "uint(popc(" + u(0) + "))";
+    case "firstbit_hi": return "uint(msb_u(" + u(0) + "))";
+    case "firstbit_lo": return "uint(lsb_u(" + u(0) + "))";
+    case "firstbit_shi": return "uint(msb_i(" + s(0) + "))";
   }
   fail("unsupported bitfield instruction " + instruction.kind + ".");
 }
@@ -1133,7 +1155,7 @@ function planVertex(program) {
 
   const assign = (dst, expression) => {
     if (dst.type === REGISTER.OUTPUT) {
-      statements.push("vec4 position = " + expression + ";");
+      statements.push("vec4 position = uintBitsToFloat(" + expression + ");");
       return;
     }
     if (dst.mask === FULL_MASK) {
@@ -1149,10 +1171,13 @@ function planVertex(program) {
     const role = instruction.kind + " at DWORD " + instruction.offset;
     if (instruction.kind === "mov" || instruction.kind === "mul" ||
         instruction.kind === "mad" || instruction.kind === "add") {
-      for (const source of instruction.sources) requireWritten(source, FULL_MASK, role);
-      const sources = instruction.sources.map(source => sourceFloatExpression(source, program, constantPlan, role));
+      for (const source of instruction.sources) requireWritten(source, instruction.dst.mask, role);
+      const sources = instruction.sources.map(source => instruction.kind === "mov"
+        ? sourceIntExpression(source, false, program, constantPlan, role)
+        : sourceFloatExpression(source, program, constantPlan, role));
       planDestination(instruction.dst, role);
-      assign(instruction.dst, instructionExpression(instruction.kind, sources));
+      const expression = instructionExpression(instruction.kind, sources);
+      assign(instruction.dst, instruction.kind === "mov" ? expression : "floatBitsToUint(" + expression + ")");
     } else if (instruction.kind === "ld") {
       const declaration = program.resourceDeclarations.get(instruction.resource.register);
       if (!declaration) {
@@ -1173,26 +1198,34 @@ function planVertex(program) {
       requireWritten(instruction.address, 0x1, role);
       planDestination(instruction.dst, role);
       const address = sourceIntComponent(instruction.address, 0, false, program, constantPlan, role);
-      const fetchWord = word => "uintBitsToFloat(buf_word(" + buffer.uniform + ", " + buffer.wlog2Uniform +
-        ", " + buffer.wordsUniform + ", " + word + "))";
+      const fetchWord = word => "buf_word(" + buffer.uniform + ", " + buffer.wlog2Uniform +
+        ", " + buffer.wordsUniform + ", " + word + ")";
       const words = [0, 1, 2, 3].map(component => {
+        if (instruction.dst.type !== REGISTER.OUTPUT && !(instruction.dst.mask & (1 << component))) return null;
         const texelComponent = (instruction.resource.swizzle >>> (component * 2)) & 3;
         if (texelComponent >= declaration.elementWords) {
           fail("ld at DWORD " + instruction.offset + " reads component " + texelComponent + " of t" +
             declaration.register + ", which dcl_resource declares with " + declaration.elementWords + " component(s).");
         }
-        return "(" + address + ")" + (declaration.elementWords === 1 ? "" : " * " + declaration.elementWords + "u") +
-          (texelComponent ? " + " + texelComponent + "u" : "");
+        const stride = declaration.elementWords + "u";
+        return "((" + address + ") < uint(" + buffer.wordsUniform + ") / " + stride + " ? (" + address + ") * " + stride +
+          (texelComponent ? " + " + texelComponent + "u" : "") + " : uint(" + buffer.wordsUniform + "))";
       });
       usesBufferWords = true;
       if (instruction.dst.type === REGISTER.OUTPUT) {
-        statements.push("vec4 position = vec4(" + words.map(fetchWord).join(", ") + ");");
+        statements.push("vec4 position = uintBitsToFloat(uvec4(" + words.map(fetchWord).join(", ") + "));" );
       } else {
+        statements.push("{");
+        for (let component = 0; component < 4; component++) {
+          if (instruction.dst.mask & (1 << component))
+            statements.push("uint value_" + component + " = " + fetchWord(words[component]) + ";");
+        }
         for (let component = 0; component < 4; component++) {
           if (!(instruction.dst.mask & (1 << component))) continue;
-          statements.push("r" + instruction.dst.register + "." + "xyzw"[component] + " = " + fetchWord(words[component]) + ";");
+          statements.push("r" + instruction.dst.register + "." + "xyzw"[component] + " = value_" + component + ";");
           markWritten(instruction.dst.register, 1 << component);
         }
+        statements.push("}");
       }
     } else {
       for (const source of instruction.sources) requireWritten(source, instruction.dst.mask, role);
@@ -1201,12 +1234,17 @@ function planVertex(program) {
       if (instruction.dst.mask === FULL_MASK) {
         assign(instruction.dst, bitfieldVectorExpression(instruction, program, constantPlan, role));
       } else {
+        statements.push("{");
+        for (let component = 0; component < 4; component++) {
+          if (instruction.dst.mask & (1 << component))
+            statements.push("uint value_" + component + " = " + bitfieldComponentExpression(instruction, component, program, constantPlan, role) + ";");
+        }
         for (let component = 0; component < 4; component++) {
           if (!(instruction.dst.mask & (1 << component))) continue;
-          statements.push("r" + instruction.dst.register + "." + "xyzw"[component] + " = " +
-            bitfieldComponentExpression(instruction, component, program, constantPlan, role) + ";");
+          statements.push("r" + instruction.dst.register + "." + "xyzw"[component] + " = value_" + component + ";");
           markWritten(instruction.dst.register, 1 << component);
         }
+        statements.push("}");
       }
     }
   }
@@ -1238,7 +1276,7 @@ function planPixel(program) {
   if (program.instructions.length !== 1) fail("the pixel subset has exactly one mov (the constant colour); found " + program.instructions.length + ".");
   const [move] = program.instructions;
   if (move.kind !== "mov") fail("the pixel subset has exactly one mov (the constant colour); found " + move.kind + ".");
-  if (move.dst.register !== register) fail("the pixel shader mov must write the declared target o" + register + ".");
+  if (move.dst.type !== REGISTER.OUTPUT || move.dst.register !== register) fail("the pixel shader mov must write the declared target o" + register + ".");
   if (move.dst.mask !== FULL_MASK) fail("the pixel shader mov must write the full xyzw mask.");
   const [source] = move.sources;
   if (source.kind !== "immediate") {
@@ -1251,7 +1289,8 @@ function planPixel(program) {
 function emitVertex(program, plan) {
   const lines = ["#version 300 es", "precision highp float;", "precision highp int;", ""];
   program.signature.inputs.forEach((element, location) => {
-    lines.push("layout(location = " + location + ") in vec4 " + attributeName(element) + ";");
+    const type = element.componentType === 1 ? "uvec4" : element.componentType === 2 ? "ivec4" : "vec4";
+    lines.push("layout(location = " + location + ") in " + type + " " + attributeName(element) + ";");
   });
   lines.push("");
   if (plan.buffers.length) {
@@ -1275,7 +1314,7 @@ function emitVertex(program, plan) {
     lines.push("");
   }
   lines.push("void main() {");
-  for (let i = 0; i < plan.tempCount; i++) lines.push("  vec4 r" + i + ";");
+  for (let i = 0; i < plan.tempCount; i++) lines.push("  uvec4 r" + i + ";");
   for (const statement of plan.statements) lines.push("  " + statement);
   lines.push("  gl_Position = vec4(position.x, position.y, 2.0 * position.z - position.w, position.w);");
   lines.push("}");
@@ -1388,7 +1427,7 @@ export function translateShaderPair(pair) {
     attributes: vs.signature.inputs.map((element, location) => ({
       name: attributeName(element), location,
       semantic: element.name.toUpperCase(), index: element.index,
-      register: element.register, mask: element.mask
+      register: element.register, mask: element.mask, componentType: element.componentType
     })),
     targets: [{
       name: "o_target" + pixelPlan.element.index,

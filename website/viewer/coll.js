@@ -187,6 +187,29 @@ export function parseG1MColl(input, {start = 0, end, mapping = null, worlds = nu
   };
 }
 
+// One display shape for a COLL primitive placed by matrix m, or null when the
+// stored values cannot describe a shape. Shared by the overlay and the cloth
+// collision mode so the shape interpretation never diverges.
+function primitiveShape(primitive, m) {
+  const ex = length3(column(m, 0)), ey = length3(column(m, 1)), ez = length3(column(m, 2));
+  const center = [m[12], m[13], m[14]];
+  if (!center.every(Number.isFinite)) return null;
+  if (primitive.type === 6) {
+    const radius = Math.abs(primitive.scale[0]) * (ex + ey + ez) / 3;
+    if (radius > 0 && Number.isFinite(radius)) return {type: "sphere", center, radius, boneId: primitive.boneId, local: primitive.local};
+  } else if (primitive.type === 5) {
+    const axis = column(m, 1);
+    const scalars = [Math.abs(primitive.scale[0]) * (ex + ez) / 2, Math.abs(primitive.scale[1]) * ey];
+    if (scalars.every(x => x > 0 && Number.isFinite(x))) return {type: "capsule", position: center, axis, scalars, boneId: primitive.boneId, local: primitive.local};
+  } else if (primitive.type === 2) {
+    const extents = [Math.abs(primitive.scale[0]) * ex, Math.abs(primitive.scale[1]) * ey, Math.abs(primitive.scale[2]) * ez];
+    if (extents.every(x => x > 0 && Number.isFinite(x))) {
+      return {type: "box", center, rotation: [normalized(column(m, 0)), normalized(column(m, 1)), normalized(column(m, 2))], extents, boneId: primitive.boneId, local: primitive.local};
+    }
+  }
+  return null;
+}
+
 // Display-only line shapes for the COLL primitives, in the same frame the
 // model is drawn in. A primitive whose bone does not resolve uses its stored
 // matrix alone, which is the chunk's own frame.
@@ -194,26 +217,45 @@ export function collOverlayShapes(coll) {
   const shapes = [];
   for (const set of coll?.sets ?? []) {
     for (const primitive of set.primitives) {
-      const m = primitive.world ?? primitive.matrix;
-      const ex = length3(column(m, 0)), ey = length3(column(m, 1)), ez = length3(column(m, 2));
-      const center = [m[12], m[13], m[14]];
-      if (!center.every(Number.isFinite)) continue;
-      if (primitive.type === 6) {
-        const radius = Math.abs(primitive.scale[0]) * (ex + ey + ez) / 3;
-        if (radius > 0 && Number.isFinite(radius)) shapes.push({type: "sphere", center, radius, boneId: primitive.boneId, local: primitive.local});
-      } else if (primitive.type === 5) {
-        const axis = column(m, 1);
-        const scalars = [Math.abs(primitive.scale[0]) * (ex + ez) / 2, Math.abs(primitive.scale[1]) * ey];
-        if (scalars.every(x => x > 0 && Number.isFinite(x))) shapes.push({type: "capsule", position: center, axis, scalars, boneId: primitive.boneId, local: primitive.local});
-      } else if (primitive.type === 2) {
-        const extents = [Math.abs(primitive.scale[0]) * ex, Math.abs(primitive.scale[1]) * ey, Math.abs(primitive.scale[2]) * ez];
-        if (extents.every(x => x > 0 && Number.isFinite(x))) {
-          shapes.push({type: "box", center, rotation: [normalized(column(m, 0)), normalized(column(m, 1)), normalized(column(m, 2))], extents, boneId: primitive.boneId, local: primitive.local});
-        }
-      }
+      const shape = primitiveShape(primitive, primitive.world ?? primitive.matrix);
+      if (shape) shapes.push(shape);
     }
   }
   return shapes;
+}
+
+// Collision-usable shapes in model space for the optional cloth collision
+// mode: only the measured sphere (type 6) and capsule (type 5) families, and
+// only when the bone resolved so X = W(bone) @ M is the validated world frame.
+// The overlay's stored-matrix fallback is not used here: an unresolved
+// primitive is counted, never placed at a guessed frame. Shapes other than
+// sphere/capsule are counted as unsupported (their shape family is Unknown).
+// The capsule is returned as a segment (a, b) plus radius; radius and
+// half-length use exactly the overlay's scale-component reading.
+export function collColliderShapes(coll) {
+  const shapes = [];
+  let unresolved = 0, unsupported = 0;
+  for (const set of coll?.sets ?? []) {
+    for (const primitive of set.primitives) {
+      if (primitive.type !== 5 && primitive.type !== 6) { unsupported++; continue; }
+      if (!primitive.world) { unresolved++; continue; }
+      const shape = primitiveShape(primitive, primitive.world);
+      if (!shape) { unresolved++; continue; }
+      if (shape.type === "sphere") {
+        shapes.push({type: "sphere", center: shape.center, radius: shape.radius, boneId: shape.boneId, local: shape.local});
+      } else {
+        const [radius, halfLength] = shape.scalars;
+        const axis = shape.axis, axisLength = length3(axis);
+        if (!(axisLength > 0) || !(halfLength >= 0)) { unresolved++; continue; }
+        const ux = axis[0] / axisLength, uy = axis[1] / axisLength, uz = axis[2] / axisLength;
+        shapes.push({type: "capsule",
+          a: [shape.position[0] - ux * halfLength, shape.position[1] - uy * halfLength, shape.position[2] - uz * halfLength],
+          b: [shape.position[0] + ux * halfLength, shape.position[1] + uy * halfLength, shape.position[2] + uz * halfLength],
+          radius, boneId: shape.boneId, local: shape.local});
+      }
+    }
+  }
+  return {shapes, unresolved, unsupported};
 }
 
 // Rows for the COLL listing panel: one row per usage aggregate, then one row
