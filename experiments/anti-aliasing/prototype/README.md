@@ -105,7 +105,11 @@ Close the game, then:
 
 The script removes only the files recorded by the install manifest and
 restores the originals that `install.ps1` backed up. Without a manifest it
-removes nothing (the log can still be deleted with `-RemoveLog`).
+removes nothing, including the log. A version 1 manifest cannot prove which
+files existed before installation, so its files are moved to a
+`.fatesraa-backup-legacy-<timestamp>` folder; pass `-LegacyRemove` to delete
+them instead. If a required backup is missing, the manifest is kept so the
+installation can be recovered.
 
 ## How it works
 

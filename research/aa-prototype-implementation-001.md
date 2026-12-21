@@ -116,7 +116,7 @@ Install (game closed):
 .\install.ps1
 ```
 
-The script refuses to overwrite an existing `dxgi.dll` unless `-Force` is passed. It copies the system DXGI to `dxgi_orig.dll`, copies the INI if absent, and writes `.fatesraa-install.json`.
+The script refuses to overwrite an existing `dxgi.dll` unless `-Force` is passed. It copies the system DXGI to `dxgi_orig.dll`, copies the INI if absent, and writes `.fatesraa-install.json`. Files already at those paths are moved to `.fatesraa-backup` and restored by `uninstall.ps1`; a failed installation rolls back.
 
 For a first run, set `Enabled=0` in `FateSRAA.ini` before launching. That verifies the proxy path without changing the image. Then set `Enabled=1` and relaunch.
 
