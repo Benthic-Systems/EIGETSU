@@ -938,12 +938,17 @@ export function parseG1MParams(v, s) {
 
 // 0x10009 mesh groups: a ten-word header (the group count is the sum of
 // words 4 and 5), then records of a 12-byte name, three u32 fields and a list
-// of 0x10008 submesh indices. Names are usually hashed tags.
+// of 0x10008 submesh indices. Names are usually hashed tags. The records are
+// stored in two consecutive lists whose lengths are header words 4 and 5 (the
+// public parsers call them submeshCount1/2), so each record keeps its list
+// number and its ordinal inside that list: a saved visibility set identifies
+// a record by that composite identity, never by its tag alone.
 function parseG1MMeshGroups(v,chunk) {
   const start=chunk.start,end=chunk.end;
   span(v,start,0x28,end);
   const header=Array.from({length:10},(_,i)=>u32(v,start+i*4,end));
-  const count=limited(header[4]+header[5],MAX_MESH_GROUPS,"Mesh group count");
+  const list1=header[4];
+  const count=limited(list1+header[5],MAX_MESH_GROUPS,"Mesh group count");
   let at=start+0x28;
   const groups=[];let totalEntries=0;
   for(let i=0;i<count;i++) {
@@ -961,7 +966,8 @@ function parseG1MMeshGroups(v,chunk) {
     const indices=[];
     for(let k=0;k<entries;k++)indices.push(u32(v,at+k*4,end));
     at+=entries*4;
-    groups.push({name,kind,sentinel,indices});
+    const inFirstList=i<list1;
+    groups.push({name,kind,sentinel,list:inFirstList?1:2,ordinal:inFirstList?i:i-list1,indices});
   }
   if(at!==end) throw new Error("Mesh group section has trailing bytes.");
   return groups;

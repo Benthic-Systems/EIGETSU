@@ -583,6 +583,40 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[1]);
     await evaluate('document.querySelector(".mesh-group-toolbar button").click()');
     if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[]);
+    // The main-groups preset is a heuristic: with no 0x20000 record it falls
+    // back to every group instead of blanking the model.
+    await evaluate('document.querySelector("#mesh-group-actions button:nth-child(2)").click()');
+    assert.match(await evaluate('document.querySelector("#mesh-group-set-status").textContent'),/No 0x20000 groups/);
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[]);
+    // Tag search only filters the inspector; Show/Hide filtered are explicit.
+    await evaluate('document.querySelector("#mesh-group-search").value="Tagged";document.querySelector("#mesh-group-search").dispatchEvent(new Event("input"))');
+    assert.equal(await evaluate('document.querySelectorAll("#mesh-group-content .mesh-group").length'),1,"the search filters rows");
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[],"the search changes no visibility");
+    await evaluate('document.querySelector("#mesh-group-hide-filtered").click()');
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[0],"hide filtered hides the match");
+    await evaluate('document.querySelector("#mesh-group-show-filtered").click()');
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[],"show filtered restores it");
+    await evaluate('document.querySelector("#mesh-group-search").value="";document.querySelector("#mesh-group-search").dispatchEvent(new Event("input"))');
+    // The list parent follows its rows (the mixed state is unit-tested).
+    await evaluate('document.querySelector("#mesh-group-content .mesh-group-row input").click()');
+    assert.equal(await evaluate('document.querySelector("#mesh-group-list1").checked'),false,"the list parent follows its rows");
+    // Save the current mask, reset, restore it.
+    await evaluate('document.querySelector("#mesh-group-set-name").value="Only tagged";document.querySelector("#mesh-group-set-save").click()');
+    await waitFor(()=>evaluate('document.querySelector("#mesh-group-set-rows").textContent.includes("Only tagged")'),"saved set listed");
+    await evaluate('document.querySelector("#mesh-group-actions button").click()');
+    if(graphics.supported)assert.deepEqual(await evaluate('window.hiddenSources'),[]);
+    await evaluate('document.querySelector("#mesh-group-set-rows .mesh-group-set button").click()');
+    if(graphics.supported)await waitFor(()=>evaluate('window.hiddenSources.length===1&&window.hiddenSources[0]===0'),"saved mask restored");
+    // A record saved for another geometry revision is listed but refused.
+    await evaluate(`(async()=>{
+      const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("eigetsu-mesh-groups-v1");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+      const tx=db.transaction("sets","readwrite"),store=tx.objectStore("sets");
+      const all=await new Promise((resolve,reject)=>{const r=store.getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+      const record=all.find(x=>x.name==="Only tagged");
+      if(!record)throw Error("saved record missing");
+      await new Promise((resolve,reject)=>{const r=store.put({...record,id:record.id+" stale",name:"Stale",geometryFingerprint:"fnv1a128:stale"});r.onsuccess=resolve;r.onerror=()=>reject(r.error);});
+      return true;
+    })()`);
     await evaluate('window.restoreHidden();delete window.restoreHidden');
   }
   await send("Emulation.clearDeviceMetricsOverride");
@@ -2708,4 +2742,22 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const handleless=await evaluate(`(async()=>{const m=await import("./folder-store.js");const s=await m.createFolderStore().state();return {handle:s.record?.handle??null,remember:s.remember,version:s.record?.snapshot?.version??null};})()`);
   assert.deepEqual(handleless,{handle:null,remember:true,version:3});
   await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:noPicker.identifier});
+
+  // A saved mesh-group visibility set survives a page reload: after
+  // navigation the same model is reopened and its sets are listed again.
+  await send("Page.navigate",{url:viewerOrigin+"/?meshset=1"});
+  await waitFor(async()=>{try{return await evaluate('document.querySelector("#folder-tab")?.getAttribute("aria-pressed") === "true"');}catch{return false;}},"viewer reloaded for visibility sets");
+  const meshBankReload=g1m({submeshes:[{primitives:[{}]},{primitives:[{}]},{primitives:[{indexCount:0}]}],
+    meshGroups:[{name:"Tagged",indices:[0,2]}]}).toString("base64");
+  await evaluate(`(()=>{
+    const transfer=new DataTransfer(),bytes=Uint8Array.from(atob(${JSON.stringify(meshBankReload)}),c=>c.charCodeAt(0));
+    transfer.items.add(new File([bytes],"mesh-controls.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="mesh-controls.g1m"'),"mesh model reopened");
+  await waitFor(()=>evaluate('document.querySelector("#mesh-group-set-rows").textContent.includes("Only tagged")&&document.querySelector("#mesh-group-set-rows").textContent.includes("Stale")'),"visibility sets survived reload");
+  await evaluate('[...document.querySelectorAll("#mesh-group-set-rows .mesh-group-set")].find(row=>row.textContent.includes("Stale")).querySelector("button").click()');
+  await waitFor(()=>evaluate('document.querySelector("#mesh-group-set-status").textContent.includes("fingerprint mismatch")'),"incompatible set refused after reload");
+  await evaluate('[...document.querySelectorAll("#mesh-group-set-rows .mesh-group-set")].find(row=>row.textContent.includes("Only tagged")).querySelector("button").click()');
+  await waitFor(()=>evaluate('document.querySelector("#mesh-group-content .mesh-group-row input").checked===false'),"saved mask applied after reload");
 });

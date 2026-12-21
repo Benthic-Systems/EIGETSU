@@ -55,6 +55,8 @@ import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
+import {meshGroupRows,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
+import * as meshGroupStore from "./mesh-group-store.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling applications. The hosted viewer does.
@@ -3187,7 +3189,7 @@ function g1mxView(item,index,entry){
     const data=parseG1M(entry.view);
     const cost=estimateG1MPreviewBytes(data);
     if(sessionUsage()+cost>MAX_SESSION)throw new Error("Decoded model exceeds the session memory budget.");
-    view={...item,kind:"model",name:item.name+" · model "+index,size:entry.size,data};
+    view={...item,kind:"model",name:item.name+" · model "+index,size:entry.size,g1mxModelIndex:index,data};
     item.cost+=cost;
     item.g1mxViews.set(index,view);
   }
@@ -4463,10 +4465,13 @@ $("kscl-mode").addEventListener("change",()=>{
   const item=selected();
   if(item?.kind==="kscl")drawKSCL(item.data);
 });
-// Mesh groups from 0x10009 decide which submeshes are drawn together. Each
-// tag is one group checkbox that expands into its submeshes; a submesh can be
-// hidden on its own or isolated (shown alone). Group visibility is a preview
-// setting: exports never read it.
+// Mesh groups from 0x10009 decide which submeshes are drawn together. The
+// inspector merges records sharing a tag into one row and keeps the composite
+// identity of every record for saved visibility sets. Group visibility is a
+// viewer-only preview setting: it never changes the decoded model and only
+// changes which already-uploaded submeshes the renderer submits (no archive
+// rescan, texture relink, shader translation or geometry reupload). Exports
+// ignore it.
 let meshGroupState=[];
 // The item whose model controls are on screen. A G1MX pack previews one
 // embedded model at a time while the pack stays the selected library item.
@@ -4474,7 +4479,28 @@ let previewModelItem=null;
 const meshGroupChecks=new WeakMap();
 const meshSubmeshChecks=new WeakMap();
 const meshGroupIsolates=new WeakMap();
+const meshGroupViews=new WeakMap();
+// "Remember last selection" is a user preference, never an engine claim.
+const meshGroupRemember={enabled:false};
+const MESH_GROUP_PAGE_SIZE=50,MESH_SUBMESH_PAGE_SIZE=50;
+const UNGROUPED_MESH_KEY=Symbol("Ungrouped");
 const meshSource=mesh=>mesh.sourceIndex??mesh.index;
+
+function meshGroupView(item){
+  let view=item?meshGroupViews.get(item):null;
+  if(!view){
+    view={list:"all",query:"",collapsed:new Set(),sets:[],generation:0,lastApplied:false};
+    if(item)meshGroupViews.set(item,view);
+  }
+  return view;
+}
+function meshGroupKindLabel(group){
+  const kinds=[...(group.kinds??[])].sort((a,b)=>a-b);
+  if(!kinds.length)return "";
+  const hex=kind=>"0x"+kind.toString(16);
+  return kinds.length===1?hex(kinds[0]):"mixed kinds ("+kinds.map(hex).join(", ")+")";
+}
+
 // Pure: renderer submesh indices to hide. A submesh hides when every group
 // that lists it is unchecked or when it is hidden on its own; an isolated
 // submesh is the only one shown. Submeshes no group lists stay visible.
@@ -4491,12 +4517,20 @@ function hiddenSubmeshIndices(submeshes,groups,submeshHidden,isolate=null){
 }
 function applyMeshGroups(){
   const item=previewModelItem??selected(),meshes=item?.data?.submeshes??[];
-  viewport?.setHidden(hiddenSubmeshIndices(meshes,meshGroupState,
-    meshSubmeshChecks.get(item)??new Set(),meshGroupIsolates.get(item)??null));
+  const hidden=hiddenSubmeshIndices(meshes,meshGroupState,
+    meshSubmeshChecks.get(item)??new Set(),meshGroupIsolates.get(item)??null);
+  viewport?.setHidden(hidden);
+  updateMeshGroupCounts(meshes,hidden);
 }
-
-const MESH_GROUP_PAGE_SIZE=50,MESH_SUBMESH_PAGE_SIZE=50;
-const UNGROUPED_MESH_KEY=Symbol("Ungrouped");
+function updateMeshGroupCounts(meshes,hidden){
+  const label=$("mesh-group-visible");
+  if(!label)return;
+  const counts=triangleCount(meshes,new Set(hidden));
+  const on=meshGroupState.filter(group=>group.checked).length;
+  label.textContent=on+" / "+meshGroupState.length+" group"+(meshGroupState.length===1?"":"s")+" · "+
+    fmt(counts.shown)+" / "+fmt(counts.total)+" triangles visible"+
+    (meshGroupIsolates.get(previewModelItem??selected())!==undefined?" · isolate active":"");
+}
 function applyMeshVisibilityAction(){
   // Visibility controls affect the full model. Exit the explicit framing
   // selection before applying them so the renderer honors the hidden set.
@@ -4508,68 +4542,159 @@ function buildMeshGroups(item){
   const materialOf=new Map();
   for(const mesh of item?.kind==="model"?item.data.submeshes??[]:[])
     if(!materialOf.has(meshSource(mesh)))materialOf.set(meshSource(mesh),mesh.material);
-  const byName=new Map(),grouped=new Set();
-  for(const group of item?.kind==="model"?item.data.meshGroups??[]:[]){
-    const entry=byName.get(group.name)??{name:group.name,indices:new Set()};
-    for(const index of group.indices)if(materialOf.has(index)){entry.indices.add(index);grouped.add(index);}
-    if(entry.indices.size)byName.set(group.name,entry);
-  }
-  // Give drawable sources without a tag their own controls. A symbol avoids
-  // collisions with names supplied by a file.
-  const ungrouped=[...materialOf.keys()].filter(index=>!grouped.has(index));
-  const ungroupedKey=UNGROUPED_MESH_KEY;
-  if(ungrouped.length)byName.set(ungroupedKey,{name:ungroupedKey,label:"Ungrouped",indices:new Set(ungrouped)});
   let checks=meshGroupChecks.get(item);
   if(!checks){checks=new Map();if(item)meshGroupChecks.set(item,checks);}
   let submeshHidden=meshSubmeshChecks.get(item);
   if(!submeshHidden){submeshHidden=new Set();if(item)meshSubmeshChecks.set(item,submeshHidden);}
-  meshGroupState=[...byName.values()].map(g=>({...g,checked:checks.get(g.name)??true}));
+  // One row per tag (existing behaviour), carrying every underlying record
+  // identity. Rows whose submeshes are all skipped are omitted, like before.
+  const rows=meshGroupRows(item?.kind==="model"?item.data.meshGroups??[]:[])
+    .map(row=>({...row,indices:new Set([...row.indices].filter(index=>materialOf.has(index)))}))
+    .filter(row=>row.indices.size);
+  const grouped=new Set(rows.flatMap(row=>[...row.indices]));
+  // Give drawable sources without a tag their own controls. A symbol avoids
+  // collisions with names supplied by a file.
+  const ungrouped=[...materialOf.keys()].filter(index=>!grouped.has(index));
+  if(ungrouped.length)rows.push({key:UNGROUPED_MESH_KEY,label:"Ungrouped",tag:"",synthetic:true,
+    members:[],lists:new Set(),kinds:new Set(),indices:new Set(ungrouped)});
+  meshGroupState=rows.map(row=>({...row,checked:checks.get(row.key)??true}));
+  for(const row of meshGroupState)checks.set(row.key,row.checked);
   const wrap=$("mesh-groups"),list=$("mesh-group-list");
   list.replaceChildren();wrap.hidden=!meshGroupState.length;
   if(!meshGroupState.length)return applyMeshGroups();
-  const toolbar=node("div",undefined,"mesh-group-toolbar");
-  const showAll=document.createElement("button");showAll.type="button";showAll.textContent="Show all";
-  showAll.addEventListener("click",()=>{
-    checks.clear();submeshHidden.clear();meshGroupIsolates.delete(item);
-    const select=$("submesh");
-    if(select.value!=="-1"){select.value="-1";viewport?.selectSubmesh(-1);}
-    buildMeshGroups(item);
-  });
-  toolbar.append(showAll);list.append(toolbar);
-  const content=node("div");list.append(content);
-  let groupPage=0,visibleRows=[];
-  const sync=()=>{
-    const active=meshGroupIsolates.get(item)??null;
-    for(const {source,box,button} of visibleRows){
-      box.checked=!submeshHidden.has(source);
-      button.setAttribute("aria-pressed",String(source===active));
-    }
+  const view=meshGroupView(item);
+  let groupPage=0,visibleRows=[],listControls=[];
+
+  const reportStatus=text=>{$("mesh-group-set-status").textContent=text;};
+  const isCollapsed=row=>row.synthetic?view.collapsed.has(0):
+    row.lists.size>0&&[...row.lists].every(list=>view.collapsed.has(list));
+  const matchesFilter=row=>{
+    if(view.list!=="all"&&(row.synthetic||!row.lists.has(Number(view.list))))return false;
+    const query=view.query.trim().toLowerCase();
+    return !query||String(row.tag||row.label||"").toLowerCase().includes(query);
   };
-  function pager(parent,page,count,size,label,change){
-    if(count<=size)return;
-    const nav=node("div",undefined,"mesh-group-toolbar");
-    nav.setAttribute("role","group");nav.setAttribute("aria-label",label+" pages");nav.tabIndex=-1;
-    nav.append(node("span","Page "+fmt(page+1)+" of "+fmt(Math.ceil(count/size))));
-    for(const [label,delta] of [["Previous",-1],["Next",1]]){
-      const button=document.createElement("button");button.type="button";button.textContent=label;
-      button.disabled=page+delta<0||(page+delta)*size>=count;
-      button.addEventListener("click",()=>change(page+delta)?.focus?.({preventScroll:true}));nav.append(button);
-    }
-    parent.append(nav);return nav;
+  const filteredRows=()=>meshGroupState.filter(row=>matchesFilter(row)&&!isCollapsed(row));
+
+  // Preset toolbar: the fresh-load default is All groups.
+  const toolbar=node("div",undefined,"mesh-group-toolbar");toolbar.id="mesh-group-actions";
+  const action=(label,title,handler)=>{
+    const button=document.createElement("button");button.type="button";button.textContent=label;
+    if(title)button.title=title;button.addEventListener("click",handler);toolbar.append(button);return button;
+  };
+  action("All groups","Display every mesh group.",()=>{
+    meshGroupIsolates.delete(item);submeshHidden.clear();
+    for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
+    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+  });
+  action("Main groups (heuristic)","Selects mesh groups classified as 0x20000. This is a viewer-generated selection, not a recovered in-game visibility preset.",()=>{
+    meshGroupIsolates.delete(item);
+    const keys=presetVisibleKeys(meshGroupState,"main"),main=hasMainGroups(meshGroupState);
+    for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
+    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    if(!main)reportStatus("No 0x20000 groups in this model; the heuristic shows all groups instead of blanking the preview.");
+  });
+  action("Hide all","Hide every mesh group.",()=>{
+    meshGroupIsolates.delete(item);
+    for(const row of meshGroupState){row.checked=false;checks.set(row.key,false);}
+    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+  });
+  const counter=node("span",undefined,"mesh-group-counter");counter.id="mesh-group-visible";toolbar.append(counter);
+
+  // Filter toolbar: filtering and tag search never change visibility on
+  // their own; Show/Hide filtered are the explicit actions.
+  const filters=node("div",undefined,"mesh-group-toolbar mesh-group-filters");
+  const listField=node("label",undefined,"mesh-group-field");
+  const listSelect=document.createElement("select");listSelect.id="mesh-group-list-filter";
+  for(const [value,label] of [["all","All lists"],["1","List 1"],["2","List 2"]]){
+    const option=document.createElement("option");option.value=value;option.textContent=label;listSelect.append(option);
   }
+  listSelect.value=view.list;listSelect.setAttribute("aria-label","Filter mesh groups by list");
+  listSelect.addEventListener("change",()=>{view.list=listSelect.value;groupPage=0;renderGroups();});
+  listField.append(node("span","List"),listSelect);
+  const search=document.createElement("input");search.id="mesh-group-search";search.type="search";search.value=view.query;
+  search.placeholder="Filter by tag";search.setAttribute("aria-label","Filter mesh groups by tag; does not change visibility");
+  search.addEventListener("input",()=>{view.query=search.value;groupPage=0;renderGroups();});
+  const showFiltered=document.createElement("button");showFiltered.id="mesh-group-show-filtered";showFiltered.type="button";showFiltered.textContent="Show filtered";
+  showFiltered.title="Make every group matching the list filter and tag search visible.";
+  showFiltered.addEventListener("click",()=>setFilteredVisibility(true));
+  const hideFiltered=document.createElement("button");hideFiltered.id="mesh-group-hide-filtered";hideFiltered.type="button";hideFiltered.textContent="Hide filtered";
+  hideFiltered.title="Hide every group matching the list filter and tag search.";
+  hideFiltered.addEventListener("click",()=>setFilteredVisibility(false));
+  filters.append(listField,search,showFiltered,hideFiltered);
+  function setFilteredVisibility(visible){
+    for(const row of filteredRows()){row.checked=visible;checks.set(row.key,visible);}
+    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+  }
+
+  // Per-list tri-state parents and collapsible lists.
+  const listsBar=node("div",undefined,"mesh-group-toolbar mesh-group-lists");
+  function syncListControls(){
+    for(const control of listControls){
+      control.refresh();
+      control.count.textContent=control.rows.filter(row=>row.checked).length+"/"+control.rows.length;
+    }
+  }
+  function renderListControls(){
+    listsBar.replaceChildren();listControls=[];
+    const sections=[];
+    for(const listNumber of [1,2])
+      sections.push([listNumber,"List "+listNumber,meshGroupState.filter(row=>!row.synthetic&&row.lists.has(listNumber))]);
+    const synthetic=meshGroupState.filter(row=>row.synthetic);
+    if(synthetic.length)sections.push([0,"Ungrouped",synthetic]);
+    for(const [listNumber,label,rows] of sections){
+      if(!rows.length)continue;
+      const holder=node("span",undefined,"mesh-list-control");
+      const box=document.createElement("input");box.type="checkbox";box.id="mesh-group-list"+(listNumber||"ungrouped");
+      box.setAttribute("aria-label",label+" visibility");
+      const refresh=()=>{
+        const state=triState(rows,row=>row.checked);
+        box.checked=state==="on";box.indeterminate=state==="mixed";
+      };
+      box.addEventListener("change",()=>{
+        for(const row of rows){row.checked=box.checked;checks.set(row.key,row.checked);}
+        renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+      });
+      const toggle=document.createElement("button");toggle.id="mesh-group-list"+(listNumber||"ungrouped")+"-collapse";toggle.type="button";toggle.textContent=label;
+      toggle.title="Collapse or expand "+label+".";
+      toggle.setAttribute("aria-expanded",String(!view.collapsed.has(listNumber)));
+      toggle.addEventListener("click",()=>{
+        if(view.collapsed.has(listNumber))view.collapsed.delete(listNumber);else view.collapsed.add(listNumber);
+        toggle.setAttribute("aria-expanded",String(!view.collapsed.has(listNumber)));
+        groupPage=0;renderGroups();
+      });
+      const count=node("span",undefined,"mesh-list-count");
+      holder.append(box,toggle,count);listsBar.append(holder);
+      listControls.push({box,count,rows,refresh});
+    }
+    syncListControls();
+  }
+
+  const content=node("div");content.id="mesh-group-content";
   function renderGroups(){
     content.replaceChildren();visibleRows=[];
-    const offset=groupPage*MESH_GROUP_PAGE_SIZE;
-    for(const group of meshGroupState.slice(offset,offset+MESH_GROUP_PAGE_SIZE)){
+    const rows=filteredRows(),offset=groupPage*MESH_GROUP_PAGE_SIZE;
+    for(const group of rows.slice(offset,offset+MESH_GROUP_PAGE_SIZE)){
       const host=node("div",undefined,"mesh-group");
       const row=node("label",undefined,"check-row mesh-group-row");
       const box=document.createElement("input");box.type="checkbox";box.checked=group.checked;
-      box.addEventListener("change",()=>{group.checked=box.checked;checks.set(group.name,group.checked);applyMeshVisibilityAction();});
-      row.append(box,node("span",group.label??(group.name||"Unnamed group")));host.append(row);
+      box.addEventListener("change",()=>{
+        group.checked=box.checked;checks.set(group.key,group.checked);
+        syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+      });
+      const kind=group.synthetic?"":meshGroupKindLabel(group);
+      row.append(box,node("span",(group.label??(group.tag||"Unnamed group"))+(kind?" · "+kind:"")));
+      host.append(row);
       const tree=document.createElement("details");tree.className="mesh-group-tree";
       tree.append(node("summary",fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es")));
       const submeshList=node("div",undefined,"mesh-submesh-list");
       let sources=[],page=0,rows=[],loaded=false;
+      const sync=()=>{
+        const active=meshGroupIsolates.get(item)??null;
+        for(const {source,box,button} of visibleRows){
+          box.checked=!submeshHidden.has(source);
+          button.setAttribute("aria-pressed",String(source===active));
+        }
+      };
       function renderRows(){
         const old=new Set(rows);visibleRows=visibleRows.filter(r=>!old.has(r));rows=[];
         submeshList.replaceChildren();
@@ -4586,6 +4711,8 @@ function buildMeshGroups(item){
           const isolate=document.createElement("button");isolate.type="button";isolate.className="isolate-button";
           isolate.textContent="Isolate";isolate.setAttribute("aria-label","Isolate submesh "+source);
           isolate.addEventListener("click",()=>{
+            // Isolation is a temporary override: the mask underneath is left
+            // untouched, so exiting restores the exact preceding selection.
             if(meshGroupIsolates.get(item)===source)meshGroupIsolates.delete(item);
             else if(item)meshGroupIsolates.set(item,source);
             sync();applyMeshVisibilityAction();
@@ -4602,9 +4729,128 @@ function buildMeshGroups(item){
       }});
       tree.append(submeshList);host.append(tree);content.append(host);
     }
-    return pager(content,groupPage,meshGroupState.length,MESH_GROUP_PAGE_SIZE,"Mesh group",p=>{groupPage=p;return renderGroups();});
+    return pager(content,groupPage,rows.length,MESH_GROUP_PAGE_SIZE,"Mesh group",p=>{groupPage=p;return renderGroups();});
   }
-  renderGroups();applyMeshGroups();
+
+  function pager(parent,page,count,size,label,change){
+    if(count<=size)return;
+    const nav=node("div",undefined,"mesh-group-toolbar");
+    nav.setAttribute("role","group");nav.setAttribute("aria-label",label+" pages");nav.tabIndex=-1;
+    nav.append(node("span","Page "+fmt(page+1)+" of "+fmt(Math.ceil(count/size))));
+    for(const [label,delta] of [["Previous",-1],["Next",1]]){
+      const button=document.createElement("button");button.type="button";button.textContent=label;
+      button.disabled=page+delta<0||(page+delta)*size>=count;
+      button.addEventListener("click",()=>change(page+delta)?.focus?.({preventScroll:true}));nav.append(button);
+    }
+    parent.append(nav);return nav;
+  }
+
+  // Visibility sets: IndexedDB records per model, kept apart from the decoded
+  // metadata. A set stores composite identities, never bare tags, and is only
+  // applied to a model with the same geometry fingerprint.
+  const setsPanel=node("div",undefined,"mesh-group-sets");
+  const setsHead=node("div",undefined,"mesh-group-sets-head");
+  const nameInput=document.createElement("input");nameInput.id="mesh-group-set-name";nameInput.type="text";nameInput.maxLength=64;
+  nameInput.placeholder="Set name";nameInput.setAttribute("aria-label","Visibility set name");
+  const saveButton=document.createElement("button");saveButton.id="mesh-group-set-save";saveButton.type="button";saveButton.textContent="Save set";
+  saveButton.addEventListener("click",()=>void saveSet());
+  const rememberLabel=node("label",undefined,"check-row");
+  const rememberBox=document.createElement("input");rememberBox.id="mesh-group-remember";rememberBox.type="checkbox";rememberBox.checked=meshGroupRemember.enabled;
+  rememberBox.addEventListener("change",()=>{
+    meshGroupRemember.enabled=rememberBox.checked;
+    meshGroupStore.writeMeshGroupPref("rememberLast",rememberBox.checked).catch(()=>{});
+    if(!rememberBox.checked)meshGroupStore.writeMeshGroupPref(meshGroupStore.lastSelectionKey(meshModelKey(item)),undefined).catch(()=>{});
+  });
+  rememberLabel.append(rememberBox,node("span","Remember last selection"));
+  setsHead.append(nameInput,saveButton,rememberLabel);
+  const setRows=node("div");setRows.id="mesh-group-set-rows";
+  const statusLine=node("p",undefined,"field-note");statusLine.id="mesh-group-set-status";statusLine.setAttribute("role","status");
+  setsPanel.append(node("h4","Visibility sets"),setsHead,setRows,statusLine);
+
+  function renderSets(){
+    setRows.replaceChildren();
+    if(!view.sets.length){setRows.append(node("p","No saved sets for this model.","field-note"));return;}
+    const fingerprint=geometryFingerprint(item?.data);
+    for(const set of view.sets){
+      const row=node("div",undefined,"mesh-group-set");
+      const compatible=set.geometryFingerprint===fingerprint;
+      row.append(node("span",set.name,"mesh-group-set-name"),
+        node("span",compatible?fmt(set.visibleGroups.length)+" groups":"different model version",
+          compatible?"mesh-group-set-meta":"mesh-group-set-meta warn"));
+      const restore=document.createElement("button");restore.type="button";restore.textContent="Restore";
+      restore.addEventListener("click",()=>void restoreSet(set));
+      const remove=document.createElement("button");remove.type="button";remove.textContent="Delete";
+      remove.addEventListener("click",()=>void deleteSet(set));
+      row.append(restore,remove);setRows.append(row);
+    }
+  }
+  function applyMask(visible){
+    for(const row of meshGroupState){row.checked=row.synthetic?true:visible.has(row.key);checks.set(row.key,row.checked);}
+    submeshHidden.clear();meshGroupIsolates.delete(item);
+    renderGroups();syncListControls();applyMeshVisibilityAction();
+  }
+  async function saveSet(){
+    const name=nameInput.value.trim();
+    if(!name){reportStatus("Name the set before saving.");return;}
+    try{
+      const record=makeSavedSet({modelKey:meshModelKey(item),geometryFingerprint:geometryFingerprint(item?.data),name,
+        visibleGroups:visibleGroupIdentities(meshGroupState,row=>row.checked)});
+      await meshGroupStore.saveMeshGroupSet(record);
+      view.sets=await meshGroupStore.listMeshGroupSets(record.modelKey);
+      nameInput.value="";renderSets();reportStatus('Saved "'+name+'".');
+    }catch(error){reportStatus(error.message);}
+  }
+  async function restoreSet(set){
+    const result=resolveSavedSet(set,meshGroupState,geometryFingerprint(item?.data));
+    if(!result.ok){
+      reportStatus(result.reason==="fingerprint"?
+        "This set was saved for a different model version (geometry fingerprint mismatch) and was not applied.":
+        "This set references mesh groups that are not in this model and was not applied.");
+      return;
+    }
+    applyMask(result.visible);reportStatus('Restored "'+set.name+'".');
+  }
+  async function deleteSet(set){
+    try{
+      await meshGroupStore.deleteMeshGroupSet(set.modelKey,set.name);
+      view.sets=view.sets.filter(entry=>entry.id!==set.id);
+      renderSets();reportStatus('Deleted "'+set.name+'".');
+    }catch(error){reportStatus(error.message);}
+  }
+  function rememberMeshSelection(owner){
+    if(!meshGroupRemember.enabled||!meshGroupStore.meshGroupStorageAvailable())return;
+    const record=makeSavedSet({modelKey:meshModelKey(owner),geometryFingerprint:geometryFingerprint(owner?.data),
+      name:"Last selection",visibleGroups:visibleGroupIdentities(meshGroupState,row=>row.checked)});
+    meshGroupStore.writeMeshGroupPref(meshGroupStore.lastSelectionKey(record.modelKey),record).catch(()=>{});
+  }
+  async function refreshSets(){
+    if(!meshGroupStore.meshGroupStorageAvailable()){
+      view.sets=[];renderSets();reportStatus("Browser storage is unavailable; visibility sets cannot be saved.");
+      return;
+    }
+    const generation=++view.generation;
+    try{
+      const modelKey=meshModelKey(item);
+      const [sets,last,remember]=await Promise.all([
+        meshGroupStore.listMeshGroupSets(modelKey),
+        meshGroupStore.readMeshGroupPref(meshGroupStore.lastSelectionKey(modelKey)),
+        meshGroupStore.readMeshGroupPref("rememberLast")
+      ]);
+      if(generation!==view.generation)return;
+      view.sets=sets;meshGroupRemember.enabled=remember===true;rememberBox.checked=meshGroupRemember.enabled;
+      renderSets();
+      if(remember===true&&last&&!view.lastApplied){
+        view.lastApplied=true;
+        const restored=resolveSavedSet(last,meshGroupState,geometryFingerprint(item?.data));
+        if(restored.ok){applyMask(restored.visible);reportStatus("Restored your last selection for this model.");}
+        else reportStatus("A remembered selection was made for a different version of this model and was not applied.");
+      }
+    }catch(error){if(generation===view.generation)reportStatus(error.message);}
+  }
+
+  list.append(toolbar,filters,listsBar,content,setsPanel);
+  renderListControls();renderGroups();applyMeshGroups();
+  void refreshSets();
 }
 $("ktsr-entry").addEventListener("change",()=>{stopKtsrAudio();ktsrCache=null;
   const entry=selected()?.kind==="ktsr"?selected().data.entries[ktsrEntryIndex()]:null;
