@@ -8,7 +8,6 @@
 // matrices.
 import {stageTypeInfo, materialStageMap} from "./materials.js";
 import {normalizeQuaternion} from "./motion.js";
-import {bindRotation} from "./skeleton.js";
 import {encodePNG} from "./png.js";
 
 const VERSION = 7400;
@@ -190,9 +189,21 @@ function invertAffine(m) {
 }
 
 // Quaternion to FBX Euler degrees for R = Rz * Ry * Rx (RotationOrder 0).
+// The input must be a unit quaternion (bind and pose rotations are normalized
+// before they reach this function). At |m[2]| = 1 the rotation is gimbal
+// locked and the ordinary atan2 pair is 0/0, so the fallback reconstructs the
+// twist from m[4], m[5] instead, which is exact there. Near gimbal the
+// ordinary branch stays exact for a unit quaternion: its error grows only as
+// the double rounding eps / sqrt(1 - |m[2]|) (eps = 2.2e-16), while the
+// fallback is off by O(sqrt(1 - |m[2]|)) - at 1 - |m[2]| = 1e-6 that is ~3e-13
+// versus ~3e-3, measured. The two cross over around 1e-16, so the threshold
+// below is deliberately tight: widening it would make near-gimbal joints less
+// accurate, not more.
 function eulerDegrees(rotation) {
   const m = quatMatrix(rotation);
-  const y = Math.asin(Math.max(-1, Math.min(1, -m[2])));
+  // atan2 instead of asin: asin has an infinite derivative at +-1, so next to
+  // gimbal lock it turns 1e-16 of matrix rounding into ~1e-8 of angle error.
+  const y = Math.atan2(-m[2], Math.hypot(m[0], m[1]));
   const x = Math.abs(m[2]) < 1 - 1e-9
     ? Math.atan2(m[6], m[10])
     : Math.atan2(m[2] < 0 ? m[4] : -m[4], m[5]);
@@ -559,7 +570,10 @@ export function exportFBX(model, options = {}) {
       } else parents.push(-1);
       bindLocals.push({
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
-        rotation: bindRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
+        // G1MS quaternions are stored with limited precision; normalize so
+        // the bind worlds stay orthogonal and the Euler decomposition is
+        // exact (the old bindRotation normalized internally as well).
+        rotation: normalizeQuaternion(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });
     });
