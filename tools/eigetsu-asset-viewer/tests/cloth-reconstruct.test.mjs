@@ -154,6 +154,29 @@ test("reconstruction falls back to the base point when the normal is degenerate"
   assert.deepEqual(Array.from(result.positions), [0.5, 0, 0]);
 });
 
+test("non-finite weights in any consumed stream reject the whole surface", () => {
+  for (const field of ["controlWeights", "controlWeights2", "centerWeights", "centerWeights2"]) {
+    for (const value of [NaN, Infinity, -Infinity]) {
+      const cloth = clothStreams({vertices: [
+        {w1: [1,2,3,1]},
+        {w1: [1,0,0,0], w2: [-1,1,0,0], com1: [1,0,0,0], com2: [1,-1,0,0], depth: 2}
+      ]});
+      cloth[field][4] = value;
+      const result = reconstructClothMesh({cloth}, {controlPoints: CUBE});
+      assert.equal(result.positions, undefined);
+      assert.match(result.reason, /non-finite cloth weight \(vertex 1\)/);
+    }
+  }
+});
+
+test("anchors ignore unused weights and depth", () => {
+  const cloth = clothStreams({vertices: [
+    {w1: [1,2,3,NaN], w2: [0,0,0,0], com1: [NaN], com2: [Infinity], depth: NaN}
+  ]});
+  const result = reconstructClothMesh({cloth}, {controlPoints: CUBE});
+  assert.deepEqual(Array.from(result.positions), [1,2,3]);
+});
+
 test("reconstruction refuses an out-of-range control point index", () => {
   const streams = clothStreams({vertices: [{w1: [1,0,0,0], w2: [0,0,1,0], com1: [1,0,0,0], com2: [1,0,0,0],
     layers: [[0,1,2,9], [0,0,0,0], [0,0,0,0], [0,0,0,0]]}]});

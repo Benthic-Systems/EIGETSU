@@ -126,9 +126,6 @@ export function reconstructClothMesh(submesh, entry, {parentMatrix = null} = {})
     const at = vertex * 4;
     const controlWeights = [0, 1, 2, 3].map(k => cloth.controlWeights[at + k]);
     const controlWeights2 = [0, 1, 2, 3].map(k => cloth.controlWeights2[at + k]);
-    const centerWeights = [0, 1, 2, 3].map(k => cloth.centerWeights[at + k]);
-    const centerWeights2 = [0, 1, 2, 3].map(k => cloth.centerWeights2[at + k]);
-    const indices = clothIndexLayers(cloth, vertex);
     let position;
     if (controlWeights2.every(w => w === 0)) {
       // Anchor: the "weights" are the stored position. The index layers are
@@ -138,6 +135,13 @@ export function reconstructClothMesh(submesh, entry, {parentMatrix = null} = {})
       anchors++;
       position = controlWeights.slice(0, 3);
     } else {
+      const centerWeights = [0, 1, 2, 3].map(k => cloth.centerWeights[at + k]);
+      const centerWeights2 = [0, 1, 2, 3].map(k => cloth.centerWeights2[at + k]);
+      if (!controlWeights.every(Number.isFinite) || !controlWeights2.every(Number.isFinite) ||
+          !centerWeights.every(Number.isFinite) || !centerWeights2.every(Number.isFinite)) {
+        return {reason: "non-finite cloth weight (vertex " + vertex + ")"};
+      }
+      const indices = clothIndexLayers(cloth, vertex);
       const u = [], v = [];
       for (let layer = 0; layer < 4; layer++) {
         const uu = blend(controlWeights, indices[layer], controlPoints);
