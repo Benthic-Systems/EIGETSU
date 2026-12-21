@@ -142,6 +142,10 @@ function decodeInstruction(words, at, stage) {
   const token = words[at];
   const opcode = token & 0x7ff;
   const length = (token >>> 24) & 0x7f;
+  if (token >>> 31) fail("extended instruction at DWORD " + at + " is unsupported.");
+  const flags = token & 0x00fff800;
+  const allowedFlags = opcode === OPCODE.DCL_GLOBAL_FLAGS ? 0x800 : 0;
+  if (flags & ~allowedFlags) fail("unsupported instruction flags " + hex8(flags) + " at DWORD " + at + ".");
   const expectLength = (expected, name) => {
     if (length !== expected) fail(name + " at DWORD " + at + " has length " + length + ", expected " + expected + ".");
   };
@@ -276,6 +280,10 @@ function planVertex(program) {
   if (output.systemValue !== SYSTEM_VALUE_POSITION) fail("the P0 vertex output must be SV_Position.");
   if (output.mask !== FULL_MASK) fail("SV_Position must be declared with the full xyzw mask.");
   const element = signatureElement(program.signature.outputs, register, "vertex output");
+  if (element.name.toUpperCase() !== "SV_POSITION" || element.index !== 0 ||
+      element.componentType !== 3 || maskBits(element.mask) !== FULL_MASK) {
+    fail("the vertex output signature must describe a float4 SV_Position.");
+  }
   if (element.systemValue !== SYSTEM_VALUE_POSITION) {
     fail("dcl_output_siv o" + register + " is SV_Position but the OSGN element " + element.name + element.index + " is not.");
   }
@@ -301,6 +309,11 @@ function planPixel(program) {
   if (declared.length !== 1) fail("the P0 pixel subset declares exactly one output (SV_Target); found " + declared.length + ".");
   const [register] = declared[0];
   const element = signatureElement(program.signature.outputs, register, "pixel output");
+  const declaration = program.outputs.get(register);
+  if (element.name.toUpperCase() !== "SV_TARGET" || element.index !== 0 ||
+      element.componentType !== 3 || maskBits(element.mask) !== FULL_MASK || declaration.mask !== FULL_MASK) {
+    fail("the pixel output signature must describe a float4 SV_Target0.");
+  }
   if (program.moves.length !== 1) fail("the P0 pixel subset has exactly one mov (the constant colour); found " + program.moves.length + ".");
   const [move] = program.moves;
   if (move.dst.register !== register) fail("the pixel shader mov must write the declared target o" + register + ".");
@@ -333,6 +346,22 @@ function floatLiteral(bits) {
 
 function attributeName(element) {
   return "a_" + element.name.toLowerCase() + element.index;
+}
+function validateVertexInputs(program) {
+  const names = new Set(), registers = new Set();
+  for (const element of program.signature.inputs) {
+    const name = attributeName(element);
+    if (!/^[a-z_][a-z0-9_]*$/.test(name) || name.includes("__") ||
+        names.has(name) || registers.has(element.register) || element.componentType !== 3) {
+      fail("unsupported or duplicate vertex input signature element " + element.name + element.index + ".");
+    }
+    names.add(name);
+    registers.add(element.register);
+  }
+  for (const [register, mask] of program.inputs) {
+    const element = signatureElement(program.signature.inputs, register, "vertex input");
+    if (maskBits(element.mask) !== mask) fail("dcl_input v" + register + " mask does not match its ISGN element.");
+  }
 }
 function swizzleSuffix(selection) {
   return selection === 0xe4 ? "" : "." + swizzleText(selection);
@@ -450,6 +479,7 @@ export function translateShaderPair(pair) {
   if (!pair || typeof pair !== "object") fail("translateShaderPair expects {vs, ps} DXBC byte buffers.");
   const vs = decodeShader(pair.vs, "vs");
   const ps = decodeShader(pair.ps, "ps");
+  validateVertexInputs(vs);
   const vertexPlan = planVertex(vs);
   const pixelPlan = planPixel(ps);
   const linkage = linkStageIo(vs.signature.outputs, ps.signature.inputs);

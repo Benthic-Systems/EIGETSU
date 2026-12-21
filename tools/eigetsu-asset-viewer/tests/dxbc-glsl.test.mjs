@@ -178,3 +178,58 @@ test("the real P0 pair from the extraction translates (skipped when absent)", as
   assert.equal(result.linkage.systemValues[0].semantic, "SV_Position");
   assert.equal(result.attributes[0].semantic, "POSITION");
 });
+
+test("unsupported instruction modifiers are rejected", () => {
+  for (const flag of [0x2000, 0x80000000]) {
+    const pair = dxbcP0Pair();
+    const shex = pair.vs.indexOf("SHEX") + 8;
+    const count = pair.vs.readUInt32LE(shex + 4);
+    for (let at = 2; at < count;) {
+      const offset = shex + at * 4;
+      const token = pair.vs.readUInt32LE(offset);
+      if ((token & 0x7ff) === dxbcOpcode.mov) {
+        pair.vs.writeUInt32LE((token | flag) >>> 0, offset);
+        break;
+      }
+      at += (token >>> 24) & 0x7f;
+    }
+    assert.throws(() => translateShaderPair(pair), /instruction.*flags|extended instruction/i);
+  }
+});
+
+test("pixel output signatures must describe a float target", () => {
+  const {vs} = dxbcP0Pair();
+  for (const output of [
+    {name:"OTHER", register:0},
+    {name:"SV_Target", register:0, componentType:1},
+    {name:"SV_Target", register:0, mask:3}
+  ]) {
+    const ps = dxbcShader({stage:"ps", code:[
+      dxbcInstruction(dxbcOpcode.dclOutput, dxbcRegister(dxbcRegisterType.output,0)),
+      dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output,0), dxbcImmediate(0,0,0,0)),
+      dxbcInstruction(dxbcOpcode.ret)
+    ], inputs:[positionElement()], outputs:[output]});
+    assert.throws(() => translateShaderPair({vs,ps}), /pixel output signature/);
+  }
+});
+
+
+test("vertex input signatures produce valid unique GLSL attributes", () => {
+  const {ps} = dxbcP0Pair();
+  const code = [
+    dxbcInstruction(dxbcOpcode.dclInput, dxbcRegister(dxbcRegisterType.input,0)),
+    dxbcInstruction(dxbcOpcode.dclOutputSiv, dxbcRegister(dxbcRegisterType.output,0), 1),
+    dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output,0),
+      dxbcRegister(dxbcRegisterType.input,0,0xe4,{swizzle:true})),
+    dxbcInstruction(dxbcOpcode.ret)
+  ];
+  for (const inputs of [
+    [{name:"BAD-NAME",register:0}],
+    [{name:"POSITION",register:0},{name:"position",register:1}],
+    [{name:"POSITION",register:0,componentType:1}]
+  ]) {
+    const vs = dxbcShader({stage:"vs",code,inputs,
+      outputs:[{name:"SV_Position",systemValue:1,register:0}]});
+    assert.throws(()=>translateShaderPair({vs,ps}),/vertex input signature/);
+  }
+});
