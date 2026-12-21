@@ -3,6 +3,7 @@
 #include "aa_shader.h"
 #include "cmaa2_shader.h"
 #include "config.h"
+#include "dispatch_math.h"
 #include "log.h"
 
 AaPass g_aaPass;
@@ -373,6 +374,16 @@ bool AaPass::CreateCmaa2Resources()
         return false;
     }
 
+    const aa_dispatch::Cmaa2Dispatch dispatch = aa_dispatch::ComputeCmaa2Dispatch(m_width, m_height);
+    if (!aa_dispatch::FitsD3d11(dispatch))
+    {
+        LogMessage("AA: CMAA2 dispatch at %ux%u exceeds the D3D11 limit of %u groups per dimension "
+                   "(edges %ux%u, process %u, deferred %u), falling back to technique 2",
+                   m_width, m_height, aa_dispatch::kMaxGroupsPerDimension,
+                   dispatch.edgesX, dispatch.edgesY, dispatch.processGroups, dispatch.deferredGroups);
+        return false;
+    }
+
     DXGI_FORMAT uavFormat = m_format;
     m_cmaa2Srgb = false;
     switch (m_format)
@@ -531,8 +542,7 @@ void AaPass::ReleaseCmaa2Resources()
 void AaPass::RunCmaa2()
 {
     ID3D11DeviceContext* context = m_context;
-    const UINT candidateCount = m_width * m_height / 4;
-    const UINT locationCount = (m_width * m_height + 3) / 6;
+    const aa_dispatch::Cmaa2Dispatch dispatch = aa_dispatch::ComputeCmaa2Dispatch(m_width, m_height);
 
     const UINT clearValues[4] = { 0xFFFFFFFFu, 0, 0, 0 };
     context->ClearUnorderedAccessViewUint(m_cmaaHeadsUav, clearValues);
@@ -545,7 +555,7 @@ void AaPass::RunCmaa2()
     context->CSSetSamplers(0, 1, &m_pointSampler);
 
     context->CSSetShader(m_cmaaEdgesCs, nullptr, 0);
-    context->Dispatch((m_width + 27) / 28, (m_height + 27) / 28, 1);
+    context->Dispatch(dispatch.edgesX, dispatch.edgesY, 1);
 
     context->CSSetShader(m_cmaaDispatchArgsCs, nullptr, 0);
     context->Dispatch(2, 1, 1);
@@ -554,7 +564,7 @@ void AaPass::RunCmaa2()
     // the counters. DispatchIndirect is avoided because this driver does not
     // reliably order UAV writes before an indirect dispatch.
     context->CSSetShader(m_cmaaProcessCs, nullptr, 0);
-    context->Dispatch((candidateCount + 127) / 128, 1, 1);
+    context->Dispatch(dispatch.processGroups, 1, 1);
 
     context->CSSetShader(m_cmaaDispatchArgsCs, nullptr, 0);
     context->Dispatch(1, 2, 1);
@@ -565,7 +575,7 @@ void AaPass::RunCmaa2()
     context->CSSetUnorderedAccessViews(0, 1, &colorUav, nullptr);
 
     context->CSSetShader(m_cmaaDeferredCs, nullptr, 0);
-    context->Dispatch(1, (locationCount + 31) / 32, 1);
+    context->Dispatch(1, dispatch.deferredGroups, 1);
 
     ID3D11UnorderedAccessView* nullUavs[8] = {};
     context->CSSetUnorderedAccessViews(0, 8, nullUavs, nullptr);

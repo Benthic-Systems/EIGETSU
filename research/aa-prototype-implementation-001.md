@@ -270,7 +270,7 @@ If the proxy fails to load in a later build, the log shows which step failed (DX
 ## 11. CMAA2 integration (2026-12-21)
 
 Intel's Conservative Morphological Anti-Aliasing 2 is integrated as the
-opt-in \`Technique=4\`. The default stays \`Technique=2\`, so existing behaviour
+opt-in `Technique=4`. The default stays `Technique=2`, so existing behaviour
 is unchanged unless the INI selects it.
 
 ### 11.1 Provenance and licensing
@@ -278,10 +278,10 @@ is unchanged unless the INI selects it.
 | Field | Value |
 |---|---|
 | Upstream | [GameTechDev/CMAA2](https://github.com/GameTechDev/CMAA2) |
-| Commit | \`071c6b0857559f4e36f614362e6d2aab1b61938a\` |
-| File | \`src/CMAA2.hlsl\`, official version 2.3, used unchanged |
-| File SHA256 | \`f11f0965bc0ecde08d9a167346b7083f64eef5d8205e3f0285cf97cc9afc4896\` |
-| License | Apache-2.0 (Intel Corporation), see \`LICENSE-CMAA2.txt\` and \`THIRD-PARTY-NOTICES.md\` |
+| Commit | `071c6b0857559f4e36f614362e6d2aab1b61938a` |
+| File | `src/CMAA2.hlsl`, official version 2.3, used unchanged |
+| File SHA256 | `f11f0965bc0ecde08d9a167346b7083f64eef5d8205e3f0285cf97cc9afc4896` |
+| License | Apache-2.0 (Intel Corporation), see `LICENSE-CMAA2.txt` and `THIRD-PARTY-NOTICES.md` |
 
 Only the host-side defines (HIGH preset, typed UNORM UAV stores, sRGB store
 conversion, luma edge-detection path), the resource setup and the dispatch
@@ -293,14 +293,19 @@ ships as one DLL plus the INI.
 - The working texture is typeless on 8-bit swap chains. On an sRGB swap chain
   the SRV uses the sRGB format (hardware decode) and the UAV uses the
   matching UNORM format; CMAA2 converts linear results back to sRGB on store.
-- Fixed upper-bound direct dispatches are used instead of \`DispatchIndirect\`,
+- Fixed upper-bound direct dispatches are used instead of `DispatchIndirect`,
   because this D3D11 driver does not reliably order UAV writes before an
   indirect dispatch. The official shader bounds-checks against the counters.
+- Dispatch dimensions are checked against the D3D11 limit of 65,535 groups
+  per dimension before CMAA2 is enabled. The deferred pass needs one group
+  per 32 blend locations, so the limit is reached above roughly 12.58
+  megapixels: 5120x2880 needs 76,800 groups and falls back to technique 2
+  with a log line, while 3840x2160 needs 43,200 and runs.
 - CMAA2 filters in place: the back buffer is copied into the working texture,
   CMAA2 reads and writes it, and it is copied back.
 - If CMAA2 cannot initialize, the log records
-  \`AA: CMAA2 FAILED - falling back to technique 2; the captured result is NOT CMAA2\`
-  and technique 2 runs. \`FATESRAA_FORCE_CMAA2_FAIL=1\` exercises this path.
+  `AA: CMAA2 FAILED - falling back to technique 2; the captured result is NOT CMAA2`
+  and technique 2 runs. `FATESRAA_FORCE_CMAA2_FAIL=1` exercises this path.
 
 ### 11.3 Offline regression results
 
@@ -313,8 +318,9 @@ before comparison. Every run also executes a 240-present loop.
 | UNORM, CMAA2 | **22.013 dB** | **0.9412** | no fallback |
 | sRGB, technique 2 | 21.722 dB | 0.9351 | decoded |
 | sRGB, CMAA2 | **21.976 dB** | **0.9410** | decoded; logs sRGB conversion |
-| sRGB, CMAA2, resize round-trip | n/a | n/a | \`ResizeBuffers\` 1280x720 and back both succeed; resources recreated; capture identical to the pre-resize capture |
+| sRGB, CMAA2, resize round-trip | n/a | n/a | `ResizeBuffers` 1280x720 and back both succeed; resources recreated; capture identical to the pre-resize capture |
 | sRGB, CMAA2, forced failure | n/a | n/a | explicit fallback log; output byte-identical to technique 2 (MAD 0.0) |
+| Dispatch boundary math | n/a | n/a | `harness --dispatch-check`: 9/9 pass (5120x2880 needs 76,800 groups and is rejected; 3840x2160 needs 43,200 and fits) |
 
 The UNORM and decoded sRGB CMAA2 results agree, which shows the sRGB
 decode/encode path is correct rather than merely active.
@@ -333,14 +339,15 @@ Research Division repository.
 | SMAA 1x HIGH | 1.85% | 0.981 | 0.736 | 0 |
 | FXAA 3.11 preset 39 | 6.75% | 0.944 | 0.597 | 0 |
 
-CMAA2 keeps UI text crisp, adds no temporal instability on stationary frames,
-and cost a median 0.017 ms CPU submit time per frame (p95 0.024 ms) over a
-session averaging about 59 FPS.
+CMAA2 keeps UI text crisp and adds no temporal instability on stationary
+frames. Each logged timing is the average CPU submit time over a 120-frame
+window; across those windows the median was 0.017 ms (p95 0.024 ms) in a
+session averaging about 59 FPS. In-game GPU time was not measured.
 
 ### 11.5 Remaining limitations
 
 - One synthetic scene offline and one gameplay location; more scenes would strengthen the result.
-- In-game GPU time and a like-for-like native-FXAA timing were not measured.
+- In-game GPU time was not measured, and the native-FXAA captures came from a separate session, so there is no like-for-like FXAA timing.
 - Motion sequences in the gameplay round were short (three frames), so shimmering was assessed visually, not statistically.
 - Overlay and hook compatibility beyond the tested setup is unverified.
 - CMAA2 is not bit-reproducible (parallel atomics and list ordering); aggregate metrics vary by at most about 3e-5.

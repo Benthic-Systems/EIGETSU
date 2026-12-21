@@ -69,6 +69,11 @@ manifest. It refuses to overwrite an existing `dxgi.dll` unless `-Force` is
 given. `-GameDir` is required; point it at the Fate/Samurai Remnant
 installation directory.
 
+Existing files are never destroyed: anything already at a target path
+(proxy, original DLL, INI, manifest) is moved to `.fatesraa-backup` first, and
+an existing INI is simply kept. If the installation fails part way, the
+script rolls the game directory back to its previous state.
+
 ## Use
 
 Launch the game normally through Steam.
@@ -98,7 +103,9 @@ Close the game, then:
 .\uninstall.ps1 -GameDir '<path to Fate/Samurai Remnant>' -RemoveLog
 ```
 
-The script removes only the files recorded by the install manifest.
+The script removes only the files recorded by the install manifest and
+restores the originals that `install.ps1` backed up. Without a manifest it
+removes nothing (the log can still be deleted with `-RemoveLog`).
 
 ## How it works
 
@@ -165,6 +172,14 @@ debug mode, AA enabled, sRGB swap chain, resize round-trip, and an optional
 input BMP path. For example, `0.08 1.0 0.0 4 1 0 1 1 1` runs CMAA2 on an sRGB
 swap chain with a 1280x720 resize round-trip.
 
+`harness.exe --dispatch-check` tests the CMAA2 dispatch size calculations
+against the D3D11 per-dimension limit without creating a device.
+
+`test\install-tests.ps1` exercises `install.ps1` and `uninstall.ps1` in
+throwaway directories: fresh install, pre-existing file preservation, refusal
+without `-Force`, rollback after a partial failure, legacy manifests and
+`-RemoveLog`. It touches no game installation.
+
 ## Known limitations
 
 - The filter runs after UI composition, so text can be softened. This must be
@@ -174,6 +189,11 @@ swap chain with a 1280x720 resize round-trip.
   SDR content.
 - CMAA2 needs feature level 11.0 and `d3dcompiler_47.dll`. Below that, or
   on a non-8-bit swap chain format, it logs the fallback and runs technique 2.
+- CMAA2 dispatch dimensions are guarded: the deferred pass needs one group
+  per 32 blend locations, and D3D11 allows 65,535 groups per dimension. That
+  limit is reached above roughly 12.58 megapixels (for example 5120x2880
+  needs 76,800 groups), where the proxy logs the limit and falls back to
+  technique 2. 4K (3840x2160, 43,200 groups) is within the limit.
 - Overlays that patch the same swap chain vtable after this proxy may replace
   the hook.
 - The proxy forwards the DXGI export set observed on this Windows

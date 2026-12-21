@@ -17,10 +17,13 @@
 #include <dxgi1_2.h>
 #include <d3dcompiler.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
+
+#include "dispatch_math.h"
 
 static const UINT kWidth = 1920;
 static const UINT kHeight = 1080;
@@ -299,8 +302,62 @@ static void WriteTestIni(float threshold, float strength, float sharpness, int t
     fclose(file);
 }
 
+// Checks the CMAA2 dispatch size math against the D3D11 per-dimension limit
+// without creating a device. Run: harness.exe --dispatch-check
+static int RunDispatchCheck()
+{
+    using namespace aa_dispatch;
+    struct Case
+    {
+        const char* label;
+        std::uint32_t width;
+        std::uint32_t height;
+        std::uint32_t process;
+        std::uint32_t deferred;
+        bool fits;
+    };
+    const Case cases[] = {
+        { "1920x1080", 1920, 1080, 4050, 10800, true },
+        { "3840x2160", 3840, 2160, 16200, 43200, true },
+        { "4096x3071", 4096, 3071, 24568, 65515, true },
+        { "4096x3072", 4096, 3072, 24576, 65536, false },
+        { "5120x2457", 5120, 2457, 24570, 65520, true },
+        { "5120x2458", 5120, 2458, 24580, 65547, false },
+        { "5120x2880", 5120, 2880, 28800, 76800, false },
+        { "7680x4320", 7680, 4320, 64800, 172800, false },
+    };
+
+    int failures = 0;
+    for (const Case& c : cases)
+    {
+        const Cmaa2Dispatch dispatch = ComputeCmaa2Dispatch(c.width, c.height);
+        const bool fits = FitsD3d11(dispatch);
+        const bool ok = dispatch.processGroups == c.process && dispatch.deferredGroups == c.deferred && fits == c.fits;
+        std::printf("%s %-10s process=%u deferred=%u fits=%d\n", ok ? "PASS" : "FAIL", c.label,
+                    dispatch.processGroups, dispatch.deferredGroups, fits ? 1 : 0);
+        if (!ok)
+            ++failures;
+    }
+
+    // The process pass reaches exactly its limit at 7680x4369 while deferred
+    // is already over, so the two dimensions are checked independently.
+    const Cmaa2Dispatch atLimit = ComputeCmaa2Dispatch(7680, 4369);
+    const bool limitOk = atLimit.processGroups == kMaxGroupsPerDimension &&
+                         atLimit.deferredGroups > kMaxGroupsPerDimension && !FitsD3d11(atLimit);
+    std::printf("%s process-limit process=%u deferred=%u fits=%d\n", limitOk ? "PASS" : "FAIL",
+                atLimit.processGroups, atLimit.deferredGroups, FitsD3d11(atLimit) ? 1 : 0);
+    if (!limitOk)
+        ++failures;
+
+    std::printf("dispatch check: %s\n", failures == 0 ? "all passed" : "FAILURES");
+    return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv)
 {
+    if (argc > 1 && std::strcmp(argv[1], "--dispatch-check") == 0)
+        return RunDispatchCheck();
+
     float threshold = (argc > 1) ? (float)atof(argv[1]) : 0.08f;
     float strength  = (argc > 2) ? (float)atof(argv[2]) : 1.0f;
     float sharpness = (argc > 3) ? (float)atof(argv[3]) : 0.0f;

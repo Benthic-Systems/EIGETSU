@@ -71,7 +71,7 @@ if ($WithHarness) {
 
     $harness = Join-Path $testBuild 'harness.exe'
     & $gpp -std=c++17 -O2 -o $harness (Join-Path $root 'test\harness.cpp') `
-        -static -ld3d11 -ldxgi -ldxguid -ld3dcompiler_47 -lgdi32 -luser32
+        -I $src -static -ld3d11 -ldxgi -ldxguid -ld3dcompiler_47 -lgdi32 -luser32
     if ($LASTEXITCODE -ne 0) { throw "Harness build failed with exit code $LASTEXITCODE" }
     Write-Host "Built $harness"
     Write-Host "Run it from $testBuild so the local dxgi.dll is loaded."
