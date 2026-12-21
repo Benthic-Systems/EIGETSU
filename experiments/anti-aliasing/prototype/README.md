@@ -108,8 +108,9 @@ restores the originals that `install.ps1` backed up. Without a manifest it
 removes nothing, including the log. A version 1 manifest cannot prove which
 files existed before installation, so its files are moved to a
 `.fatesraa-backup-legacy-<timestamp>` folder; pass `-LegacyRemove` to delete
-them instead. If a required backup is missing, the manifest is kept so the
-installation can be recovered.
+them instead. If a required backup is missing, nothing is changed and the
+manifest is kept so the installation can be recovered; restore the backup and
+run the script again.
 
 ## How it works
 

@@ -83,13 +83,35 @@ $entries = [System.Collections.Generic.List[object]]::new()
 foreach ($file in $files) {
     $entries.Add([pscustomobject]@{ name = [string]$file.name; action = [string]$file.action })
 }
+
+# Validate the whole manifest before touching any file, so a bad or
+# incomplete manifest can never leave a half-uninstalled directory.
+$actions = @('kept', 'created', 'replaced')
 foreach ($entry in $entries) {
     if ($entry.name -notin $allowed) {
         throw "Refusing to touch unexpected file '$($entry.name)' from the manifest."
     }
+    if ($entry.action -notin $actions) {
+        throw "Unknown action '$($entry.action)' for $($entry.name) in the manifest."
+    }
 }
 
-$unresolved = [System.Collections.Generic.List[object]]::new()
+$missing = [System.Collections.Generic.List[object]]::new()
+foreach ($entry in $entries) {
+    if ($entry.action -eq 'replaced' -and -not (Test-Path -LiteralPath (Join-Path $backupDir $entry.name))) {
+        $missing.Add($entry)
+    }
+}
+if ($missing.Count -gt 0) {
+    Write-Warning "Uninstall incomplete: $($missing.Count) required backup(s) are missing:"
+    foreach ($entry in $missing) {
+        Write-Warning "  missing: $(Join-Path $backupDir $entry.name)"
+    }
+    Write-Warning 'No files were changed. The manifest was kept so the installation can be recovered;'
+    Write-Warning 'restore the missing backup(s) and run uninstall.ps1 again.'
+    return
+}
+
 foreach ($entry in $entries) {
     if ($entry.name -eq '.fatesraa-install.json') {
         continue
@@ -106,44 +128,19 @@ foreach ($entry in $entries) {
             }
         }
         'replaced' {
-            $backup = Join-Path $backupDir $entry.name
-            if (-not (Test-Path -LiteralPath $backup)) {
-                Write-Warning "Backup for $($entry.name) is missing at $backup; leaving $target in place."
-                $unresolved.Add($entry)
-                continue
-            }
             if (Test-Path -LiteralPath $target) {
                 Remove-Item -LiteralPath $target -Force
             }
-            Move-Item -LiteralPath $backup -Destination $target -Force
+            Move-Item -LiteralPath (Join-Path $backupDir $entry.name) -Destination $target -Force
             Write-Host "Restored $target"
         }
-        default {
-            throw "Unknown action '$($entry.action)' for $($entry.name) in the manifest."
-        }
     }
-}
-
-if ($unresolved.Count -gt 0) {
-    Write-Warning "Uninstall incomplete: $($unresolved.Count) file(s) could not be restored."
-    Write-Warning "The manifest at $manifestPath was kept so the installation can be recovered."
-    foreach ($entry in $unresolved) {
-        Write-Warning "  unresolved: $($entry.name)"
-    }
-    return
 }
 
 $manifestEntry = $entries | Where-Object { $_.name -eq '.fatesraa-install.json' } | Select-Object -First 1
-$manifestBackup = Join-Path $backupDir '.fatesraa-install.json'
 if ($manifestEntry -and $manifestEntry.action -eq 'replaced') {
-    if (Test-Path -LiteralPath $manifestBackup) {
-        Move-Item -LiteralPath $manifestBackup -Destination $manifestPath -Force
-        Write-Host "Restored $manifestPath"
-    }
-    else {
-        Write-Warning "Backup of the previous manifest is missing at $manifestBackup; keeping $manifestPath."
-        return
-    }
+    Move-Item -LiteralPath (Join-Path $backupDir '.fatesraa-install.json') -Destination $manifestPath -Force
+    Write-Host "Restored $manifestPath"
 }
 else {
     Remove-Item -LiteralPath $manifestPath -Force

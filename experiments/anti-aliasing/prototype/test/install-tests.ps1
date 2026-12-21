@@ -167,6 +167,18 @@ try {
         Assert-True ($null -eq (Get-ChildItem -LiteralPath $game -Directory -Filter '.fatesraa-backup-legacy-*' | Select-Object -First 1)) 'nothing preserved'
     }
 
+    Check 'an unknown manifest action is rejected before any change' {
+        $game = New-GameDir 'bad-action' @{
+            'dxgi.dll' = 'OLD'
+            '.fatesraa-install.json' = '{"version":2,"files":[{"name":"dxgi.dll","action":"bogus"}]}'
+        }
+        $rejected = $false
+        try { & $uninstall -GameDir $game -SkipProcessCheck | Out-Null } catch { $rejected = $true }
+        Assert-True $rejected 'expected a rejection'
+        Assert-Equal 'OLD' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'file untouched'
+        Assert-True (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json')) 'manifest untouched'
+    }
+
     Check 'uninstall without a manifest removes nothing' {
         $game = New-GameDir 'no-manifest' @{ 'dxgi.dll' = 'USER-PROXY'; 'FateSRAA.ini' = 'USER-INI' }
         & $uninstall -GameDir $game -SkipProcessCheck | Out-Null
@@ -180,17 +192,42 @@ try {
         Assert-True (Test-Path -LiteralPath (Join-Path $game 'FateSRAA.log')) 'log kept'
     }
 
-    Check 'a missing backup preserves the manifest and reports it' {
-        $game = New-GameDir 'missing-backup' @{ 'dxgi_orig.dll' = 'OLD-ORIG' }
+    Check 'a missing backup causes no destructive changes, and a retry completes' {
+        $game = New-GameDir 'missing-backup' @{ 'dxgi.dll' = 'OLD-PROXY'; 'dxgi_orig.dll' = 'OLD-ORIG' }
         & $install -GameDir $game -BuildDir $build -SkipProcessCheck -Force | Out-Null
-        Remove-Item -LiteralPath (Join-Path $game '.fatesraa-backup\dxgi_orig.dll') -Force
+        $systemDxgi = (Get-FileHash -LiteralPath (Join-Path $env:SystemRoot 'System32\dxgi.dll') -Algorithm SHA256).Hash
+        $backupDir = Join-Path $game '.fatesraa-backup'
+        Remove-Item -LiteralPath (Join-Path $backupDir 'dxgi.dll') -Force
         $output = & $uninstall -GameDir $game -SkipProcessCheck 3>&1 | Out-String
         Assert-True (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json')) 'manifest kept'
-        Assert-True (Test-Path -LiteralPath (Join-Path $game 'dxgi_orig.dll')) 'unrestorable file left in place'
-        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game 'dxgi.dll'))) 'created proxy removed'
-        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game 'FateSRAA.ini'))) 'created ini removed'
-        Assert-True ($output -match 'Backup for dxgi_orig.dll is missing') 'warning names the missing backup'
-        Assert-True ($output -match 'Uninstall incomplete') 'warning reports an incomplete uninstall'
+        Assert-Equal 'NEW-PROXY' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'proxy untouched'
+        Assert-Equal $systemDxgi (Get-FileHash -LiteralPath (Join-Path $game 'dxgi_orig.dll') -Algorithm SHA256).Hash 'installed original untouched'
+        Assert-Equal 'OLD-ORIG' (Get-Content -LiteralPath (Join-Path $backupDir 'dxgi_orig.dll')) 'other backup not consumed'
+        Assert-True ($output -match 'missing') 'warning reports the missing backup'
+        Set-Content -LiteralPath (Join-Path $backupDir 'dxgi.dll') -Value 'OLD-PROXY'
+        & $uninstall -GameDir $game -SkipProcessCheck | Out-Null
+        Assert-Equal 'OLD-PROXY' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'proxy restored on retry'
+        Assert-Equal 'OLD-ORIG' (Get-Content -LiteralPath (Join-Path $game 'dxgi_orig.dll')) 'original restored on retry'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game 'FateSRAA.ini'))) 'created ini removed on retry'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json'))) 'manifest removed on retry'
+        Assert-True (-not (Test-Path -LiteralPath $backupDir)) 'backup dir removed on retry'
+    }
+
+    Check 'a missing previous-manifest backup is handled safely' {
+        $game = New-GameDir 'manifest-backup' @{ 'dxgi.dll' = 'OLD-PROXY'; '.fatesraa-install.json' = 'OLD-MANIFEST' }
+        & $install -GameDir $game -BuildDir $build -SkipProcessCheck -Force | Out-Null
+        $backupDir = Join-Path $game '.fatesraa-backup'
+        Remove-Item -LiteralPath (Join-Path $backupDir '.fatesraa-install.json') -Force
+        $output = & $uninstall -GameDir $game -SkipProcessCheck 3>&1 | Out-String
+        Assert-Equal 'NEW-PROXY' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'proxy untouched'
+        Assert-True (Test-Path -LiteralPath (Join-Path $backupDir 'dxgi.dll')) 'proxy backup still there'
+        Assert-True (Test-Path -LiteralPath (Join-Path $game '.fatesraa-install.json')) 'current manifest kept'
+        Assert-True ($output -match 'missing') 'warning reports the missing manifest backup'
+        Set-Content -LiteralPath (Join-Path $backupDir '.fatesraa-install.json') -Value 'OLD-MANIFEST'
+        & $uninstall -GameDir $game -SkipProcessCheck | Out-Null
+        Assert-Equal 'OLD-PROXY' (Get-Content -LiteralPath (Join-Path $game 'dxgi.dll')) 'proxy restored on retry'
+        Assert-Equal 'OLD-MANIFEST' (Get-Content -LiteralPath (Join-Path $game '.fatesraa-install.json')) 'manifest restored on retry'
+        Assert-True (-not (Test-Path -LiteralPath $backupDir)) 'backup dir removed on retry'
     }
 
     Check 'uninstall -RemoveLog deletes the log' {
