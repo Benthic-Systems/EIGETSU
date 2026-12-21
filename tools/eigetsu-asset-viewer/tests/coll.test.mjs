@@ -170,6 +170,16 @@ test("COLL collider shapes are empty when no bone resolves",()=>{
   assert.deepEqual(collColliderShapes(parsed),{shapes:[],unresolved:1,unsupported:0});
 });
 
+test("COLL capsule endpoints follow a rotated axis in all coordinates",()=>{
+  const matrix=[1,0,0,0, 0,0,1,0, 0,-1,0,0, 4,5,6,1];
+  const worlds=computeWorlds([{scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[0,0,0],w:0}]);
+  const parsed=parseG1MColl(collFixture({sets:[{usage:1,entries:[{type:5,boneId:0,scale:[2,3,2,0],matrix}]}]}),
+    {mapping:Uint16Array.of(0),worlds});
+  const [capsule]=collColliderShapes(parsed).shapes;
+  assert.deepEqual(capsule.a,[4,5,3]);
+  assert.deepEqual(capsule.b,[4,5,9]);
+});
+
 test("COLL usage rows aggregate sets and primitives",()=>{
   const parsed=parseG1MColl(collFixture({sets:[
     {usage:1,entries:[{type:5},{type:6}]},

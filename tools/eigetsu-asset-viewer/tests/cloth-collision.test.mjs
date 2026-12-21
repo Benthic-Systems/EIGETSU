@@ -63,6 +63,21 @@ test("collision is off by default and the toggle is independent of the colliders
   assert.equal(sim.collisionEnabled, true);
 });
 
+test("collision workload is rejected atomically when over budget", () => {
+  const sim = new ClothSim(grid(), {substeps:16, iterations:64});
+  const shapes = Array.from({length:500}, () => ({type:"sphere", center:[0,0,0], radius:1}));
+  sim.setColliders(shapes);
+  assert.ok(sim.collisionWorkEstimate > 2_000_000);
+  assert.throws(() => sim.setCollisionEnabled(true), /Collision workload exceeds/);
+  assert.equal(sim.collisionEnabled, false);
+  sim.setParameters({substeps:1, iterations:1}).setCollisionEnabled(true);
+  assert.throws(() => sim.setParameters({substeps:16, iterations:64}), /Collision workload exceeds/);
+  assert.equal(sim.params.substeps, 1);
+  sim.clearColliders().setParameters({substeps:16, iterations:64});
+  assert.throws(() => sim.setColliders(shapes), /Collision workload exceeds/);
+  assert.equal(sim.colliderCount, 0);
+});
+
 test("a sphere collider projects outside, inside and zero-distance nodes", () => {
   const sim = new ClothSim(pointGrid());
   sim.setColliders([{type: "sphere", center: [0, 0, 0], radius: 2}]).setCollisionEnabled(true);
@@ -111,6 +126,14 @@ test("a capsule collider projects onto the nearest point of its axis segment", (
   setNodeModel(sim, 0, [1, 0, 0]);
   sim.projectColliders();
   assert.deepEqual(nodeOf(sim, 0), [1, 2, 0]);
+});
+
+test("short capsules still use their segment interior", () => {
+  const sim = new ClothSim(pointGrid());
+  sim.setColliders([{type:"capsule", a:[0,0,0], b:[1e-7,0,0], radius:1e-8}]).setCollisionEnabled(true);
+  setNodeModel(sim, 0, [5e-8, 5e-9, 0]);
+  assert.equal(sim.projectColliders(), 1);
+  assert.ok(close(nodeOf(sim,0)[1], 1e-8, 1e-15));
 });
 
 test("projection keeps tangential velocity and removes only the inward normal part", () => {

@@ -34,6 +34,10 @@ Evidence labels: **Verified**, **Strongly supported**, **Hypothesis**, **Unknown
   capsule, a deterministic perpendicular of the axis for a capsule.
 - Pinned nodes are never moved. The mode is an independent toggle: setting colliders does not
   enable it, and it shares no state with the shear/bend/tether toggles.
+- A **Viewer-defined** workload guard limits each fixed update to 2,000,000 estimated
+  node/collider tests (nodes × colliders × substeps × iterations). If the estimate exceeds
+  the limit, the viewer rejects the entire collision mode or parameter change. Reduce
+  substeps or iterations, or use a smaller grid, to bring the estimate within the limit.
 
 ## 3. What it does not reproduce
 

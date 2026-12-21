@@ -1291,7 +1291,8 @@ function buildClothSim(){
   sim.setBendEnabled($("dynamics-bend").checked);
   sim.setTethersEnabled($("dynamics-tethers").checked);
   if(state.colliderData?.shapes.length)sim.setColliders(state.colliderData.shapes);
-  sim.setCollisionEnabled($("dynamics-collision").checked);
+  try{sim.setCollisionEnabled($("dynamics-collision").checked);}
+  catch(error){$("dynamics-collision").checked=false;sim.setCollisionEnabled(false);notice(error.message);}
   state.sim=sim;state.solverMs=0;state.anchorMode=null;
   state.edgeBuffer=new Float32Array(sim.edgeCount*6);
   state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
@@ -3535,7 +3536,9 @@ for(const [id,setter] of [["dynamics-shear","setShearEnabled"],["dynamics-bend",
 }
 // C4 optional collision: its own toggle, disabled by default.
 $("dynamics-collision").addEventListener("change",()=>{
-  clothDynamics?.sim?.setCollisionEnabled($("dynamics-collision").checked);
+  const sim=clothDynamics?.sim;
+  try{sim?.setCollisionEnabled($("dynamics-collision").checked);}
+  catch(error){$("dynamics-collision").checked=false;sim?.setCollisionEnabled(false);notice(error.message);}
   updateClothOverlays();syncClothControls();
 });
 for(const [id,key,read] of [
@@ -3546,7 +3549,11 @@ for(const [id,key,read] of [
   ["dynamics-iterations","iterations",value=>Math.round(Number(value))]
 ]){
   $(id).addEventListener("input",()=>{
-    try{clothDynamics?.sim?.setParameters({[key]:read($(id).value)});}catch(error){notice(error.message);}
+    const sim=clothDynamics?.sim;
+    try{sim?.setParameters({[key]:read($(id).value)});}catch(error){
+      if(sim&&key in sim.params)$(id).value=String(sim.params[key]);
+      notice(error.message);
+    }
     syncClothParameterLabels();syncClothControls();
   });
 }

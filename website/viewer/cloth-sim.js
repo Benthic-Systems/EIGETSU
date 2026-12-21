@@ -19,6 +19,7 @@
 import {anchorMode} from "./cloth-anchor.js";
 
 const EPS = 1e-12;
+export const MAX_COLLISION_WORK = 2_000_000;
 
 // Viewer defaults. None of these is a recovered KTGL value.
 export const CLOTH_DEFAULTS = Object.freeze({
@@ -299,6 +300,7 @@ export class ClothSim {
         throw new Error("Unknown collider shape " + JSON.stringify(shape?.type) + ".");
       }
     }
+    if (this.collisionEnabled) this.checkCollisionWork(this.params, converted.length);
     this.colliders = converted;
     return this;
   }
@@ -311,12 +313,25 @@ export class ClothSim {
 
   // Independent toggle, disabled by default.
   setCollisionEnabled(enabled) {
+    if (enabled) this.checkCollisionWork();
     this.collisionEnabled = !!enabled;
     this.collisionContacts = 0;
     return this;
   }
 
   get colliderCount() { return this.colliders?.length ?? 0; }
+
+  // Count worst-case node/collider tests in one fixed update. Reject the
+  // entire mode when over budget so no collider is silently omitted.
+  get collisionWorkEstimate() {
+    return this.nodeCount * this.colliderCount * this.params.substeps * this.params.iterations;
+  }
+
+  checkCollisionWork(params = this.params, count = this.colliderCount) {
+    if (this.nodeCount * count * params.substeps * params.iterations > MAX_COLLISION_WORK)
+      throw new Error("Collision workload exceeds " + MAX_COLLISION_WORK.toLocaleString("en-US") +
+        " node/collider tests per update. Reduce substeps or iterations, or use a smaller grid.");
+  }
 
   // Shear: both diagonals of every quad. Bend: two-step row and column links.
   // Both are derived uniformly from the grid and use the same rest geometry.
@@ -432,7 +447,7 @@ export class ClothSim {
           const bx = collider.b[0] - ax, by = collider.b[1] - ay, bz = collider.b[2] - az;
           const length2 = bx * bx + by * by + bz * bz;
           let t = 0;
-          if (length2 > EPS) t = ((px - ax) * bx + (py - ay) * by + (pz - az) * bz) / length2;
+          if (length2 > EPS * EPS) t = ((px - ax) * bx + (py - ay) * by + (pz - az) * bz) / length2;
           t = Math.max(0, Math.min(1, t));
           qx = ax + bx * t; qy = ay + by * t; qz = az + bz * t;
         }
@@ -538,6 +553,7 @@ export class ClothSim {
       next[key] = value;
     }
     validateParameters(next);
+    if (this.collisionEnabled) this.checkCollisionWork(next);
     this.params = next;
     return this;
   }
