@@ -723,6 +723,27 @@ test("cloth and NUNO overlays keep their own buffers and toggles",()=>{
   assert.equal(deleted.length,6);
 });
 
+test("cloth topology overlay keeps its own buffer and toggle",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{},buffers=[],deleted=[];
+  view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,createVertexArray:()=>({}),bindVertexArray:noop,
+    enableVertexAttribArray:noop,vertexAttribPointer:noop,bindBuffer:noop,
+    deleteVertexArray:x=>deleted.push(x),deleteBuffer:x=>deleted.push(x)};
+  view.attrs=[0,1,2];view.request=noop;
+  view.buffer=(target,data)=>{buffers.push({target,data});return {target};};
+  view.setNunoOverlay([{type:"polyline",points:[[0,0,0],[1,0,0]]}]);
+  view.setTopologyOverlay([{type:"segments",points:[[0,0,0],[1,0,0],[1,0,0],[2,0,0]]}]);
+  assert.equal(buffers.length,4);
+  assert.equal(view.topology.count,4);
+  assert.notEqual(view.nuno.vao,view.topology.vao);
+  view.setTopologyVisible(false);
+  assert.equal(view.topologyVisible,false);
+  view.clearTopologyOverlay();
+  assert.equal(view.topology,null);
+  assert.ok(view.nuno,"clearing the topology keeps the NUNO point overlay");
+  assert.equal(deleted.length,3);
+});
+
 test("overlay line limits stop geometry expansion",()=>{
   const shapes=[{type:"sphere",center:[0,0,0],radius:1}];
   assert.throws(()=>collisionOverlayGeometry(shapes,95),/line limit/);

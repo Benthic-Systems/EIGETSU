@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1MNuno,nunoOverlayShapes,nunoRows} from "../src/nuno.js";
+import {parseG1MNuno,nunoOverlayShapes,nunoRows,clothTopologyShapes} from "../src/nuno.js";
 import {nunoFixture} from "./fixtures.mjs";
 
 // Entirely synthetic ONUN bytes built from the surveyed layout. No game data.
@@ -40,6 +40,24 @@ function nuno3Sub({parent=0,cpc=2,unknownSections=1,words=[0,0,2,1,0],blockBody=
     list.map(point=>cat(...point.position.map(f32),f32(point.weight))),
     inf.map(record=>cat(i32(record.p1),i32(record.p2),i32(record.p3),i32(record.p4),f32(record.p5),f32(record.p6))),
     tailBytes);
+}
+
+// Synthetic NUNO5 solver grid: w x r nodes of
+// {f32 pos[3], f32 normal[3], i32 left, right, down, up, i32 flag}. The default
+// links are the verified rectangle arithmetic; edit() can break them.
+function gridRecords({w=2,r=3,flagRows=1,edit=null,position=null,normal=[0,1,0]}={}){
+  const nodes=[];
+  for(let i=0;i<w*r;i++){
+    const row=Math.floor(i/w),col=i%w;
+    nodes.push({position:position?position(i,col,row):[col,row,0],normal:[...normal],
+      left:col?i-1:-1,right:col<w-1?i+1:-1,down:row?i-w:-1,up:row<r-1?i+w:-1,flag:row<flagRows?1:0});
+  }
+  edit?.(nodes);
+  return cat(nodes.map(n=>cat(...n.position.map(f32),...n.normal.map(f32),
+    i32(n.left),i32(n.right),i32(n.down),i32(n.up),i32(n.flag))));
+}
+function nuno5Sub({parent=0,body=Buffer.alloc(0),words=[2,0,0,0,0]}={}){
+  return cat(u16(parent),u16(0),u32(0),u32(0),...words.map(i32),body);
 }
 
 test("NUNO parses the container and a NUNO4 section",()=>{
@@ -138,6 +156,124 @@ test("NUNO5 exposes the shared prefix and flags the body as Unknown",()=>{
   assert.match(cloth.unknownSpans[0].reason,/Unknown/);
 });
 
+test("NUNO5 decodes cloth grids and keeps the object arrays as Unknown spans",()=>{
+  const body=cat(Buffer.alloc(4,0x11),gridRecords({w:3,r:4,flagRows:2}),Buffer.alloc(8,0x22),
+    gridRecords({w:2,r:3,flagRows:1}),Buffer.alloc(4,0x33));
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+  const cloth=parsed.sections[0].subs[0];
+  assert.equal(cloth.grids.length,2);
+  const [first,second]=cloth.grids;
+  assert.equal(first.width,3);
+  assert.equal(first.rows,4);
+  assert.equal(first.nodeCount,12);
+  assert.equal(first.edgeCount,2*12-3-4,"E = 2V - w - r");
+  assert.equal(first.pinnedRows,2);
+  assert.equal(second.width,2);
+  assert.equal(second.rows,3);
+  assert.equal(second.pinnedRows,1);
+  assert.deepEqual(first.nodes[4].position,[1,1,0],"row-major: node 4 is row 1 column 1");
+  assert.deepEqual(first.nodes[0].normal,[0,1,0]);
+  assert.equal(first.nodes[0].flag,1);
+  assert.equal(first.nodes[first.width*2].flag,0);
+  assert.equal(parsed.gridCount,2);
+  assert.equal(parsed.gridNodeCount,18);
+  assert.equal(parsed.gridEdgeCount,first.edgeCount+second.edgeCount);
+  const covered=cloth.unknownSpans.reduce((n,entry)=>n+entry.length,0);
+  assert.equal(covered,body.length-(12+6)*44,"every byte outside the grid nodes is an Unknown span");
+  assert.ok(cloth.unknownSpans.every(entry=>entry.reason.includes("Unknown")));
+});
+
+test("NUNO5 rejects grids whose links break the rectangle arithmetic",()=>{
+  // The rectangle rule makes reciprocity automatic, so each broken case is
+  // either a non-reciprocal link or a reciprocal link that cannot be a w x r grid.
+  const cases=[
+    nodes=>{nodes[1].left=5;},
+    nodes=>{nodes[2].right=-1;},
+    nodes=>{nodes[3].left=-1;},
+    nodes=>{nodes[3].up=-1;},
+    nodes=>{nodes[1].right=2;nodes[2].left=1;}
+  ];
+  for(const edit of cases){
+    const body=gridRecords({w:2,r:3,edit});
+    const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+    const cloth=parsed.sections[0].subs[0];
+    assert.equal(cloth.grids.length,0,"the invalid grid is not reported");
+    assert.equal(cloth.unknownSpans.reduce((n,entry)=>n+entry.length,0),body.length);
+  }
+});
+
+test("NUNO5 grid detection validates bounds, normals, flags and positions",()=>{
+  // A grid cut short by the section end is not drawn and does not throw.
+  const full=gridRecords({w:2,r:3});
+  const truncated=full.subarray(0,full.length-4);
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body:truncated})]}]}));
+  assert.equal(parsed.sections[0].subs[0].grids.length,0);
+  assert.equal(parsed.sections[0].subs[0].unknownSpans.reduce((n,entry)=>n+entry.length,0),truncated.length);
+  for(const edit of [nodes=>{nodes[0].normal=[0,0,0];},nodes=>{nodes[0].flag=2;},nodes=>{nodes[0].position=[NaN,0,0];}]){
+    const body=gridRecords({w:2,r:3,edit});
+    const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+    assert.equal(parsed.sections[0].subs[0].grids.length,0);
+  }
+});
+
+test("NUNO5 decodes grids up to the surveyed maximum (31 x 57)",()=>{
+  // The uncapped corpus survey verified every structural check up to 31x57;
+  // the caps are DoS bounds, so the surveyed maximum is decoded and one wider
+  // is kept as an Unknown span.
+  const body=gridRecords({w:31,r:57,flagRows:2});
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+  const cloth=parsed.sections[0].subs[0];
+  assert.equal(cloth.grids.length,1);
+  const [grid]=cloth.grids;
+  assert.equal(grid.width,31);
+  assert.equal(grid.rows,57);
+  assert.equal(grid.nodeCount,31*57);
+  assert.equal(grid.edgeCount,2*31*57-31-57,"E = 2V - w - r");
+  assert.equal(grid.pinnedRows,2);
+  const wider=gridRecords({w:32,r:15});
+  const parsedWider=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body:wider})]}]}));
+  assert.equal(parsedWider.sections[0].subs[0].grids.length,0,"a width beyond the surveyed maximum stays Unknown");
+});
+
+test("NUNO5 flags a non-prefix pinned pattern without hiding the grid",()=>{
+  const body=gridRecords({w:2,r:3,edit:nodes=>{nodes[4].flag=1;nodes[5].flag=1;}});
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+  const grid=parsed.sections[0].subs[0].grids[0];
+  assert.equal(grid.pinnedRows,null,"a non-prefix flag pattern has no pinned row count");
+  assert.equal(grid.pinnedNodes,4);
+  assert.match(parsed.warnings.join(" "),/pinned rows Unknown/);
+});
+
+test("NUNO limits the total cloth grid count",()=>{
+  const body=Buffer.concat(Array.from({length:1025},()=>gridRecords({w:2,r:3})));
+  assert.throws(()=>parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]})),
+    /cloth grid count exceeds/);
+});
+
+test("cloth topology overlay draws deduplicated grid edges and node markers",()=>{
+  const body=cat(gridRecords({w:2,r:3}),gridRecords({w:3,r:4}));
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+  const shapes=clothTopologyShapes(parsed);
+  assert.equal(shapes.length,2);
+  assert.equal(shapes[0].type,"segments");
+  assert.equal(shapes[0].points.length,parsed.gridEdgeCount*2,"each undirected edge is stored once");
+  assert.equal(shapes[1].points.length,parsed.gridNodeCount*3*2,"three axis segments per node");
+  assert.deepEqual(clothTopologyShapes(null),[]);
+  assert.deepEqual(clothTopologyShapes({sections:[]}),[]);
+});
+
+test("NUNO rows report cloth grid counts, sizes, pinned rows and Unknown arrays",()=>{
+  const body=cat(gridRecords({w:2,r:5,flagRows:2}),gridRecords({w:4,r:3,flagRows:1}),gridRecords({w:2,r:5,flagRows:2}));
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[nuno5Sub({body})]}]}));
+  const rows=nunoRows(parsed);
+  const value=field=>rows.find(row=>row.field===field)?.value;
+  assert.match(value("Cloth grids"),/^3 grids · \d+ nodes · \d+ edges$/);
+  assert.equal(value("Grid sizes (w×r)"),"2×5: 2, 4×3: 1");
+  assert.equal(value("Pinned rows"),"1 row: 1, 2 rows: 2 · Hypothesis: attachment rows");
+  assert.equal(value("Distance records"),"Unknown");
+  assert.equal(value("Mixed index arrays"),"Unknown");
+});
+
 test("NUNO resolves the parent bone through the mapping table",()=>{
   const sub=nuno4Sub({parent:2});
   const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO4,subs:[sub]}]}),{mapping:Uint16Array.of(0xffff,1,0)});
@@ -187,7 +323,9 @@ test("NUNO rows label Unknown fields instead of guessing",()=>{
   const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[cat(u16(1),u16(0),u32(2),u32(0),i32(1),i32(2),i32(3),i32(4),i32(5),Buffer.alloc(4))]}]}));
   const rows=nunoRows(parsed);
   assert.ok(rows.some(row=>row.field==="Header words"&&row.value.includes("Unknown")));
-  assert.ok(rows.some(row=>row.field==="Body"&&row.value==="Unknown"));
+  assert.ok(rows.some(row=>row.field==="Distance records"&&row.value==="Unknown"));
+  assert.ok(rows.some(row=>row.field==="Mixed index arrays"&&row.value==="Unknown"));
+  assert.ok(rows.some(row=>row.field==="Cloth grids"&&row.value==="none"));
   assert.deepEqual(nunoRows(null),[]);
 });
 
@@ -239,6 +377,12 @@ test("model selection wires the cloth and NUNO overlay toggles",async()=>{
   assert.match(app,/\$\("nuno-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/\$\("cloth-coll-controls"\)\.hidden=!model\.coll&&!model\.nuno/);
   assert.match(app,/renderClothPanels\(model\.coll,model\.nuno\)/);
+  assert.match(app,/\[model\.nuno,clothTopologyShapes,/);
+  assert.match(app,/\$\("topology-overlay"\)\.addEventListener\("change"/);
+  assert.match(app,/viewport\?\.setTopologyOverlay\(null\)/);
+  const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
+  assert.match(html,/id="topology-overlay"/);
+  assert.match(html,/not a simulation/);
 });
 
 test("NUNO limits total control points across sections",()=>{

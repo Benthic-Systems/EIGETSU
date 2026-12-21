@@ -200,6 +200,7 @@ export class ModelViewport {
     // that is restored when it is cleared.
     this.cameraOverride=null;this.cameraSaved=null;
     this.cloth=null;this.clothVisible=true;this.nuno=null;this.nunoVisible=true;
+    this.topology=null;this.topologyVisible=true;
     this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
@@ -262,6 +263,11 @@ export class ModelViewport {
   setNunoOverlay(shapes) {this.setLineOverlay("nuno",shapes);}
   clearNunoOverlay() {this.clearLineOverlay("nuno");}
   setNunoVisible(visible) {this.nunoVisible=!!visible;this.request();}
+  // The cloth topology is display-only grid edges and node markers. It keeps
+  // its own buffer and toggle so it can be shown without the NUNO point overlay.
+  setTopologyOverlay(shapes) {this.setLineOverlay("topology",shapes);}
+  clearTopologyOverlay() {this.clearLineOverlay("topology");}
+  setTopologyVisible(visible) {this.topologyVisible=!!visible;this.request();}
   setLineOverlay(key,shapes) {
     this.clearLineOverlay(key);
     const geometry=collisionOverlayGeometry(shapes,key==="collision"?Infinity:500000);
@@ -584,12 +590,13 @@ export class ModelViewport {
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);
     }
     if(blended.length){gl.disable(gl.BLEND);gl.depthMask(true);gl.depthFunc(gl.LESS);}
-    // G1CO collision, COLL primitives and NUNO control points draw as
-    // separate line overlays after the model, each with its own toggle.
+    // G1CO collision, COLL primitives, NUNO control points and cloth topology
+    // draw as separate line overlays after the model, each with its own toggle.
     for(const [overlay,visible,color] of [
       [this.collision,this.collisionVisible,[1,.62,.25,1]],
       [this.cloth,this.clothVisible,[.2,.85,1,1]],
-      [this.nuno,this.nunoVisible,[1,.45,.9,1]]
+      [this.nuno,this.nunoVisible,[1,.45,.9,1]],
+      [this.topology,this.topologyVisible,[.45,1,.5,1]]
     ]) {
       if(!overlay || !visible) continue;
       gl.bindVertexArray(overlay.vao);
