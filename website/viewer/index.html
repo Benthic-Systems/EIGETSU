@@ -463,12 +463,12 @@
         <p id="catalog-subtitle" class="subtitle"></p>
         <div class="catalog-card catalog-import">
           <h2>Inventory catalog</h2>
-          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 JSONL file to browse the full inventory.</p>
+          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.</p>
           <div class="folder-actions">
             <button id="catalog-load" class="primary" type="button">Load catalog</button>
             <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
           </div>
-          <input id="catalog-input" type="file" accept=".jsonl,.json" hidden>
+          <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
         </div>
         <div id="catalog-content" hidden>
           <div class="catalog-card">
@@ -667,7 +667,7 @@
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
         <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M or G1T with the catalog. Files remain on your device.</p></div>
-        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
+        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog, or an FData extraction inventory (entries.jsonl with optional archives.jsonl) converted on import, is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
         <div class="inspector-section"><h3>Personal labels</h3><p class="field-note">Open a model and choose Label this model to save your own name and identification note in this browser.</p></div>
         <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Embedded names are strings found inside asset files, shown with their source format and confidence. A file ID hint is never an exact match. Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
       </div>

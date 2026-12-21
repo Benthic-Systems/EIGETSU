@@ -10,6 +10,7 @@ import {exportDAE} from "./export-dae.js";
 import {exportFBX} from "./export-fbx.js";
 import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
+import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
 import {mergePersonalLabels} from "./model-labels.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
@@ -64,7 +65,7 @@ let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
 const typeFilters={files:"all",folder:"all"};
-let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE;
+let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false};
 const MAX_CATALOG_BYTES=256*1024*1024;
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
@@ -227,8 +228,8 @@ function visibleAssets(){
 function listInventory(){
   const model=inventory.model,root=$("library-list"),matches=visibleAssets(),page=pageSlice(matches,catalogLimit);
   root.replaceChildren();
-  // Selection is an entry object, so paging and filtering never reselect it.
-  if(assetSelection&&!matches.includes(assetSelection))assetSelection=matches[0]??null;
+  // Keep the selection visible after filtering or resetting the page limit.
+  if(!assetSelection||!page.items.includes(assetSelection))assetSelection=page.items[0]??null;
   for(const asset of page.items){
     const identity=model.identityFor(asset),name=identity.entry?.name??"0x"+asset.fileId+"."+asset.ext;
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
@@ -236,10 +237,11 @@ function listInventory(){
     const text=node("span",undefined,"asset-text");
     text.append(node("span",name,"asset-name"),node("span",asset.ext.toUpperCase()+" · "+asset.archive,"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
-    b.append(ico,text);b.addEventListener("click",()=>{assetSelection=asset;listInventory();});root.append(b);
+    b.append(ico,text);b.addEventListener("click",()=>{
+      assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+    });root.append(b);
   }
-  if(!matches.length)root.append(node("p",catalogFilters.identity==="verified"?"No verified reference exists yet.":
-    inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
+  if(!matches.length)root.append(node("p",inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
   $("library-count").textContent=fmt(matches.length);
   $("folder-more").hidden=!page.hasMore;
   $("folder-more").textContent="Show more ("+fmt(page.remaining)+" remaining)";
@@ -3160,14 +3162,42 @@ function resetCatalogFilters(){
 function refreshInventoryModel(){
   if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
 }
-async function loadCatalogFile(file){
+async function loadCatalogFiles(files){
+  const generation=++catalogLoadGeneration;
   const status=$("catalog-import-status");
   const fail=message=>{status.dataset.status="error";status.textContent=message+(inventory?" The previous catalog is still loaded.":"");};
-  if(file.size>MAX_CATALOG_BYTES){fail("Could not load "+file.name+": the file exceeds the 256 MiB limit.");return;}
-  let text;
-  try{text=await file.text();}catch(error){fail("Could not read "+file.name+": "+error.message);return;}
+  if(!files.length)return;
+  let total=0;
+  for(const file of files){
+    if(file.size>MAX_CATALOG_BYTES){fail("Could not load "+file.name+": the file exceeds the 256 MiB limit.");return;}
+    total+=file.size;
+  }
+  if(total>MAX_CATALOG_BYTES){fail("Could not load the selected files: together they exceed the 256 MiB limit.");return;}
+  let texts;
+  try{texts=await Promise.all(files.map(file=>file.text()));}
+  catch(error){if(generation===catalogLoadGeneration)fail("Could not read the selected files: "+error.message);return;}
+  if(generation!==catalogLoadGeneration)return;
   try{
-    const parsed=parseCatalog(text);
+    const picked={catalog:[],entries:[],archives:[]};
+    texts.forEach((text,index)=>{
+      const kind=catalogInputKind(text);
+      if(!kind)throw new Error(files[index].name+" is not an eigetsu catalog or FData extraction inventory file.");
+      picked[kind].push(index);
+    });
+    for(const [kind,label] of [["catalog","catalog"],["entries","entries inventory"],["archives","archives inventory"]])
+      if(picked[kind].length>1)throw new Error("Select only one "+label+" file.");
+    if(picked.catalog.length&&(picked.entries.length||picked.archives.length))throw new Error("Load either an eigetsu catalog or an extraction inventory, not both.");
+    if(picked.archives.length&&!picked.entries.length)throw new Error("archives.jsonl needs its matching entries.jsonl.");
+    let parsed,label,archiveNote="";
+    if(picked.catalog.length){
+      parsed=parseCatalog(texts[picked.catalog[0]]);
+      label=files[picked.catalog[0]].name;
+    }else if(picked.entries.length){
+      const assembled=assembleInventoryCatalog({entriesText:texts[picked.entries[0]],archivesText:picked.archives.length?texts[picked.archives[0]]:null});
+      parsed={meta:assembled.meta,entries:assembled.entries,identities:assembled.identities,errors:assembled.errors};
+      label=files[picked.entries[0]].name+(picked.archives.length?" + "+files[picked.archives[0]].name:"");
+      if(!assembled.archivesLoaded)archiveNote=" · archives.jsonl not loaded, archive SHA-256 values are unknown";
+    }else throw new Error("Select entries.jsonl, optionally with archives.jsonl.");
     inventory={meta:parsed.meta,entries:parsed.entries,identities:parsed.identities,errors:parsed.errors};
     refreshInventoryModel();
     assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
@@ -3175,18 +3205,19 @@ async function loadCatalogFile(file){
     $("filter-ext").replaceChildren(option("","All extensions"),...model.extensionList.map(x=>option(x.ext,x.ext+" ("+fmt(x.count)+")")));
     const stats=model.stats;
     status.dataset.status="ok";
-    status.textContent="Loaded "+file.name+": "+fmt(stats.entries)+" entries · "+fmt(stats.extensions)+" extensions · "+fmt(stats.archives)+" archives · "+fmt(stats.duplicateGroups)+" duplicate groups"+(stats.identities?" · "+fmt(stats.identities)+" identities":"")+(inventory.errors?" · "+fmt(inventory.errors)+" malformed lines skipped":"")+".";
+    status.textContent="Loaded "+label+": "+fmt(stats.entries)+" entries · "+fmt(stats.extensions)+" extensions · "+fmt(stats.archives)+" archives · "+fmt(stats.duplicateGroups)+" duplicate groups"+(stats.identities?" · "+fmt(stats.identities)+" identities":"")+(inventory.errors?" · "+fmt(inventory.errors)+" malformed lines skipped":"")+archiveNote+".";
     syncInventoryControls();
     if(libraryTab==="catalog")list();else setLibraryTab("catalog");
-  }catch(error){fail("Could not load "+file.name+": "+error.message);}
+  }catch(error){fail("Could not load "+files.map(file=>file.name).join(" + ")+": "+error.message);}
 }
 $("catalog-load").addEventListener("click",()=>{$("catalog-input").value="";$("catalog-input").click();});
-$("catalog-input").addEventListener("change",async e=>{const file=e.target.files[0];e.target.value="";if(file)await loadCatalogFile(file);});
+$("catalog-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";if(files.length)await loadCatalogFiles(files);});
 $("catalog-clear").addEventListener("click",()=>{
+  ++catalogLoadGeneration;
   inventory=null;assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
   $("filter-ext").replaceChildren(option("","All extensions"));
   $("catalog-import-status").dataset.status="";
-  $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 JSONL file to browse the full inventory.";
+  $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.";
   syncInventoryControls();
   if(libraryTab==="catalog")list();
 });

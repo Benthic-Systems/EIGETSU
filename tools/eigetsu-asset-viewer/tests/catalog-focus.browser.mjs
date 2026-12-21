@@ -1054,6 +1054,53 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await key("Tab", "Tab", 9);
   assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Seated candidate/);
 
+  // An FData extraction inventory loads directly, with or without archives.
+  {
+    const inventoryEntry = (over = {}) => ({
+      source: "a/0x0001.fdata", offset: 16, file_id: "2d442b8d", type_id: "563bdef1",
+      bytes: 160, sha256: "a".repeat(64), output: "payloads/a/0x0001/000000000010_2d442b8d.g1m", ...over
+    });
+    const inventoryArchive = {source: "a/0x0001.fdata", bytes: 50978, sha256: "b".repeat(64), unchanged: true, extracted: 5, errors: 0};
+    const loadInventory = files => evaluate(`(() => {
+      const transfer = new DataTransfer();
+      for (const [name, lines] of ${JSON.stringify(files)}) transfer.items.add(new File([lines.join("\\n") + "\\n"], name));
+      const input = document.querySelector("#catalog-input");
+      input.files = transfer.files; input.dispatchEvent(new Event("change"));
+    })()`);
+    await loadInventory([
+      ["entries.jsonl", [JSON.stringify(inventoryEntry()),
+        JSON.stringify(inventoryEntry({file_id: "afbec60c", type_id: "afbec60c", bytes: 20, sha256: "c".repeat(64), output: "payloads/a/0x0001/0000000000d0_afbec60c.g1t"}))]],
+      ["archives.jsonl", [JSON.stringify(inventoryArchive)]]
+    ]);
+    await waitFor(() => evaluate('document.querySelector("#catalog-import-status").textContent.includes("2 entries")'), "inventory catalog");
+    assert.match(await evaluate('document.querySelector("#catalog-import-status").textContent'),
+      /Loaded entries\.jsonl \+ archives\.jsonl: 2 entries · 2 extensions · 1 archives/);
+    assert.equal(await evaluate('document.querySelector("#library-count").textContent'), "2");
+    assert.match(await evaluate('document.querySelector("#filter-ext").textContent'), /g1m \(1\)/);
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'),
+      new RegExp("Archive SHA-256" + "b".repeat(64)));
+    // Selection updates the inspector without removing keyboard focus from the row.
+    await evaluate('document.querySelectorAll(".asset-row")[1].focus();document.querySelectorAll(".asset-row")[1].click()');
+    assert.equal(await evaluate('document.activeElement === document.querySelectorAll(".asset-row")[1]'), true);
+    assert.equal(await evaluate('document.querySelectorAll(".asset-row")[1].getAttribute("aria-current")'), "true");
+    await evaluate('document.querySelector("#filter-ext").value="g1m";document.querySelector("#filter-ext").dispatchEvent(new Event("change"))');
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'), /\.g1m/);
+    await evaluate('document.querySelector("#catalog-clear").click()');
+    await loadInventory([["entries.jsonl", [JSON.stringify(inventoryEntry())]]]);
+    await waitFor(() => evaluate('document.querySelector("#catalog-import-status").textContent.includes("archives.jsonl not loaded")'), "entries-only inventory");
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'), /Archive SHA-256Unknown/);
+    // Clearing while another import is reading must cancel its eventual result.
+    await evaluate(`(() => { const original=File.prototype.text;
+      File.prototype.text=function(){return new Promise(resolve=>{window.finishCatalogRead=()=>original.call(this).then(resolve);});};
+      window.restoreCatalogRead=()=>{File.prototype.text=original;}; })()`);
+    await loadInventory([["entries.jsonl", [JSON.stringify(inventoryEntry())]]]);
+    await evaluate(`(async()=>{document.querySelector("#catalog-clear").click(); await window.finishCatalogRead(); window.restoreCatalogRead(); await new Promise(resolve=>setTimeout(resolve,0));})()`);
+    assert.match(await evaluate('document.querySelector("#catalog-import-status").textContent'), /No catalog loaded/);
+  }
+
   // Exercise real IndexedDB, a metadata-only restore, reconnect and removal.
   await evaluate(`(async () => {
     const m=await import("./folder-store.js");
