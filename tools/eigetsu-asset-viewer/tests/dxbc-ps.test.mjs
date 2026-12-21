@@ -9,7 +9,7 @@ import {translateShaderPair, linkStageIo} from "../src/dxbc-glsl.js";
 import {
   dxbcShader, dxbcInstruction, dxbcRegister, dxbcDclResource, dxbcDclSampler, dxbcSample, dxbcSampleLod,
   dxbcInputPs, dxbcInputPsSiv, dxbcDiscard, dxbcP0Pair, dxbcP2Pair, dxbcP3Pair, dxbcP5Pair,
-  dxbcScalarImmediate, dxbcImmediate, dxbcOpcode, dxbcRegisterType
+  dxbcScalarImmediate, dxbcImmediate, dxbcOpcode, dxbcRegisterType, dxbcBufferLd
 } from "./dxbc-fixtures.mjs";
 
 const inputElement = register => ({name: "POSITION", register, mask: 0x0f, usedMask: 0x0f});
@@ -35,7 +35,7 @@ test("P2 interpolated vertex colours: varyings link by semantic", () => {
 test("P3 textured material: texture and sampler stay separate in the IR", () => {
   const {vs, ps} = dxbcP3Pair();
   const result = translateShaderPair({vs, ps});
-  assert.deepEqual(result.combinedSamplers, [{texture: 0, sampler: 0, uniform: "u_tex_t0_s0", type: "sampler2D"}]);
+  assert.deepEqual(result.combinedSamplers, [{stage: "ps", texture: 0, sampler: 0, uniform: "u_tex_t0_s0", type: "sampler2D"}]);
   assert.match(result.fragmentShader, /^uniform highp sampler2D u_tex_t0_s0;$/m);
   // The coordinate reads the first two swizzled components.
   assert.match(result.fragmentShader, /r0 = floatBitsToUint\(texture\(u_tex_t0_s0, vec2\(v_texcoord0\.x, v_texcoord0\.y\)\)\);/);
@@ -97,8 +97,8 @@ test("P4 multiple textures and samplers keep every pair distinct", () => {
   });
   const result = translateShaderPair({vs, ps});
   assert.deepEqual(result.combinedSamplers, [
-    {texture: 0, sampler: 0, uniform: "u_tex_t0_s0", type: "sampler2D"},
-    {texture: 1, sampler: 1, uniform: "u_tex_t1_s1", type: "usampler2D"}
+    {stage: "ps", texture: 0, sampler: 0, uniform: "u_tex_t0_s0", type: "sampler2D"},
+    {stage: "ps", texture: 1, sampler: 1, uniform: "u_tex_t1_s1", type: "usampler2D"}
   ]);
   assert.match(result.fragmentShader, /uniform highp sampler2D u_tex_t0_s0;/);
   assert.match(result.fragmentShader, /uniform highp usampler2D u_tex_t1_s1;/);
@@ -141,7 +141,7 @@ test("P8 explicit LOD lowers to textureLod, and implicit sampling is PS-only", (
   assert.match(translateShaderPair({vs: samplingVertex([
     dxbcSampleLod({dst: dxbcRegister(dxbcRegisterType.temp, 0, 0xf), coordinate: dxbcRegister(dxbcRegisterType.input, 0, 0xe4, {swizzle: true})}),
     dxbcInstruction(dxbcOpcode.mov, dxbcRegister(dxbcRegisterType.output, 0), dxbcRegister(dxbcRegisterType.temp, 0, 0xe4, {swizzle: true}))
-  ]), ps: dxbcP0Pair().ps}).vertexShader, /textureLod\(u_tex_t0_s0/);
+  ]), ps: dxbcP0Pair().ps}).vertexShader, /textureLod\(u_vs_tex_t0_s0/);
 });
 
 test("multiple render targets are rejected with the extra declaration's offset", () => {
@@ -267,4 +267,155 @@ test("unorm texture declarations are still rejected", () => {
     dxbcInstruction(dxbcOpcode.ret)
   ]});
   assert.throws(() => translateShaderPair({vs, ps}), /unsupported dcl_resource component types 0x00001111 at DWORD 3/);
+});
+
+test("multiple vertex outputs including integer varyings have independent writes and types", () => {
+  const reg = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs",
+    inputs: [{name: "POSITION", register: 0}, {name: "COLOR", register: 1}, {name: "TEXCOORD", register: 2, componentType: 1}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0}, {name: "COLOR", register: 1},
+      {name: "TEXCOORD", register: 2, componentType: 1}],
+    code: [ins(op.dclGlobalFlags), ...[0, 1, 2].map(i => ins(op.dclInput, reg(R.input, i))),
+      ins(op.dclOutputSiv, reg(R.output, 0), 1), ins(op.dclOutput, reg(R.output, 1)), ins(op.dclOutput, reg(R.output, 2)),
+      ...[0, 1, 2].map(i => ins(op.mov, reg(R.output, i), reg(R.input, i, 0xe4, {swizzle: true}))), ins(op.ret)]
+  });
+  const ps = dxbcShader({stage: "ps", inputs: [{name: "COLOR", register: 1}, {name: "TEXCOORD", register: 2, componentType: 1}],
+    outputs: [{name: "SV_Target", register: 0}],
+    code: [ins(op.dclGlobalFlags), dxbcInputPs({register: 1}), dxbcInputPs({register: 2, interpolation: 1}),
+      ins(op.dclOutput, reg(R.output, 0)), ins(op.mov, reg(R.output, 0), reg(R.input, 1, 0xe4, {swizzle: true})), ins(op.ret)]
+  });
+  const result = translateShaderPair({vs, ps});
+  assert.match(result.vertexShader, /flat out uvec4 v_texcoord0;/);
+  assert.match(result.vertexShader, /v_texcoord0 = uvec4\(a_texcoord0\);/);
+  assert.match(result.vertexShader, /v_color0 = uintBitsToFloat/);
+});
+
+test("pixel buffer load writes the target and exports its binding", () => {
+  const reg = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const ps = dxbcShader({stage: "ps", outputs: [{name: "SV_Target", register: 0}],
+    code: [ins(op.dclGlobalFlags), dxbcDclResource({register: 0}), ins(op.dclOutput, reg(R.output, 0)),
+      dxbcBufferLd({dst: reg(R.output, 0), address: dxbcScalarImmediate(0)}), ins(op.ret)]});
+  const result = translateShaderPair({vs: dxbcP0Pair().vs, ps});
+  assert.match(result.fragmentShader, /uniform highp usampler2D u_ps_buf_t0;/);
+  assert.match(result.fragmentShader, /o_target0 = uintBitsToFloat\(uvec4\(buf_word\(u_ps_buf_t0/);
+  assert.equal(result.buffers[0].uniform, "u_ps_buf_t0");
+  assert.equal(result.buffers[0].stage, "ps");
+});
+
+
+test("pixel constant buffers are exported with stage-specific uniform names", () => {
+  const reg = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const ps = dxbcShader({stage: "ps",
+    cbuffers: [{name: "$Globals", size: 64, variables: [{name: "mW2P", offset: 0, size: 64}]}],
+    outputs: [{name: "SV_Target", register: 0}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclConstantBuffer, reg(R.constantBuffer, 0, 0xe4, {swizzle: true}), 4),
+      ins(op.dclOutput, reg(R.output, 0)), ins(op.mov, reg(R.output, 0),
+        reg(R.constantBuffer, 0, 0xe4, {swizzle: true, indexDwords: 2})), ins(op.ret)]});
+  const result = translateShaderPair({vs: dxbcP0Pair().vs, ps});
+  assert.equal(result.constantBuffers[0].stage, "ps");
+  assert.equal(result.uniforms[0].glslName, "ps_mW2P");
+  assert.match(result.fragmentShader, /uniform mat4 ps_mW2P;/);
+});
+
+test("sampler bindings are independent across shader stages", () => {
+  const reg = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs", inputs: [{name: "POSITION", register: 0}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, reg(R.input, 0)), ins(op.dclOutputSiv, reg(R.output, 0), 1),
+      ins(op.dclResource | (3 << 11), [0x00107000, 0], 0x4444), dxbcDclSampler({register: 0}),
+      dxbcSampleLod({dst: reg(R.output, 0), coordinate: reg(R.input, 0, 0xe4, {swizzle: true})}), ins(op.ret)]});
+  const ps = dxbcShader({stage: "ps", outputs: [{name: "SV_Target", register: 0}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclResource | (3 << 11), [0x00107000, 0], 0x5555),
+      dxbcDclSampler({register: 0}), ins(op.dclOutput, reg(R.output, 0)),
+      dxbcSample({dst: reg(R.output, 0), coordinate: dxbcImmediate(0, 0, 0, 0)}), ins(op.ret)]});
+  const result = translateShaderPair({vs, ps});
+  assert.deepEqual(result.combinedSamplers.map(s => [s.stage, s.uniform, s.type]),
+    [["vs", "u_vs_tex_t0_s0", "usampler2D"], ["ps", "u_tex_t0_s0", "sampler2D"]]);
+});
+
+test("bitfield writes to pixel outputs use the target and reject partial masks", () => {
+  const reg = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const pixel = mask => dxbcShader({stage: "ps", outputs: [{name: "SV_Target", register: 0}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclOutput, reg(R.output, 0)),
+      ins(op.bfrev, reg(R.output, 0, mask), dxbcImmediate(1, 2, 3, 4)), ins(op.ret)]});
+  const vs = dxbcP0Pair().vs;
+  assert.match(translateShaderPair({vs, ps: pixel(15)}).fragmentShader, /o_target0 = uintBitsToFloat\(brev4\(/);
+  assert.throws(() => translateShaderPair({vs, ps: pixel(1)}), /unsupported partial write mask/);
+});
+
+test("linked stages reserve varying names and share uniform names", () => {
+  const r = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs",
+    inputs: [{name: "POSITION", register: 0}, {name: "COLOR", register: 1}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0}, {name: "COLOR", register: 1}],
+    cbuffers: [{name: "$Globals", size: 32, variables: [
+      {name: "v_color0", size: 16, classCode: 1, rows: 1, columns: 4},
+      {name: "ps_mW2P", offset: 16, size: 16, classCode: 1, rows: 1, columns: 4}
+    ]}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, r(R.input, 0)), ins(op.dclInput, r(R.input, 1)),
+      ins(op.dclOutputSiv, r(R.output, 0), 1), ins(op.dclOutput, r(R.output, 1)),
+      ins(op.dclConstantBuffer, r(R.constantBuffer, 0, 0xe4, {swizzle: true}), 2),
+      ins(op.mov, r(R.output, 0), r(R.input, 0, 0xe4, {swizzle: true})),
+      ins(op.mov, r(R.output, 1), r(R.input, 1, 0xe4, {swizzle: true})), ins(op.ret)]});
+  const ps = dxbcShader({stage: "ps",
+    cbuffers: [{name: "$Globals", size: 16, variables: [
+      {name: "mW2P", size: 16, classCode: 1, rows: 1, columns: 4}
+    ]}], outputs: [{name: "SV_Target", register: 0}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclConstantBuffer, r(R.constantBuffer, 0, 0xe4, {swizzle: true}), 1),
+      ins(op.dclOutput, r(R.output, 0)), ins(op.mov, r(R.output, 0),
+        r(R.constantBuffer, 0, 0xe4, {swizzle: true, indexDwords: 2})), ins(op.ret)]});
+  const result = translateShaderPair({vs, ps});
+  const names = result.uniforms.map(u => u.glslName);
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(!names.includes("v_color0"));
+  assert.match(result.vertexShader, /out vec4 v_color0;/);
+  assert.match(result.fragmentShader, new RegExp("uniform vec4 " + names[2] + ";"));
+});
+
+test("vertex uniforms cannot shadow the textureLod builtin", () => {
+  const r = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs", inputs: [{name: "POSITION", register: 0}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0}],
+    cbuffers: [{name: "$Globals", size: 16, variables: [
+      {name: "textureLod", size: 16, classCode: 1, rows: 1, columns: 4}
+    ]}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, r(R.input, 0)),
+      ins(op.dclOutputSiv, r(R.output, 0), 1),
+      ins(op.dclConstantBuffer, r(R.constantBuffer, 0, 0xe4, {swizzle: true}), 1),
+      ins(op.dclResource | (3 << 11), [0x00107000, 0], 0x5555), dxbcDclSampler({register: 0}),
+      dxbcSampleLod({dst: r(R.output, 0), coordinate: r(R.input, 0, 0xe4, {swizzle: true})}), ins(op.ret)]});
+  const result = translateShaderPair({vs, ps: dxbcP0Pair().ps});
+  assert.notEqual(result.uniforms[0].glslName, "textureLod");
+  assert.ok(result.vertexShader.includes("textureLod(u_vs_tex_t0_s0"));
+});
+
+test("vertex uniforms cannot shadow min in bitfield helpers", () => {
+  const r = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs", inputs: [{name: "POSITION", register: 0}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0}],
+    cbuffers: [{name: "$Globals", size: 16, variables: [
+      {name: "min", size: 16, classCode: 1, rows: 1, columns: 4}
+    ]}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, r(R.input, 0)),
+      ins(op.dclOutputSiv, r(R.output, 0), 1),
+      ins(op.dclConstantBuffer, r(R.constantBuffer, 0, 0xe4, {swizzle: true}), 1),
+      ins(op.bfrev, r(R.output, 0), dxbcImmediate(1, 2, 3, 4)), ins(op.ret)]});
+  const result = translateShaderPair({vs, ps: dxbcP0Pair().ps});
+  assert.notEqual(result.uniforms[0].glslName, "min");
+  assert.doesNotMatch(result.vertexShader, /uniform vec4 min;/);
+  assert.match(result.vertexShader, /min\(bits & 31, 32 - off\)/);
+});
+
+test("partial bitfield temporaries cannot shadow reflected uniforms", () => {
+  const r = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs", inputs: [{name: "POSITION", register: 0}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0}],
+    cbuffers: [{name: "$Globals", size: 16, variables: [{name: "value_0", size: 16, classCode: 1, rows: 1, columns: 4}]}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, r(R.input, 0)), ins(op.dclOutputSiv, r(R.output, 0), 1),
+      ins(op.dclConstantBuffer, r(R.constantBuffer, 0, 0xe4, {swizzle: true}), 1), ins(op.dclTemps, 1),
+      ins(op.bfrev, r(R.temp, 0, 3), r(R.constantBuffer, 0, 0xe4, {swizzle: true, indexDwords: 2})),
+      ins(op.mov, r(R.output, 0), r(R.input, 0, 0xe4, {swizzle: true})), ins(op.ret)]});
+  const result = translateShaderPair({vs, ps: dxbcP0Pair().ps});
+  assert.notEqual(result.uniforms[0].glslName, "value_0");
+  assert.match(result.vertexShader, /uint value_1 = brev\(floatBitsToUint\(u_value_0\.y\)\)/);
 });

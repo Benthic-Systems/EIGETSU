@@ -909,7 +909,7 @@ function glslIdentifier(name, used) {
   return unique;
 }
 
-function planConstantBuffers(program, reserved = []) {
+function planConstantBuffers(program, reserved = [], sharedNames = null) {
   if (program.cbufferDeclarations.length === 0) return {uniforms: [], cbuffers: [], registers: null};
   if (program.cbufferDeclarations.length !== 1) {
     fail("the subset supports exactly one constant buffer declaration; found " + program.cbufferDeclarations.length + ".");
@@ -929,12 +929,12 @@ function planConstantBuffers(program, reserved = []) {
   }
   // Uniforms share the GLSL namespace with attributes, generated locals and
   // the function used for non-finite literals.
-  const used = new Set([...RESERVED_GLSL_NAMES, ...reserved, ...program.signature.inputs.map(attributeName)]);
+  const used = sharedNames ?? new Set([...RESERVED_GLSL_NAMES, ...reserved, ...program.signature.inputs.map(attributeName)]);
   const uniforms = cbuffer.variables.map(variable => ({
     ...variable,
     cbuffer: cbuffer.name,
     glslType: glslTypeOf(variable),
-    glslName: glslIdentifier(variable.name, used)
+    glslName: glslIdentifier((program.stage === "ps" ? "ps_" : "") + variable.name, used)
   }));
   return {
     uniforms,
@@ -1079,7 +1079,8 @@ const BUFFER_PRELUDE = [
 // expressions, the lowering helpers, and the local names. A reflected uniform
 // that collides is renamed by glslIdentifier.
 const RESERVED_GLSL_NAMES = [
-  "position", "uintBitsToFloat", "intBitsToFloat", "floatBitsToUint", "floatBitsToInt", "texelFetch",
+  "value_0", "value_1", "value_2", "value_3",
+  "position", "uintBitsToFloat", "intBitsToFloat", "floatBitsToUint", "floatBitsToInt", "texelFetch", "texture", "textureLod", "min",
   "bfe_u", "bfe_i", "bfi", "brev", "msb_u", "lsb_u", "popc", "msb_i",
   "bfe_u4", "bfe_i4", "bfi4", "brev4", "popc4", "msb_u4", "lsb_u4", "msb_i4", "buf_word"
 ];
@@ -1216,12 +1217,12 @@ function bitfieldComponentExpression(instruction, component, program, constantPl
 // One uniform set per declared buffer resource: the word texture, its row
 // width (log2 texels) and its valid word count.
 function planBuffers(program) {
-  return [...program.resourceDeclarations.values()].map(declaration => ({
+  return [...program.resourceDeclarations.values()].filter(declaration => declaration.dimension === 1).map(declaration => ({
     register: declaration.register,
     semantic: "t" + declaration.register,
-    uniform: "u_buf_t" + declaration.register,
-    wlog2Uniform: "u_buf_t" + declaration.register + "_wlog2",
-    wordsUniform: "u_buf_t" + declaration.register + "_words",
+    uniform: (program.stage === "ps" ? "u_ps_buf_t" : "u_buf_t") + declaration.register,
+    wlog2Uniform: (program.stage === "ps" ? "u_ps_buf_t" : "u_buf_t") + declaration.register + "_wlog2",
+    wordsUniform: (program.stage === "ps" ? "u_ps_buf_t" : "u_buf_t") + declaration.register + "_words",
     elementWords: declaration.elementWords,
     componentTypes: declaration.componentTypes,
     offset: declaration.offset
@@ -1260,9 +1261,10 @@ function planCombinedSamplers(program, texturePlan) {
     const key = instruction.resource.register + ":" + instruction.sampler.register;
     if (!combined.has(key)) {
       combined.set(key, {
+        stage: program.stage,
         texture: instruction.resource.register,
         sampler: instruction.sampler.register,
-        uniform: "u_tex_t" + instruction.resource.register + "_s" + instruction.sampler.register,
+        uniform: (program.stage === "vs" ? "u_vs_tex_t" : "u_tex_t") + instruction.resource.register + "_s" + instruction.sampler.register,
         type: texture.componentType === "uint" ? "usampler2D" : texture.componentType === "sint" ? "isampler2D" : "sampler2D"
       });
     }
@@ -1286,10 +1288,11 @@ function planBody(program, env) {
   const constantPlan = planConstantBuffers(program, [
     ...bufferPlan.flatMap(buffer => [buffer.uniform, buffer.wlog2Uniform, buffer.wordsUniform]),
     ...combinedPlan.map(combined => combined.uniform)
-  ]);
+  ], env.sharedNames);
   const written = new Map();
   const statements = [];
-  let positionWrites = 0, outputWrites = 0;
+  let positionWrites = 0;
+  const writtenOutputs = new Set();
   let usesBitfield = false, usesBufferWords = false, usesSampling = false, usesDiscard = false;
   const markWritten = (target, mask) => written.set(target, (written.get(target) ?? 0) | mask);
 
@@ -1328,8 +1331,9 @@ function planBody(program, env) {
         fail("unsupported partial write mask " + hex8(dst.mask) + " in " + role + ": SV_Position is written as full xyzw.");
       }
       if (++positionWrites > 1) fail("the SV_Position output is written more than once (second write in " + role + ").");
-    } else if (++outputWrites > 1) {
-      fail("output o" + dst.register + " is written more than once (second write in " + role + ").");
+    } else {
+      if (writtenOutputs.has(dst.register)) fail("output o" + dst.register + " is written more than once (second write in " + role + ").");
+      writtenOutputs.add(dst.register);
     }
   };
 
@@ -1337,6 +1341,8 @@ function planBody(program, env) {
     if (dst.type === REGISTER.OUTPUT) {
       const output = env.outputs.get(dst.register);
       if (output.kind === "position") statements.push("vec4 position = uintBitsToFloat(" + expression + ");");
+      else if (output.componentType === 1) statements.push(output.name + " = " + expression + ";");
+      else if (output.componentType === 2) statements.push(output.name + " = ivec4(" + expression + ");");
       else statements.push(output.name + " = uintBitsToFloat(" + expression + ");");
       return;
     }
@@ -1400,7 +1406,7 @@ function planBody(program, env) {
       });
       usesBufferWords = true;
       if (instruction.dst.type === REGISTER.OUTPUT) {
-        statements.push("vec4 position = uintBitsToFloat(uvec4(" + words.map(fetchWord).join(", ") + "));" );
+        assign(instruction.dst, "uvec4(" + words.map(fetchWord).join(", ") + ")");
       } else {
         statements.push("{");
         for (let component = 0; component < 4; component++) {
@@ -1475,7 +1481,7 @@ function planBody(program, env) {
 
     }
   }
-  return {statements, positionWrites, outputWrites, usesBitfield, usesBufferWords, usesSampling, usesDiscard,
+  return {statements, positionWrites, outputWrites: writtenOutputs.size, usesBitfield, usesBufferWords, usesSampling, usesDiscard,
     constantPlan, bufferPlan, texturePlan, combinedPlan};
 }
 
@@ -1502,7 +1508,7 @@ function validateVertexPosition(program) {
   return {register, output};
 }
 
-function planVertex(program, linkage) {
+function planVertex(program, linkage, sharedNames) {
   const {register} = validateVertexPosition(program);
   if (program.instructions.length === 0) fail("the vertex shader has no executable instructions.");
   const inputNames = new Map(program.signature.inputs.map(input => [input.register, {
@@ -1524,11 +1530,12 @@ function planVertex(program, linkage) {
       kind: "output",
       register: target,
       name: varying ? varying.name : "v_" + outputElement.name.toLowerCase() + outputElement.index,
+      componentType: outputElement.componentType,
       interpolation: varying ? varying.interpolation : outputElement.componentType === 3 ? "smooth" : "flat"
     });
   }
   program.inputNames = inputNames;
-  const body = planBody(program, {stage: "vs", inputNames, outputs});
+  const body = planBody(program, {stage: "vs", inputNames, outputs, sharedNames});
   if (body.positionWrites !== 1) fail("the vertex shader never writes its SV_Position output.");
   return {
     positionRegister: register,
@@ -1549,7 +1556,7 @@ function planVertex(program, linkage) {
 // target) keeps its compact emission; any other supported instruction stream
 // goes through the same body planner as the vertex stage, with linked
 // varyings as inputs and the single SV_Target as the only output.
-function planPixel(program, linkage) {
+function planPixel(program, linkage, sharedNames) {
   const declared = [...program.outputs.entries()];
   if (declared.length !== 1) {
     const extra = declared[1];
@@ -1579,9 +1586,9 @@ function planPixel(program, linkage) {
     if (!varying) fail("pixel input v" + source + " has no linked vertex shader output.");
     inputNames.set(source, {name: varying.name, componentType: inputElement.componentType, interpolation: varying.interpolation});
   }
-  const outputs = new Map([[register, {kind: "output", name: "o_target" + element.index}]]);
+  const outputs = new Map([[register, {kind: "output", name: "o_target" + element.index, componentType: 3}]]);
   program.inputNames = inputNames;
-  const body = planBody(program, {stage: "ps", inputNames, outputs});
+  const body = planBody(program, {stage: "ps", inputNames, outputs, sharedNames});
   if (body.outputWrites !== 1) fail("the pixel shader never writes its SV_Target output.");
   return {
     targetRegister: register, element, fast: false,
@@ -1682,6 +1689,14 @@ function emitPixel(program, plan) {
       emitVarying(lines, "in", varying.name, element.componentType, varying.interpolation);
     }
     if (plan.varyingsIn.length) lines.push("");
+    if (plan.buffers.length) {
+      for (const buffer of plan.buffers) {
+        lines.push("uniform highp usampler2D " + buffer.uniform + ";");
+        lines.push("uniform highp int " + buffer.wlog2Uniform + ";");
+        lines.push("uniform highp int " + buffer.wordsUniform + ";");
+      }
+      lines.push("");
+    }
     emitCombinedSamplerUniforms(lines, plan.combinedSamplers);
     if (plan.uniforms.length) {
       for (const uniform of plan.uniforms) lines.push("uniform " + uniform.glslType + " " + uniform.glslName + ";");
@@ -1797,8 +1812,23 @@ export function translateShaderPair(pair) {
   validateVertexPosition(vs);
   const linkage = linkStageIo(vs.signature.outputs, ps.signature.inputs);
   resolveInterpolation(ps, linkage);
-  const vertexPlan = planVertex(vs, linkage);
-  const pixelPlan = planPixel(ps, linkage);
+  // Allocate reflected uniforms in one namespace for the linked program.
+  // Reserve all generated interfaces and resource names before either stage
+  // allocates uniforms, including resources used only by the other stage.
+  const sharedNames = new Set([...RESERVED_GLSL_NAMES, "o_target0",
+    ...vs.signature.inputs.map(attributeName),
+    ...vs.signature.outputs.filter(element => element.systemValue !== SYSTEM_VALUE_POSITION)
+      .map(element => "v_" + element.name.toLowerCase() + element.index)]);
+  for (const program of [vs, ps]) {
+    for (const buffer of planBuffers(program)) {
+      sharedNames.add(buffer.uniform);
+      sharedNames.add(buffer.wlog2Uniform);
+      sharedNames.add(buffer.wordsUniform);
+    }
+    for (const sampler of planCombinedSamplers(program, planTextures(program))) sharedNames.add(sampler.uniform);
+  }
+  const vertexPlan = planVertex(vs, linkage, sharedNames);
+  const pixelPlan = planPixel(ps, linkage, sharedNames);
   return {
     vertexShader: emitVertex(vs, vertexPlan),
     fragmentShader: emitPixel(ps, pixelPlan),
@@ -1813,9 +1843,9 @@ export function translateShaderPair(pair) {
       location: pixelPlan.element.index,
       register: pixelPlan.targetRegister
     }],
-    uniforms: vertexPlan.uniforms,
-    constantBuffers: vertexPlan.cbuffers,
-    buffers: vertexPlan.buffers,
+    uniforms: [...vertexPlan.uniforms, ...(pixelPlan.fast ? [] : pixelPlan.uniforms.map(entry => ({...entry, stage: "ps"})))],
+    constantBuffers: [...vertexPlan.cbuffers, ...(pixelPlan.fast ? [] : pixelPlan.cbuffers.map(entry => ({...entry, stage: "ps"})))],
+    buffers: [...vertexPlan.buffers, ...(pixelPlan.fast ? [] : pixelPlan.buffers.map(entry => ({...entry, stage: "ps"})))],
     // One entry per combined uniform: a pair sampled by both stages is the
     // same GLSL sampler and must not be bound twice.
     combinedSamplers: [...new Map([...vertexPlan.combinedSamplers, ...(pixelPlan.fast ? [] : pixelPlan.combinedSamplers)]
