@@ -144,7 +144,16 @@ const GLSL_KEYWORDS = new Set([
   "mat3x4", "mat4x2", "mat4x3", "mat4x4", "vec2", "vec3", "vec4", "ivec2",
   "ivec3", "ivec4", "bvec2", "bvec3", "bvec4", "uint", "uvec2", "uvec3",
   "uvec4", "lowp", "mediump", "highp", "precision", "sampler2D",
-  "samplerCube", "sampler3D", "sampler2DArray", "struct", "main"
+  "samplerCube", "sampler3D", "sampler2DArray", "struct", "main",
+  "asm", "class", "union", "enum", "typedef", "template", "this", "resource",
+  "goto", "inline", "noinline", "public", "static", "extern", "external", "interface",
+  "long", "short", "double", "half", "fixed", "unsigned", "superp", "input", "output",
+  "hvec2", "hvec3", "hvec4", "dvec2", "dvec3", "dvec4", "filter", "sizeof", "cast",
+  "namespace", "using", "common", "partition", "active", "subroutine", "patch",
+  "sample", "buffer", "shared", "coherent", "volatile", "restrict", "readonly", "writeonly",
+  "sampler1D", "sampler1DShadow", "sampler2DShadow", "samplerCubeShadow", "sampler2DArrayShadow",
+  "isampler2D", "isampler3D", "isamplerCube", "isampler2DArray", "usampler2D", "usampler3D",
+  "usamplerCube", "usampler2DArray", "atomic_uint", "image2D", "iimage2D", "uimage2D"
 ]);
 
 function fail(message) {
@@ -580,10 +589,13 @@ function glslTypeOf(variable) {
 
 function glslIdentifier(name, used) {
   let text = String(name || "unnamed").replace(/[^A-Za-z0-9_]/g, "_");
+  text = text.replace(/_+/g, "_");
   if (!/^[A-Za-z_]/.test(text)) text = "_" + text;
-  if (GLSL_KEYWORDS.has(text) || text.startsWith("gl_")) text = "_" + text;
+  if (GLSL_KEYWORDS.has(text) || text.startsWith("gl_") || /^r\d+$/.test(text) || used.has(text)) {
+    text = "u_" + text.replace(/^_+/, "");
+  }
   let unique = text;
-  for (let suffix = 2; used.has(unique); suffix++) unique = text + "_" + suffix;
+  for (let suffix = 2; used.has(unique); suffix++) unique = text + (text.endsWith("_") ? "" : "_") + suffix;
   used.add(unique);
   return unique;
 }
@@ -606,7 +618,9 @@ function planConstantBuffers(program) {
     fail("dcl_constantbuffer declares " + declaration.registerCount + " registers but RDEF " +
       cbuffer.name + " is " + cbuffer.size + " bytes.");
   }
-  const used = new Set();
+  // Uniforms share the GLSL namespace with attributes, generated locals and
+  // the function used for non-finite literals.
+  const used = new Set(["position", "uintBitsToFloat", ...program.signature.inputs.map(attributeName)]);
   const uniforms = cbuffer.variables.map(variable => ({
     ...variable,
     cbuffer: cbuffer.name,

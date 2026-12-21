@@ -303,6 +303,19 @@ test("RDEF matrix reflection keeps MATRIX_ROWS and MATRIX_COLUMNS explicit", () 
   assert.equal(columns.glslType, "mat4");
 });
 
+test("reflected uniform names cannot shadow generated GLSL names", () => {
+  for (const [name, expected] of [
+    ["r0", "u_r0"], ["position", "u_position"], ["a_position0", "u_a_position0"],
+    ["uintBitsToFloat", "u_uintBitsToFloat"], ["input", "u_input"],
+    ["gl_matrix", "u_gl_matrix"], ["a__b", "a_b"]
+  ]) {
+    const result = translateShaderPair(dxbcP1Pair({matrix: {name}}));
+    assert.equal(result.uniforms[0].glslName, expected);
+    assert.ok(result.vertexShader.includes("uniform mat4 " + expected + ";"));
+    assert.ok(result.vertexShader.includes(expected + "[1]"));
+  }
+});
+
 test("the measured mW2P convention is the weighted register form, not the dot form", () => {
   // The S2 assignment fixture, verified natively: clip (5,7,14,35), z_ndc 0.4.
   const registers = [[2, 1, 0, 3], [0, 3, 1, 5], [1, 0, 4, 7], [0, 0, 0, 1]];
