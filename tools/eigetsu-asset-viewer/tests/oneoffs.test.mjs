@@ -63,6 +63,20 @@ function pairs(values) {
   return bytes;
 }
 
+test("large one-off payloads report bounded prefix statistics", () => {
+  const payload = Buffer.alloc(1024 * 1024 + 8);
+  const mnsData = parseMNS(mns({payload}));
+  assert.match(mnsData.fields.find(f => f.label === "Payload").value, /words scanned/);
+  assert.match(mnsData.fields.find(f => f.label === "Payload zero bytes").value, /scanned prefix/);
+  const shape = parseSclShape(sclshape({body: payload}));
+  assert.match(shape.summary, /scanned prefix/);
+  assert.match(shape.warnings.join(" "), /Statistics cover only/);
+  const pair = parsePairWords(Buffer.alloc(1024 * 1024 + 4));
+  assert.match(pair.warnings.join(" "), /Pattern check covers only/);
+  const font = parseG1N(g1n({payload}));
+  assert.match(font.fields.find(f => f.label === "Zero bytes").value, /scanned prefix/);
+});
+
 // ---- MNS (.2a7f3f74) -------------------------------------------------------
 
 test("MNS parses the verified header and data chunk", () => {
@@ -182,7 +196,7 @@ test("the pair table exposes words as u16 pairs and keeps the observed shape as 
   const value = label => data.fields.find(f => f.label === label).value;
   assert.equal(value("Words"), "20");
   assert.match(value("Observed shape"), /Every word is \(1, k\)/);
-  assert.match(value("Text or CSV reading"), /No text or delimiter/);
+  assert.match(value("Text or CSV reading"), /Surveyed sample had no text or delimiter/);
   assert.deepEqual(data.table.rows[19], ["19", "0x00140001", "1", "20"]);
   const other = parsePairWords(pairs([[1, 5], [2, 5]]));
   assert.equal(other.fields.find(f => f.label === "Observed shape").value, "No uniform (1, k) pattern");

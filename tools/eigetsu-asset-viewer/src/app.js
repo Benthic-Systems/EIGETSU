@@ -2740,7 +2740,7 @@ function showOneoff(item){
     ["Size",item.size===undefined?"Procedural":size(item.size)]]);
   metrics([["Size",item.size===undefined?"-":size(item.size)],["Fields",fmt(data.fields.length)],["Unknowns",fmt(data.unknown.length)]]);
   $("oneoff-summary").textContent=data.summary;
-  $("oneoff-evidence").textContent="Each field carries its own evidence label: Verified rules are counted over the corpus; everything else is a Hypothesis or Unknown.";
+  $("oneoff-evidence").textContent="Each field carries its own evidence label: Verified, Strongly supported, Hypothesis or Unknown.";
   const fields=$("oneoff-fields");fields.replaceChildren();
   for(const entry of data.fields){
     const row=node("tr");

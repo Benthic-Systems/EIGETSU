@@ -17,6 +17,7 @@ const VERIFIED_UNKNOWN = "Verified value \u00b7 meaning Unknown";
 
 const MAX_HEX_PREVIEW = 256;
 const MAX_TABLE_ROWS = 512;
+const MAX_SCAN_BYTES = 1024 * 1024;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -52,10 +53,11 @@ function floatText(n) {
 
 // Whole-buffer or bounded-range byte statistics; counts are exact.
 function byteStats(v, start = 0, end = v.byteLength) {
+  const totalBytes = end - start;
+  const bytes = Math.min(totalBytes, MAX_SCAN_BYTES);
   let zeroBytes = 0;
-  for (let at = start; at < end; at++) if (!v.getUint8(at)) zeroBytes++;
-  const bytes = end - start;
-  return {bytes, zeroBytes, zeroFraction: bytes ? zeroBytes / bytes : 0};
+  for (let at = start; at < start + bytes; at++) if (!v.getUint8(at)) zeroBytes++;
+  return {bytes, totalBytes, zeroBytes, zeroFraction: bytes ? zeroBytes / bytes : 0};
 }
 
 // A bounded, offset-labelled hex preview of the start of the file.
@@ -116,7 +118,8 @@ export function parseMNS(input) {
   if (chunkSize % 2) warnings.push("Payload length is odd; the last byte is not part of a u16 word.");
   const distinct = new Set();
   let zeroWords = 0;
-  for (let i = 0; i < wordCount; i++) {
+  const scannedWords = Math.min(wordCount, MAX_SCAN_BYTES / 2);
+  for (let i = 0; i < scannedWords; i++) {
     const word = u16(v, MNS_HEADER + i * 2);
     if (!word) zeroWords++;
     distinct.add(word);
@@ -134,8 +137,10 @@ export function parseMNS(input) {
       field("Chunk tag @0x10", '"data"', VERIFIED),
       field("Chunk size @0x14", chunkSize + (chunkSize === v.byteLength - MNS_HEADER ? " (payload length)" : ""), VERIFIED),
       field("Payload", chunkSize + " bytes \u00b7 " + wordCount + " u16 words \u00b7 " +
-        distinct.size + " distinct values \u00b7 " + zeroWords + " zero words", VERIFIED),
-      field("Payload zero bytes", stats.zeroBytes + " of " + stats.bytes + " (" + percent(stats.zeroFraction) + ")", VERIFIED),
+        distinct.size + " distinct values \u00b7 " + zeroWords + " zero words" +
+        (scannedWords < wordCount ? " (first " + scannedWords + " words scanned)" : ""), VERIFIED),
+      field("Payload zero bytes", stats.zeroBytes + " of " + stats.bytes + " (" + percent(stats.zeroFraction) + ")" +
+        (stats.bytes < stats.totalBytes ? " (scanned prefix; " + stats.totalBytes + " total bytes)" : ""), VERIFIED),
       field("Payload structure", "Unknown; the u16 stream has no verified grammar", UNKNOWN)
     ],
     table: {
@@ -182,7 +187,8 @@ export function parseG1N(input) {
   if (!rampMatches) warnings.push("The table at 0x24 is not the observed FF FF FF XX ramp.");
   const stats = byteStats(v);
   let nonZeroAfterHeader = 0, firstAfterHeader = null, lastAfterHeader = null;
-  for (let at = G1N_RAMP_END; at < v.byteLength; at++) {
+  const afterEnd = Math.min(v.byteLength, G1N_RAMP_END + MAX_SCAN_BYTES);
+  for (let at = G1N_RAMP_END; at < afterEnd; at++) {
     if (!v.getUint8(at)) continue;
     nonZeroAfterHeader++;
     if (firstAfterHeader === null) firstAfterHeader = at;
@@ -200,11 +206,12 @@ export function parseG1N(input) {
         VERIFIED_UNKNOWN)),
       field("Table @0x24", "16 entries FF FF FF XX, XX 0x00 to 0xFF" + (rampMatches ? "" : " (pattern not matched)"),
         VERIFIED + " bytes \u00b7 palette reading " + HYPOTHESIS),
-      field("Zero bytes", stats.zeroBytes + " of " + stats.bytes + " (" + percent(stats.zeroFraction) + ")", VERIFIED),
-      field("Non-zero after 0x64", nonZeroAfterHeader +
+      field("Zero bytes", stats.zeroBytes + " of " + stats.bytes + " (" + percent(stats.zeroFraction) + ")" +
+        (stats.bytes < stats.totalBytes ? " (scanned prefix; " + stats.totalBytes + " total bytes)" : ""), VERIFIED),
+      field("Non-zero after 0x64", nonZeroAfterHeader + (afterEnd < v.byteLength ? " (first " + (afterEnd - G1N_RAMP_END) + " bytes scanned)" : "") +
         (firstAfterHeader === null ? "" : " bytes, " + hexOffset(firstAfterHeader) + " to " + hexOffset(lastAfterHeader)),
         VERIFIED + " \u00b7 meaning Unknown"),
-      field("Payload content", "No glyph data is visible in this sample", UNKNOWN)
+      field("Payload content", "The surveyed file had no identified glyph data; this payload is not decoded", UNKNOWN)
     ],
     table: {
       caption: "16-entry table at 0x24 (palette reading: " + HYPOTHESIS + ")",
@@ -253,7 +260,8 @@ export function parseSE1G(input) {
       field("Entry key/value split", "Low u16 = key, high u16 = value, following the G1EM convention", HYPOTHESIS),
       field("Entry meanings", "Unknown", UNKNOWN),
       field("Payload structure", "Unknown", UNKNOWN),
-      field("Payload zero bytes", stats.zeroBytes + " of " + stats.bytes + " (" + percent(stats.zeroFraction) + ")", VERIFIED)
+      field("Payload zero bytes", stats.zeroBytes + " of " + stats.bytes + " (" + percent(stats.zeroFraction) + ")" +
+        (stats.bytes < stats.totalBytes ? " (scanned prefix; " + stats.totalBytes + " total bytes)" : ""), VERIFIED)
     ],
     table: {
       caption: "Entry table (u32 words)", columns: ["#", "Word", "Key (low u16)", "Value (high u16)"],
@@ -279,7 +287,8 @@ export function parseSclShape(input) {
   if (v.byteLength % 4) warnings.push((v.byteLength % 4) + " trailing byte(s) after the last whole word.");
   const rows = [];
   let nonZeroWords = 0, sentinels = 0, floatShaped = 0, truncated = false;
-  for (let at = 8; at + 4 <= v.byteLength; at += 4) {
+  const scanEnd = Math.min(v.byteLength, 8 + MAX_SCAN_BYTES);
+  for (let at = 8; at + 4 <= scanEnd; at += 4) {
     const raw = u32(v, at);
     if (!raw) continue;
     nonZeroWords++;
@@ -292,13 +301,15 @@ export function parseSclShape(input) {
         finite ? "float-shaped \u00b7 meaning Unknown" : "raw word \u00b7 meaning Unknown"]);
     } else truncated = true;
   }
+  if (scanEnd < v.byteLength) warnings.push("Statistics cover only the first " + MAX_SCAN_BYTES + " body bytes.");
   if (truncated) warnings.push("The word table is limited to the first " + MAX_TABLE_ROWS + " non-zero words.");
   return listing(v, "SCLSHAPE", {
-    summary: "sclshape word table \u00b7 " + nonZeroWords + " non-zero words \u00b7 semantics Unknown",
+    summary: "sclshape word table \u00b7 " + nonZeroWords + " non-zero words" +
+      (scanEnd < v.byteLength ? " in scanned prefix" : "") + " \u00b7 semantics Unknown",
     fields: [
       field("Header word @0x00", String(header[0]), VERIFIED_UNKNOWN),
       field("Header word @0x04", String(header[1]), VERIFIED_UNKNOWN),
-      field("Non-zero words after 0x08", String(nonZeroWords), VERIFIED),
+      field("Non-zero words after 0x08", String(nonZeroWords) + (scanEnd < v.byteLength ? " (scanned prefix)" : ""), VERIFIED),
       field("0xFFFFFFFF words", String(sentinels), VERIFIED + " \u00b7 sentinel reading Unknown"),
       field("Float-shaped words", floatShaped + " of " + nonZeroWords, HYPOTHESIS + " \u00b7 meaning Unknown"),
       field("Word meanings", "Unknown", UNKNOWN)
@@ -324,20 +335,22 @@ export function parsePairWords(input) {
   const wordCount = v.byteLength / 4;
   const rows = [];
   let ascendingPairs = true, truncated = false;
-  for (let i = 0; i < wordCount; i++) {
+  const scannedWords = Math.min(wordCount, MAX_SCAN_BYTES / 4);
+  for (let i = 0; i < scannedWords; i++) {
     const word = u32(v, i * 4), low = word & 0xffff, high = word >>> 16;
     if (low !== 1 || high !== i + 1) ascendingPairs = false;
     if (rows.length < MAX_TABLE_ROWS) rows.push([String(i), hex32(word), String(low), String(high)]);
     else truncated = true;
   }
   const warnings = truncated ? ["The pair table is limited to the first " + MAX_TABLE_ROWS + " words."] : [];
+  if (scannedWords < wordCount) warnings.push("Pattern check covers only the first " + scannedWords + " words.");
   return listing(v, "U16 PAIRS", {
-    summary: "u16 pair table \u00b7 " + wordCount + " words \u00b7 not text or CSV \u00b7 semantics Unknown",
+    summary: "u16 pair table \u00b7 " + wordCount + " words \u00b7 semantics Unknown",
     fields: [
       field("Words", String(wordCount), VERIFIED),
-      field("Observed shape", ascendingPairs ? "Every word is (1, k) with k ascending from 1" : "No uniform (1, k) pattern",
+      field("Observed shape", ascendingPairs ? (scannedWords < wordCount ? "Scanned prefix is (1, k) ascending from 1" : "Every word is (1, k) with k ascending from 1") : "No uniform (1, k) pattern",
         VERIFIED + " for this file \u00b7 meaning Unknown"),
-      field("Text or CSV reading", "No text or delimiter features in this sample", VERIFIED + " negative \u00b7 semantics Unknown"),
+      field("Text or CSV reading", "Surveyed sample had no text or delimiter features", UNKNOWN),
       field("Word meanings", "Unknown", UNKNOWN)
     ],
     table: {
