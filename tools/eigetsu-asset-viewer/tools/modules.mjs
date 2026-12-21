@@ -100,6 +100,8 @@ export const sharedTests = [
   "cloth-mesh.browser.mjs",
   "dxbc-fixtures.mjs",
   "fixtures.mjs",
+  "texture-decode.test.mjs",
+  "texture-decode-oracle.mjs",
   "skin-fallback.test.mjs",
   "export-integration.test.mjs",
   "privacy.test.mjs",
