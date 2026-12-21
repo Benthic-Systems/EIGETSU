@@ -24,7 +24,7 @@ function snapshotMovie(movie) {
     width: dimension(movie.width), height: dimension(movie.height),
     codecId: typeof movie.codecId === "string" && movie.codecId.length > 0 &&
       movie.codecId.length <= 64 ? movie.codecId : null,
-    trackCount: count(movie.trackCount), audioTrackCount: count(movie.audioTrackCount)
+    trackCount: count(movie.trackCount), videoTrackCount: count(movie.videoTrackCount), audioTrackCount: count(movie.audioTrackCount)
   };
 }
 function snapshotEntry(entry) {

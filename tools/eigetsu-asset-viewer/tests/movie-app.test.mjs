@@ -37,6 +37,25 @@ const webm={container:"webm",playable:true,docType:"webm",durationSeconds:12.345
 const asf={container:"asf",playable:false,docType:null,durationSeconds:null,width:null,height:null,
   codecId:null,trackCount:null,videoTrackCount:null,audioTrackCount:null,unknown:["Duration"],warnings:[]};
 
+test("a stale movie probe cannot add entries to a newer folder",async()=>{
+  const begin=app.indexOf("async function chooseFolder("),end=app.indexOf("async function openFolderEntry(");
+  let finishProbe,entered;
+  const probing=new Promise(resolve=>{entered=resolve;});
+  const probe=new Promise(resolve=>{finishProbe=resolve;});
+  const added=[];
+  const context={folder:{},folderGeneration:0,persistenceRevision:0,storageVersion:0,folderPaths:new WeakMap(),
+    resetFolder(){context.folderGeneration++;context.folder={};},pendingFolderMessage(){},
+    localPath:f=>f.name,looseId:()=>null,classifyMovieFile(){entered();return probe;},
+    addFolderEntry:e=>added.push(e)};
+  const run=runInNewContext(app.slice(begin,end).replaceAll("import.meta.url",'"file:///test.js"')+";({chooseFolder,invalidate(){folderGeneration++;folder={};}})",context);
+  const pending=run.chooseFolder([{name:"old.bin"}],{name:"Old"});
+  await probing;
+  run.invalidate();
+  finishProbe(webm);
+  await pending;
+  assert.deepEqual(added,[]);
+});
+
 test("movie preview only uses element ids that exist in index.html",()=>{
   const ids=new Set([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]));
   const used=[...app.slice(start,end).matchAll(/\$\("([^"]+)"\)/g)].map(m=>m[1]);
@@ -46,7 +65,7 @@ test("movie preview only uses element ids that exist in index.html",()=>{
 
 test("selecting a WebM movie feeds the video element and metadata rows",()=>{
   const {ui,$,detailsRows,metricsRows}=harness();
-  const file={name:"4bce0ba6.bin"};
+  const file=new File(["x"],"4bce0ba6.bin");
   ui.showMovie({id:"m1",name:"4bce0ba6.bin",size:362000000,file,data:webm});
   assert.equal($("movie-wrap").hidden,false);
   assert.equal($("movie-video").hidden,false);
@@ -65,11 +84,29 @@ test("selecting a WebM movie feeds the video element and metadata rows",()=>{
 
 test("changing the selection revokes the previous blob URL",()=>{
   const {ui,$,calls}=harness();
-  ui.showMovie({id:"m1",name:"a.bin",size:10,file:{name:"a.bin"},data:webm});
-  ui.showMovie({id:"m2",name:"b.bin",size:10,file:{name:"b.bin"},data:{...webm,width:480,height:270}});
+  ui.showMovie({id:"m1",name:"a.bin",size:10,file:new File(["x"],"a.bin"),data:webm});
+  ui.showMovie({id:"m2",name:"b.bin",size:10,file:new File(["x"],"b.bin"),data:{...webm,width:480,height:270}});
   assert.equal($("movie-video").src,"blob:movie-2");
   const revokes=calls.filter(([kind])=>kind==="revoke").map(([,url])=>url);
   assert.deepEqual(revokes,["blob:movie-1"]);
+});
+
+test("rerendering the same movie preserves the player and its URL",()=>{
+  const {ui,$,calls}=harness();
+  const item={id:"m1",file:new File(["x"],"a.bin"),data:webm};
+  ui.showMovie(item);
+  const loads=$("movie-video").loads;
+  ui.showMovie(item);
+  assert.equal($("movie-video").loads,loads);
+  assert.equal($("movie-video").src,"blob:movie-1");
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][1].type,"video/webm");
+});
+
+test("an audio track is described accurately",()=>{
+  const {ui,$}=harness();
+  ui.showMovie({file:new File(["x"],"a.bin"),data:{...webm,audioTrackCount:1}});
+  assert.match($("movie-note").textContent,/contains an audio track/);
 });
 
 test("ASF/WMV is listed but never handed to the video element",()=>{
@@ -84,7 +121,7 @@ test("ASF/WMV is listed but never handed to the video element",()=>{
 
 test("pagehide releases the current movie URL",()=>{
   const {ui,$,calls,listeners}=harness();
-  ui.showMovie({id:"m1",name:"a.bin",size:10,file:{name:"a.bin"},data:webm});
+  ui.showMovie({id:"m1",name:"a.bin",size:10,file:new File(["x"],"a.bin"),data:webm});
   assert.equal(typeof listeners.get("pagehide"),"function");
   listeners.get("pagehide")();
   assert.deepEqual(calls.at(-1),["revoke","blob:movie-1"]);

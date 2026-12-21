@@ -103,7 +103,8 @@ test("A generated WebM parses and plays through a blob URL", {timeout:120000}, a
     const blob=new Blob(chunks,{type:"video/webm"});
     const bytes=new Uint8Array(await blob.arrayBuffer());
     const movie=window.classifyMovieHeader(bytes);
-    const url=URL.createObjectURL(blob);
+    const bin=new File([blob],"movie.bin",{type:"application/octet-stream"});
+    const url=URL.createObjectURL(bin.slice(0,bin.size,"video/webm"));
     const video=document.createElement("video");
     video.muted=true;video.src=url;document.body.append(video);
     const loaded=await new Promise(resolve=>{

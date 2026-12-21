@@ -138,7 +138,7 @@ test("version-1 snapshots accept motion entries and older indexes still load",()
 
 test("saved indexes keep bounded movie metadata for .bin movies",()=>{
   const movie={container:"webm",playable:true,durationSeconds:12.345,width:1920,height:1080,
-    codecId:"V_VP9",trackCount:1,audioTrackCount:0};
+    codecId:"V_VP9",trackCount:1,videoTrackCount:1,audioTrackCount:0};
   const bin={key:"movie-1",name:"4bce0ba6.bin",ext:"bin",path:"Game/ebc8c781/4bce0ba6.bin",fileId:"4bce0ba6",movie};
   const snapshot=folderSnapshot("Game",[entry,bin],true);
   assert.deepEqual(readFolderSnapshot(snapshot),snapshot);

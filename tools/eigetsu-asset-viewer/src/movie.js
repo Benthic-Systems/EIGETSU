@@ -122,6 +122,7 @@ function readFloat(v, element, state) {
 
 function commitTrack(state, frame, limits) {
   const video = frame.video || frame.type === 1, audio = frame.audio || frame.type === 2;
+  if (frame.type !== null) state.trackTypes.push(frame.type);
   if (video) {
     state.videoTracks++;
     if (state.width === null) state.width = frame.width;
@@ -261,14 +262,10 @@ export function classifyMovieHeader(input, limits = {}) {
   let header;
   try {
     header = parseWebmHeader(v, limits);
-  } catch (error) {
-    // EBML magic was present but the header is unreadable. Report the error
-    // instead of silently dropping the file; callers decide whether to index it.
-    const movie = movieStub("ebml", false);
-    movie.error = String(error?.message ?? error);
-    movie.warnings = [movie.error];
-    movie.unknown = ["DocType", "Duration", "Resolution", "Codec", "Tracks"];
-    return movie;
+  } catch {
+    // EBML magic alone cannot establish that this is a WebM movie.
+    // Call parseWebmHeader directly when a diagnostic is needed.
+    return null;
   }
   if (header.docType !== "webm") return null;
   return {container: "webm", playable: true, error: null, ...header};

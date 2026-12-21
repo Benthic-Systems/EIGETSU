@@ -613,8 +613,10 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   for(const file of files){
     if(generation!==folderGeneration)return;
     if(/\.file$/i.test(file.name)&&!await isKTSRFile(file))continue;
+    if(generation!==folderGeneration)return;
     if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(file.name))relevant.push(file);
   }
+  if(generation!==folderGeneration)return;
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
   const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
@@ -623,11 +625,13 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     // .bin is a shared extension: keep a loose one only when its header is a
     // movie (WebM or ASF/WMV). ARCH containers and other .bin data stay out.
     const movie=ext==="bin"?await classifyMovieFile(f):null;
+    if(generation!==folderGeneration)return;
     if(ext==="bin"&&!movie)continue;
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
     if(movie)entry.movie=movie;
     if(["g1m","g1t","g1s","g1e","g1mx","g1p","g1cox","grp","swg","g1em","texinfo","mtl","g1a","g2a","g1co","kts","ktsr","srsa","sgcbin","file","bin"].includes(ext))addFolderEntry(entry);else addFolderDatabase(entry);
   }
+  if(generation!==folderGeneration)return;
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
@@ -2484,15 +2488,19 @@ function showG1EM(item){
 // created on selection and revoked when the selection changes or the page
 // unloads, so movie bytes are never kept for every movie at once.
 const MOVIE_AUDIO_NOTE="video only - the game's audio is not in these files";
-let movieUrl=null;
+let movieUrl=null,movieFile=null;
 function releaseMovieUrl(){
   if(movieUrl!==null){URL.revokeObjectURL(movieUrl);movieUrl=null;}
+  movieFile=null;
   const video=$("movie-video");
   if(video){video.removeAttribute("src");try{video.load();}catch{}}
 }
 // Release the blob URL when the page unloads. Guarded so the preview helpers
 // stay usable in a bare context without a DOM.
 if(typeof window!=="undefined")window.addEventListener("pagehide",releaseMovieUrl);
+if(typeof window!=="undefined")window.addEventListener("pageshow",event=>{
+  if(event.persisted){const item=selected();if(item?.kind==="movie")showMovie(item);}
+});
 function movieDurationLabel(seconds){
   if(typeof seconds!=="number"||!Number.isFinite(seconds)||seconds<0)return "duration Unknown";
   const total=Math.round(seconds*10)/10;
@@ -2521,7 +2529,7 @@ async function classifyMovieFile(file){
 }
 function showMovie(item){
   const movie=item.data??{},video=$("movie-video"),note=$("movie-note");
-  releaseMovieUrl();
+  if(movieFile!==item.file||!movie.playable)releaseMovieUrl();
   $("kind-label").textContent="Movie";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(movie.playable?" VIDEO PLAYER":" VIDEO LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
@@ -2538,12 +2546,14 @@ function showMovie(item){
     ["Audio tracks",movie.audioTrackCount==null?"Unknown":fmt(movie.audioTrackCount)]]);
   $("movie-summary").textContent=movieSummary(movie);
   if(movie.playable){
-    note.textContent=MOVIE_AUDIO_NOTE;note.dataset.state="info";
+    note.textContent=movie.audioTrackCount>0?"This movie contains an audio track.":MOVIE_AUDIO_NOTE;note.dataset.state="info";
     if(item.file){
       video.hidden=false;
-      movieUrl=URL.createObjectURL(item.file);
-      video.src=movieUrl;
-      video.load();
+      if(movieFile!==item.file){
+        movieUrl=URL.createObjectURL(item.file.slice(0,item.file.size,"video/webm"));movieFile=item.file;
+        video.src=movieUrl;
+        video.load();
+      }
     }else{
       note.textContent=MOVIE_AUDIO_NOTE+" Reconnect the game folder to load this file.";
       video.hidden=true;

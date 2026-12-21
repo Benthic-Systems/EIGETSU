@@ -145,14 +145,12 @@ test("ASF and ARCH headers are detected separately from EBML",()=>{
   assert.equal(classifyMovieHeader(Buffer.alloc(64,0x7f)),null);
 });
 
-test("classification indexes WebM and keeps unreadable EBML explicit",()=>{
+test("classification indexes WebM and excludes unreadable EBML",()=>{
   const movie=classifyMovieHeader(webmFixture());
   assert.equal(movie.container,"webm");
   assert.equal(movie.playable,true);
   assert.equal(movie.width,1920);
   assert.equal(movie.durationSeconds.toFixed(3),"12.345");
   const broken=classifyMovieHeader(Buffer.concat([id("1a45dfa3"),vint(1000),id("4282")]));
-  assert.equal(broken.container,"ebml");
-  assert.equal(broken.playable,false);
-  assert.match(broken.error,/Truncated/);
+  assert.equal(broken,null);
 });
