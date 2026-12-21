@@ -1584,23 +1584,29 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const writer=await file.createWritable();
     await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
     await writer.close();
+    const clip=await dir.getFileHandle("clip.g1a",{create:true});
+    const clipWriter=await clip.createWritable();
+    await clipWriter.write(Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0)));
+    await clipWriter.close();
     window.sessionDir=dir;
     window.showDirectoryPicker=async()=>dir;
     document.querySelector("#folder-choose").click();return true;
   })()`);
 
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"session folder indexed");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 2 loose")'),"session folder indexed");
   // Seed the session directly: the restore path is what this section proves,
   // and a direct seed cannot race the viewer's own queued save.
-  await evaluate(`(async()=>{
+  const seedSession=motion=>evaluate(`(async()=>{
     const m=await import("./folder-store.js"),store=m.createFolderStore();
-    await store.saveSession({version:1,folderName:"Session game",
+    const result=await store.saveSession({version:1,folderName:"Session game",
       asset:{path:"Session game/sample.g1m",name:"sample.g1m",ext:"g1m",fileId:null},
       camera:{yaw:1.1,pitch:.4,distance:6,pan:[.5,.25,0]},
-      motion:{clip:"clip.g1a",source:"file",frame:5,blendWeight:.5,loop:false,camera:true},
-      texture:{index:0,slice:0,surface:""},panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
+      motion:${JSON.stringify(motion)},
+      texture:null,panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
+    if(result?.saved===false)throw Error("seed refused");
     return true;
   })()`);
+  await seedSession({clip:"clip.g1a",source:"folder",path:"Session game/clip.g1a",frame:5,blendWeight:.5,loop:false,camera:true});
   const folderRevisionWithSession=await readRevision();
   await navigateQuery("?session=2");
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"session asset restored");
@@ -1609,8 +1615,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.deepEqual((await readSession()).camera,{yaw:1.1,pitch:.4,distance:6,pan:[.5,.25,0]});
   assert.equal(await evaluate('document.querySelector("#motion-loop").checked'),false);
   assert.equal(await evaluate('document.querySelector("#motion-camera").checked'),true);
-  assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/Load the motion file again to resume playback/);
   assert.match(await evaluate('document.querySelector("#session-status").textContent'),/Restored the last session/);
+  assert.equal((await readSession()).texture,null,"A model selection stores no texture preview state");
+  // A folder-sourced clip is reloaded from its saved path and kept in the record.
+  await waitFor(async()=>{try{const s=await readSession();return s?.motion?.clip==="clip.g1a"&&s?.motion?.source==="folder";}catch{return false;}},"folder motion reloaded and kept");
+  assert.notEqual(await evaluate('document.querySelector("#motion-select").value'),"");
+  assert.equal(await evaluate('document.querySelector("#motion-time").value'),"5");
 
   // AC8: the stored session is plain bounded metadata, never a File or buffer.
   const sessionShape=await evaluate(`new Promise((resolve,reject)=>{
@@ -1641,20 +1651,43 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.deepEqual(sessionShape.keys.sort(),["asset","camera","folderName","motion","panel","restoreEnabled","savedAt","texture","version","workspace"]);
   assert.ok(sessionShape.bytes<8192,"The session record stays small: "+sessionShape.bytes);
 
-  // The preference toggle stops restoring without deleting the record.
+  // A file-input clip cannot be reloaded; its settings stay and the record is
+  // kept instead of being nulled by the restore's own re-save.
+  await seedSession({clip:"file-only.g1a",source:"file",path:null,frame:0,blendWeight:0,loop:true,camera:false});
+  await navigateQuery("?session=file");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"file motion restore");
+  assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/Load the motion file again to resume playback/);
+  await waitFor(async()=>{try{return (await readSession())?.motion?.clip==="file-only.g1a";}catch{return false;}},"file motion settings kept");
+
+  // The preference toggle stops restoring without deleting the record, and
+  // turning it back on must not overwrite the saved session with an empty one.
   await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off")');
   await navigateQuery("?session=3");
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"reconnect with restore off");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 2 loose")'),"reconnect with restore off");
   assert.equal(await evaluate('document.querySelector("#session-restore").checked'),false);
   assert.notEqual(await evaluate('document.querySelector("#asset-title").textContent'),"sample.g1m");
-  assert.ok(await readSession(),"Turning restore off keeps the saved session");
-  await evaluate('localStorage.setItem("eigetsu.session-restore.v1","on")');
+  assert.equal((await readSession())?.asset?.name,"sample.g1m","Turning restore off keeps the saved session");
+  await evaluate('document.querySelector("#session-restore").click();true');
+  assert.equal(await evaluate('document.querySelector("#session-restore").checked'),true);
+  assert.equal((await readSession())?.asset?.name,"sample.g1m","Enabling restore does not save an empty session");
   await navigateQuery("?session=4");
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"restore after enabling again");
   // Camera changes are captured after an interaction, not on every frame.
   const distanceBefore=(await readSession()).camera.distance;
   await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
   await waitFor(async()=>{try{return (await readSession()).camera.distance!==distanceBefore;}catch{return false;}},"camera captured after zoom");
+  // An older save from another tab is refused instead of overwriting the newer one.
+  const guard=await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const current=await store.loadSession(),future=Date.now()+1000;
+    const newer=await store.saveSession({...current,savedAt:future});
+    const older=await store.saveSession({...current,savedAt:future-2000});
+    const loaded=await store.loadSession();
+    return {newer,older,loadedAt:loaded.savedAt,future};
+  })()`);
+  assert.equal(guard.newer.saved,true);
+  assert.equal(guard.older.saved,false);
+  assert.equal(guard.loadedAt,guard.future);
   await evaluate('document.querySelector("#session-reset").click()');
   await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Session reset")'),"reset session");
   assert.equal(await readSession(),null);
@@ -1666,6 +1699,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#folder-forget").click()');
   await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget folder and session");
   assert.equal(await readSession(),null);
+  // Interacting after Forget must not recreate an orphaned session.
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await delay(700);
+  assert.equal(await readSession(),null,"No session is saved after Forget");
 
   // Saved-index reuse: unchanged archives keep their saved descriptors and are
   // not sent through the worker again.
@@ -1714,7 +1751,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate(`(async()=>{const root=await navigator.storage.getDirectory();
     const dir=await root.getDirectoryHandle("Reuse game");await dir.removeEntry("b.fdata");return true;})()`);
   await evaluate('window.showDirectoryPicker=async()=>window.reuseDir;document.querySelector("#folder-reconnect").click();true');
-  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed")'),"removed archive reuse");
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused 1 archives; no archives changed (1 removed)")'),"removed archive reuse");
 
   // No-picker branch (Brave by default): labels say re-selection, the
   // explanation names the limitation, and one viewer click opens the dialog.

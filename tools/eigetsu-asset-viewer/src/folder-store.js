@@ -174,12 +174,13 @@ export function planFolderReuse(saved, listing) {
       archiveEntries.get(entry.path).push(entry);
     } else looseByPath.set(entry.path + "\u0000" + entry.name, entry);
   }
-  const plan = {reusedArchives:0, newArchives:[], reusedArchiveEntries:[], reusedLoose:[], newLoose:[], dropped:0};
-  const kept = new Set();
+  const plan = {reusedArchives:0, newArchives:[], reusedArchiveEntries:[], reusedLoose:[], newLoose:[], dropped:0, removedArchives:0};
+  const kept = new Set(), seenArchives = new Set();
   let archiveIndex = 0;
   for (let index = 0; index < files.length; index++) {
     const file = files[index], path = paths[index];
     if (/\.fdata$/i.test(file.name)) {
+      seenArchives.add(path);
       const prior = archiveByPath.get(path);
       if (prior && prior.size === file.size && prior.lastModified === file.lastModified) {
         plan.reusedArchives++;
@@ -195,6 +196,7 @@ export function planFolderReuse(saved, listing) {
     }
   }
   for (const entry of saved.entries) if (!kept.has(entry)) plan.dropped++;
+  plan.removedArchives = saved.archives.filter(archive => !seenArchives.has(archive.path)).length;
   return plan;
 }
 
@@ -205,7 +207,7 @@ const inRange = (value, min, max) => typeof value === "number" && Number.isFinit
   value >= min && value <= max;
 export function readSessionRecord(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
-  if (typeof value.folderName !== "string" || value.folderName.length > 256) return null;
+  if (!boundedText(value.folderName, 256)) return null;
   if (typeof value.restoreEnabled !== "boolean" || !inRange(value.savedAt, 0, Number.MAX_SAFE_INTEGER)) return null;
   let asset = null;
   if (value.asset !== null && value.asset !== undefined) {
@@ -227,10 +229,12 @@ export function readSessionRecord(value) {
   let motion = null;
   if (value.motion !== null && value.motion !== undefined) {
     const m = value.motion;
-    if (!m || typeof m.clip !== "string" || m.clip.length > 512 || !["folder", "file"].includes(m.source) ||
+    if (!m || !boundedText(m.clip, 512) || !["folder", "file"].includes(m.source) ||
+        !(m.path === null || m.path === undefined || boundedText(m.path)) ||
         !inRange(m.frame, 0, 1e9) || !inRange(m.blendWeight, 0, 1) ||
         typeof m.loop !== "boolean" || typeof m.camera !== "boolean") return null;
-    motion = {clip:m.clip, source:m.source, frame:m.frame, blendWeight:m.blendWeight, loop:m.loop, camera:m.camera};
+    // path identifies a folder clip for automatic reload; it is never a file's contents.
+    motion = {clip:m.clip, source:m.source, path:m.path ?? null, frame:m.frame, blendWeight:m.blendWeight, loop:m.loop, camera:m.camera};
   }
   let texture = null;
   if (value.texture !== null && value.texture !== undefined) {
@@ -503,12 +507,26 @@ export function createFolderStore(factory) {
     if (!clean) throw new Error("Invalid session record.");
     const db = await open();
     return new Promise((resolve, reject) => {
-      let tx, failure;
+      let tx, failure, result;
       try {
         tx = db.transaction("folder", "readwrite");
-        const request = tx.objectStore("folder").put(clean, "session");
-        request.onerror = () => { failure = request.error; };
-        tx.oncomplete = () => { db.close(); resolve(true); };
+        const store = tx.objectStore("folder"), read = store.get("session");
+        read.onerror = () => { failure = read.error; };
+        read.onsuccess = () => {
+          try {
+            const previous = readSessionRecord(read.result);
+            // Last-writer-wins would silently drop a newer session written by
+            // another tab. A save older than the stored one is refused.
+            if (previous && previous.savedAt > clean.savedAt) {
+              result = {saved:false, savedAt:previous.savedAt};
+              return;
+            }
+            const request = store.put(clean, "session");
+            request.onerror = () => { failure = request.error; };
+            result = {saved:true};
+          } catch (error) { failure = error; try { tx.abort(); } catch {} }
+        };
+        tx.oncomplete = () => { db.close(); resolve(result); };
         tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
       } catch (error) {
         try { tx?.abort(); } catch {}

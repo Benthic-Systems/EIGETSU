@@ -79,6 +79,9 @@ let folderChannel=null,initialRecord=null,lastLocalSave=null,savedPermission=nul
 const SESSION_PREFERENCE_KEY="eigetsu.session-restore.v1";
 let sessionRestoreEnabled=true,sessionPreferenceStored=false,initialSession=null;
 let sessionAuthority=0,sessionRevision=0,sessionSaveTimer=null,sessionRestoreFor="",sessionNotice="";
+// The last motion identity survives a reload even when its clip cannot be
+// reloaded, so a restore re-save never erases the motion settings.
+let pendingMotion=null;
 try {
   const preference=localStorage.getItem(SESSION_PREFERENCE_KEY);
   sessionPreferenceStored=true;
@@ -613,21 +616,27 @@ function sessionRecord(){
   const asset=sessionAsset;
   const camera=viewport?{yaw:viewport.yaw,pitch:viewport.pitch,distance:viewport.distance,pan:[...viewport.pan]}:null;
   const clip=currentMotion();
-  const motion=clip?{clip:clip.name,source:"file",frame:motionFrame,
-    blendWeight:motionBlendWeight,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:null;
+  const motion=clip?{clip:clip.name,source:clip.source??"file",path:clip.folderPath??null,frame:motionFrame,
+    blendWeight:motionBlendWeight,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:
+    pendingMotion?{...pendingMotion,loop:$("motion-loop").checked,camera:cameraMotionEnabled}:null;
   // Panel size and workspace mode are reserved for a later phase.
-  return {version:1,folderName:folder.name||"",asset,camera,motion,
-    texture:item?{index:textureIndex,slice:textureSlice,surface}:null,
+  return {version:1,folderName:folder.name,asset,camera,motion,
+    texture:item&&(item.kind==="texture"||surface)?{index:textureIndex,slice:textureSlice,surface}:null,
     panel:null,workspace:null,restoreEnabled:sessionRestoreEnabled,savedAt:Date.now()};
 }
 async function saveSession(){
-  if(!sessionRestoreEnabled||!storageReady||!folder.connected)return;
+  // A session without a saved folder could never be restored: remembering is
+  // off or the folder was forgotten.
+  if(!sessionRestoreEnabled||!storageReady||!folder.connected||!rememberEnabled)return;
   const record=sessionRecord();
   const authority=sessionAuthority,revision=++sessionRevision;
   await queueStorage(async()=>{
     // A newer save, Forget or Reset supersedes this queued one.
     if(authority!==sessionAuthority||revision!==sessionRevision)return;
-    try{await folderStore.saveSession(record);}catch{}
+    try{
+      const result=await folderStore.saveSession(record);
+      if(result?.saved===false)sessionStatus("Another tab saved a newer session. This tab's changes were not saved.");
+    }catch{}
   });
 }
 function scheduleSessionSave(delay=400){
@@ -688,9 +697,24 @@ async function restoreSession(){
     if(saved.motion){
       $("motion-loop").checked=saved.motion.loop;
       cameraMotionEnabled=saved.motion.camera;
+      // Keep the identity until a clip is actually loaded, so the re-save at
+      // the end of this restore does not erase the motion settings.
+      pendingMotion=saved.motion;
       syncMotionControls();
-      const index=motions.findIndex(m=>m.name===saved.motion.clip);
+      let index=motions.findIndex(m=>m.name===saved.motion.clip);
+      // A folder clip can be reloaded from its saved path. A clip from a file
+      // input cannot: its contents were never stored.
+      if(index<0&&saved.motion.source==="folder"&&saved.motion.path){
+        const motionEntry=folder.entries.find(e=>e.path===saved.motion.path&&e.name===saved.motion.clip&&
+          (e.ext==="g1a"||e.ext==="g2a"));
+        if(motionEntry){
+          await loadDiscoveredMotion(motionEntry);
+          if(generation!==folderGeneration)return;
+          index=motions.findIndex(m=>m.name===saved.motion.clip);
+        }
+      }
       if(index>=0){
+        pendingMotion=null;
         motionSelection=index;
         $("motion-select").value=String(index);
         motionFrame=Math.min(saved.motion.frame,motions[index].motion.length);
@@ -869,7 +893,9 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     // Every archive was reused: no worker pass is needed.
     folder.finished=folder.entries.length>0;
     folder.complete=allLoose.length===loose.length;
-    folder.status="Reused "+fmt(plan.reusedArchives)+" archives; no archives changed. Found "+fmt(folder.entries.length)+" models and textures.";
+    const removed=plan.removedArchives??0;
+    folder.status="Reused "+fmt(plan.reusedArchives)+" archives; no archives changed"+
+      (removed?" ("+fmt(removed)+" removed)":"")+". Found "+fmt(folder.entries.length)+" models and textures.";
     folderStatus();scheduleFolderList();
     if(folder.finished)await saveCurrentFolder();
     retryAutoLink();
@@ -3114,9 +3140,10 @@ $("folder-remember").addEventListener("change",()=>{
 $("session-restore").addEventListener("change",()=>{
   sessionRestoreEnabled=$("session-restore").checked;
   sessionPreferenceSave();
-  sessionStatus(sessionRestoreEnabled?"Session restore is on.":
+  // Never save here: re-enabling after a reload would replace the saved session
+  // with the current empty one. Only interactions and asset opens save.
+  sessionStatus(sessionRestoreEnabled?"Session restore is on. The saved session is restored after the folder reconnects.":
     "Session restore is off. Saved session settings remain until Reset session.");
-  if(sessionRestoreEnabled)scheduleSessionSave(0);
 });
 $("session-reset").addEventListener("click",()=>void resetSession());
 $("folder-tab").addEventListener("click",()=>{if(libraryTab!=="folder")setLibraryTab("folder");});
@@ -3754,7 +3781,7 @@ function tickMotion(now){
   syncMotionControls();
   motionRequest=requestAnimationFrame(tickMotion);
 }
-async function openMotions(files){
+async function openMotions(files,origin=null){
   if(motionLoading)return;
   stopMotion();motionLoading=true;const generation=++motionLoadGeneration;syncMotionControls();
   const errors=[];
@@ -3774,7 +3801,8 @@ async function openMotions(files){
       if(!motion)throw new Error("Unsupported motion container (expected G2A or G1A).");
       const cost=estimateMotionBytes(motion,file.size);
       if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": decoded motion exceeds the session memory budget.");continue;}
-      motions.push({name:file.name,size:file.size,cost,motion});
+      motions.push({name:file.name,size:file.size,cost,motion,
+        source:origin?.source??"file",folderPath:origin?.path??null});
       last=motions.length-1;
     }catch(error){errors.push(file.name+": "+error.message);}
   }
@@ -3841,7 +3869,8 @@ async function loadDiscoveredMotion(entry){
   try{
     const bytes=await readFolderEntryBytes(entry);
     if(bytes.byteLength>MAX_FILE){notice(entry.name+": exceeds the 256 MiB limit.");return;}
-    await openMotions([new File([bytes],entry.name,{type:"application/octet-stream"})]);
+    await openMotions([new File([bytes],entry.name,{type:"application/octet-stream"})],
+      {source:"folder",path:entry.path});
   }catch(error){notice("Could not open "+entry.name+": "+error.message);}
 }
 async function discoverMotions(){
@@ -3907,10 +3936,11 @@ $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("mot
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 $("motion-clear").addEventListener("click",()=>{
   ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
+  pendingMotion=null;
   $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
 });
 $("motion-select").addEventListener("change",()=>{
-  const value=$("motion-select").value;resetMotion();motionSelection=value===""?-1:Number(value);
+  const value=$("motion-select").value;pendingMotion=null;resetMotion();motionSelection=value===""?-1:Number(value);
   refreshBlendSelect();applyMotionFrame();syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
 });
 $("motion-play").addEventListener("click",()=>{

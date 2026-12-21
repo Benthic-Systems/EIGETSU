@@ -244,6 +244,9 @@ test("incremental reuse re-indexes changed and new archives and drops removed on
   assert.deepEqual(added.newArchives.map(x=>[x.path,x.index]),[["Game/extra.fdata",1]]);
   assert.equal(added.reusedArchives,1);
   assert.equal(added.dropped,0);
+  const removed=planFolderReuse(saved,listing("Game",[[listingFile("sample.g1m",10,1000),"Game/sample.g1m"]]));
+  assert.equal(removed.removedArchives,1,"A saved archive missing from the listing is reported");
+  assert.equal(removed.reusedArchives,0);
 });
 test("incremental reuse falls back on identity mismatch, version 1 and partial indexes",()=>{
   const pairs=[[listingFile("data.fdata",1000,2000),"Game/data.fdata"]];
@@ -274,14 +277,16 @@ test("session records are validated and keep only bounded metadata",()=>{
   const record={version:1,folderName:"Game",
     asset:{path:"Game/data.fdata",name:"0x12345678.g1m",ext:"g1m",fileId:"12345678"},
     camera:{yaw:.5,pitch:.2,distance:4,pan:[1,2,3]},
-    motion:{clip:"a.g1a",source:"file",frame:3,blendWeight:.5,loop:true,camera:false},
+    motion:{clip:"a.g1a",source:"file",path:null,frame:3,blendWeight:.5,loop:true,camera:false},
     texture:{index:1,slice:0,surface:"file-3"},panel:null,workspace:null,
     restoreEnabled:true,savedAt:1234};
   assert.deepEqual(readSessionRecord(record),record);
+  assert.equal(readSessionRecord({...record,motion:{...record.motion,source:"folder",path:"Game/clip.g1a"}}).motion.path,"Game/clip.g1a");
   // Extra fields - including binary content - are never part of the record.
   const dirty={...record,file:new Uint8Array([1,2]),buffer:new ArrayBuffer(4),bytes:new Uint8Array(2)};
   assert.deepEqual(readSessionRecord(dirty),record);
-  for(const bad of [null,{...record,version:2},{...record,restoreEnabled:"yes"},
+  for(const bad of [null,{...record,version:2},{...record,restoreEnabled:"yes"},{...record,folderName:""},
+    {...record,motion:{...record.motion,path:""}},{...record,motion:{...record.motion,clip:""}},
     {...record,asset:{...record.asset,ext:"exe"}},{...record,asset:{...record.asset,path:""}},
     {...record,camera:{...record.camera,pan:[1,2]}},{...record,camera:{...record.camera,pitch:3}},
     {...record,motion:{...record.motion,blendWeight:2}},{...record,motion:{...record.motion,source:"memory"}},
