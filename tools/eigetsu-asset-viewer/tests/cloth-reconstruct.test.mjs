@@ -48,20 +48,61 @@ test("cloth control point entries report an incomplete NUNO5 walk", () => {
   assert.equal(entries.length, 0);
 });
 
-test("cloth control point entries fall back to NUNO3/NUNO4 points in ONUN order", () => {
-  const nuno = {sections: [
-    {type: 0x00030003, subCount: 1, subs: [{section: "NUNO3", parentLocal: 1, points: [{position: [0,0,0]}, {position: [1,0,0]}]}]},
-    {type: 0x00030004, subCount: 1, subs: [{section: "NUNO4", parentLocal: 2, points: [{position: [2,0,0]}]}]}
-  ]};
-  const {entries, complete} = clothControlPointEntries(nuno);
-  assert.equal(complete, true);
-  assert.deepEqual(entries.map(entry => entry.kind), ["NUNO3", "NUNO4"]);
-  assert.deepEqual(entries.map(entry => entry.controlPoints.length), [2, 1]);
+test("a failed NUNO5 walk preserves only the unambiguous prefix", () => {
+  const section = entries => ({type: 0x00030005, subs: [{entries}]});
+  const first = {entryID: 0, controlPoints: CUBE};
+  const last = {entryID: 2, controlPoints: CUBE};
+  const result = clothControlPointEntries({sections: [section([first]), section(null), section([last])]});
+  assert.deepEqual(result, {entries: [first], complete: false});
 });
 
-test("cloth control point entries mark unparsed NUNO3 sub-sections incomplete", () => {
-  const nuno = {sections: [{type: 0x00030003, subCount: 3, subs: [{section: "NUNO3", parentLocal: 0, points: [{position: [0,0,0]}]}]}]};
-  assert.equal(clothControlPointEntries(nuno).complete, false);
+test("missing or failed NUNO5 walks never bind NUNO3 or NUNO4 points", () => {
+  const sections = [0x00030003, 0x00030004].map(type => ({
+    type, subCount: 1, subs: [{points: [{position: [0,0,0]}]}]
+  }));
+  assert.deepEqual(clothControlPointEntries({sections}).entries, []);
+  sections.push({type: 0x00030005, subs: [{entries: null}]});
+  assert.deepEqual(clothControlPointEntries({sections}), {entries: [], complete: false});
+});
+
+test("preview memory includes each retained entry, LOD and control point", async () => {
+  const {estimateG1MPreviewBytes} = await import("../src/formats.js");
+  const entries = [];
+  const model = {nuno: {sections: [{subs: [{entries}]}]}};
+  const cost = () => estimateG1MPreviewBytes(model);
+  const empty = cost();
+  const entry = {lods: [{}], controlPoints: []};
+  entries.push(entry);
+  const single = cost();
+  assert.ok(single > empty);
+  entry.lods.push({});
+  const multiple = cost();
+  assert.ok(multiple > single);
+  entry.controlPoints.push(...CUBE);
+  assert.ok(cost() >= multiple + CUBE.length * 3 * 8);
+});
+
+test("disabled preview checks bindings without computing the pose or surface", async () => {
+  const {readFileSync} = await import("node:fs");
+  const {runInNewContext} = await import("node:vm");
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const start = app.indexOf("function clothReconstruction(");
+  const end = app.indexOf("function reconstructedClothMeshes(", start);
+  const reconstruct = runInNewContext(app.slice(start, end) + "\nclothReconstruction", {
+    clothControlPointEntries,
+    computeWorlds: () => assert.fail("computed a disabled pose"),
+    reconstructClothMesh: () => assert.fail("reconstructed a disabled surface")
+  });
+  const entries = [{parentLocal: 0, controlPoints: CUBE}];
+  const model = {
+    skeleton: {joints: []},
+    nuno: {sections: [{type: 0x00030005, subs: [{entries}]}]},
+    clothSubmeshes: [{externalID: 0, cloth: {}}, {externalID: 0, cloth: null}]
+  };
+  const {results} = reconstruct(model, false);
+  assert.equal(results[0].available, true);
+  assert.equal(results[0].positions, undefined);
+  assert.equal(results[1].ok, false);
 });
 
 test("cloth index layers are returned in the measured stored order", () => {

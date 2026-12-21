@@ -359,9 +359,11 @@ export class ModelViewport {
     this.clearMeshes();
     try{for(const m of meshes)this.meshes.push(this.upload(m));}
     catch(e){this.clearMeshes();throw e;}
+    const selection=this.selected;
     const camera=keepCamera?{yaw:this.yaw,pitch:this.pitch,distance:this.distance,pan:this.pan.slice()}:null;
     this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
     this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.rampIndices=null;this.reset();
+    if(camera&&selection>=0)this.selectSubmesh(selection);
     if(camera){this.yaw=camera.yaw;this.pitch=camera.pitch;this.distance=camera.distance;this.pan=camera.pan;this.request();}
   }
   // Bind-pose skeleton from G1MS plus the joint palettes. Pose overrides are

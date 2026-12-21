@@ -67,35 +67,18 @@ export const CLOTH_RECONSTRUCTION_EVIDENCE = Object.freeze([
     value: "Stored order, weight i with index i · Hypothesis (weights are near-symmetric, so the data barely discriminates reversal)"})
 ]);
 
-// Flatten the control-point lists of a NUNO chunk into bindable entries.
-// NUNO5 entries are used when the chunk has any (their index base is the only
-// one measured); otherwise the NUNO3/NUNO4 sub-section control points are
-// used in ONUN order. `complete` is false when a section had sub-sections the
-// viewer could not parse (their entries would be missing from the list).
+// Only NUNO5 LOD0 has a measured index base. A failed walk leaves the
+// number of missing entries unknown, so only the preceding prefix is safe.
 export function clothControlPointEntries(nuno) {
   const entries = [];
-  let complete = true;
-  let hasNuno5 = false;
   for (const section of nuno?.sections ?? []) {
     if (section.type !== 0x00030005) continue;
     for (const sub of section.subs ?? []) {
-      if (!sub.entries) { complete = false; continue; }
-      hasNuno5 = true;
-      for (const entry of sub.entries) entries.push({kind: "NUNO5", entryID: entry.entryID,
-        parentLocal: entry.parentLocal, controlPoints: entry.controlPoints});
+      if (!sub.entries) return {entries, complete: false};
+      entries.push(...sub.entries);
     }
   }
-  if (hasNuno5) return {entries, complete};
-  entries.length = 0;
-  for (const section of nuno?.sections ?? []) {
-    if (section.type === 0x00030005) continue;
-    if (section.subCount > (section.subs?.length ?? 0)) complete = false;
-    for (const sub of section.subs ?? []) {
-      const points = (sub.points ?? []).map(point => point.position);
-      if (points.length) entries.push({kind: sub.section, parentLocal: sub.parentLocal, controlPoints: points});
-    }
-  }
-  return {entries, complete};
+  return {entries, complete: true};
 }
 
 // Read the four index layers of one vertex in their stored order.

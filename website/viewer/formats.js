@@ -1414,6 +1414,9 @@ export function estimateG1MPreviewBytes(model) {
     for(const sub of section.subs??[]) {
       bytes+=256+(sub.points?.length??0)*128+(sub.influences?.length??0)*96+
         (sub.distanceLimits?.length??0)*64+(sub.params?.length??0)*8;
+      // The NUNO5 walk retains separate LOD descriptors and xyz arrays.
+      for(const entry of sub.entries??[])
+        bytes+=256+entry.lods.length*128+entry.controlPoints.length*96;
       for(const block of sub.typedBlocks??[]) bytes+=64+block.entries.length*64;
     }
   }
