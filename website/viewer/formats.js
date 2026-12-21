@@ -104,9 +104,8 @@ export function parseG1T(input) {
     const length = levelBytes(0);
     let sliceBytes = 0;
     for (let level = 0; level < Math.max(1, mips); level++) sliceBytes += levelBytes(level);
-    // Non-planar entries (system 1/2/3) store whole slices - cube faces, array
-    // layers or volume depth slices - back to back after the header. The slice
-    // count is derived from the stored bytes, not from the extra-header word:
+    // Non-planar entries contain the same number of slices at each mip level.
+    // The slice count is derived from the stored byte count, not the extra-header word:
     // that word is zero for the common 32x32 payloads that still hold 16 slices.
     const stored = stop - data;
     const wholeSlices = sliceBytes > 0 && stored >= sliceBytes && stored % sliceBytes === 0;
@@ -643,10 +642,8 @@ export function decodeTexture(parsed, index = 0, slice = 0) {
   const sliceCount=Math.max(1,t.slices);
   if (slice >= sliceCount) throw new Error("Face/slice "+slice+" is out of range: the texture stores "+sliceCount+" face/slice"+(sliceCount===1?"":"s")+".");
   const {width:w,height:h,format,length,formatName,slices}=t;
-  // Multi-slice entries are stored mip-major (D3D11 subresource order): every
-  // slice of mip 0 comes first, so the preview's mip 0 of slice s is at
-  // data + s * length (length is the mip 0 size). Slice-major addressing is
-  // only correct when a single mip is stored.
+  // Multi-slice G1T entries store each mip for all slices before the next
+  // mip. The preview uses mip 0, so its slice stride is the mip 0 byte size.
   const at=t.data+slice*length;
   span(v,at,length,t.dataEnd);
   if (formatName==="BC7") {

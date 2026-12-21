@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {runInNewContext} from "node:vm";
-import {sliceSelector,MAX_SLICE_OPTIONS} from "../src/texture-slices.js";
+import {sliceSelector,texturePngName,MAX_SLICE_OPTIONS} from "../src/texture-slices.js";
 
 test("sliceSelector hides single-face textures and clamps selections", () => {
   const single = sliceSelector({slices: 1}, 3);
@@ -42,10 +42,10 @@ function fakeSelect() {
 }
 
 test("the texture preview selector shows every face/slice and resets safely", async () => {
-  const label = fakeSelect(), select = fakeSelect();
+  const label = fakeSelect(), select = fakeSelect(), note = fakeSelect();
   const context = {textureSlice: 2, sliceSelector,
     option: (value, text) => ({value: String(value), label: text}),
-    $: id => id === "texture-slice" ? select : label};
+    fmt:String, $: id => id === "texture-slice" ? select : id === "texture-slice-note" ? note : label};
   const options = await appFunction("function textureSliceOptions(texture){", "\nfunction showTexture", context, "textureSliceOptions");
   const state = options({slices: 3});
   assert.equal(state.visible, true);
@@ -82,4 +82,14 @@ test("the face/slice option list is capped for absurd stored counts",()=>{
   assert.equal(capped.value,5);
   assert.equal(sliceSelector({slices:1e9},5000).value,0);
   assert.equal(sliceSelector({slices:555}).capped,false);
+});
+
+test("PNG names distinguish slices without changing single-slice names",()=>{
+  assert.equal(texturePngName("sample.g1t",2,0,1),"sample_2.png");
+  assert.equal(texturePngName("sample.g1t",2,0,6),"sample_2_slice1.png");
+  assert.equal(texturePngName("sample.g1t",2,3,6),"sample_2_slice4.png");
+});
+test("toon ramp uses the selected slice",async()=>{
+  const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
+  assert.match(app,/setRampTexture\(getTexture\(item,textureIndex,textureSlice\)\)/);
 });

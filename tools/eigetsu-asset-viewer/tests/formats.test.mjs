@@ -180,7 +180,7 @@ test("G1T treats cube faces as slices",()=>{
   assert.equal(decodeTexture(p).slices,6);
 });
 test("G1T decodes the selected face/slice",()=>{
-  // Two 4x4 BGRA8 layers: the second slice starts after the first mip chain.
+  // Two 4x4 BGRA8 layers with one mip each.
   const b=Buffer.alloc(2*64);
   b.set([10,20,30,40]); b.set([50,60,70,80],64);
   const p=parseG1T(g1t({format:1,system:2,blocks:b}));
@@ -191,9 +191,7 @@ test("G1T decodes the selected face/slice",()=>{
   assert.deepEqual([...decodeTexture(p,0,0).rgba.slice(0,4)],[30,20,10,40]);
   assert.deepEqual([...decodeTexture(p,0,1).rgba.slice(0,4)],[70,60,50,80]);
   assert.equal(decodeTexture(p,0,1).slice,1);
-  // Six cube faces with mip chains: storage is mip-major (D3D11 subresource
-  // order), so every face's mip 0 comes first and face N's mip 0 starts N
-  // mip-0 blocks in.
+  // Six cube faces with mip chains stored mip-major.
   const known=Buffer.from("c3390008070000000000000000000000","hex");
   const faces=Buffer.alloc(6*48);
   known.copy(faces,4*16);
@@ -1012,3 +1010,14 @@ test("large group and submesh lists are paged and retain state",async()=>{
   assert.ok(content.children.length<20,"remaining groups are accessible");
 });
 
+
+test("G1T locates mip zero across slices with unequal mip sizes",()=>{
+  // Three 4x4 BGRA8 slices at mip 0 precede the three 2x2 slices and 1x1 slices.
+  const blocks=Buffer.alloc(3*(64+16+4));
+  blocks.set([1,2,3,255],0);blocks.set([4,5,6,255],64);blocks.set([7,8,9,255],128);
+  blocks.set([99,99,99,255],192);
+  const parsed=parseG1T(g1t({format:1,system:2,mips:3,blocks}));
+  assert.equal(parsed.textures[0].slices,3);
+  assert.deepEqual([...decodeTexture(parsed,0,1).rgba.slice(0,4)],[6,5,4,255]);
+  assert.deepEqual([...decodeTexture(parsed,0,2).rgba.slice(0,4)],[9,8,7,255]);
+});

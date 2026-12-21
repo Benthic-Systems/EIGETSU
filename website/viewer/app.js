@@ -33,7 +33,7 @@ import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} fr
 import {jointRows} from "./joints.js";
 import {bindPoseMap} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
-import {sliceSelector} from "./texture-slices.js";
+import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
 import {collOverlayShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows} from "./nuno.js";
@@ -48,7 +48,7 @@ const library=[
 let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
-let rampItemId="", rampTextureIndex=-1;
+let rampItemId="", rampTextureIndex=-1, rampSlice=0;
 const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
@@ -783,7 +783,7 @@ function refreshToonStatus(){
   const item=library.find(x=>x.id===rampItemId),status=$("toon-status");
   if(!status)return;
   status.textContent=rampItemId&&item
-    ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+" · "+fmt(viewport?.rampHeight||0)+" rows."
+    ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+(item.data.textures[rampTextureIndex]?.slices>1?" · Face/slice "+(rampSlice+1):"")+" · "+fmt(viewport?.rampHeight||0)+" rows."
     :"No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.";
 }
 // Manual and automatic assignment share this path, so the renderer always
@@ -1235,6 +1235,8 @@ function textureSliceOptions(texture){
   const state=sliceSelector(texture,textureSlice),sel=$("texture-slice");
   textureSlice=state.value;
   $("texture-slice-label").hidden=!state.visible;
+  $("texture-slice-note").hidden=!state.capped;
+  $("texture-slice-note").textContent=state.capped?"Showing the first "+fmt(state.options.length)+" of "+fmt(state.slices)+" slices.":"";
   sel.replaceChildren(...state.options.map(({value,label})=>option(value,label)));
   sel.value=String(state.value);
   return state;
@@ -2573,7 +2575,7 @@ $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
   autoLinkToken++;linkedTextures=[];linkedBytes=0;
-  rampItemId="";rampTextureIndex=-1;
+  rampItemId="";rampTextureIndex=-1;rampSlice=0;
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
@@ -2773,7 +2775,7 @@ $("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture
 $("texture-zoom").addEventListener("change",()=>{try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);}});
 $("png-export").addEventListener("click",()=>{
   const item=selected();if(item?.kind!=="texture")return;
-  const name=item.name.replace(/\.[^.]+$/,"")+"_"+textureIndex+".png";
+  const name=texturePngName(item.name,textureIndex,textureSlice,item.data.textures[textureIndex]?.slices);
   $("texture-canvas").toBlob(b=>{if(b)saveBlob(b,name);},"image/png");
 });
 $("toon-toggle").addEventListener("change",()=>{
@@ -2787,8 +2789,8 @@ $("toon-toggle").addEventListener("change",()=>{
 $("ramp-use").addEventListener("click",()=>{
   const item=selected();if(item?.kind!=="texture")return;
   try{
-    ensureViewport().setRampTexture(getTexture(item,textureIndex));
-    rampItemId=item.id;rampTextureIndex=textureIndex;refreshToonStatus();
+    ensureViewport().setRampTexture(getTexture(item,textureIndex,textureSlice));
+    rampItemId=item.id;rampTextureIndex=textureIndex;rampSlice=textureSlice;refreshToonStatus();
     notice("Texture "+textureIndex+" of "+item.name+" is now the experimental toon ramp. The row mapping is unverified.");
   }catch(e){notice(e.message);}
 });

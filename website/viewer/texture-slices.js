@@ -28,3 +28,8 @@ export function sliceSelector(texture, selected = 0) {
     options: Array.from({length: Math.min(slices, MAX_SLICE_OPTIONS)}, (_, i) => ({value: i, label: "Face/slice " + (i + 1) + " of " + slices}))
   };
 }
+
+// Keep exports of different stored slices distinct in the download directory.
+export function texturePngName(name,index,slice,slices) {
+  return String(name).replace(/\.[^.]+$/,"")+"_"+index+(slices>1?"_slice"+(slice+1):"")+".png";
+}
