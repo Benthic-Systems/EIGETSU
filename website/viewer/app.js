@@ -29,6 +29,7 @@ import {parseG1P,estimateG1PBytes} from "./g1p.js";
 import {parseG1COX,entryCollisionShapes,estimateG1COXBytes} from "./g1cox.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile} from "./folder-store.js";
+import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap} from "./skeleton.js";
@@ -321,8 +322,8 @@ function list(){
   const entries=filterSessionAssets(library,$("search").value,typeFilters.files);
   for(const item of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
-    const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"||item.kind==="model-pack"?"cube":"image"));
-    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="grp"?"GRP group descriptors":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
+    const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"||item.kind==="model-pack"?"cube":item.kind==="movie"?"film":"image"));
+    const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="grp"?"GRP group descriptors":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="movie"?"Movie":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       current=item.id;textureIndex=0;surface="";show();
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
@@ -344,7 +345,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|g1co|kts|ktid|kidsobjdb)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|g1co|kts|ktid|kidsobjdb|bin)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
@@ -355,7 +356,7 @@ function refreshFolderEntryLabels(entry){
   const matches=entry.sha256?matchCatalog(catalogEntries(),entry.sha256):[];
   entry.catalogMatch=matches.find(label=>label.status==="personal")??matches[0]??null;
   entry.reference=refs[0]??null;
-  entry.searchText=[entry.name,entry.fileId,entry.path,
+  entry.searchText=[entry.name,entry.fileId,entry.path,entry.movie?movieKindLabel(entry.movie):"",
     ...[...refs,...matches].flatMap(r=>[r.name,r.variant,...r.aliases])].join(" ").toLowerCase();
 }
 function refreshFolderLabels(){
@@ -395,12 +396,12 @@ function listFolder(){
   const count=Math.min(matches.length,folderLimit);
   for(const entry of matches.slice(0,count)){
     const b=node("button",undefined,"asset-row");b.type="button";
-    const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":"image"));
+    const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":entry.movie?"film":"image"));
     const text=node("span",undefined,"asset-text");
-    const label=entry.catalogMatch??entry.reference;
+    const label=entry.catalogMatch??entry.reference,summary=movieSummary(entry.movie);
     text.append(node("span",label?label.name+" · "+entry.name:entry.name,"asset-name"),
-      node("span",entry.catalogMatch?"SHA-256 match · "+entry.ext.toUpperCase():
-        entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path,"asset-kind"));
+      node("span",summary??(entry.catalogMatch?"SHA-256 match · "+entry.ext.toUpperCase():
+        entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path),"asset-kind"));
     b.title=entry.path+" · "+entry.name;b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));root.append(b);
   }
@@ -612,16 +613,25 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   for(const file of files){
     if(generation!==folderGeneration)return;
     if(/\.file$/i.test(file.name)&&!await isKTSRFile(file))continue;
-    if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(file.name))relevant.push(file);
+    if(generation!==folderGeneration)return;
+    if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(file.name))relevant.push(file);
   }
+  if(generation!==folderGeneration)return;
   folder.archives=relevant.filter(f=>/\.fdata$/i.test(f.name));
-  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file)$/i.test(f.name));
+  const allLoose=relevant.filter(f=>/\.(g1[mtas]|g2a|ktid|kidsobjdb|g1e|g1mx|g1p|g1cox|grp|swg|g1em|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|bin)$/i.test(f.name));
   const loose=allLoose.slice(0,100000);
   for(let i=0;i<loose.length;i++){
     const f=loose[i],ext=f.name.toLowerCase().split(".").pop();
+    // .bin is a shared extension: keep a loose one only when its header is a
+    // movie (WebM or ASF/WMV). ARCH containers and other .bin data stay out.
+    const movie=ext==="bin"?await classifyMovieFile(f):null;
+    if(generation!==folderGeneration)return;
+    if(ext==="bin"&&!movie)continue;
     const entry={key:"folder-"+generation+"-loose-"+i,file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f)};
-    if(["g1m","g1t","g1s","g1e","g1mx","g1p","g1cox","grp","swg","g1em","texinfo","mtl","g1a","g2a","g1co","kts","ktsr","srsa","sgcbin","file"].includes(ext))addFolderEntry(entry);else addFolderDatabase(entry);
+    if(movie)entry.movie=movie;
+    if(["g1m","g1t","g1s","g1e","g1mx","g1p","g1cox","grp","swg","g1em","texinfo","mtl","g1a","g2a","g1co","kts","ktsr","srsa","sgcbin","file","bin"].includes(ext))addFolderEntry(entry);else addFolderDatabase(entry);
   }
+  if(generation!==folderGeneration)return;
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
@@ -684,6 +694,18 @@ async function openFolderEntry(entry){
   if(folderOpening||loading)return;
   const existing=library.find(x=>x.folderKey===entry.key);
   if(existing){if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();return;}
+  if(entry.movie){
+    if(!entry.file){folder.status="Reconnect the saved folder before opening an asset.";folderStatus();return;}
+    if(library.filter(x=>!x.demo).length>=MAX_FILES){folder.status="Session limit of 32 files reached. Clear the session to open another movie.";folderStatus();return;}
+    // The video element streams from this file reference; the movie bytes are
+    // not retained in the JS heap, so the item costs no session memory.
+    const item={id:"file-"+nextId++,name:entry.name,size:entry.file.size,cost:0,kind:"movie",
+      data:entry.movie,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,file:entry.file};
+    library.push(item);current=item.id;textureIndex=0;surface="";
+    revealCurrent();
+    if(libraryTab!=="files")setLibraryTab("files");else{list();show();}
+    focusPreview();return;
+  }
   folderOpening=true;const generation=folderGeneration;
   const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
   try{
@@ -2499,9 +2521,90 @@ function showG1EM(item){
     cell.colSpan=5;row.append(cell);rows.append(row);
   }
 }
+// Movie preview: one selected movie streams through a blob URL. The URL is
+// created on selection and revoked when the selection changes or the page
+// unloads, so movie bytes are never kept for every movie at once.
+const MOVIE_AUDIO_NOTE="video only - the game's audio is not in these files";
+let movieUrl=null,movieFile=null;
+function releaseMovieUrl(){
+  if(movieUrl!==null){URL.revokeObjectURL(movieUrl);movieUrl=null;}
+  movieFile=null;
+  const video=$("movie-video");
+  if(video){video.removeAttribute("src");try{video.load();}catch{}}
+}
+// Release the blob URL when the page unloads. Guarded so the preview helpers
+// stay usable in a bare context without a DOM.
+if(typeof window!=="undefined")window.addEventListener("pagehide",releaseMovieUrl);
+if(typeof window!=="undefined")window.addEventListener("pageshow",event=>{
+  if(event.persisted){const item=selected();if(item?.kind==="movie")showMovie(item);}
+});
+function movieDurationLabel(seconds){
+  if(typeof seconds!=="number"||!Number.isFinite(seconds)||seconds<0)return "duration Unknown";
+  const total=Math.round(seconds*10)/10;
+  if(total<60)return total.toFixed(1)+" s";
+  const minutes=Math.floor(total/60),rest=total-minutes*60;
+  return minutes+" m "+(rest<10?"0":"")+rest.toFixed(1)+" s";
+}
+function movieResolutionLabel(movie){
+  return Number.isSafeInteger(movie?.width)&&Number.isSafeInteger(movie?.height)?
+    movie.width+"×"+movie.height:"resolution Unknown";
+}
+function movieKindLabel(movie){
+  return movie?.container==="webm"?"WebM movie":movie?.container==="asf"?"ASF/WMV movie":"Movie";
+}
+function movieSummary(movie){
+  if(!movie)return null;
+  const parts=[movieKindLabel(movie),movieResolutionLabel(movie),movieDurationLabel(movie.durationSeconds)];
+  if(!movie.playable)parts.push("not playable in the browser");
+  return parts.join(" · ");
+}
+async function classifyMovieFile(file){
+  try{
+    const head=new Uint8Array(await file.slice(0,MOVIE_LIMITS.maxHeaderBytes).arrayBuffer());
+    return classifyMovieHeader(head);
+  }catch{return null;}
+}
+function showMovie(item){
+  const movie=item.data??{},video=$("movie-video"),note=$("movie-note");
+  if(movieFile!==item.file||!movie.playable)releaseMovieUrl();
+  $("kind-label").textContent="Movie";
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(movie.playable?" VIDEO PLAYER":" VIDEO LISTING"));
+  $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
+  $("movie-wrap").hidden=false;
+  $("view-hint").replaceChildren(node("span",movie.playable?"Use the player controls to watch this movie":"This movie cannot be played in the browser"));
+  details([["Format",movieKindLabel(movie)],["Codec",movie.codecId??"Unknown"],
+    ["Resolution",movieResolutionLabel(movie)],["Duration",movieDurationLabel(movie.durationSeconds)],
+    ["Video tracks",movie.videoTrackCount==null?"Unknown":fmt(movie.videoTrackCount)],
+    ["Audio tracks",movie.audioTrackCount==null?"Unknown":fmt(movie.audioTrackCount)],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Resolution",movieResolutionLabel(movie)],["Duration",movieDurationLabel(movie.durationSeconds)],
+    ["Audio tracks",movie.audioTrackCount==null?"Unknown":fmt(movie.audioTrackCount)]]);
+  $("movie-summary").textContent=movieSummary(movie);
+  if(movie.playable){
+    note.textContent=movie.audioTrackCount>0?"This movie contains an audio track.":MOVIE_AUDIO_NOTE;note.dataset.state="info";
+    if(item.file){
+      video.hidden=false;
+      if(movieFile!==item.file){
+        movieUrl=URL.createObjectURL(item.file.slice(0,item.file.size,"video/webm"));movieFile=item.file;
+        video.src=movieUrl;
+        video.load();
+      }
+    }else{
+      note.textContent=MOVIE_AUDIO_NOTE+" Reconnect the game folder to load this file.";
+      video.hidden=true;
+    }
+  }else{
+    note.textContent="not playable in the browser - this ASF/WMV movie needs an external player.";
+    note.dataset.state="warning";
+    video.hidden=true;
+  }
+}
 function show(){
   const item=selected();if(!item)return;
-  $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;
+  $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
+  if(item.kind!=="movie")releaseMovieUrl();
   stopKtsrAudio();ktsrCache=null;
   previewModelItem=null;
   const changed=stageModelId!==item.id;
@@ -2521,7 +2624,7 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
-  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="grp"?"Group descriptor listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
+  $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="grp"?"Group descriptor listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
   $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-coll-controls").hidden=true;
@@ -2557,6 +2660,7 @@ function show(){
   else if(item.kind==="g1co")showG1CO(item);
   else if(item.kind==="ktsr")showKTSR(item);
   else if(item.kind==="texture-slots")showKTS(item);
+  else if(item.kind==="movie")showMovie(item);
   else showTexture(item);
   refreshMotionDiscoveryForSelection();
   syncMotionControls();
