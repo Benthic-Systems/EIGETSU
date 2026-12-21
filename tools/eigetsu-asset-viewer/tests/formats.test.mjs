@@ -878,6 +878,16 @@ test("a model with only NUN cloth submeshes still parses",()=>{
   assert.equal(m.clothSubmeshes.length,1);
 });
 
+test("conflicting mesh group kinds preserve drawable geometry in either order",()=>{
+  for(const kinds of [[0,1],[1,0]]) {
+    const m=parseG1M(g1m({meshGroups:kinds.map(kind=>({name:"group",kind,indices:[0]}))}));
+    assert.equal(m.submeshes.length,1);
+    assert.equal(m.submeshes[0].meshType,0);
+    assert.equal(m.clothSubmeshes.length,0);
+    assert.ok(m.warnings.some(w=>/conflicting mesh group kinds/.test(w)));
+  }
+});
+
 test("mesh groups retain source indices across multiple primitives and ignore invalid references",()=>{
   const m=parseG1M(g1m({submeshes:[{primitives:[{},{}]},{primitives:[{}]}],
     meshGroups:[{name:"A",indices:[0,99]},{name:"B",indices:[1]}]}));

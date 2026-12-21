@@ -1516,6 +1516,9 @@ function showModel(item,{keepCamera=false}={}){
   // vertices are weight-like, 4.6% position-like), so the preview is opt-in and
   // explicitly labelled, never drawn silently.
   const rawCloth=!meshes.length&&!!model.clothSubmeshes?.length;
+  // Raw cloth streams are never exportable, including while previewed.
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])
+    $(id).disabled=!meshes.length;
   const clothPreview=rawCloth&&$("cloth-mesh-overlay").checked;
   const drawMeshes=clothPreview?model.clothSubmeshes:meshes;
   $("viewport").classList.toggle("demo-preview",!!item.demo);
@@ -2890,6 +2893,7 @@ function show(){
   previewModelItem=null;
   const changed=stageModelId!==item.id;
   if(changed){
+    $("cloth-mesh-overlay").checked=false;
     const previous=library.find(x=>x.id===stageModelId);
     collisionModelId=item.kind==="g1co"||item.kind==="g1cox"?
       (previous?.kind==="model"||previous?.kind==="model-pack"?previous.id:collisionModelId):null;
@@ -2908,7 +2912,7 @@ function show(){
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="efpl"?"EFPL parameter payload listing":item.kind==="grp"?"Group descriptor listing":item.kind==="sid"?"Shader bind table listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="rig-table"?"Rig metadata listing":item.kind==="kids-records"?"Object database listing":item.kind==="ktf2"?"KTF2 container summary":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":item.kind==="kscl"?"Node tree listing":item.kind==="oneoff"?"One-off family listing":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("sid-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("rigbin-wrap").hidden=true;$("kidsdb-wrap").hidden=true;$("ktf2-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;$("kscl-wrap").hidden=true;$("efpl-wrap").hidden=true;$("oneoff-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
-  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-coll-controls").hidden=true;
+  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-mesh-panel").hidden=true;$("cloth-coll-controls").hidden=true;
   // The selected G1CO owns the overlay while it stays in the session; any
   // other non-model selection releases it.
   if(item.kind!=="g1co"&&item.kind!=="g1cox"&&item.kind!=="model"&&item.kind!=="model-pack"){
@@ -3440,7 +3444,10 @@ $("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nun
 $("topology-overlay").addEventListener("change",()=>{viewport?.setTopologyVisible($("topology-overlay").checked);});
 $("cloth-mesh-overlay").addEventListener("change",()=>{
   const item=previewModelItem;
-  if(item?.kind==="model"&&!item.data.submeshes.length&&item.data.clothSubmeshes?.length)showModel(item,{keepCamera:true});
+  if(item?.kind==="model"&&!item.data.submeshes.length&&item.data.clothSubmeshes?.length){
+    showModel(item,{keepCamera:true});
+    if(currentMotion()||motionApplied)applyMotionFrame();
+  }
 });
 // ---- T2a cloth dynamics controls ----
 $("dynamics-overlay").addEventListener("change",()=>{

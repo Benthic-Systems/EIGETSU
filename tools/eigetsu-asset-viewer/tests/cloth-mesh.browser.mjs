@@ -9,7 +9,7 @@ import {mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
-import {g1m} from "./fixtures.mjs";
+import {g1m, g1t} from "./fixtures.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 const primitive={primitive:3,vertexStart:0,vertexCount:4,indexStart:0,indexCount:6};
@@ -23,6 +23,8 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   const clothOnly = path.join(profile, "clothOnly.g1m");
   await writeFile(clothOnly, g1m({submeshes:[{paletteIndex:0,primitives:[primitive]}],
     meshGroups:[{name:"solver",kind:1,indices:[0]}]}));
+  const texture = path.join(profile, "texture.g1t");
+  await writeFile(texture, g1t());
   const server = createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://127.0.0.1").pathname;
     const name = pathname.slice(1) || "index.html";
@@ -78,6 +80,7 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
     clothSummary: document.querySelector("#cloth-mesh-summary").textContent,
     clothRows: document.querySelector("#cloth-mesh-rows").textContent,
     clothToggleDisabled: document.querySelector("#cloth-mesh-overlay").disabled,
+    exportsDisabled: ["obj-export","gltf-export","dae-export","fbx-export"].map(id => document.getElementById(id).disabled),
     submeshOptions: [...document.querySelectorAll("#submesh option")].map(option => option.textContent)
   })`);
   assert.match(state.notice, /1 cloth solver submesh is listed but not drawn/);
@@ -87,6 +90,7 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   assert.match(state.clothSummary, /attachment unresolved/);
   assert.match(state.clothRows, /Submesh 0/);
   assert.deepEqual(state.submeshOptions, ["All submeshes", "Submesh 1"], "the cloth submesh is not a drawable choice");
+  assert.deepEqual(state.exportsDisabled, [false,false,false,false]);
   assert.equal(state.clothToggleDisabled, true, "the raw preview only applies to cloth-only assets");
 
   // A cloth-only asset: the raw preview is off by default and draws only after
@@ -96,6 +100,7 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   const readClothOnly = () => evaluate(`({
     notice: document.querySelector("#notice").textContent,
     checked: document.querySelector("#cloth-mesh-overlay").checked,
+    exportsDisabled: ["obj-export","gltf-export","dae-export","fbx-export"].map(id => document.getElementById(id).disabled),
     disabled: document.querySelector("#cloth-mesh-overlay").disabled,
     summary: document.querySelector("#cloth-mesh-summary").textContent,
     submeshOptions: [...document.querySelectorAll("#submesh option")].map(option => option.textContent)
@@ -103,13 +108,24 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   const before = await readClothOnly();
   assert.equal(before.checked, false, "the raw cloth preview is off by default");
   assert.equal(before.disabled, false);
+  assert.deepEqual(before.exportsDisabled, [true,true,true,true]);
   assert.match(before.notice, /they are not drawn/);
   assert.match(before.notice, /enable Cloth solver streams/);
   assert.match(before.summary, /not drawn/);
   assert.deepEqual(before.submeshOptions, ["All submeshes"]);
   await evaluate('document.querySelector("#cloth-mesh-overlay").click()');
   const after = await readClothOnly();
+  assert.deepEqual(after.exportsDisabled, [true,true,true,true], "raw streams cannot be exported");
   assert.match(after.notice, /raw solver streams are previewed/);
   assert.match(after.summary, /raw streams previewed/);
   assert.deepEqual(after.submeshOptions, ["All submeshes", "Submesh 0"]);
+
+  // Switching assets hides the cloth panel and clears the raw preview opt-in.
+  await send("DOM.setFileInputFiles", {files:[texture], objectId:input.result.objectId});
+  await waitFor(async () => (await evaluate('document.querySelector("#asset-title").textContent')) === "texture.g1t", "texture open");
+  assert.equal(await evaluate('document.querySelector("#cloth-mesh-panel").hidden'), true);
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(row => row.textContent.includes("clothOnly.g1m")).click()');
+  const reopened = await readClothOnly();
+  assert.equal(reopened.checked, false);
+  assert.match(reopened.summary, /not drawn/);
 });

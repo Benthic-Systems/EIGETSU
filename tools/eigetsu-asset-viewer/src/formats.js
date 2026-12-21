@@ -1087,8 +1087,15 @@ export function parseG1M(input) {
   // geometry piles them up at the model origin, so they are kept in a separate
   // list instead (attachment unresolved, reported by the viewer).
   const meshTypeOf=new Map();
-  if(meshGroups)for(const group of meshGroups)for(const index of group.indices)
-    if(!meshTypeOf.has(index))meshTypeOf.set(index,group.kind&0xffff);
+  const conflictingMeshTypes=new Set();
+  if(meshGroups)for(const group of meshGroups)for(const index of group.indices) {
+    const type=group.kind&0xffff;
+    if(!meshTypeOf.has(index))meshTypeOf.set(index,type);
+    else if(meshTypeOf.get(index)!==type)conflictingMeshTypes.add(index);
+  }
+  // Conflicting group references cannot establish that a source is cloth.
+  // Keep it drawable regardless of the order of the groups.
+  for(const index of conflictingMeshTypes)meshTypeOf.set(index,0);
   const buffers=[], layouts=[], indices=[], submeshes=[], clothSubmeshes=[];
   let c=cursor(0x10004), totalV=0, totalI=0;
   let num=limited(c.u32(),65536,"Vertex buffer count");
@@ -1127,6 +1134,8 @@ export function parseG1M(input) {
       invalid+=group.indices.length-valid.length;group.indices=valid;
     }
     if(invalid)warnings.push(invalid+" out-of-range mesh group submesh reference"+(invalid===1?" was":"s were")+" ignored.");
+    const conflicts=[...conflictingMeshTypes].filter(index=>index<num).length;
+    if(conflicts)warnings.push(conflicts+" submesh"+(conflicts===1?" has":"es have")+" conflicting mesh group kinds; kept drawable.");
   }
   let renderedV=0, renderedI=0, totalPrimitives=0, extraPrimitives=0;
   // Submesh header fields 5 and 6 are the 0x10003 parameter-group index and
