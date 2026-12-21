@@ -123,3 +123,10 @@ test("raw solver words are read-only and never labelled with a physical name",()
     assert.equal(row.children[4].textContent,"Unknown");
   }
 });
+
+test("a paused preview uploads its rest geometry before playback",()=>{
+  const {ui,calls}=harness();
+  ui.setupClothDynamics(nunoWithGrid());
+  const upload=calls.find(call=>call[0]==="update"&&call[1]==="dynamics");
+  assert.ok(upload&&upload[2]>0,"rest edges are uploaded during setup");
+});

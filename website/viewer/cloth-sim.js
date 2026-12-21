@@ -344,8 +344,8 @@ export class ClothSim {
       this.lastGood.set(this.positions);
       if (!this.integrateAndSolve()) return done;
       done++;
+      this.updateCount++;
     }
-    this.updateCount += done;
     if (done) this.status = "running";
     return done;
   }
@@ -367,6 +367,7 @@ export class ClothSim {
     this.positions.set(this.rest);
     this.prev.set(this.rest);
     this.targets.set(this.rest);
+    this.lastGood.set(this.rest);
     this.lambda.fill(0);
     this.accumulator = 0;
     this.updateCount = 0;

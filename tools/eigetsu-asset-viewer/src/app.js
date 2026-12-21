@@ -1224,6 +1224,7 @@ function buildClothSim(){
   state.edgeBuffer=new Float32Array(sim.edgeCount*6);
   state.pinBuffer=new Float32Array(sim.pinVertexCapacity*3);
   bindClothOverlayBuffers();
+  updateClothOverlays();
   renderClothRaw(entry);
   syncClothControls();
 }

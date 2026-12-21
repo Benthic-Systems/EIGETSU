@@ -306,3 +306,22 @@ test("all-grids rest segments reproduce the stored topology", () => {
   assert.deepEqual([...part.edges.slice(0, 6)], grid.nodes[0].position.concat(grid.nodes[1].position));
   assert.ok(Math.abs(gridMedianRestLength(grid) - 1) < 1e-12);
 });
+
+test("reset replaces the recovery state with the rest pose",()=>{
+  const sim=new ClothSim(syntheticGrid({w:2,r:4}));
+  sim.step(60);
+  sim.reset();
+  sim.positions[0]=NaN;
+  assert.equal(sim.step(),0);
+  assert.ok(bitwiseEqual(sim.positions,sim.rest));
+  assert.ok(bitwiseEqual(sim.prev,sim.rest));
+});
+
+test("a failed update retains the count of completed updates",()=>{
+  const sim=new ClothSim(syntheticGrid({w:2,r:4}));
+  const integrate=sim.integrateAndSolve.bind(sim);
+  let calls=0;
+  sim.integrateAndSolve=()=>++calls===3?false:integrate();
+  assert.equal(sim.step(5),2);
+  assert.equal(sim.updateCount,2);
+});
