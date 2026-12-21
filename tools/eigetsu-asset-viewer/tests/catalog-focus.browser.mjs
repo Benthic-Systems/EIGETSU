@@ -1627,6 +1627,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // The surface was not loaded in this session: it is reopened from the folder index.
   await waitFor(()=>evaluate('document.querySelector("#surface-entry").value==="1"'),"surface resolved from the folder index");
   assert.equal((await readSession()).texture.surface.name,"surface.g1t");
+  assert.equal(await evaluate('document.querySelector("#surface").selectedOptions[0]?.textContent'),"surface.g1t",
+    "The restored surface is reflected in the dropdown");
   // Folder-sourced clips are reloaded from their saved paths, including the
   // blend target, and the blend weight is restored rather than reset to 0.
   await waitFor(async()=>{try{const s=await readSession();
@@ -1636,6 +1638,15 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#motion-time").value'),"5");
   assert.equal(await evaluate('document.querySelector("#motion-blend").value'),"60");
   assert.match(await evaluate('document.querySelector("#motion-blend-select").selectedOptions[0]?.textContent??""'),/clip2\.g1a/);
+
+  // A surface identity from another folder is never applied here.
+  await seedSession({clip:"clip.g1a",source:"folder",path:"Session game/clip.g1a",blend:null,frame:0,blendWeight:0,loop:true,camera:true},
+    {index:0,slice:0,surface:{path:"Foreign game/surface.g1t",name:"surface.g1t",fileId:null,index:1,slice:0}});
+  await navigateQuery("?session=foreign");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="sample.g1m"'),"foreign surface restore");
+  assert.equal(await evaluate('document.querySelector("#surface").value'),"","A surface from another folder is not applied");
+  await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("could not be reopened")'),"foreign surface reported");
+  assert.equal((await readSession()).texture,null,"The unusable surface identity is dropped");
 
   // AC8: the stored session is plain bounded metadata, never a File or buffer.
   const sessionShape=await evaluate(`new Promise((resolve,reject)=>{
@@ -1739,6 +1750,31 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="View open model"'),"catalog open ready");
   await evaluate('document.querySelector("#catalog-open").click();true');
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog selection saved");
+  // An inventory selection that opens an already loaded asset saves it too.
+  const catalogSha=await evaluate('JSON.parse(localStorage.getItem("eigetsu.personal-labels.v1")).find(x=>x.name==="Catalog test").sha256');
+  assert.match(catalogSha,/^[0-9a-f]{64}$/);
+  const catalogText=[
+    JSON.stringify({kind:"meta",schema:"eigetsu-catalog/2",generated:"2026-12-21T00:00:00.000Z",
+      source:{entries:1,archives:1,extensions:1,bytes:1,duplicateGroups:0,duplicateRows:0},
+      archives:{"Leak game/data.fdata":{bytes:1,sha256:"0".repeat(64)}}}),
+    JSON.stringify({kind:"asset",fileId:"12345678",typeId:"563bdef1",ext:"g1m",size:100,
+      sha256:catalogSha,archive:"Leak game/data.fdata",offset:16})
+  ].join("\n");
+  await evaluate(`(()=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([${JSON.stringify(catalogText)}],"test-catalog.jsonl"));
+    const input=document.querySelector("#catalog-input");input.files=transfer.files;
+    input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#catalog-import-status").textContent.includes("Loaded")'),"inventory loaded");
+  // Make a different asset current, then open the inventory entry.
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other2.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"inventory base asset");
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"inventory base saved");
+  await evaluate('document.querySelector("#catalog-tab").click();document.querySelector("#library-list .asset-row").click();true');
+  await waitFor(()=>evaluate('!document.querySelector("#asset-open").hidden'),"inventory asset selected");
+  await evaluate('document.querySelector("#asset-open").click();true');
+  await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"inventory selection saved");
   // Reset invalidates a restore that is still awaiting a file read.
   const holdRead=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
     const arrayBuffer=Blob.prototype.arrayBuffer;

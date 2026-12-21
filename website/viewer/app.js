@@ -612,12 +612,18 @@ const folderEntryPath=item=>item?.folderKey?
   folder.entries.find(entry=>entry.key===item.folderKey)?.path??null:null;
 // Prefer the folder path, then the file ID, then the name. A saved identity
 // from a session file has no path and falls back to the latter two.
+// A saved surface identity belongs to the folder the session was saved for.
+const surfacePathInFolder=saved=>!saved?.path||saved.path===folder.name||saved.path.startsWith(folder.name+"/");
 function findSurfaceItem(saved){
   if(!saved)return null;
   const items=allTextureItems();
   if(saved.path){
+    // Never fall back to another folder's same-named texture.
+    if(!surfacePathInFolder(saved))return null;
     const found=items.find(item=>item.name===saved.name&&folderEntryPath(item)===saved.path);
     if(found)return found;
+    const byId=saved.fileId?items.find(item=>item.name===saved.name&&item.fileId===saved.fileId&&folderEntryPath(item)===saved.path):null;
+    return byId??null;
   }
   if(saved.fileId){
     const found=items.find(item=>item.name===saved.name&&item.fileId===saved.fileId);
@@ -629,7 +635,10 @@ function findSurfaceItem(saved){
 function folderSurfaceEntry(saved){
   if(!saved)return null;
   const candidates=folder.entries.filter(entry=>entry.ext==="g1t");
-  if(saved.path){const found=candidates.find(entry=>entry.path===saved.path&&entry.name===saved.name);if(found)return found;}
+  if(saved.path){
+    if(!surfacePathInFolder(saved))return null;
+    return candidates.find(entry=>entry.path===saved.path&&entry.name===saved.name)??null;
+  }
   if(saved.fileId){const found=candidates.find(entry=>entry.fileId===saved.fileId&&entry.name===saved.name);if(found)return found;}
   return candidates.find(entry=>entry.name===saved.name)??null;
 }
@@ -639,6 +648,8 @@ function folderSurfaceEntry(saved){
 // the current asset selection. Returns null when it is genuinely unavailable.
 async function restoreSurface(saved){
   if(!saved)return null;
+  // The record is scoped to its folder; a changed folder drops the surface.
+  if(initialSession&&initialSession.folderName!==folder.name)return null;
   const direct=findSurfaceItem(saved);
   if(direct)return direct;
   const entry=folderSurfaceEntry(saved);
@@ -1194,7 +1205,9 @@ function setSurface(itemId,index){
   // A manual selection replaces the per-material automatic assignment.
   viewport?.setMaterialTextures(new Map());
   surface=itemId;surfaceIndex=index;
-  $("surface").value=surface;surfaceEntryOptions();$("surface-entry").value=String(surfaceIndex);
+  // Rebuild the dropdown: the item may have just been reopened for a restore
+  // and is not listed yet, in which case setting a value would show None.
+  surfaceOptions();$("surface-entry").value=String(surfaceIndex);
   applySurface();return true;
 }
 let stageRows=[],stageModelId=null,autoSurfaces=[];
@@ -3326,7 +3339,7 @@ $("asset-folder").addEventListener("click",()=>{
 $("asset-open").addEventListener("click",()=>{
   if(!assetSelection)return;
   const item=library.find(x=>!x.demo&&x.sha256===assetSelection.sha256);
-  if(item){current=item.id;textureIndex=0;surface="";setLibraryTab("files");return;}
+  if(item){current=item.id;textureIndex=0;surface="";setLibraryTab("files");scheduleSessionSave(0);return;}
   requestedCatalogHash=assetSelection.sha256;
   $("file-input").value="";$("file-input").click();
 });
