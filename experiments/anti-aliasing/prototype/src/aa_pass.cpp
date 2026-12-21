@@ -47,8 +47,11 @@ namespace
     {
         std::vector<D3D11_VIEWPORT> viewports;
         ID3D11RenderTargetView* renderTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+        UINT renderTargetCount = 0;
         ID3D11DepthStencilView* depthStencil = nullptr;
-        ID3D11UnorderedAccessView* outputUavs[D3D11_PS_CS_UAV_REGISTER_COUNT] = {};
+        ID3D11UnorderedAccessView* outputUavs[D3D11_1_UAV_SLOT_COUNT] = {};
+        UINT outputUavStartSlot = 0;
+        UINT outputUavCount = 0;
         ID3D11Predicate* predicate = nullptr;
         BOOL predicateValue = FALSE;
         ID3D11VertexShader* vertexShader = nullptr;
@@ -86,15 +89,43 @@ namespace
         ID3D11SamplerState* computeSampler = nullptr;
         ID3D11Buffer* computeConstantBuffer = nullptr;
 
-        void Save(ID3D11DeviceContext* context)
+        void Save(ID3D11DeviceContext* context, UINT maxUavSlots)
         {
             UINT count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
             viewports.resize(count);
             context->RSGetViewports(&count, viewports.data());
             viewports.resize(count);
 
-            context->OMGetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil,
-                                                              0, D3D11_PS_CS_UAV_REGISTER_COUNT, outputUavs);
+            context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, &depthStencil);
+            renderTargetCount = 0;
+            for (UINT i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
+            {
+                if (renderTargets[i])
+                    renderTargetCount = i + 1;
+            }
+            // UAV slots overlap the render target slots, so UAVStartSlot must
+            // be at least the number of bound render targets.
+            outputUavStartSlot = renderTargetCount;
+            outputUavCount = maxUavSlots > renderTargetCount ? maxUavSlots - renderTargetCount : 0;
+            if (outputUavCount > 0)
+            {
+                // This repeats the render target query; release the duplicates.
+                ID3D11RenderTargetView* duplicateTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+                ID3D11DepthStencilView* duplicateDepthStencil = nullptr;
+                if (renderTargetCount > 0)
+                {
+                    context->OMGetRenderTargetsAndUnorderedAccessViews(renderTargetCount, duplicateTargets, &duplicateDepthStencil,
+                                                                      outputUavStartSlot, outputUavCount, outputUavs);
+                    for (auto& target : duplicateTargets)
+                        SafeRelease(target);
+                    SafeRelease(duplicateDepthStencil);
+                }
+                else
+                {
+                    context->OMGetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr,
+                                                                      outputUavStartSlot, outputUavCount, outputUavs);
+                }
+            }
             context->GetPredication(&predicate, &predicateValue);
             // Class instances are part of a shader's linkage; restoring a
             // shader without them can disable a dynamically linked shader.
@@ -136,8 +167,12 @@ namespace
             if (!viewports.empty())
                 context->RSSetViewports(static_cast<UINT>(viewports.size()), viewports.data());
             // A null initial-counts array leaves UAV counters unchanged.
-            context->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, renderTargets, depthStencil,
-                                                               0, D3D11_PS_CS_UAV_REGISTER_COUNT, outputUavs, nullptr);
+            ID3D11RenderTargetView* const* restoredTargets = renderTargetCount > 0 ? renderTargets : nullptr;
+            if (outputUavCount > 0)
+                context->OMSetRenderTargetsAndUnorderedAccessViews(renderTargetCount, restoredTargets, depthStencil,
+                                                                  outputUavStartSlot, outputUavCount, outputUavs, nullptr);
+            else
+                context->OMSetRenderTargets(renderTargetCount, restoredTargets, depthStencil);
             context->SetPredication(predicate, predicateValue);
             context->VSSetShader(vertexShader, vertexInstances, vertexInstanceCount);
             context->HSSetShader(hullShader, hullInstances, hullInstanceCount);
@@ -774,8 +809,11 @@ bool AaPass::Apply(IDXGISwapChain* swapChain, ID3D11Texture2D* backBuffer)
         QueryPerformanceCounter(&start);
 
     ID3D11DeviceContext* context = m_context;
+    const UINT maxUavSlots = (m_featureLevel >= D3D_FEATURE_LEVEL_11_1)
+                                 ? D3D11_1_UAV_SLOT_COUNT
+                                 : D3D11_PS_CS_UAV_REGISTER_COUNT;
     SavedState saved;
-    saved.Save(context);
+    saved.Save(context, maxUavSlots);
 
     // The game's hull, domain or geometry shader may suppress this fullscreen
     // draw (emit nothing for a 3-vertex input). Unbind them for the pass;
