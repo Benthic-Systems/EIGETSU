@@ -47,6 +47,10 @@ dialog{width:min(480px,calc(100% - 30px));background:var(--panel-raised);color:v
 .folder-remember{gap:12px;margin-top:14px;justify-content:flex-start}.folder-more{margin-top:10px;font-size:13px}
 #catalog-folder{margin-top:9px}
 #folder-status{overflow-wrap:anywhere}
+.folder-why{margin:0 0 10px}
+.folder-why summary{cursor:pointer;color:var(--muted);font-size:13px}
+.folder-why .field-note{margin:6px 0 0}
+#session-status{margin-bottom:0}
 @media(max-width:600px){.topbar{flex-wrap:wrap}.header-actions{flex-wrap:wrap}.header-actions .primary,.header-actions .secondary{font-size:13px}.library-tabs button{padding:8px 3px}}
 
 

@@ -450,6 +450,13 @@
           <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
           <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status" checked disabled></label>
           <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
+          <details id="folder-why" class="folder-why">
+            <summary>Why?</summary>
+            <p id="folder-why-text" class="field-note"></p>
+          </details>
+          <label class="check-row folder-remember"><span>Restore the last session (asset, camera, motion)</span><input id="session-restore" type="checkbox" aria-describedby="session-status" checked></label>
+          <div class="folder-actions"><button id="session-reset" class="secondary" type="button">Reset session</button></div>
+          <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
         <div class="folder-guide">
           <h2>Find an asset</h2>

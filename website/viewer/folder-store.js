@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Only index metadata and an optional read-only directory handle are stored.
-// Files and decoded game data are never passed to this module's storage API.
+// Only index metadata, an optional read-only directory handle and the last
+// session settings are stored. Files and decoded game data are never passed
+// to this module's storage API.
 export const MAX_SAVED_ENTRIES = 200000;
 const extensions = new Set(["g1m", "g1t", "ktid", "kidsobjdb", "g1a", "g2a", "g1s", "g1e", "efpl", "g1mx", "g1p", "g1cox", "grp", "133d2c3b", "swg", "g1em", "rigbin", "kidsrender", "kidstask", "5b2970fc", "texinfo", "mtl", "g1co", "kts", "ktsr", "srsa", "sgcbin", "file", "kscl", "bin", "2a7f3f74", "g1n", "1a6300fd", "sclshape", "6dbd6ea6"]);
 const boundedText = (value, limit = 4096) =>
   typeof value === "string" && value.length > 0 && value.length <= limit;
+const boundedCount = (value, max = Number.MAX_SAFE_INTEGER) =>
+  Number.isSafeInteger(value) && value >= 0 && value <= max;
+const boundedNumber = (value, max = Number.MAX_SAFE_INTEGER) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max;
 
 // Movie entries are .bin files whose header classified as WebM or ASF/WMV.
 // Only the bounded header fields needed to list them are remembered; the movie
@@ -27,44 +32,111 @@ function snapshotMovie(movie) {
     trackCount: count(movie.trackCount), videoTrackCount: count(movie.videoTrackCount), audioTrackCount: count(movie.audioTrackCount)
   };
 }
+// One saved entry: identity plus optional movie header fields, FData descriptor
+// or loose-file fingerprint. Nothing here is file content.
 function snapshotEntry(entry) {
   const movie = snapshotMovie(entry.movie);
   return {key: entry.key, name: entry.name, ext: entry.ext, path: entry.path,
     fileId: entry.fileId ?? null, ...(movie ? {movie} : {})};
 }
 
-export function folderSnapshot(name, entries, complete = false) {
-  if (!boundedText(name, 256) || !Array.isArray(entries) || entries.length > MAX_SAVED_ENTRIES) {
+// A saved FData descriptor is pure metadata: the entry's byte range inside its
+// archive. It is re-validated against the archive whenever the entry is opened.
+const descriptorFields = ["offset", "payload", "packed", "raw", "kind", "id", "type", "flags"];
+const descriptorLimit = key => ["kind", "id", "type", "flags"].includes(key) ? 0xffffffff : Number.MAX_SAFE_INTEGER;
+function savedDescriptor(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result = {};
+  for (const key of descriptorFields) {
+    if (!boundedCount(value[key], descriptorLimit(key))) return null;
+    result[key] = value[key];
+  }
+  if (result.payload < result.offset) return null;
+  return result;
+}
+
+function savedEntry(entry) {
+  if (!entry || !boundedText(entry.key, 256) || !boundedText(entry.name, 512) || !boundedText(entry.path) ||
+      !extensions.has(entry.ext) || !(entry.fileId === null || entry.fileId === undefined ||
+        (typeof entry.fileId === "string" && /^[0-9a-f]{8}$/i.test(entry.fileId)))) return null;
+  const result = {key:entry.key, name:entry.name, ext:entry.ext, path:entry.path, fileId:entry.fileId?.toLowerCase() ?? null};
+  if (entry.descriptor !== undefined && entry.descriptor !== null) {
+    result.descriptor = savedDescriptor(entry.descriptor);
+    if (!result.descriptor) return null;
+  }
+  if (entry.size !== undefined || entry.lastModified !== undefined) {
+    if (!boundedCount(entry.size) || !boundedNumber(entry.lastModified)) return null;
+    result.size = entry.size; result.lastModified = entry.lastModified;
+  }
+  const movie = entry.movie === undefined ? null : snapshotMovie(entry.movie);
+  // Only .bin entries carry movie metadata, and every saved .bin is a movie.
+  if (entry.movie !== undefined && (entry.ext !== "bin" || !movie)) return null;
+  if (entry.ext === "bin" && !movie) return null;
+  if (movie) result.movie = movie;
+  return result;
+}
+
+function savedArchive(value) {
+  if (!value || !boundedText(value.path) || !boundedCount(value.size) || !boundedNumber(value.lastModified)) return null;
+  return {path:value.path, size:value.size, lastModified:value.lastModified};
+}
+
+export function folderSnapshot(name, entries, complete = false, archives = null) {
+  if (!boundedText(name, 256) || !Array.isArray(entries) || entries.length > MAX_SAVED_ENTRIES ||
+      (archives !== null && (!Array.isArray(archives) || archives.length > MAX_SAVED_ENTRIES))) {
     throw new Error("The folder index is too large or invalid to remember.");
   }
-  const result = {version: 1, name, complete: complete === true, entries: entries.map(snapshotEntry)};
+  // Version 2 carries per-entry descriptors and archive fingerprints for
+  // incremental reuse. A plain metadata index keeps the version 1 shape.
+  const version = archives !== null ? 2 : 1;
+  let result;
+  if (version === 1) {
+    result = {version:1, name, complete:complete === true, entries: entries.map(snapshotEntry)};
+  } else {
+    result = {version:2, name, complete:complete === true, entries: entries.map(entry => {
+      const saved = snapshotEntry(entry);
+      if (entry.descriptor) saved.descriptor = entry.descriptor;
+      else if (entry.size !== undefined) { saved.size = entry.size; saved.lastModified = entry.lastModified; }
+      return saved;
+    }), archives: (archives ?? []).map(archive => ({path:archive.path, size:archive.size, lastModified:archive.lastModified}))};
+  }
   if (!readFolderSnapshot(result)) throw new Error("The folder index contains invalid metadata.");
   return result;
 }
 
 export function readFolderSnapshot(value) {
-  if (!value || value.version !== 1 || !boundedText(value.name, 256) ||
+  if (!value || (value.version !== 1 && value.version !== 2) || !boundedText(value.name, 256) ||
       typeof value.complete !== "boolean" || !Array.isArray(value.entries) ||
       value.entries.length > MAX_SAVED_ENTRIES) return null;
+  if (value.version === 2 && (!Array.isArray(value.archives) || value.archives.length > MAX_SAVED_ENTRIES)) return null;
   const entries = [];
   for (const e of value.entries) {
-    if (!e || !boundedText(e.key, 256) || !boundedText(e.name, 512) || !boundedText(e.path) ||
-        !extensions.has(e.ext) || !(e.fileId === null ||
-          (typeof e.fileId === "string" && /^[0-9a-f]{8}$/i.test(e.fileId)))) return null;
-    const movie = e.movie === undefined ? null : snapshotMovie(e.movie);
-    // Only .bin entries carry movie metadata, and every saved .bin is a movie.
-    if (e.movie !== undefined && (e.ext !== "bin" || !movie)) return null;
-    if (e.ext === "bin" && !movie) return null;
-    entries.push({key:e.key, name:e.name, ext:e.ext, path:e.path,
-      fileId:e.fileId?.toLowerCase() ?? null, ...(movie ? {movie} : {})});
+    const entry = savedEntry(e);
+    if (!entry) return null;
+    entries.push(entry);
   }
-  return {version:1, name:value.name, complete:value.complete, entries};
+  if (value.version === 1) return {version:1, name:value.name, complete:value.complete, entries};
+  const archives = [];
+  for (const a of value.archives) {
+    const archive = savedArchive(a);
+    if (!archive) return null;
+    archives.push(archive);
+  }
+  return {version:2, name:value.name, complete:value.complete, entries, archives};
 }
 
 // Compare index metadata without relying on per-session result keys or traversal order.
-export function matchesFolderSnapshot(snapshot, name, entries, complete) {
+export function matchesFolderSnapshot(snapshot, name, entries, complete, archives = null) {
   if (!snapshot || snapshot.name !== name || snapshot.complete !== complete ||
       !Array.isArray(entries) || snapshot.entries.length !== entries.length) return false;
+  if (snapshot.archives != null) {
+    if (!Array.isArray(archives) || archives.length !== snapshot.archives.length) return false;
+    const saved = new Map(snapshot.archives.map(archive => [archive.path, archive]));
+    for (const archive of archives) {
+      const prior = saved.get(archive.path);
+      if (!prior || prior.size !== archive.size || prior.lastModified !== archive.lastModified) return false;
+    }
+  }
   const same = (a, b) => a.name === b.name && a.ext === b.ext && a.path === b.path &&
     (a.fileId ?? null) === (b.fileId ?? null);
   if (entries.every((entry, index) => same(entry, snapshot.entries[index]))) return true;
@@ -79,6 +151,136 @@ export function matchesFolderSnapshot(snapshot, name, entries, complete) {
     counts.set(id, count - 1);
   }
   return true;
+}
+
+// Plan incremental reuse between a saved version 2 snapshot and a newly
+// selected folder listing. Listing files are the relevant files in traversal
+// order, and paths align with them. Archives are matched by relative path,
+// size and last-modified time; loose entries by path, name, size and
+// last-modified time. Returns null when the saved index cannot be trusted:
+// a version 1 snapshot, a different folder name, a partial index (its
+// omissions cannot be verified) or a malformed listing. Removed or changed
+// files contribute no reused descriptors and are counted in dropped.
+export function planFolderReuse(saved, listing) {
+  if (!saved || saved.version !== 2 || !Array.isArray(saved.entries) || !Array.isArray(saved.archives) ||
+      saved.complete !== true || !listing || !boundedText(listing.name, 256) || saved.name !== listing.name) return null;
+  const files = listing.files ?? [], paths = listing.paths ?? [];
+  if (!Array.isArray(files) || !Array.isArray(paths) || files.length !== paths.length) return null;
+  const archiveByPath = new Map(saved.archives.map(archive => [archive.path, archive]));
+  const archiveEntries = new Map(), looseByPath = new Map();
+  for (const entry of saved.entries) {
+    if (entry.descriptor) {
+      if (!archiveEntries.has(entry.path)) archiveEntries.set(entry.path, []);
+      archiveEntries.get(entry.path).push(entry);
+    } else looseByPath.set(entry.path + "\u0000" + entry.name, entry);
+  }
+  const plan = {reusedArchives:0, newArchives:[], reusedArchiveEntries:[], reusedLoose:[], newLoose:[], dropped:0, removedArchives:0};
+  const kept = new Set(), seenArchives = new Set();
+  let archiveIndex = 0;
+  for (let index = 0; index < files.length; index++) {
+    const file = files[index], path = paths[index];
+    if (/\.fdata$/i.test(file.name)) {
+      seenArchives.add(path);
+      const prior = archiveByPath.get(path);
+      if (prior && prior.size === file.size && prior.lastModified === file.lastModified) {
+        plan.reusedArchives++;
+        for (const entry of archiveEntries.get(path) ?? []) { plan.reusedArchiveEntries.push(entry); kept.add(entry); }
+      } else plan.newArchives.push({file, path, index:archiveIndex});
+      archiveIndex++;
+    } else {
+      const prior = looseByPath.get(path + "\u0000" + file.name);
+      if (prior && prior.size === file.size && prior.lastModified === file.lastModified) {
+        plan.reusedLoose.push({entry:prior, file, path});
+        kept.add(prior);
+      } else plan.newLoose.push({file, path});
+    }
+  }
+  for (const entry of saved.entries) if (!kept.has(entry)) plan.dropped++;
+  plan.removedArchives = saved.archives.filter(archive => !seenArchives.has(archive.path)).length;
+  return plan;
+}
+
+// Session records restore the last asset, camera, motion and texture
+// selection. Every field is validated, bounded and metadata-only: there is no
+// field for file contents, File objects or binary buffers.
+const inRange = (value, min, max) => typeof value === "number" && Number.isFinite(value) &&
+  value >= min && value <= max;
+export function readSessionRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  if (!boundedText(value.folderName, 256)) return null;
+  if (typeof value.restoreEnabled !== "boolean" || !inRange(value.savedAt, 0, Number.MAX_SAFE_INTEGER)) return null;
+  let asset = null;
+  if (value.asset !== null && value.asset !== undefined) {
+    const a = value.asset;
+    if (!a || typeof a.path !== "string" || !a.path.length || a.path.length > 4096 ||
+        typeof a.name !== "string" || !a.name.length || a.name.length > 512 ||
+        typeof a.ext !== "string" || !extensions.has(a.ext) ||
+        !(a.fileId === null || a.fileId === undefined ||
+          (typeof a.fileId === "string" && /^[0-9a-f]{8}$/i.test(a.fileId)))) return null;
+    asset = {path:a.path, name:a.name, ext:a.ext, fileId:a.fileId?.toLowerCase() ?? null};
+  }
+  let camera = null;
+  if (value.camera !== null && value.camera !== undefined) {
+    const c = value.camera;
+    if (!c || !inRange(c.yaw, -1e6, 1e6) || !inRange(c.pitch, -2, 2) || !inRange(c.distance, 0.001, 1000) ||
+        !Array.isArray(c.pan) || c.pan.length !== 3 || !c.pan.every(n => inRange(n, -1e6, 1e6))) return null;
+    camera = {yaw:c.yaw, pitch:c.pitch, distance:c.distance, pan:[...c.pan]};
+  }
+  // A clip reference is a name plus where it came from; path is only a
+  // folder-relative locator, never file contents.
+  const readClip = value => {
+    if (value === null || value === undefined) return null;
+    if (!value || !boundedText(value.clip, 512) || !["folder", "file"].includes(value.source) ||
+        !(value.path === null || value.path === undefined || boundedText(value.path))) return undefined;
+    return {clip:value.clip, source:value.source, path:value.path ?? null};
+  };
+  let motion = null;
+  if (value.motion !== null && value.motion !== undefined) {
+    const m = value.motion, blend = readClip(m?.blend);
+    if (!m || !boundedText(m.clip, 512) || !["folder", "file"].includes(m.source) ||
+        !(m.path === null || m.path === undefined || boundedText(m.path)) || blend === undefined ||
+        !inRange(m.frame, 0, 1e9) || !inRange(m.blendWeight, 0, 1) ||
+        typeof m.loop !== "boolean" || typeof m.camera !== "boolean") return null;
+    motion = {clip:m.clip, source:m.source, path:m.path ?? null, blend,
+      frame:m.frame, blendWeight:m.blendWeight, loop:m.loop, camera:m.camera};
+  }
+  let texture = null;
+  if (value.texture !== null && value.texture !== undefined) {
+    const t = value.texture;
+    if (!t || !boundedCount(t.index, 1e6) || !boundedCount(t.slice, 1e6)) return null;
+    let surface = null;
+    if (typeof t.surface === "string") {
+      // Legacy transient item ID: it cannot be resolved after a reload, so it
+      // is not kept.
+      if (t.surface.length > 256) return null;
+    } else if (t.surface !== null && t.surface !== undefined) {
+      const s = t.surface;
+      if (!s || !(s.path === null || s.path === undefined || boundedText(s.path)) ||
+          !boundedText(s.name, 512) ||
+          !(s.fileId === null || s.fileId === undefined ||
+            (typeof s.fileId === "string" && /^[0-9a-f]{8}$/i.test(s.fileId))) ||
+          !boundedCount(s.index, 1e6) || !boundedCount(s.slice, 1e6)) return null;
+      // Stable identity only: no transient library item ID and no file contents.
+      surface = {path:s.path ?? null, name:s.name, fileId:s.fileId?.toLowerCase() ?? null,
+        index:s.index, slice:s.slice};
+    }
+    texture = {index:t.index, slice:t.slice, surface};
+  }
+  let panel = null;
+  if (value.panel !== null && value.panel !== undefined) {
+    // Reserved for the resizable panels planned in a later phase.
+    const p = value.panel;
+    if (!p || !inRange(p.width, 0, 100000) || !inRange(p.height, 0, 100000)) return null;
+    panel = {width:p.width, height:p.height};
+  }
+  let workspace = null;
+  if (value.workspace !== null && value.workspace !== undefined) {
+    // Reserved for the workspace mode planned in a later phase.
+    if (typeof value.workspace !== "string" || value.workspace.length > 64) return null;
+    workspace = value.workspace;
+  }
+  return {version:1, folderName:value.folderName, asset, camera, motion, texture, panel, workspace,
+    restoreEnabled:value.restoreEnabled, savedAt:value.savedAt};
 }
 
 // Permission is queried on startup. Requests must only be made from a user gesture.
@@ -136,7 +338,10 @@ export function createFolderStore(factory) {
       let request, blocked = false;
       // Version 2 prevents older viewers from writing after an opt-out. They
       // do not understand the persisted preference and cannot safely save.
-      try { request = factory.open("eigetsu-folder-v1", 2); }
+      // Version 3 adds the session record beside the folder record; the
+      // upgrade creates no store for an existing database, so the saved folder
+      // record is never rewritten by it.
+      try { request = factory.open("eigetsu-folder-v1", 3); }
       catch (error) { reject(error); return; }
       request.onupgradeneeded = event => {
         if (event.oldVersion === 0) request.result.createObjectStore("folder");
@@ -264,6 +469,10 @@ export function createFolderStore(factory) {
               savedHandle = savedSnapshot ? previous?.handle ?? null : null;
             } else if (operation === "clear") {
               remember = false; savedSnapshot = null; savedHandle = null;
+              // Forget removes the saved session atomically with the index so a
+              // later reload cannot restore an asset from a forgotten folder.
+              const sessionDelete = store.delete("session");
+              sessionDelete.onerror = () => { failure = sessionDelete.error; };
             } else if (operation === "enable") {
               remember = true; savedSnapshot = remembers(previous) ? readFolderSnapshot(previous?.snapshot) : null;
               savedHandle = savedSnapshot ? previous?.handle ?? null : null;
@@ -296,10 +505,101 @@ export function createFolderStore(factory) {
       }
     });
   }
+  async function sessionRead() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, value, failure;
+      try {
+        tx = db.transaction("folder", "readonly");
+        const request = tx.objectStore("folder").get("session");
+        request.onsuccess = () => { value = request.result; };
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => {
+          db.close();
+          try { resolve(readSessionRecord(value)); } catch (error) { reject(error); }
+        };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage read failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  // Session data follows the folder record: it is refused after a Forget
+  // tombstone and when the folder revision changed since the session was
+  // captured, so a stale tab cannot resurrect forgotten data. expectedRevision
+  // is the folder revision the record belongs to; null skips only that check.
+  async function sessionWrite(record, expectedRevision = null) {
+    const clean = readSessionRecord(record);
+    if (!clean) throw new Error("Invalid session record.");
+    const expected = Number.isSafeInteger(expectedRevision) && expectedRevision >= 0 ? expectedRevision : null;
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, failure, result;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const store = tx.objectStore("folder"), folderRead = store.get("remembered");
+        folderRead.onerror = () => { failure = folderRead.error; };
+        folderRead.onsuccess = () => {
+          try {
+            const previous = folderRead.result, revision = revisionOf(previous);
+            if (!remembers(previous)) {
+              result = {saved:false, reason:"forgotten", revision};
+              return;
+            }
+            if (expected !== null && expected !== revision) {
+              result = {saved:false, reason:"stale", revision};
+              return;
+            }
+            const read = store.get("session");
+            read.onerror = () => { failure = read.error; };
+            read.onsuccess = () => {
+              try {
+                const saved = readSessionRecord(read.result);
+                // Last-writer-wins would silently drop a newer session written
+                // by another tab. A save older than the stored one is refused.
+                if (saved && saved.savedAt > clean.savedAt) {
+                  result = {saved:false, reason:"newer", savedAt:saved.savedAt};
+                  return;
+                }
+                const request = store.put(clean, "session");
+                request.onerror = () => { failure = request.error; };
+                result = {saved:true};
+              } catch (error) { failure = error; try { tx.abort(); } catch {} }
+            };
+          } catch (error) { failure = error; try { tx.abort(); } catch {} }
+        };
+        tx.oncomplete = () => { db.close(); resolve(result); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  async function sessionDelete() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, failure;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const request = tx.objectStore("folder").delete("session");
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(true); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
   return {
     state,
     revision:currentRevision,
     async load() { return (await state()).record; },
+    async loadSession() { return sessionRead(); },
+    async saveSession(record, expectedRevision = null) { return sessionWrite(record, expectedRevision); },
+    async clearSession() { return sessionDelete(); },
     async initialize(legacyPreference = null) {
       return change("initialize", null, null, null, ["on", "off", "unavailable"].includes(legacyPreference) ? legacyPreference : null);
     },
