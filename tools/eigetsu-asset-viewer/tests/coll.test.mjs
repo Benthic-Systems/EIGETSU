@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1MColl,collOverlayShapes,collRows,collTypeName,collTypeEvidence} from "../src/coll.js";
+import {parseG1MColl,collOverlayShapes,collRows,collTypeName,collTypeEvidence,collColliderShapes} from "../src/coll.js";
 import {computeWorlds,multiply} from "../src/skeleton.js";
 import {parseG1M} from "../src/formats.js";
 import {collFixture,g1m} from "./fixtures.mjs";
@@ -133,6 +133,41 @@ test("COLL overlay shapes follow the bone world transform",()=>{
   const [sphere]=collOverlayShapes(parsed);
   assert.deepEqual(sphere.center,[5,0,0]);
   assert.equal(sphere.radius,2);
+});
+
+test("COLL collider shapes reuse the overlay placement and skip unresolved or unsupported primitives",()=>{
+  const joints=[{scale:[1,1,1],parent:-1,rotation:[0,0,0,1],translation:[5,0,0],w:0}];
+  const worlds=computeWorlds(joints);
+  const parsed=parseG1MColl(collFixture({sets:[{usage:1,entries:[
+    {type:6,scale:[2,2,2,0],boneId:0},
+    {type:5,scale:[2,3,2,0],boneId:0,matrix:translation(0,1,0)},
+    {type:2,scale:[1,2,3,0],boneId:0},
+    {type:6,scale:[2,2,2,0],boneId:0xffff}
+  ]}]}),{mapping:Uint16Array.of(0),worlds});
+  const result=collColliderShapes(parsed);
+  assert.equal(result.shapes.length,2);
+  assert.equal(result.unsupported,1,"the box-like family has no verified shape semantics");
+  assert.equal(result.unresolved,1,"an unresolved bone is never placed at a guessed frame");
+  const [sphere,capsule]=result.shapes;
+  assert.deepEqual(sphere.center,[5,0,0]);
+  assert.equal(sphere.radius,2);
+  assert.deepEqual(capsule.a,[5,-2,0]);
+  assert.deepEqual(capsule.b,[5,4,0]);
+  assert.equal(capsule.radius,2);
+  // The display overlay and the collision mode share one interpretation.
+  const overlay=collOverlayShapes(parsed);
+  const overlaySphere=overlay.find(shape=>shape.type==="sphere");
+  assert.deepEqual(sphere.center,overlaySphere.center);
+  assert.equal(sphere.radius,overlaySphere.radius);
+  const overlayCapsule=overlay.find(shape=>shape.type==="capsule");
+  assert.deepEqual(capsule.a,[overlayCapsule.position[0],overlayCapsule.position[1]-overlayCapsule.scalars[1],overlayCapsule.position[2]]);
+  assert.equal(capsule.radius,overlayCapsule.scalars[0]);
+  assert.deepEqual(collColliderShapes(null),{shapes:[],unresolved:0,unsupported:0});
+});
+
+test("COLL collider shapes are empty when no bone resolves",()=>{
+  const parsed=parseG1MColl(collFixture({sets:[{usage:1,entries:[{type:6}]}]}));
+  assert.deepEqual(collColliderShapes(parsed),{shapes:[],unresolved:1,unsupported:0});
 });
 
 test("COLL usage rows aggregate sets and primitives",()=>{

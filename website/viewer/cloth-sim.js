@@ -49,6 +49,17 @@ export const DERIVED_CONSTRAINTS = Object.freeze([
     note: "|x_i - x_a| <= d for every stored distance record; d is the stored rest geodesic (Strongly supported) and a stored length, never a stiffness. With fully inextensible edges and an anchor-connected graph the bound already follows from the triangle inequality at rest, so the tether only matters under finite iterations, compliance and numerical error."})
 ]);
 
+// C4 optional collision mode. The primitives come from the model's COLL chunk,
+// placed with X = W(bone) @ M (Strongly supported by the COLL survey); the
+// response is Viewer-defined. The NUNO3 point-pair records are NOT colliders:
+// their stored float is the geodesic distance between two control points
+// (Verified), so they never feed this mode.
+export const COLLISION_EVIDENCE = Object.freeze({
+  label: "COLL collision (experimental)",
+  evidence: "Viewer-defined",
+  note: "Frictionless positional projection against the model's COLL sphere and capsule proxies, placed with X = W(bone) @ M (Strongly supported). No restitution, friction, thickness or contact stiffness: every such value is Unknown in the data, and the original collision response is Unknown. Only the radius equalities of the shape families are Strongly supported. Colliders stay in the bind pose: they do not follow animation or parent-bone anchoring."
+});
+
 // Provenance rows for the evidence table. "Viewer-defined" is a separate
 // category from the research confidence levels: an invented gravity value is
 // not a hypothesis about the original game.
@@ -226,6 +237,11 @@ export class ClothSim {
     this.shearEnabled = false;
     this.bendEnabled = false;
     this.tethersEnabled = false;
+    // C4 collision: independent toggle, disabled by default. Colliders are
+    // model-space spheres/capsules converted to normalized space on input.
+    this.colliders = null;
+    this.collisionEnabled = false;
+    this.collisionContacts = 0;
     this.derived = null;
     this.tethers = null;
     this.shearLambda = null;
@@ -251,6 +267,56 @@ export class ClothSim {
     if (this.tethersEnabled) this.buildTethers();
     return this;
   }
+
+  // ---- C4: optional collision against COLL primitives ----------------------
+  // shapes are model-space {type:"sphere", center, radius} or
+  // {type:"capsule", a, b, radius} (the capsule is every point within radius of
+  // segment ab). They are converted to this solver's normalized space here.
+  // Setting colliders never enables the mode.
+  setColliders(shapes = []) {
+    if (!Array.isArray(shapes)) throw new Error("Colliders must be an array.");
+    const toLocal = (point, label) => {
+      if (!point || point.length !== 3 || !Array.from(point).every(Number.isFinite))
+        throw new Error(label + " is not a finite 3D point.");
+      return [(point[0] - this.origin[0]) / this.scale,
+        (point[1] - this.origin[1]) / this.scale,
+        (point[2] - this.origin[2]) / this.scale];
+    };
+    const radiusOf = (radius, label) => {
+      if (!Number.isFinite(radius) || !(radius > 0))
+        throw new Error(label + " radius must be a finite positive number.");
+      return radius / this.scale;
+    };
+    const converted = [];
+    for (const shape of shapes) {
+      if (shape?.type === "sphere") {
+        converted.push({type: "sphere", center: toLocal(shape.center, "Sphere center"),
+          radius: radiusOf(shape.radius, "Sphere")});
+      } else if (shape?.type === "capsule") {
+        converted.push({type: "capsule", a: toLocal(shape.a, "Capsule endpoint a"),
+          b: toLocal(shape.b, "Capsule endpoint b"), radius: radiusOf(shape.radius, "Capsule")});
+      } else {
+        throw new Error("Unknown collider shape " + JSON.stringify(shape?.type) + ".");
+      }
+    }
+    this.colliders = converted;
+    return this;
+  }
+
+  clearColliders() {
+    this.colliders = null;
+    this.collisionContacts = 0;
+    return this;
+  }
+
+  // Independent toggle, disabled by default.
+  setCollisionEnabled(enabled) {
+    this.collisionEnabled = !!enabled;
+    this.collisionContacts = 0;
+    return this;
+  }
+
+  get colliderCount() { return this.colliders?.length ?? 0; }
 
   // Shear: both diagonals of every quad. Bend: two-step row and column links.
   // Both are derived uniformly from the grid and use the same rest geometry.
@@ -340,6 +406,71 @@ export class ClothSim {
       pos[a] -= wi * dx * factor; pos[a + 1] -= wi * dy * factor; pos[a + 2] -= wi * dz * factor;
       pos[b] += wj * dx * factor; pos[b + 1] += wj * dy * factor; pos[b + 2] += wj * dz * factor;
     }
+  }
+
+  // Frictionless positional projection: a node inside a collider is moved to
+  // the nearest surface point, and the inward normal part of its Verlet
+  // velocity is removed (no restitution, no friction). A zero-distance contact
+  // has no direction in the data; it is resolved along a fixed, documented
+  // tie-break: +Y for a sphere (or a degenerate capsule), and a deterministic
+  // perpendicular of the axis for a capsule. Returns the projected node count.
+  projectColliders() {
+    if (!this.collisionEnabled || !this.colliders?.length) return 0;
+    const pos = this.positions, prev = this.prev, inv = this.invMass;
+    let contacts = 0;
+    for (const collider of this.colliders) {
+      for (let i = 0; i < this.nodeCount; i++) {
+        if (inv[i] === 0) continue;
+        const at = i * 3;
+        const px = pos[at], py = pos[at + 1], pz = pos[at + 2];
+        let qx, qy, qz;
+        if (collider.type === "sphere") {
+          qx = collider.center[0]; qy = collider.center[1]; qz = collider.center[2];
+        } else {
+          // Nearest point on the capsule's axis segment.
+          const ax = collider.a[0], ay = collider.a[1], az = collider.a[2];
+          const bx = collider.b[0] - ax, by = collider.b[1] - ay, bz = collider.b[2] - az;
+          const length2 = bx * bx + by * by + bz * bz;
+          let t = 0;
+          if (length2 > EPS) t = ((px - ax) * bx + (py - ay) * by + (pz - az) * bz) / length2;
+          t = Math.max(0, Math.min(1, t));
+          qx = ax + bx * t; qy = ay + by * t; qz = az + bz * t;
+        }
+        const dx = px - qx, dy = py - qy, dz = pz - qz;
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(distance < collider.radius)) continue; // outside or exactly on the surface
+        let nx, ny, nz;
+        if (distance > EPS) {
+          nx = dx / distance; ny = dy / distance; nz = dz / distance;
+        } else if (collider.type === "sphere") {
+          nx = 0; ny = 1; nz = 0;
+        } else {
+          const ax = collider.b[0] - collider.a[0], ay = collider.b[1] - collider.a[1], az = collider.b[2] - collider.a[2];
+          const axisLength = Math.sqrt(ax * ax + ay * ay + az * az);
+          if (!(axisLength > EPS)) { nx = 0; ny = 1; nz = 0; }
+          else {
+            const ux = ax / axisLength, uy = ay / axisLength, uz = az / axisLength;
+            const helper = Math.abs(ux) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+            nx = uy * helper[2] - uz * helper[1];
+            ny = uz * helper[0] - ux * helper[2];
+            nz = ux * helper[1] - uy * helper[0];
+            const nLength = Math.sqrt(nx * nx + ny * ny + nz * nz);
+            nx /= nLength; ny /= nLength; nz /= nLength;
+          }
+        }
+        const tx = qx + nx * collider.radius, ty = qy + ny * collider.radius, tz = qz + nz * collider.radius;
+        // Verlet velocity v = x - prev. Drop only its inward normal part so the
+        // next step cannot turn the projection into an artificial bounce.
+        let vx = px - prev[at], vy = py - prev[at + 1], vz = pz - prev[at + 2];
+        const vn = vx * nx + vy * ny + vz * nz;
+        if (vn < 0) { vx -= vn * nx; vy -= vn * ny; vz -= vn * nz; }
+        pos[at] = tx; pos[at + 1] = ty; pos[at + 2] = tz;
+        prev[at] = tx - vx; prev[at + 1] = ty - vy; prev[at + 2] = tz - vz;
+        contacts++;
+      }
+    }
+    this.collisionContacts = Math.max(this.collisionContacts, contacts);
+    return contacts;
   }
 
   refreshInverseMass() {
@@ -481,6 +612,7 @@ export class ClothSim {
     const damp = dampingHalfLife > 0 ? Math.pow(2, -dt / dampingHalfLife) : 0;
     const alphaTilde = compliance / dt2;
     const gravityStep = -gravity * dt2;
+    this.collisionContacts = 0;
     for (let s = 0; s < substeps; s++) {
       for (let i = 0; i < V; i++) {
         if (inv[i] === 0) continue;
@@ -518,6 +650,7 @@ export class ClothSim {
         if (this.bendEnabled && this.derived)
           this.projectDistanceConstraints(this.derived.bendA, this.derived.bendB, this.derived.bendRest, this.bendLambda, alphaTilde);
         if (this.tethersEnabled && this.tethers) this.projectTethers();
+        if (this.collisionEnabled && this.colliders) this.projectColliders();
         this.projectPins();
       }
       // Pinned nodes carry no velocity; keep the Verlet history consistent so

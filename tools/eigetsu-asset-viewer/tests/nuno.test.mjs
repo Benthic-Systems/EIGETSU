@@ -118,32 +118,45 @@ test("NUNO3 decodes points, influences and the exact tail arrays",()=>{
   assert.equal(cloth.points.length,2);
   assert.deepEqual(cloth.points[0].position,[0,1,2]);
   assert.equal(cloth.influences.length,2);
-  assert.equal(cloth.collisionEntries.length,1);
-  assert.equal(cloth.collisionEntries[0].indexA,5);
-  assert.equal(cloth.collisionEntries[0].indexB,0);
-  assert.ok(Math.abs(cloth.collisionEntries[0].radius-73.17)<1e-4);
+  assert.equal(cloth.distanceLimits.length,1);
+  assert.equal(cloth.distanceLimits[0].indexA,5);
+  assert.equal(cloth.distanceLimits[0].indexB,0);
+  assert.ok(Math.abs(cloth.distanceLimits[0].distance-73.17)<1e-4);
   assert.equal(cloth.tailDecoded,true);
-  assert.equal(parsed.collisionCount,1);
+  assert.equal(parsed.distanceLimitCount,1);
   assert.ok(cloth.unknownSpans.some(entry=>entry.reason.includes("parameter block")));
   assert.ok(cloth.unknownSpans.some(entry=>entry.reason.includes("48-byte sections")));
 });
 
-test("NUNO3 reads collision entries as {index, index, radius}, not the swapped order",()=>{
+test("NUNO3 reads the point-pair records as {index, index, distance}, not the swapped order",()=>{
   // Distinctive words: reading them as {f32, u32, u32} would turn the first
-  // index into a denormal radius and the radius bits into a huge second index.
+  // index into a denormal distance and the distance bits into a huge index.
   const tail=cat(Buffer.alloc(48),Buffer.alloc(16),u32(9),u32(4),f32(12.5));
   const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO3,subs:[nuno3Sub({tail})]}]}));
-  const entry=parsed.sections[0].subs[0].collisionEntries[0];
-  assert.deepEqual({...entry},{indexA:9,indexB:4,radius:12.5});
-  assert.ok(entry.radius>1,"the radius is the trailing f32 word");
+  const entry=parsed.sections[0].subs[0].distanceLimits[0];
+  assert.deepEqual({...entry},{indexA:9,indexB:4,distance:12.5});
+  assert.ok(entry.distance>1,"the distance is the trailing f32 word");
   assert.ok(entry.indexA>entry.indexB,"the ints are the leading words");
+});
+
+test("NUNO3 point-pair records are labelled as distance limits, never as spheres",()=>{
+  const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO3,subs:[nuno3Sub()]}]}));
+  const rows=nunoRows(parsed);
+  const row=rows.find(entry=>entry.field==="Point-pair distance limits");
+  assert.ok(row,"the panel names the records by their verified meaning");
+  assert.match(row.value,/geodesic/);
+  assert.match(row.value,/not colliders/);
+  assert.match(row.value,/engine use Unknown/);
+  assert.doesNotMatch(row.value,/radius/i);
+  assert.doesNotMatch(row.value,/sphere/i);
+  assert.equal(rows.some(entry=>/collision entr/i.test(entry.field)),false);
 });
 
 test("NUNO3 flags a tail that does not match the documented array sizes",()=>{
   const parsed=parseG1MNuno(nunoFixture({sections:[{type:NUNO3,subs:[nuno3Sub({tail:Buffer.alloc(13)})]}]}));
   const cloth=parsed.sections[0].subs[0];
   assert.equal(cloth.tailDecoded,false);
-  assert.equal(cloth.collisionEntries.length,0);
+  assert.equal(cloth.distanceLimits.length,0);
   assert.ok(cloth.unknownSpans.some(entry=>entry.reason.includes("does not match")));
 });
 

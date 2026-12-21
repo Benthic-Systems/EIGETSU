@@ -84,6 +84,7 @@ export const sharedTests = [
   "breakables-app.test.mjs",
   "unviewed-app.test.mjs",
   "cloth-app.test.mjs",
+  "cloth-collision.test.mjs",
   "movie-app.test.mjs",
   "sid-app.test.mjs",
   "modules.test.mjs",
