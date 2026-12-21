@@ -68,3 +68,8 @@ test("pose overrides compose on top of the stored bind rotations", () => {
   const worlds = computeWorlds(chain, pose);
   worlds.forEach((world, at) => close(world, expected[at]));
 });
+
+test("localRotation rejects invalid quaternions",()=>{
+  assert.throws(()=>localRotation([0,0,0,0]),/Invalid local rotation/);
+  assert.throws(()=>localRotation([NaN,0,0,1]),/Invalid local rotation/);
+});

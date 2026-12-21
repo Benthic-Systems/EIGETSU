@@ -564,7 +564,7 @@ export function exportFBX(model, options = {}) {
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
         // G1MS quaternions are stored with limited precision; normalize so
         // the bind worlds stay orthogonal and the Euler decomposition is
-        // exact (the old bindRotation normalized internally as well).
+        // exact.
         rotation: normalizeQuaternion(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });

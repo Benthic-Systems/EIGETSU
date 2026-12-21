@@ -20,13 +20,8 @@ function trs(translation,rotation,scale) {
 // centroids and Blender imports, 2026-12-20). Normalize before composing.
 export function localRotation(rotation) {
   const [x,y,z,w]=rotation,n=Math.hypot(x,y,z,w);
+  if(!Number.isFinite(n)||n===0)throw new Error("Invalid local rotation quaternion.");
   return [x/n,y/n,z/n,w/n];
-}
-// Legacy conjugated form, kept only for export-fbx.js until its fix (PR #66)
-// lands; every other consumer uses localRotation.
-export function bindRotation(rotation) {
-  const [x,y,z,w]=rotation,n=Math.hypot(x,y,z,w);
-  return [-x/n,-y/n,-z/n,w/n];
 }
 // Bind TRS per local joint in the same conventions computeWorlds uses. Pose
 // blending needs it as the neutral value, because identity is not the bind pose.
