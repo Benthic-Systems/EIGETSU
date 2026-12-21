@@ -30,6 +30,11 @@ export function folderAssetKind(extension, entry = null) {
     case "texinfo": return "texinfo";
     case "mtl": return "mtl";
     case "kts": return "texture-slots";
+    case "2a7f3f74":
+    case "g1n":
+    case "1a6300fd":
+    case "sclshape":
+    case "6dbd6ea6": return "oneoff";
     case "bin": return entry?.movie ? "movie" : null;
     default: return null;
   }

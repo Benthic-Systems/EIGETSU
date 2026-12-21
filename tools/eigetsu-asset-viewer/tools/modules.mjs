@@ -51,6 +51,7 @@ export const modules = [
   {file: "rigbin.js", mime: JS, browser: true, test: "rigbin.test.mjs"},
   {file: "kidsdb.js", mime: JS, browser: true, test: "kidsdb.test.mjs"},
   {file: "ktf2.js", mime: JS, browser: true, test: "ktf2.test.mjs"},
+  {file: "oneoffs.js", mime: JS, browser: true, test: "oneoffs.test.mjs"},
   {file: "kts.js", mime: JS, browser: true, test: "kts.test.mjs"},
   {file: "mtl.js", mime: JS, browser: true, test: "mtl.test.mjs"},
   {file: "motion-discovery.js", mime: JS, browser: true, test: "motion-discovery.test.mjs"},
