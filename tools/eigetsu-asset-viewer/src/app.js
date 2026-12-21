@@ -65,7 +65,7 @@ let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
 const typeFilters={files:"all",folder:"all"};
-let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE;
+let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false};
 const MAX_CATALOG_BYTES=256*1024*1024;
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
@@ -228,8 +228,8 @@ function visibleAssets(){
 function listInventory(){
   const model=inventory.model,root=$("library-list"),matches=visibleAssets(),page=pageSlice(matches,catalogLimit);
   root.replaceChildren();
-  // Selection is an entry object, so paging and filtering never reselect it.
-  if(assetSelection&&!matches.includes(assetSelection))assetSelection=matches[0]??null;
+  // Keep the selection visible after filtering or resetting the page limit.
+  if(!assetSelection||!page.items.includes(assetSelection))assetSelection=page.items[0]??null;
   for(const asset of page.items){
     const identity=model.identityFor(asset),name=identity.entry?.name??"0x"+asset.fileId+"."+asset.ext;
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
@@ -237,10 +237,11 @@ function listInventory(){
     const text=node("span",undefined,"asset-text");
     text.append(node("span",name,"asset-name"),node("span",asset.ext.toUpperCase()+" · "+asset.archive,"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
-    b.append(ico,text);b.addEventListener("click",()=>{assetSelection=asset;listInventory();});root.append(b);
+    b.append(ico,text);b.addEventListener("click",()=>{
+      assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+    });root.append(b);
   }
-  if(!matches.length)root.append(node("p",catalogFilters.identity==="verified"?"No verified reference exists yet.":
-    inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
+  if(!matches.length)root.append(node("p",inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
   $("library-count").textContent=fmt(matches.length);
   $("folder-more").hidden=!page.hasMore;
   $("folder-more").textContent="Show more ("+fmt(page.remaining)+" remaining)";
@@ -3162,6 +3163,7 @@ function refreshInventoryModel(){
   if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
 }
 async function loadCatalogFiles(files){
+  const generation=++catalogLoadGeneration;
   const status=$("catalog-import-status");
   const fail=message=>{status.dataset.status="error";status.textContent=message+(inventory?" The previous catalog is still loaded.":"");};
   if(!files.length)return;
@@ -3173,7 +3175,8 @@ async function loadCatalogFiles(files){
   if(total>MAX_CATALOG_BYTES){fail("Could not load the selected files: together they exceed the 256 MiB limit.");return;}
   let texts;
   try{texts=await Promise.all(files.map(file=>file.text()));}
-  catch(error){fail("Could not read the selected files: "+error.message);return;}
+  catch(error){if(generation===catalogLoadGeneration)fail("Could not read the selected files: "+error.message);return;}
+  if(generation!==catalogLoadGeneration)return;
   try{
     const picked={catalog:[],entries:[],archives:[]};
     texts.forEach((text,index)=>{
@@ -3210,6 +3213,7 @@ async function loadCatalogFiles(files){
 $("catalog-load").addEventListener("click",()=>{$("catalog-input").value="";$("catalog-input").click();});
 $("catalog-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";if(files.length)await loadCatalogFiles(files);});
 $("catalog-clear").addEventListener("click",()=>{
+  ++catalogLoadGeneration;
   inventory=null;assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
   $("filter-ext").replaceChildren(option("","All extensions"));
   $("catalog-import-status").dataset.status="";

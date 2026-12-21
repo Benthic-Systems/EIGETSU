@@ -26,7 +26,11 @@ test("inventory files are detected from their first non-empty line", () => {
   assert.equal(catalogInputKind(jsonl(archive())), "archives");
   assert.equal(catalogInputKind(jsonl({kind: "meta", schema: "eigetsu-catalog/2"})), "catalog");
   assert.equal(catalogInputKind("\uFEFF" + jsonl(entry()).replace(/\n/g, "\r\n")), "entries");
-  assert.equal(catalogInputKind("{broken\n" + JSON.stringify(entry()) + "\n"), null);
+  assert.equal(catalogInputKind("{broken\n" + JSON.stringify(entry()) + "\n"), "entries");
+  assert.equal(catalogInputKind("{broken\n" + JSON.stringify(archive()) + "\n"), "archives");
+  assert.equal(catalogInputKind("{}\n" + JSON.stringify({...entry(), bytes:-1}) + "\n" + JSON.stringify(entry())), "entries");
+  assert.equal(catalogInputKind("{broken\n" + JSON.stringify({kind:"meta",schema:"eigetsu-catalog/2"})), null);
+  assert.equal(catalogInputKind(JSON.stringify({kind:"asset"}) + "\n" + JSON.stringify(entry())), null);
   assert.equal(catalogInputKind(""), null);
   assert.equal(catalogInputKind(jsonl({hello: "world"})), null);
   assert.equal(catalogInputKind(jsonl({...entry(), output: ""})), null);

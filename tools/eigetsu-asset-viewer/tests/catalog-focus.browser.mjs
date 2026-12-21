@@ -1077,15 +1077,28 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       /Loaded entries\.jsonl \+ archives\.jsonl: 2 entries · 2 extensions · 1 archives/);
     assert.equal(await evaluate('document.querySelector("#library-count").textContent'), "2");
     assert.match(await evaluate('document.querySelector("#filter-ext").textContent'), /g1m \(1\)/);
-    await evaluate('document.querySelector(".asset-row").click()');
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
     assert.match(await evaluate('document.querySelector("#asset-info").textContent'),
       new RegExp("Archive SHA-256" + "b".repeat(64)));
+    // Selection updates the inspector without removing keyboard focus from the row.
+    await evaluate('document.querySelectorAll(".asset-row")[1].focus();document.querySelectorAll(".asset-row")[1].click()');
+    assert.equal(await evaluate('document.activeElement === document.querySelectorAll(".asset-row")[1]'), true);
+    assert.equal(await evaluate('document.querySelectorAll(".asset-row")[1].getAttribute("aria-current")'), "true");
+    await evaluate('document.querySelector("#filter-ext").value="g1m";document.querySelector("#filter-ext").dispatchEvent(new Event("change"))');
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
+    assert.match(await evaluate('document.querySelector("#asset-info").textContent'), /\.g1m/);
     await evaluate('document.querySelector("#catalog-clear").click()');
     await loadInventory([["entries.jsonl", [JSON.stringify(inventoryEntry())]]]);
     await waitFor(() => evaluate('document.querySelector("#catalog-import-status").textContent.includes("archives.jsonl not loaded")'), "entries-only inventory");
-    await evaluate('document.querySelector(".asset-row").click()');
+    assert.equal(await evaluate('document.querySelector(".asset-row").getAttribute("aria-current")'), "true");
     assert.match(await evaluate('document.querySelector("#asset-info").textContent'), /Archive SHA-256Unknown/);
-    await evaluate('document.querySelector("#catalog-clear").click()');
+    // Clearing while another import is reading must cancel its eventual result.
+    await evaluate(`(() => { const original=File.prototype.text;
+      File.prototype.text=function(){return new Promise(resolve=>{window.finishCatalogRead=()=>original.call(this).then(resolve);});};
+      window.restoreCatalogRead=()=>{File.prototype.text=original;}; })()`);
+    await loadInventory([["entries.jsonl", [JSON.stringify(inventoryEntry())]]]);
+    await evaluate(`(async()=>{document.querySelector("#catalog-clear").click(); await window.finishCatalogRead(); window.restoreCatalogRead(); await new Promise(resolve=>setTimeout(resolve,0));})()`);
+    assert.match(await evaluate('document.querySelector("#catalog-import-status").textContent'), /No catalog loaded/);
   }
 
   // Exercise real IndexedDB, a metadata-only restore, reconnect and removal.

@@ -10,6 +10,12 @@ const isHex = (value, length) =>
 const isCount = n => Number.isSafeInteger(n) && n >= 0;
 const fmt = n => n.toLocaleString("en-US");
 
+export function addInventoryBytes(total, size) {
+  const result = total + size;
+  if (!Number.isSafeInteger(result)) throw new Error("Inventory byte total exceeds the safe integer limit.");
+  return result;
+}
+
 // The output suffix is the extracted file's extension. Unknown or absent
 // suffixes fall back to "bin", exactly as the offline converter does.
 export function extensionOf(output) {
@@ -48,29 +54,22 @@ function splitLines(text) {
   return String(text ?? "").replace(/^\uFEFF/, "").split(/\r?\n/);
 }
 
-function firstRecord(text) {
+// Catalogs require a meta line first. Inventories may contain malformed lines
+// anywhere, so detect them using the first valid inventory record.
+export function catalogInputKind(text) {
+  let first = true;
   for (const raw of splitLines(text)) {
     const line = raw.trim();
     if (!line) continue;
-    try {
-      const value = JSON.parse(line);
-      return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-    } catch { return null; }
+    let value;
+    try { value = JSON.parse(line); } catch { first = false; continue; }
+    if (first && value?.kind === "meta") return "catalog";
+    first = false;
+    // Never reinterpret a damaged catalog as an extraction inventory.
+    if (value?.kind === "meta" || value?.kind === "asset" || value?.kind === "identity") return null;
+    if (entryProblem(value) === null) return "entries";
+    if (value?.file_id === undefined && value?.output === undefined && archiveProblem(value) === null) return "archives";
   }
-  return null;
-}
-
-// Detect what a selected file is from its first non-empty line: an eigetsu
-// catalog document, an entries inventory, an archives inventory, or null when
-// the line is missing, truncated or unrecognized.
-export function catalogInputKind(text) {
-  const first = firstRecord(text);
-  if (!first) return null;
-  if (first.kind === "meta") return "catalog";
-  if (first.file_id !== undefined || first.output !== undefined) {
-    return entryProblem(first) === null ? "entries" : null;
-  }
-  if (first.source !== undefined) return archiveProblem(first) === null ? "archives" : null;
   return null;
 }
 
@@ -92,7 +91,7 @@ function parseEntries(text) {
       sha256: value.sha256, archive: value.source, offset: value.offset
     });
     extensions.add(ext);
-    bytes += value.bytes;
+    bytes = addInventoryBytes(bytes, value.bytes);
     shaCounts.set(value.sha256, (shaCounts.get(value.sha256) ?? 0) + 1);
     archiveNames.add(value.source);
   }

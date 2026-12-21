@@ -10,7 +10,7 @@ import {createInterface} from "node:readline";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {MAX_CATALOG_IDENTITIES, MAX_IDENTITY_NAME, MAX_CATALOG_ENTRIES} from "../src/catalog.js";
-import {extensionOf, entryProblem, archiveProblem} from "../src/catalog-inventory.js";
+import {extensionOf, entryProblem, archiveProblem, addInventoryBytes} from "../src/catalog-inventory.js";
 
 export const USAGE = "Usage: node tools/build-catalog.mjs --entries <entries.jsonl> --archives <archives.jsonl> [--names <names.jsonl>] --out <catalog.jsonl>";
 const hex = (value, length) => typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
@@ -24,7 +24,8 @@ async function eachLine(file, fn) {
   try {
     for await (const line of lines) {
       number++;
-      if (line.trim()) await fn(line, number);
+      const normalized = number === 1 ? line.replace(/^\uFEFF/, "") : line;
+      if (normalized.trim()) await fn(normalized, number);
     }
   } finally {
     input.destroy();
@@ -86,7 +87,7 @@ export async function buildCatalog({entriesPath, archivesPath, namesPath = null,
     const entry = readEntry(line, number);
     entries++;
     if (entries > MAX_CATALOG_ENTRIES) throw new Error("entries file exceeds the " + fmt(MAX_CATALOG_ENTRIES) + " entry limit.");
-    bytes += entry.bytes;
+    bytes = addInventoryBytes(bytes, entry.bytes);
     extensions.add(extensionOf(entry.output));
     shaCounts.set(entry.sha256, (shaCounts.get(entry.sha256) ?? 0) + 1);
     if (!archives.has(entry.source)) missingArchives.add(entry.source);

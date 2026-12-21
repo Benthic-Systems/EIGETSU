@@ -80,6 +80,7 @@ export const modules = [
 
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
+  "catalog-inventory-limits.test.mjs",
   "breakables-app.test.mjs",
   "unviewed-app.test.mjs",
   "cloth-app.test.mjs",
