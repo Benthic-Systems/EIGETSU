@@ -15,18 +15,20 @@ function trs(translation,rotation,scale) {
   m[12]=translation[0];m[13]=translation[1];m[14]=translation[2];
   return m;
 }
-// G1MS stores the inverse of the rotation used by column-major TRS.
-// Motion poses supplied to computeWorlds are already in TRS convention.
-export function bindRotation(rotation) {
+// G1MS joint quaternions are the local TRS rotation directly ([x, y, z, w],
+// active column-vector convention; verified on the FSR corpus by influence
+// centroids and Blender imports, 2026-12-20). Normalize before composing.
+export function localRotation(rotation) {
   const [x,y,z,w]=rotation,n=Math.hypot(x,y,z,w);
-  return [-x/n,-y/n,-z/n,w/n];
+  if(!Number.isFinite(n)||n===0)throw new Error("Invalid local rotation quaternion.");
+  return [x/n,y/n,z/n,w/n];
 }
 // Bind TRS per local joint in the same conventions computeWorlds uses. Pose
 // blending needs it as the neutral value, because identity is not the bind pose.
 export function bindPoseMap(skeleton) {
   const map=new Map();
   skeleton?.joints?.forEach((joint,index)=>map.set(index,{
-    rotation:bindRotation(joint.rotation),translation:joint.translation,scale:joint.scale
+    rotation:localRotation(joint.rotation),translation:joint.translation,scale:joint.scale
   }));
   return map;
 }
@@ -71,7 +73,7 @@ export function computeWorlds(joints,pose=new Map()) {
     while(chain.length) {
       const j=chain.pop(),joint=joints[j],override=poseOverride(pose.get(j));
       parent=worlds[j]=multiply(parent,trs(override?.translation??joint.translation,
-        override?.rotation??bindRotation(joint.rotation),override?.scale??joint.scale));
+        override?.rotation??localRotation(joint.rotation),override?.scale??joint.scale));
       active[j]=0;
     }
   }

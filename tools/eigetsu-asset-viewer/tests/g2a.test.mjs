@@ -157,11 +157,24 @@ test("G2A poses resolve through the G1MS global-to-local mapping", () => {
   const skeleton = {joints: new Array(4), mapping: Uint16Array.of(2, 0xFFFF, 1, 7)};
   const pose = samplePose(motion, skeleton, 0);
   assert.equal(pose.size, 2);
-  assert.deepEqual([...pose.get(2).rotation], expmapRotation([-1, 0, 0]));
+  assert.deepEqual([...pose.get(2).rotation], expmapRotation([1, 0, 0]));
   assert.deepEqual(pose.get(1).translation, [1, 2, 3]);
   assert.equal(pose.has(0), false);
   assert.equal(pose.has(3), false);
   assert.equal(samplePose(motion, {}, 0).size, 0);
+});
+
+test("G2A rotations keep the stored exponential-map orientation", () => {
+  // A positive X rotation must stay positive: conjugating it would flip the
+  // sign of the vector part and animate the bone in the opposite direction.
+  const motion = parseMotion(buildMotion({
+    length: 10,
+    bones: [{boneId: 0, tracks: [{channel: 0, frames: [0], firstRecord: 0}]}],
+    records: [constant(1, 0, 0)]
+  }));
+  const [x, y, z, w] = samplePose(motion, {joints: [{}], mapping: Uint16Array.of(0)}, 0).get(0).rotation;
+  assert.ok(Math.abs(x - Math.sin(0.5)) < 1e-12 && Math.abs(w - Math.cos(0.5)) < 1e-12);
+  assert.ok(Math.abs(y) < 1e-12 && Math.abs(z) < 1e-12);
 });
 
 test("world transforms accept full TRS pose overrides and legacy quaternions", () => {

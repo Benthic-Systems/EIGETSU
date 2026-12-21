@@ -303,10 +303,20 @@ test("G1A normalizes raw quaternions when sampling", () => {
   ]}));
   const skeleton = {joints: [{}], mapping: Uint16Array.of(0)};
   const pose = samplePose(m, skeleton, 0);
-  assert.deepEqual(pose.get(0).rotation.map(x => Math.round(x * 1e6) / 1e6), [-0.707107, -0.707107, 0, 0]);
+  assert.deepEqual(pose.get(0).rotation.map(x => Math.round(x * 1e6) / 1e6), [0.707107, 0.707107, 0, 0]);
   assert.deepEqual(normalizeQuaternion([0, 0, 0, 2]), [0, 0, 0, 1]);
   assert.deepEqual(normalizeQuaternion([0, 0, 0, 0]), [0, 0, 0, 1]);
   assert.throws(() => normalizeQuaternion([NaN, 0, 0, 1]), /finite/);
+});
+
+test("G1A quaternions keep the stored orientation", () => {
+  // Stored 120-degree rotation about (1,1,1)/sqrt(3); its conjugate would be
+  // the opposite rotation. G1A uses the same direct convention as G2A.
+  const m = parseG1A(buildG1A({bones: [
+    {boneId: 0, opcode: 2, channels: [[constant(0.5), constant(0.5), constant(0.5), constant(0.5)]]}
+  ]}));
+  const pose = samplePose(m, {joints: [{}], mapping: Uint16Array.of(0)}, 0);
+  assert.deepEqual([...pose.get(0).rotation], [0.5, 0.5, 0.5, 0.5]);
 });
 
 test("G1A converts seconds to frames and re-parameterizes merged components", () => {

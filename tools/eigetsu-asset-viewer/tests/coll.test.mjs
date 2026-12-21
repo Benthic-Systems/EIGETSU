@@ -221,3 +221,17 @@ test("decoded cloth contributes to the model preview budget",async()=>{
   const model=parseG1M(g1m({coll:collFixture()}));
   assert.ok(estimateG1MPreviewBytes(model)>estimateG1MPreviewBytes({...model,coll:null}));
 });
+
+test("G1M COLL overlay uses the stored rotated bind frame",()=>{
+  const half=Math.SQRT1_2;
+  const coll=collFixture({sets:[{usage:1,entries:[
+    {type:6,boneId:0,scale:[1,1,1,0],matrix:translation(2,0,0)}
+  ]}]});
+  const model=parseG1M(g1m({skeleton:1,jointOverrides:{
+    0:{rotation:[0,0,half,half],translation:[3,4,5]}
+  },coll}));
+  const [sphere]=collOverlayShapes(model.coll);
+  assert.ok(sphere,"the rotated primitive resolves through the skeleton");
+  [3,6,5].forEach((v,k)=>assert.ok(Math.abs(sphere.center[k]-v)<1e-5,
+    "center coordinate "+k+" follows the positive Z rotation"));
+});

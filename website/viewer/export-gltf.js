@@ -5,7 +5,7 @@
 // an animation.
 import {stageTypeInfo, materialStageMap} from "./materials.js";
 import {normalizeQuaternion} from "./motion.js";
-import {bindRotation} from "./skeleton.js";
+import {localRotation} from "./skeleton.js";
 import {encodePNG} from "./png.js";
 
 const FLOAT = 5126, UNSIGNED_BYTE = 5121, UNSIGNED_SHORT = 5123, UNSIGNED_INT = 5125;
@@ -268,7 +268,7 @@ export function exportGLTF(model, options = {}) {
       } else parents.push(-1);
       bindLocals.push({
         translation: finite(joint.translation, 3, "Joint " + at + " translation"),
-        rotation: bindRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
+        rotation: localRotation(finite(joint.rotation, 4, "Joint " + at + " rotation")),
         scale: finite(joint.scale, 3, "Joint " + at + " scale")
       });
     });
