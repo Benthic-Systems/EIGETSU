@@ -749,3 +749,26 @@ test("overlay line limits stop geometry expansion",()=>{
   assert.throws(()=>collisionOverlayGeometry(shapes,95),/line limit/);
   assert.equal(collisionOverlayGeometry(shapes,96).indices.length,192);
 });
+test("dynamic cloth overlays update in place and stay outside the model meshes",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{},deleted=[],uploads=[];
+  view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,createVertexArray:()=>({}),bindVertexArray:noop,
+    enableVertexAttribArray:noop,vertexAttribPointer:noop,bindBuffer:noop,
+    bufferSubData:(target,offset,data)=>uploads.push({target,offset,data:[...data]}),
+    deleteVertexArray:x=>deleted.push(x),deleteBuffer:x=>deleted.push(x)};
+  view.attrs=[0,1,2];view.request=noop;view.meshes=[];
+  view.buffer=(target,data)=>({target,data});
+  view.setDynamicLineOverlay("dynamics",3);
+  assert.equal(view.dynamics.capacity,3);
+  assert.equal(view.dynamics.count,0);
+  view.updateDynamicLineOverlay("dynamics",Float32Array.of(0,0,0,1,0,0,0,1,0));
+  assert.equal(view.dynamics.count,3);
+  assert.deepEqual(uploads,[{target:1,offset:0,data:[0,0,0,1,0,0,0,1,0]}]);
+  assert.throws(()=>view.updateDynamicLineOverlay("dynamics",new Float32Array(12)),/capacity/);
+  assert.equal(view.meshes.length,0,"the overlay is never a model mesh");
+  view.setClothDynamicsVisible(true);
+  assert.equal(view.clothDynamicsVisible,true);
+  view.clearClothDynamics();
+  assert.equal(view.dynamics,null);
+  assert.equal(deleted.length,3,"the vertex array and both buffers are released");
+});

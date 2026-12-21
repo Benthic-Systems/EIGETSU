@@ -154,7 +154,7 @@ function parseNuno3(v, q, end, base, mapping, warnings) {
   }
   if (outOfRange) warn(warnings,outOfRange + " NUNO3 influence index" + (outOfRange === 1 ? " is" : "es are") + " outside the control point list.");
   const tail = influencesAt + count * 24;
-  const sub = {index: 0, section: "NUNO3", ...header, words, seekSize, unknownWord, blockSize, blockSpan,
+  const sub = {index: 0, section: "NUNO3", offset: q - base, ...header, words, seekSize, unknownWord, blockSize, blockSpan,
     points, influences, collisionEntries: [], unknownSpans: [blockSpan], warnings: []};
   const bone = resolveBone(header.parentA, mapping);
   sub.parentLocal = bone.local; sub.parentState = bone.state;
@@ -237,7 +237,7 @@ function parseNuno4(v, q, end, base, mapping, warnings, budget) {
     if (!(length >= 0)) badLength++;
     points.push({position, weight, f4, fraction, length});
   }
-  const sub = {index: 0, section: "NUNO4", ...header, headerWords, paramBlockSize, params, frame,
+  const sub = {index: 0, section: "NUNO4", offset: q - base, ...header, headerWords, paramBlockSize, params, frame,
     points, typedBlocks: [], unknownSpans: [], warnings: []};
   const bone = resolveBone(header.parentA, mapping);
   sub.parentLocal = bone.local; sub.parentState = bone.state;
@@ -359,7 +359,7 @@ function parseNuno5(v, q, end, base, mapping, warnings, budget) {
   const bone = resolveBone(header.parentA, mapping);
   const bodyAt = q + 32;
   const grids = scanGrids(v, bodyAt, end, base, budget, warnings);
-  const sub = {index: 0, section: "NUNO5", ...header, words, parentLocal: bone.local, parentState: bone.state,
+  const sub = {index: 0, section: "NUNO5", offset: q - base, ...header, words, parentLocal: bone.local, parentState: bone.state,
     points: [], grids, unknownSpans: []};
   // Everything that is not a decoded grid node block stays an explicit
   // Unknown span: the per-grid object arrays (32-byte per-node records, mixed
