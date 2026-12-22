@@ -20,21 +20,22 @@
     readerReveal: "eigetsu-dialogue-reader-reveal",
     readerSize: "eigetsu-dialogue-reader-size",
     readerMeasure: "eigetsu-dialogue-reader-measure",
-    readerFocus: "eigetsu-dialogue-reader-focus"
+    readerFocus: "eigetsu-dialogue-reader-focus",
+    preview: "eigetsu-dialogue-render-preview"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
     "zh-Hans": "Chinese · Simplified", "zh-Hant": "Chinese · Traditional"
   };
   const state = {
-    ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], languages: [],
+    ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], plainKeys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
     groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1,
     // Reader presentation and navigation. Preferences are mode-specific
     // state; the position line is part of the shared reading state.
     readerTranslation: "auto", readerReveal: "demand", readerSize: 17, readerMeasure: "68ch", readerFocus: false,
-    readerAnchor: null, lastLinePercent: 0
+    readerAnchor: null, lastLinePercent: 0, preview: false
   };
 
   // ---- Preferences -------------------------------------------------------
@@ -625,7 +626,7 @@
       line.classList.add("missing");
       line.textContent = "(no text in this language)";
     } else {
-      highlight(line, text, searchQuery());
+      appendFormatted(line, text);
     }
     card.append(line);
     if (state.readerReveal === "hidden") return card;
@@ -641,8 +642,9 @@
     control.setAttribute("aria-controls", id);
     const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[translation.language]];
     control.textContent = label();
-    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""), translation.text);
+    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""));
     secondary.id = id;
+    appendFormatted(secondary, translation.text);
     control.addEventListener("click", () => {
       const next = !expanded;
       expanded = next;
@@ -686,7 +688,7 @@
       } else if (data.type === "done") {
         Object.assign(state, {
           ids: data.ids, groupStarts: data.groupStarts, lineNumbers: data.lineNumbers, eventIds: data.eventIds,
-          texts: data.texts, keys: data.keys, languages: data.languages
+          texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages
         });
         $("progress").hidden = true;
         renderStats(data.stats, data.timings);
@@ -717,6 +719,38 @@
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  // ---- Shared text interpretation ---------------------------------------
+  // text-format.js parses the game's inline control codes. Raw strings are
+  // never modified: verified ruby renders as native ruby markup, every
+  // unverified command stays a visible, inspectable marker, and Research
+  // keeps the raw text.
+  const textFormatApi = () => globalThis.DialogueTextFormat || null;
+
+  function appendFormatted(parent, text, query) {
+    const api = textFormatApi();
+    if (!api) { parent.textContent = text; return; }
+    let parsed;
+    try { parsed = api.parseText(text); } catch { parsed = null; }
+    if (!parsed) { parent.textContent = text; return; }
+    for (const segment of parsed.segments) {
+      if (segment.kind === "ruby") {
+        const ruby = element("ruby", "dialogue-ruby", segment.base);
+        if (segment.reading) ruby.append(element("rt", null, segment.reading));
+        parent.append(ruby);
+      } else if (segment.kind === "command") {
+        const marker = element("span", "text-control", segment.raw);
+        marker.dataset.code = segment.code;
+        marker.title = segment.raw + " - " + (segment.name || "meaning not verified");
+        marker.setAttribute("aria-label", "control " + segment.raw + (segment.name ? " " + segment.name : ", meaning not verified"));
+        parent.append(marker);
+      } else if (query && segment.kind === "text") {
+        highlight(parent, segment.raw, query);
+      } else {
+        parent.append(document.createTextNode(segment.raw));
+      }
+    }
   }
 
   const number = value => Number(value).toLocaleString("en-US");
@@ -1305,7 +1339,7 @@
     for (let i = 0; i < state.ids.length; i++) {
       // The search box matches text in any language or an event ID prefix
       // (ADV006 selects every ADV006_* entry).
-      if (query && !state.keys[i].includes(query) &&
+      if (query && !state.keys[i].includes(query) && !(state.plainKeys[i] && state.plainKeys[i].includes(query)) &&
           !(eventQuery && state.eventIds[i] && state.eventIds[i].toUpperCase().startsWith(eventQuery))) continue;
       if (groups && !groups.has(state.groupStarts[i])) continue;
       if (languageUnknown) continue;
@@ -1467,8 +1501,13 @@
     cell.append(element("span", "language-label", LABELS[state.languages[languageIndex]]));
     const text = element("p", "line-text");
     const value = (state.texts[languageIndex] && state.texts[languageIndex][index]) || "";
-    if (value.trim()) highlight(text, value, state.query.trim());
-    else { text.classList.add("missing"); text.textContent = "Untranslated placeholder"; }
+    if (value.trim()) {
+      // Raw text by default; the rendered preview applies verified ruby and
+      // marks unverified controls. The raw string stays available in the
+      // detail panel and through "Copy raw".
+      if (state.preview) appendFormatted(text, value, state.query.trim());
+      else highlight(text, value, state.query.trim());
+    } else { text.classList.add("missing"); text.textContent = "Untranslated placeholder"; }
     cell.append(text);
     return cell;
   }
@@ -1498,12 +1537,17 @@
     return card;
   }
 
-  function detailText(index) {
+  // Raw is the default: copying never loses the stored string. The readable
+  // mode keeps ruby base and reading and omits control codes.
+  function detailText(index, mode = "raw") {
     const parts = ["ID: " + state.ids[index]];
     if (state.eventIds[index]) parts.push("Event: " + state.eventIds[index]);
+    const api = textFormatApi();
     for (let l = 0; l < state.languages.length; l++) {
       if (!state.enabled[l]) continue;
-      parts.push(LABELS[state.languages[l]] + ": " + state.texts[l][index]);
+      const value = state.texts[l][index] || "";
+      const readable = mode === "readable" && api ? api.readable(value, "base-reading") : value;
+      parts.push(LABELS[state.languages[l]] + ": " + readable);
     }
     return parts.join("\n");
   }
@@ -1521,10 +1565,11 @@
     toast(copied ? "Line copied" : "Clipboard unavailable in this browser");
   }
 
-  function copyDetail(index) {
-    const text = detailText(index);
+  function copyDetail(index, mode = "raw") {
+    const text = detailText(index, mode);
+    const done = () => toast(mode === "readable" ? "Readable line copied" : "Raw line copied");
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => toast("Line copied"), () => fallbackCopy(text));
+      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text));
     } else fallbackCopy(text);
   }
 
@@ -1547,6 +1592,19 @@
         if (!hosted.hashesVerified) fields.push(["Integrity", "shard hashes not verified by this browser"]);
       }
       for (const [label, value] of associationFields(index)) fields.push([label, value]);
+      // Every control code per language, unnamed ones included, so nothing is
+      // only visible through its rendering.
+      const format = textFormatApi();
+      if (format) {
+        for (let l = 0; l < state.languages.length; l++) {
+          if (!state.enabled[l]) continue;
+          const summary = format.controlSummary(state.texts[l][index] || "");
+          const parts = Object.keys(summary.codes).map(code => "^" + code + (summary.unnamed[code] ? " (unverified)" : "") + " ×" + summary.codes[code]);
+          if (summary.ruby) parts.push("ruby ×" + summary.ruby);
+          if (!parts.length) continue;
+          fields.push(["Controls · " + LABELS[state.languages[l]], parts.join(", ")]);
+        }
+      }
       const major = majorOf(state.eventIds[index]);
       if (major) fields.push(["Provisional grouping", major + " · event-ID prefix, not a verified chapter"]);
       for (const [label, value] of fields) tech.append(element("dt", null, label), element("dd", null, value));
@@ -1576,6 +1634,7 @@
     for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(languageCell(index, l));
     const dialog = $("detail-dialog");
     $("detail-copy").onclick = () => copyDetail(index);
+    if ($("detail-copy-readable")) $("detail-copy-readable").onclick = () => copyDetail(index, "readable");
     state.lastLineId = state.ids[index];
     state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
     saveReadingState();
@@ -1908,6 +1967,18 @@
         media.addEventListener("change", () => { if (savedTheme() === "system") applyTheme("system"); });
       }
     }
+    if ($("render-preview")) {
+      $("render-preview").checked = state.preview;
+      $("render-preview").addEventListener("change", event => {
+        state.preview = event.target.checked;
+        writePreference(PREFERENCES.preview, state.preview ? "on" : "off");
+        // Rows change height with the formatting: keep the reading line in place.
+        const anchor = captureReaderAnchor();
+        metricReset(state.filtered.length);
+        renderWindow();
+        if (anchor) restoreReaderAnchor(anchor);
+      });
+    }
     if ($("tech-toggle")) {
       $("tech-toggle").checked = state.tech;
       $("tech-toggle").addEventListener("change", event => {
@@ -2074,6 +2145,7 @@
   const storedCoverage = readPreference(PREFERENCES.coverage);
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
+  state.preview = readPreference(PREFERENCES.preview) === "on";
   const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
   if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
   const storedTranslation = readPreference(PREFERENCES.readerTranslation);
@@ -2101,6 +2173,7 @@
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
+    appendFormatted, detailText,
     readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
     renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
     updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,

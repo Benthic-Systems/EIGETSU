@@ -35,6 +35,12 @@ No mode may mint an association. `verified` is the only status that can drive
 navigation with a label; `strongly-supported` entries are candidates;
 `hypothesis` and `unknown` stay raw and visibly marked.
 
+Text is interpreted by one shared layer (`text-format.js`): verified ruby
+renders as native ruby markup, every other control code is preserved as an
+inspectable marker, and the raw string is always reconstructible. Reader and
+Research use it now; Story adopts the same layer when it resumes, with no
+redesign.
+
 ## Shared navigation state
 
 Each mode keeps its own presentation state, but navigation is shared through

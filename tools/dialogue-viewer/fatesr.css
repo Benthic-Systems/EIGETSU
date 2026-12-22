@@ -330,6 +330,23 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   }
 }
 
+/* ---- Text interpretation: ruby and control markers --------------------- */
+/* Verified ruby uses native HTML ruby markup. Every unverified control stays a
+   visible, inspectable marker - never silently removed. */
+.dialogue-ruby { ruby-position: over; }
+.dialogue-ruby rt { font-size: .62em; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.text-control {
+  display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px dotted var(--line);
+  border-radius: 4px; background: var(--chip); color: var(--muted);
+  font: 10px/1.5 Consolas, ui-monospace, monospace; vertical-align: 1px; opacity: .8;
+}
+.text-control:hover, .text-control:focus-visible { opacity: 1; border-color: var(--accent); }
+/* Reader prioritizes uninterrupted reading: the same markers, quieter. */
+:root[data-mode="reader"] .text-control {
+  border-color: transparent; background: transparent; padding: 0 1px; opacity: .55;
+}
+:root[data-mode="reader"] .text-control:hover { opacity: 1; }
+
 /* Distraction-free: the contents rail is hidden and the column is centred. */
 :root[data-mode="reader"][data-reader-focus="true"] .workspace { grid-template-columns: minmax(0, 1fr); }
 :root[data-mode="reader"][data-reader-focus="true"] .sidebar { display: none; }

@@ -55,6 +55,7 @@ function createWorker() {
   const messages = [];
   const sandbox = {
     DialogueArch: Arch,
+    DialogueTextFormat: require("../text-format.js"),
     importScripts: () => {},
     postMessage: message => messages.push(message),
     performance: { now: () => Date.now() },
@@ -89,6 +90,11 @@ test("worker parses a container, reports progress and returns lines", async () =
   assert.equal(done.stats.entries, 5);
   assert.equal(done.stats.tables, 5);
   assert.equal(done.stats.fiveMemberGroups, 1);
+  // The raw key keeps every control; the interpreted key omits them so a
+  // query can match across one, while readings stay in the raw key.
+  assert.ok(done.keys[0].includes("台詞^50 一つ"));
+  assert.ok(done.plainKeys[0].includes("台詞 一つ"));
+  assert.ok(!done.plainKeys[0].includes("^50"));
   assert.ok(worker.messages.some(message => message.type === "progress"));
 });
 

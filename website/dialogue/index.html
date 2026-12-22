@@ -167,6 +167,7 @@
         </div>
         <div class="mode-panel" data-mode="research">
           <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
+          <label class="check-row"><span>Rendered text preview</span><input type="checkbox" id="render-preview"></label>
           <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
           <details class="advanced" id="advanced-source">
             <summary>Open a single container</summary>
@@ -344,7 +345,8 @@
     <div id="detail-neighbors" class="neighbor-list" aria-label="Neighboring lines"></div>
     <div id="detail-body" class="detail-body"></div>
     <div class="dialog-actions">
-      <button type="button" class="button button-outline" id="detail-copy">Copy line</button>
+      <button type="button" class="button button-outline" id="detail-copy">Copy raw</button>
+      <button type="button" class="button button-outline" id="detail-copy-readable">Copy readable</button>
     </div>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -353,6 +355,7 @@
   <script>window.EIGETSU_HOSTED_BASE = "./demo-api";</script>
   <script src="hosted-client.js"></script>
   <script src="reading-state.js"></script>
+  <script src="text-format.js"></script>
   <script src="fatesr.js"></script>
 </body>
 </html>

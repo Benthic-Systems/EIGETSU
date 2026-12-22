@@ -124,6 +124,20 @@ The page groups its tools into three modes that share one loaded container and o
 - **Reader** is the continuous reading document: one primary language (English by default), a translation preference (Automatic, or one explicit language), and translations shown on demand, always or hidden. Its settings bar keeps the reading language, translation mode, text size (15-21px) and measure (58/68/74ch) adjustable while scrolling, and a distraction-free view hides the contents rail. The contents rail mirrors the evidence (verified chapters, candidates, provisional event groups, Unclassified), and the position bar derives the section label, the contents highlight and the corpus percentage from one reading line - the line at 35% of the viewport, clamped to the last line at the end. The percentage is corpus progress, never verified narrative completion (which needs a verified story sequence and is shown separately). Verified speaker labels appear above their lines; nothing is shown when no speaker association is verified. Keys: J/K or arrows step, [ and ] jump sections, T toggles the line's translation, G shows the contents. Reader rows go through the same variable-height virtual list, so only the visible window is in the DOM.
 - **Research** keeps the complete multilingual viewer: the search box, five parallel language columns, language toggles, coverage, resource-group, language and chapter filters, the resource/event sort, technical identifiers, container statistics and the mapping status, plus the association-mapping import and the single-container source option.
 
+### Text formatting
+
+Stored lines carry inline control codes (`^` followed by two hex digits). The
+shared layer in `text-format.js` parses them without ever changing the raw
+string: every segment keeps its exact source and offsets, so the document
+reconstructs losslessly. The only structure verified in the corpus is ruby
+(`^8D base ^8E ~ reading ~`), rendered as native HTML ruby; every other code
+keeps its raw source and appears as a small, inspectable marker whose meaning
+is left unstated. Research shows raw text by default with an optional rendered
+preview, the detail panel lists each language's control codes, and copying
+offers raw or readable text. Search matches both the raw text and the
+interpreted base text (so a query can span a control), while ruby readings stay
+searchable through the raw text. The layer is mode-independent and is the
+intended input for Story when that work resumes.
 ### Hosted dialogue
 
 The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous: the client refuses base URLs with credentials, sends no cookies, and sets only the `accept` header and a `no-referrer` policy on each GET.
@@ -150,7 +164,7 @@ Feasible and read-only. The browser can take the file through a file input or dr
 
 - The index has no file names. Line IDs are `fatesr/<container>/<resource index>/<line>`.
 - Han-only text cannot be assigned to Japanese or either Chinese variant by script alone; language labels are positional for those members.
-- Control tags inside lines (for example `^50` or `<wait>`) are preserved verbatim because strings are stored unchanged.
+- Control tags inside lines (for example `^50`) are preserved verbatim in the stored data; the rendering layer interprets only verified ruby and marks every other code (see Text formatting).
 - The browser view keeps every line with text in any language; the CLI collection keeps lines with Japanese or English (the browser shows Japanese and English by default and any of the five can be enabled).
 - A game update can change resource positions; re-run the importer and check the report.
 - Folder persistence needs Chromium's File System Access API; other browsers load the folder for the session through the standard folder input or drag-and-drop, and a single .bin container is not remembered at all.

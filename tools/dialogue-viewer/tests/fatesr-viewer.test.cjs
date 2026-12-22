@@ -44,6 +44,20 @@ function byClass(node, name) {
   return (node.children || []).find(child => String(child.className || "").split(" ").includes(name));
 }
 
+// First child with the tag name.
+function byTag(node, tag) {
+  return (node.children || []).find(child => child.tagName === String(tag).toUpperCase());
+}
+
+// Concatenated rendered text of a stub subtree.
+function textOf(node) {
+  if (!node) return "";
+  if (node.text !== undefined) return node.text;
+  let out = node.textContent || "";
+  for (const child of node.children || []) out += textOf(child);
+  return out;
+}
+
 function createViewer(options = {}) {
   const elements = new Map();
   const get = id => { if (!elements.has(id)) elements.set(id, stubElement()); return elements.get(id); };
@@ -64,7 +78,7 @@ function createViewer(options = {}) {
   }
   const document = {
     getElementById: get,
-    createElement: () => { const node = stubElement(); if (options.rowHeight) node.offsetHeight = options.rowHeight; return node; },
+    createElement: tag => { const node = stubElement(); node.tagName = String(tag || "").toUpperCase(); if (options.rowHeight) node.offsetHeight = options.rowHeight; return node; },
     createTextNode: text => ({ text }),
     createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
     querySelectorAll: () => [],
@@ -87,8 +101,9 @@ function createViewer(options = {}) {
   };
   if (options.storage) sandbox.localStorage = options.storage;
   if (options.folderApi) sandbox.DialogueGameFolder = options.folderApi;
-  // The shared reading state is a separate script in the page, like the worker.
+  // The shared reading state and text layer are separate scripts in the page.
   sandbox.DialogueReaderState = require("../reading-state.js");
+  sandbox.DialogueTextFormat = require("../text-format.js");
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "fatesr.js"), "utf8"), sandbox);
   return { sandbox, workers, get };
@@ -113,6 +128,7 @@ const doneMessage = (lines, options = {}) => ({
     eventIds: options.eventIds || lines.map(() => null),
     texts: options.texts || [lines.map(line => line), lines.map(() => "en"), [], [], []],
     keys: options.keys || lines.map(line => line),
+    plainKeys: options.plainKeys,
     languages: ["ja", "en", "ko", "zh-Hans", "zh-Hant"],
     stats: { entries: 1, tables: 1, fiveMemberGroups: 1, lines: lines.length, eventLinesJaOrEn: 0, distinctEvents: 0, bytesRead: 1, reads: 1 },
     timings: { totalMs: 1 }
@@ -694,12 +710,12 @@ test("reader mode shows one language and reveals its translation on demand", () 
   // The section heading opens the document; no speaker is shown without a verified one.
   assert.equal(byClass(row, "reader-section-head").children[0].textContent, "Unclassified");
   assert.equal(byClass(row, "reader-speaker"), undefined);
-  assert.equal(byClass(row, "reader-primary").textContent, "translation"); // English is the default reading language
+  assert.equal(textOf(byClass(row, "reader-primary")), "translation"); // English is the default reading language
   const control = byClass(row, "reader-reveal");
   assert.equal(control.attributes["aria-expanded"], "false");
   assert.equal(control.attributes["aria-controls"], "reader-translation-0");
   assert.equal(control.textContent, "Show 日本語");
-  assert.equal(byClass(row, "reader-secondary").textContent, "原文");
+  assert.equal(textOf(byClass(row, "reader-secondary")), "原文");
   row.offsetHeight = 240; // the expanded row measures taller
   control.fire("click");
   assert.equal(control.attributes["aria-expanded"], "true");
@@ -711,7 +727,7 @@ test("reader mode shows one language and reveals its translation on demand", () 
   viewer.state.readerLanguage = 0;
   viewer.applyFilters();
   const japaneseRow = get("virtual-window").children[0];
-  assert.equal(byClass(japaneseRow, "reader-primary").textContent, "原文");
+  assert.equal(textOf(byClass(japaneseRow, "reader-primary")), "原文");
   assert.equal(byClass(japaneseRow, "reader-reveal").textContent, "Show English");
 });
 
@@ -779,7 +795,7 @@ test("translation visibility offers on demand, always and hidden", () => {
   let row = get("virtual-window").children[0];
   assert.equal(row.classList.contains("revealed"), true);
   assert.equal(byClass(row, "reader-reveal").attributes["aria-expanded"], "true");
-  assert.equal(byClass(row, "reader-secondary").textContent, "原文");
+  assert.equal(textOf(byClass(row, "reader-secondary")), "原文");
   viewer.state.readerReveal = "hidden";
   viewer.renderWindow();
   row = get("virtual-window").children[0];
@@ -799,7 +815,7 @@ test("an explicit translation preference offers exactly that language", () => {
   viewer.renderWindow();
   let row = get("virtual-window").children[0];
   assert.equal(byClass(row, "reader-reveal").textContent, "Show 한국어");
-  assert.equal(byClass(row, "reader-secondary").textContent, "대사");
+  assert.equal(textOf(byClass(row, "reader-secondary")), "대사");
   viewer.state.readerTranslation = "0";
   viewer.renderWindow();
   row = get("virtual-window").children[0];
@@ -987,7 +1003,7 @@ test("reader keeps long and multiline text whole", () => {
   sandbox.DialogueFatesr.state.readerLanguage = 0;
   sandbox.DialogueFatesr.applyFilters();
   const row = get("virtual-window").children[0];
-  assert.equal(byClass(row, "reader-primary").textContent, long);
+  assert.equal(textOf(byClass(row, "reader-primary")), long);
 });
 
 test("reader handles every language and missing text", () => {
@@ -999,7 +1015,7 @@ test("reader handles every language and missing text", () => {
   for (const [index, expected] of [[0, "原文"], [1, "English"]]) {
     viewer.state.readerLanguage = index;
     viewer.applyFilters();
-    assert.equal(byClass(get("virtual-window").children[0], "reader-primary").textContent, expected);
+    assert.equal(textOf(byClass(get("virtual-window").children[0], "reader-primary")), expected);
   }
   for (const index of [2, 3, 4]) {
     viewer.state.readerLanguage = index;
@@ -1033,6 +1049,138 @@ test("the narrow-screen reader keeps its controls and touch targets", () => {
   assert.match(css, /@media \(pointer: coarse\) \{[\s\S]*?\.reader-reveal \{ min-height: 40px;/);
 });
 
+test("reader renders verified ruby and keeps unverified controls inspectable", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^83^8D鬼事^8E~おにごと~！^8C"], ["A ^50pause"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  const row = get("virtual-window").children[0];
+  const primary = byClass(row, "reader-primary");
+  const ruby = byTag(primary, "ruby");
+  assert.ok(ruby, "ruby element rendered");
+  assert.equal(ruby.className, "dialogue-ruby");
+  assert.equal(ruby.textContent, "鬼事");
+  const rt = byTag(ruby, "rt");
+  assert.equal(rt.textContent, "おにごと");
+  // Unverified controls stay visible markers carrying their code.
+  const markers = primary.children.filter(child => String(child.className || "").includes("text-control"));
+  assert.deepEqual(Array.from(markers.map(marker => marker.textContent)), ["^83", "^8C"]);
+  assert.equal(markers[0].dataset.code, "83");
+  assert.match(markers[0].title, /meaning not verified/);
+  // The English translation keeps its control as a marker too.
+  const secondary = byClass(row, "reader-secondary");
+  const pause = (secondary.children || []).find(child => String(child.className || "").includes("text-control"));
+  assert.equal(pause.textContent, "^50");
+});
+
+test("malformed ruby stays text plus markers, nothing is lost", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^8Dbase"], ["x"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  const primary = byClass(get("virtual-window").children[0], "reader-primary");
+  assert.equal(byTag(primary, "ruby"), undefined);
+  assert.equal(textOf(primary), "^8Dbase");
+});
+
+test("research keeps raw text by default and offers a rendered preview", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^8D鬼事^8E~おにごと~"], ["en"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  const rawCell = get("virtual-window").children[0].children[1].children[0];
+  assert.equal(rawCell.children[1].textContent, "^8D鬼事^8E~おにごと~");
+  assert.equal(byTag(rawCell.children[1], "ruby"), undefined);
+  const preview = get("render-preview");
+  preview.checked = true;
+  preview.fire("change", { target: preview });
+  assert.equal(viewer.state.preview, true);
+  const cell = get("virtual-window").children[0].children[1].children[0];
+  assert.ok(byTag(cell.children[1], "ruby"));
+});
+
+test("search matches across controls and inside ruby readings", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const first = "すべてを^50等しく";
+  const second = "^8D鬼事^8E~おにごと~";
+  workers[0].fire("message", doneMessage([first, second], {
+    texts: [[first, second], ["all equally", "demon business"], [], [], []],
+    keys: [first + "\nall equally", second + "\ndemon business"],
+    plainKeys: ["すべてを等しく\nall equally", "鬼事\ndemon business"]
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.query = "すべてを等しく";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.query = "^50";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.query = "おにごと";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.query = "鬼事";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.query = "存在しない";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "0");
+});
+
+test("copy offers raw and readable text", () => {
+  const { workers, sandbox } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raw = "^8D鬼事^8E~おにごと~^50後";
+  workers[0].fire("message", doneMessage(["a"], { texts: [[raw], ["after"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  assert.match(viewer.detailText(0, "raw"), /\^8D鬼事\^8E~おにごと~\^50後/);
+  const readable = viewer.detailText(0, "readable");
+  assert.match(readable, /鬼事 \(おにごと\)後/);
+  assert.doesNotMatch(readable, /\^/);
+});
+
+test("toggling the rendered preview preserves the reading line", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const lines = Array.from({ length: 20 }, (_, i) => "^8D鬼" + i + "^8E~おに" + i + "~");
+  workers[0].fire("message", doneMessage(lines));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  get("result-list").clientHeight = 300;
+  get("result-list").scrollTop = 450;
+  const before = viewer.readingLinePosition();
+  const preview = get("render-preview");
+  preview.checked = true;
+  preview.fire("change", { target: preview });
+  assert.equal(viewer.readingLinePosition(), before);
+});
+
+test("ruby rows feed their measured height into the virtual list", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^8D鬼事^8E~おにごと~"], ["translation"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  const row = get("virtual-window").children[0];
+  row.offsetHeight = 180; // ruby annotation makes the row taller
+  byClass(row, "reader-reveal").fire("click");
+  assert.equal(viewer.metricPrefix(1), 180);
+});
+
+test("the shared text layer is loaded by the page and the worker", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
+  assert.match(html, /<script src="text-format\.js"><\/script>\s*<script src="fatesr\.js"><\/script>/);
+  const worker = fs.readFileSync(path.resolve(__dirname, "..", "fatesr-worker.js"), "utf8");
+  assert.match(worker, /importScripts\("arch-core\.js", "text-format\.js"\)/);
+});
 test("story entries keep provisional groups separate from mapped chapters", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });

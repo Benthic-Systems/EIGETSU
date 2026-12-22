@@ -1,0 +1,164 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const format = require("../text-format.js");
+
+const kinds = (document, kind) => document.segments.filter(segment => segment.kind === kind);
+const roundTrip = document => assert.equal(format.reconstruct(document), document.raw);
+
+test("the registry names only verified structure", () => {
+  assert.equal(format.codeInfo("8D").name, "ruby-open");
+  assert.equal(format.codeInfo("8E").grade, "Verified");
+  // A strongly supported meaning is documented but never applied as a name.
+  assert.equal(format.codeInfo("50").name, null);
+  assert.equal(format.codeInfo("50").grade, "Strongly supported");
+  assert.equal(format.codeInfo("4F").family, "pause");
+  // An undocumented code is Unknown with no family.
+  assert.equal(format.codeInfo("EE").family, null);
+  assert.equal(format.codeInfo("EE").grade, "Unknown");
+  assert.equal(format.codeInfo("ee").grade, "Unknown");
+});
+
+test("segments tile the raw string exactly", () => {
+  const raw = "^83^1B^50^8D鬼事^8E~おにごと~！^8C\n^17[s0]%s^ZZ^5^";
+  const document = format.parseText(raw);
+  assert.equal(document.raw, raw);
+  roundTrip(document);
+  // Offsets are contiguous and cover the whole string.
+  let at = 0;
+  for (const segment of document.segments) {
+    assert.equal(segment.start, at);
+    assert.ok(segment.end > segment.start);
+    at = segment.end;
+  }
+  assert.equal(at, raw.length);
+});
+
+test("ruby spans carry base, reading, offsets and raw source", () => {
+  const raw = "前^8D鬼事^8E~おにごと~後";
+  const document = format.parseText(raw);
+  const ruby = document.ruby;
+  assert.equal(ruby.length, 1);
+  assert.equal(ruby[0].base, "鬼事");
+  assert.equal(ruby[0].reading, "おにごと");
+  assert.equal(raw.slice(ruby[0].start, ruby[0].end), "^8D鬼事^8E~おにごと~");
+  assert.equal(raw.slice(ruby[0].baseStart, ruby[0].baseEnd), "鬼事");
+  assert.equal(raw.slice(ruby[0].readingStart, ruby[0].readingEnd), "おにごと");
+  assert.equal(document.commands.length, 0); // both delimiters are consumed by the span
+  roundTrip(document);
+});
+
+test("adjacent ruby spans stay separate and sequential", () => {
+  const document = format.parseText("^8Dソ^8E~・~^8Dレ^8E~・~");
+  assert.equal(document.ruby.length, 2);
+  assert.deepEqual(document.ruby.map(span => span.base), ["ソ", "レ"]);
+  assert.deepEqual(document.ruby.map(span => span.reading), ["・", "・"]);
+  assert.equal(kinds(document, "ruby").length, 2);
+  assert.equal(kinds(document, "text").length, 0);
+  roundTrip(document);
+});
+
+test("an empty reading is kept as ruby without annotation", () => {
+  const document = format.parseText("^8Dbase^8E~~");
+  assert.equal(document.ruby.length, 1);
+  assert.equal(document.ruby[0].reading, "");
+  roundTrip(document);
+});
+
+test("malformed ruby falls back to markers and never swallows text", () => {
+  const cases = [
+    "^8Dbase",                  // no close
+    "^8Dbase^8E~reading",        // no closing tilde
+    "^8E~orphan~",              // stray close
+    "^8D^8Dx^8E~y~",            // nested open
+    "^8Dbase^8E~re^50ad~",      // code inside the reading
+    "^8Dba~se^8E~reading~",     // tilde inside the base
+    "^8Dbase^8E~read\n~"        // newline inside the reading
+  ];
+  for (const raw of cases) {
+    const document = format.parseText(raw);
+    roundTrip(document);
+    // Every caret outside a matched ruby span survives as a command marker.
+    const rubyRanges = document.ruby.map(span => [span.start, span.end]);
+    const outside = [...raw.matchAll(/\^[0-9A-Fa-f]{2}/g)]
+      .filter(match => !rubyRanges.some(([start, end]) => match.index >= start && match.index < end))
+      .map(match => match[0]).join("");
+    const markers = document.segments.filter(segment => segment.kind === "command").map(segment => segment.raw).join("");
+    assert.equal(markers, outside, raw);
+    // No ruby span may start without a complete grammar match.
+    for (const span of document.ruby) assert.ok(raw.startsWith("^8D", span.start) && raw[span.end - 1] === "~");
+  }
+});
+
+test("a caret that is not a two-digit code stays literal text", () => {
+  for (const raw of ["^ZZ", "^5", "trailing^", "^^50", "^ 50"]) {
+    const document = format.parseText(raw);
+    roundTrip(document);
+    for (const command of document.commands) assert.match(command.raw, /^\^[0-9A-Fa-f]{2}$/);
+  }
+  assert.equal(format.parseText("^ZZ").commands.length, 0);
+  assert.equal(format.parseText("^^50").commands.length, 1);
+});
+
+test("unknown commands are preserved with their code", () => {
+  const document = format.parseText("a^50b^83c^8Cd^EEe");
+  assert.deepEqual(document.commands.map(command => command.code), ["50", "83", "8C", "EE"]);
+  assert.equal(document.commands[0].name, null);
+  assert.equal(document.commands[3].grade, "Unknown");
+  assert.equal(format.readable(document, "base"), "abcde");
+  assert.equal(format.readable(document, "annotated"), "a⟨^50⟩b⟨^83⟩c⟨^8C⟩d⟨^EE⟩e");
+});
+
+test("message placeholders are segments, not controls", () => {
+  const document = format.parseText("獲得^17[s0]%s と [s10] と [x] %d");
+  const placeholders = kinds(document, "placeholder");
+  assert.deepEqual(placeholders.map(segment => segment.raw), ["[s0]", "%s", "[s10]"]);
+  assert.equal(placeholders[0].index, 0);
+  assert.equal(placeholders[2].index, 10);
+  assert.equal(document.commands.length, 1);
+  roundTrip(document);
+});
+
+test("readable policies render the ruby and omit controls", () => {
+  const raw = "前^8D鬼事^8E~おにごと~^50後";
+  assert.equal(format.readable(raw, "base"), "前鬼事後");
+  assert.equal(format.readable(raw, "reading"), "前おにごと後");
+  assert.equal(format.readable(raw, "base-reading"), "前鬼事 (おにごと)後");
+  assert.equal(format.readable(raw), "前鬼事後");
+});
+
+test("control summaries count every code and keep unnamed ones", () => {
+  const summary = format.controlSummary("^50^50^8Dx^8E~y~^EE");
+  assert.deepEqual(summary.codes, { "50": 2, "EE": 1 });
+  assert.deepEqual(summary.unnamed, { "50": 2, "EE": 1 });
+});
+
+test("multilingual, multiline and very long strings survive", () => {
+  const samples = [
+    "川沿い^8D灯り^8E~あかり~は、今夜も^50消えない。",
+    "^8D소원을 비는 자^8E~마스터~^50",
+    "^8D祈愿者^8E~御主~^4F",
+    "^78Flamme Pays Étranger^81",
+    "line one\nline two^50\nline three",
+    "長".repeat(10000) + "^8D" + "x".repeat(5000) + "^8E~" + "y".repeat(5000) + "~end"
+  ];
+  for (const raw of samples) {
+    const document = format.parseText(raw);
+    assert.equal(document.raw, raw);
+    roundTrip(document);
+  }
+});
+
+test("round-trip holds for arbitrary caret-heavy input", () => {
+  // Deterministic fuzz: every produced string must reconstruct exactly and
+  // parsing must never throw.
+  const alphabet = ["^", "8", "D", "E", "5", "0", "F", "~", "\n", "[", "s", "1", "]", "%", "字", "a", " "];
+  let seed = 12345;
+  const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let round = 0; round < 500; round++) {
+    let raw = "";
+    const length = Math.floor(random() * 60);
+    for (let i = 0; i < length; i++) raw += alphabet[Math.floor(random() * alphabet.length)];
+    const document = format.parseText(raw);
+    assert.equal(format.reconstruct(document), raw);
+  }
+});
