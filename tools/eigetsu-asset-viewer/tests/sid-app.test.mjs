@@ -104,7 +104,7 @@ test(".133d2c3b is wired into the open, drop and folder lists",()=>{
   assert.match(app,/ext==="133d2c3b"\?estimateSIDBytes\(data\)/,"open path estimates SID cost");
   assert.match(app,/else if\(item\.kind==="sid"\)showSID\(item\);/,"preview dispatch");
   assert.equal((app.match(/"grp","133d2c3b"/g)??[]).length,3,"folder kind list, open list and hash list");
-  assert.equal((app.match(/grp\|133d2c3b/g)??[]).length,2,"folder traversal regexes");
+  assert.equal((app.match(/grp\|133d2c3b/g)??[]).length,3,"folder traversal regexes and the loose file id mapping");
   assert.match(folderStore,/"grp", "133d2c3b", "swg"/);
   assert.match(folderStore,/grp\|133d2c3b\|swg/);
   assert.match(libraryQuery,/case "133d2c3b": return "sid";/);

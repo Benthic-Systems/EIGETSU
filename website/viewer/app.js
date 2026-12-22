@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
 import {readKidsobjdbRecord,buildNameTable,resolveParentChain,referenceHops,readG1SSetName,compactRecord,compactCount,findCompactRecord,byteArrayText,KIDSOBJDB_PROPERTY_NAMES,MAX_KIDSOBJDB_COMPACT_RECORDS} from "./kidsobjdb.js";
-import {groupObjectsByStage,stageObjectRows,stageEvidenceText,stageModelFileId} from "./stage-tree.js";
+import {groupObjectsByStage,stageObjectRows,stageEvidenceText,stageModelFileId,stageDecodeProperties} from "./stage-tree.js";
 import {STAGE_PLACEMENT_PROPERTIES,collectDatabasePlacement,mergePlacementScans,findParentInstances,findObjectBounds,buildStagePlacement,stagePlacementSummary,stagePlacementEvidenceText,modelGeometryBounds} from "./stage-placement.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
@@ -418,7 +418,7 @@ function metrics(rows){
 // only when a result is opened, and never leave the browser.
 const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
-const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|efpl|g1co|kts|ktid|kidsobjdb|kscl|bin)$/i.exec(name)?.[1].toLowerCase()??null;
+const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|efpl|g1co|kts|ktid|kidsobjdb|kscl|grp|133d2c3b|bin)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
 for(const entry of referenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
