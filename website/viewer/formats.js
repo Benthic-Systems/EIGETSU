@@ -1195,6 +1195,11 @@ export function parseG1M(input) {
       const pos=attrs?.find(a=>a.sem===0 && a.layer===0);
       const normal=attrs?.find(a=>a.sem===3 && a.layer===0);
       const uv=attrs?.find(a=>a.sem===5 && a.layer===0);
+      // Tangent frame (sem 6 L0) and second UV (sem 5 L1). Both are optional:
+      // only some layouts carry them, and the submesh record flags their
+      // presence instead of inventing values.
+      const tangent=attrs?.find(a=>a.sem===6 && a.layer===0);
+      const uv1=attrs?.find(a=>a.sem===5 && a.layer===1);
       // Rigid submeshes use palette slot zero for every vertex.
       const rigid=!!(a[0]&2);
       // Each blend layer pairs its own weights and indices. Two layers are
@@ -1246,21 +1251,23 @@ export function parseG1M(input) {
       let weights=(rigid ? validRigid : (!extraBlend || mergeBlend) && validWeightLayout && validJointLayout && validExtraBlend) ? new Float32Array(vc*4) : null;
       let joints=weights ? new Uint8Array(vc*4) : null;
       const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
-      let ok=true, hasNormals=true, hasUV=true, validWeights=true;
+      // Optional streams are allocated only when the layout declares them;
+      // the flags turn false when a vertex read fails.
+      const tangents=tangent?new Float32Array(vc*4):null, uvs1=uv1?new Float32Array(vc*2):null;
+      const present={normals:true,uv:true,tangent:!!tangent,uv1:!!uv1};
+      let ok=true, validWeights=true;
       for(let j=0;j<vc;j++) {
         const at=vb.at+(vs+j)*vb.stride+pos.offset;
         const xyz=readVector(v,at,posLayout,3);
         if(!xyz || xyz.some(x=>!Number.isFinite(x) || Math.abs(x)>1e12)) {ok=false;break;}
         positions.set(xyz,j*3);
-        for(const [attr,out,dim] of [[normal,normals,3],[uv,uvs,2]]) {
-          if(!attr) {if(dim===3)hasNormals=false;else hasUV=false;continue;}
+        for(const [attr,out,dim,key] of [[normal,normals,3,"normals"],[uv,uvs,2,"uv"],[tangent,tangents,4,"tangent"],[uv1,uvs1,2,"uv1"]]) {
+          if(!attr) {present[key]=false;continue;}
           const b=buffers[attr.buffer];
           const layout=vectorLayout(attr.type,dim);
-          if(!b || !layout || vs+j>=b.count || attr.offset+layout.width>b.stride) {
-            if(dim===3)hasNormals=false;else hasUV=false;continue;
-          }
+          if(!b || !layout || vs+j>=b.count || attr.offset+layout.width>b.stride) {present[key]=false;continue;}
           const vec=readVector(v,b.at+(vs+j)*b.stride+attr.offset,layout,dim);
-          if(!vec || vec.some(x=>!Number.isFinite(x))) {if(dim===3)hasNormals=false;else hasUV=false;}
+          if(!vec || vec.some(x=>!Number.isFinite(x))) present[key]=false;
           else out.set(vec,j*dim);
         }
         if(rigid && weights)weights[j*4]=1;
@@ -1290,6 +1297,7 @@ export function parseG1M(input) {
           }
         }
       }
+      const hasNormals=present.normals, hasUV=present.uv, hasTangent=present.tangent, hasUV1=present.uv1;
       if(!ok) {warnings.push("Skipped submesh " + subIndex + " with unsupported positions.");continue;}
       if(!validWeights) {
         warnings.push("Submesh " + subIndex + " has invalid blend weights; skinning is disabled.");
@@ -1362,7 +1370,7 @@ export function parseG1M(input) {
       if(!hasNormals) computeNormals(positions,faces,normals);
       if(faces.length) {
         const meshType=meshTypeOf.get(i)??0;
-        const record={index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,
+        const record={index:subIndex,sourceIndex:i,positions,normals,uvs,tangents,hasTangent,uvs1,hasUV1,indices:faces,
           leading:primitive===3?null:leading.subarray(0,leadingWritten),hasUV,material:a[6],
           paletteIndex:a[2],meshType,externalID:externalIDOf.get(i)??null,
           cloth:meshType===1?readClothStreams(v,buffers,attrs,vs,vc):null,
@@ -1397,8 +1405,14 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
 
 
 // Decoded preview allocations retained in addition to the source buffer.
+// Every retained array is charged, including the optional tangent frame (4 f32
+// = 16 B/vertex) and second UV (2 f32 = 8 B/vertex). Worst case is +24 B per
+// vertex over the position+normal+UV streams (+75% of that base). The session
+// cap (app.js MAX_SESSION) stays unchanged: over the mounted corpus the largest
+// G1M costs ~35 MiB after this charge (+~5 MiB, ~7% of the cap), so no single
+// file approaches it, and the charge keeps a session's counted total truthful.
 export function estimateG1MPreviewBytes(model) {
-  let bytes=[...(model.submeshes??[]),...(model.clothSubmeshes??[])].reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
+  let bytes=[...(model.submeshes??[]),...(model.clothSubmeshes??[])].reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+(m.tangents?.byteLength??0)+(m.uvs1?.byteLength??0)+m.indices.byteLength,0);
   // Cloth reconstruction streams kept next to the cloth submeshes.
   for(const m of model.clothSubmeshes??[]) if(m.cloth)
     bytes+=m.cloth.controlWeights.byteLength+m.cloth.centerWeights.byteLength+

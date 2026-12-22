@@ -256,22 +256,18 @@ function storage(initial = {}) {
   };
 }
 
-test("appearance and language preferences are restored", () => {
+test("language preferences are restored", () => {
   const { sandbox } = createViewer({
     storage: storage({
-      "eigetsu-dialogue-languages": JSON.stringify([true, true, true, true, true]),
-      "eigetsu-dialogue-theme": "dark"
+      "eigetsu-dialogue-languages": JSON.stringify([true, true, true, true, true])
     })
   });
   assert.deepEqual(Array.from(sandbox.DialogueFatesr.state.enabled), [true, true, true, true, true]);
-  assert.equal(sandbox.document.documentElement.attributes["data-theme"], "dark");
-  assert.equal(sandbox.document.documentElement.attributes["data-theme-preference"], "dark");
 });
 
 test("invalid saved preferences fall back to the defaults", () => {
   const { sandbox } = createViewer({ storage: storage({ "eigetsu-dialogue-languages": "nonsense" }) });
   assert.deepEqual(Array.from(sandbox.DialogueFatesr.state.enabled), [true, true, false, false, false]);
-  assert.equal(sandbox.document.documentElement.attributes["data-theme"], "light");
 });
 
 test("association mappings must match the container and stay in range", () => {
@@ -738,16 +734,6 @@ test("mode tabs switch the active mode and persist the choice", () => {
   // The tab buttons themselves are wired, not just the exposed function.
   get("mode-tab-story").fire("click");
   assert.equal(sandbox.document.documentElement.dataset.mode, "story");
-});
-
-test("a page can pin its theme identity", () => {
-  const { sandbox } = createViewer({ storage: storage({ "eigetsu-dialogue-theme": "light" }) });
-  const root = sandbox.document.documentElement;
-  assert.equal(root.attributes["data-theme"], "light"); // the saved preference applied
-  root.dataset.themeFixed = "dark"; // the website declares a fixed identity
-  root.attributes["data-theme"] = "dark";
-  sandbox.DialogueFatesr.applyTheme("light");
-  assert.equal(root.attributes["data-theme"], "dark"); // the pin wins
 });
 
 test("the reading language is remembered", () => {

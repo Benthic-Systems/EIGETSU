@@ -27,19 +27,25 @@ test("the website page joins the EIGETSU navigation", () => {
   assert.match(landing, /<a href="\.\/dialogue\/">Dialogue viewer<\/a>/);
 });
 
-test("the website copy keeps the landing identity and local-only assets", () => {
+test("the website copy uses the shared EIGETSU theme and local-only assets", () => {
   const html = fs.readFileSync(path.join(site, "index.html"), "utf8");
   // No remote assets: only the SVG XML namespace may name a URL.
   assert.doesNotMatch(html, /(?:src|href)="https?:\/\//);
-  assert.match(html, /setAttribute\("data-theme", "dark"\)/);
-  // The marker stops the runtime from re-applying a saved or system theme.
-  assert.match(html, /<html lang="en" data-theme-fixed="dark">/);
+  // The shared boot resolves the theme before paint; the app's own theme
+  // logic is inert behind the marker (value is irrelevant, presence is not).
+  assert.match(html, /<html lang="en" data-theme-fixed="shared">/);
+  assert.match(html, /src="\.\.\/shared\/theme\/theme-boot\.js"/);
+  assert.match(html, /href="\.\.\/shared\/theme\/tokens\.css"/);
+  assert.doesNotMatch(html, /setAttribute\("data-theme", "dark"\)/);
+  // The shared full-moon mark and one accessible three-way theme control.
+  assert.match(html, /class="eigetsu-moon"[^>]*src="\.\.\/shared\/theme\/moon\.svg"/);
+  assert.match(html, /data-eigetsu-theme-value="light"/);
+  assert.match(html, /data-eigetsu-theme-select aria-label="Colour theme"/);
   const css = fs.readFileSync(path.join(site, "site.css"), "utf8");
-  assert.match(css, /--paper: #14182b/);
-  assert.match(css, /--accent: #9fb4e4/);
-  // The crescent is the light foreground, not the dark surface colour.
-  assert.match(css, /\.site-mark \{[^}]*color: var\(--ink\)/);
-  assert.match(css, /#display-section \{ display: none; \}/);
+  assert.match(css, /--paper: var\(--eigetsu-surface-canvas\)/);
+  assert.match(css, /--accent: var\(--eigetsu-accent\)/);
+  // The old app appearance control is superseded; Paper is a separate scope.
+  assert.match(css, /\[data-eigetsu-reading-theme="paper"\]/);
   const viewerCss = fs.readFileSync(path.join(site, "fatesr.css"), "utf8");
   assert.match(viewerCss, /url\("\.\.\/fonts\/Inter-Regular\.ttf"\)/);
 });

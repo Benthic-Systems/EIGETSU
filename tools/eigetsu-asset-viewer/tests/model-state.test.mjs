@@ -203,7 +203,8 @@ test("the shared object index retains the model-state chain properties", () => {
   assert.equal(CHAIN.grpTable, MODEL_STATE_CHAIN.modelGrpTable);
   assert.equal(CHAIN.hiParts, MODEL_STATE_CHAIN.containerHiParts);
   assert.equal(CHAIN.partsArray, MODEL_STATE_CHAIN.partsSetArray);
-  assert.equal(OBJECT_INDEX_VERSION, 2, "the retained chain changed, so the persisted index version is bumped");
+  assert.equal(CHAIN.g1co, 0x1E9DEBBD, "the stage scene tree resolves collision through the shared index");
+  assert.equal(OBJECT_INDEX_VERSION, 3, "the retained chain changed, so the persisted index version is bumped");
 });
 
 // ---- Real corpus: read the private extraction in place, skip when absent ----

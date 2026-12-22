@@ -40,7 +40,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,tangentOffset=null,uv1Offset=null}={}) {
   if(clothStreams){
     positionType=3;
     normalOffset=16;
@@ -48,6 +48,8 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     stride=104;
   }
   if(blend && stride<48)stride=48;
+  if(tangentOffset!==null && stride<tangentOffset+16)stride=tangentOffset+16;
+  if(uv1Offset!==null && stride<uv1Offset+8)stride=uv1Offset+8;
   const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
   let vertex=b((start+4)*stride);
   pts.forEach((p,i)=>{const at=(i+start)*stride;
@@ -55,6 +57,14 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     if(clothStreams)vertex.writeFloatLE(1,at+12); // Anchor with zero second control weights.
     if(normalOffset+12<=stride)vertex.writeFloatLE(1,at+normalOffset+8);
     if(uvOffset+8<=stride){vertex.writeFloatLE(p[0],at+uvOffset);vertex.writeFloatLE(p[1],at+uvOffset+4);}
+    // Verified tangent-frame shape: xyz unit and orthogonal to the (0,0,1)
+    // normal, w = +/-1 handedness. The second UV stays in [0,1] and differs
+    // from layer 0.
+    if(tangentOffset!==null&&tangentOffset+16<=stride){
+      const tan=[[1,0,0,1],[0,1,0,1],[-1,0,0,-1],[0,-1,0,-1]][i];
+      for(let k=0;k<4;k++)vertex.writeFloatLE(tan[k],at+tangentOffset+k*4);
+    }
+    if(uv1Offset!==null&&uv1Offset+8<=stride){vertex.writeFloatLE(0.25+p[0]*0.5,at+uv1Offset);vertex.writeFloatLE(0.75-p[1]*0.5,at+uv1Offset+4);}
     if(blend)for(let k=0;k<4;k++)vertex.writeFloatLE(weightValues[k],at+32+k*4);
   });
   if(mixedUV){
@@ -75,7 +85,8 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     :blend
     ?cat(u32(1),u32(2),u32(0),u32(1),u32(extraBlend?7:5),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,weightType,1),attr(0,5,2,jointLayer,1),
       extraBlend?[attr(32,weightType,1,extraWeightLayer),attr(0,5,2,extraJointLayer,1)]:[])
-    :cat(u32(1),u32(1),u32(0),u32(3),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5)));
+    :cat(u32(1),u32(1),u32(0),u32(3+(tangentOffset!==null?1:0)+(uv1Offset!==null?1:0)),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),
+      tangentOffset!==null?attr(tangentOffset,3,6):[],uv1Offset!==null?attr(uv1Offset,1,5,1):[]));
   const extra=[];
   if(sockets)extra.push(section(0x10001,cat(u32(sockets),b(sockets*64))));
   const groups=Array.isArray(materials)?materials:Array.from({length:materials||(textureStages?1:0)},(_,i)=>

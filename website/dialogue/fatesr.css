@@ -22,30 +22,8 @@
   --sidebar-surface: #eeebe3;
 }
 
-/* Dark mode follows the EIGETSU asset viewer's navy identity: deep ink
-   surfaces, soft paper text and the gold dialogue accent. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --ink: #e9e7f1;
-  --muted: #a7adc0;
-  --line: #3d4760;
-  --paper: #14182b;
-  --panel: #1b2134;
-  --navy: #0e1222;
-  --accent: #d9a878;
-  --accent-dark: #efc99a;
-  --gold: #d6a66a;
-  --soft-gold: #2a3149;
-  --line-soft: #333d55;
-  --card-head: #1e2539;
-  --chip: #2b3450;
-  --chip-ink: #c4cbd9;
-  --hover: #242c42;
-  --drop: #232c44;
-  --drop-active: #2d3854;
-  --focus-ring: #b6d0ff;
-  --sidebar-surface: #171c2e;
-}
+/* Dark mode is owned by the shared EIGETSU theme (site.css). */
+
 :root[data-theme="dark"] .button-primary { color: #1a1a24; }
 :root[data-theme="dark"] .topbar .button-primary { color: #252332; }
 :root[data-theme="dark"] .button-outline { border-color: var(--line); }
@@ -163,7 +141,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 /* ---- Window-level drop target ----------------------------------------- */
 .drop-overlay {
   position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
-  background: #14182b55; backdrop-filter: blur(2px); pointer-events: none;
+  background: var(--eigetsu-overlay-backdrop); backdrop-filter: blur(2px); pointer-events: none;
 }
 .drop-overlay-card {
   display: grid; gap: 4px; padding: 22px 28px; border-radius: 14px; border: 2px dashed var(--gold);

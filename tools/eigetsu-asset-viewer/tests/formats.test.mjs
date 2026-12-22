@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals,estimateG1MPreviewBytes} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {MODEL_STATE_CHAIN} from "../src/model-state.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
@@ -299,6 +299,27 @@ test("G1M reads positions, normals, UVs and triangle indices",()=>{
   assert.deepEqual([...s.indices],[0,1,2,0,2,3]);
   assert.deepEqual([...s.positions.slice(3,6)],[1,0,0]);assert.equal(s.normals[2],1);
   assert.deepEqual([...s.uvs.slice(4,6)],[1,1]);
+});
+test("G1M exposes the tangent frame and second UV when the layout carries them",()=>{
+  const s=parseG1M(g1m({tangentOffset:32,uv1Offset:48})).submeshes[0];
+  assert.equal(s.hasTangent,true);assert.equal(s.hasUV1,true);
+  assert.deepEqual([...s.tangents.slice(0,4)],[1,0,0,1]);
+  assert.deepEqual([...s.tangents.slice(12,16)],[0,-1,0,-1]);
+  assert.deepEqual([...s.uvs1.slice(0,2)],[0.25,0.75]);
+  assert.deepEqual([...s.uvs.slice(0,2)],[0,0],"UV layer 0 is unchanged");
+  // Absent streams stay null and are flagged false.
+  const plain=parseG1M(g1m()).submeshes[0];
+  assert.equal(plain.hasTangent,false);assert.equal(plain.hasUV1,false);
+  assert.equal(plain.tangents,null);assert.equal(plain.uvs1,null);
+});
+test("G1M preview estimate charges the retained tangent frame and second UV",()=>{
+  const plain=parseG1M(g1m()), streams=parseG1M(g1m({tangentOffset:32,uv1Offset:48}));
+  const vc=plain.submeshes[0].positions.length/3;
+  // Before: positions 3f + normals 3f + UV 2f per vertex, plus 6 u32 indices.
+  assert.equal(estimateG1MPreviewBytes(plain),vc*(3+3+2)*4+6*4);
+  // After: the tangent frame (4f) and second UV (2f) are retained arrays too.
+  assert.equal(estimateG1MPreviewBytes(streams),vc*(3+3+2+4+2)*4+6*4);
+  assert.equal(estimateG1MPreviewBytes(streams)-estimateG1MPreviewBytes(plain),vc*(4+2)*4);
 });
 test("G1M handles absolute and relative vertex indexing",()=>{
   const a=parseG1M(g1m({start:4,indices:[4,5,6,4,6,7]}));

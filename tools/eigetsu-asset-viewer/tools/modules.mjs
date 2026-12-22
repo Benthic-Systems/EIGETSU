@@ -24,6 +24,8 @@ export const modules = [
   {file: "app.js", mime: JS, browser: true},
   {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
   {file: "kidsobjdb.js", mime: JS, browser: true, test: "kidsobjdb.test.mjs"},
+  {file: "stage-tree.js", mime: JS, browser: true, test: "stage-tree.test.mjs"},
+  {file: "stage-placement.js", mime: JS, browser: true, test: "stage-placement.test.mjs"},
   {file: "materials.js", mime: JS, browser: true, test: "materials.test.mjs"},
   {file: "sampler-policy.js", mime: JS, browser: true, test: "sampler-policy.test.mjs"},
   {file: "mesh-groups.js", mime: JS, browser: true, test: "mesh-groups.test.mjs"},
@@ -47,6 +49,10 @@ export const modules = [
   {file: "movie.js", mime: JS, browser: true, test: "movie.test.mjs"},
   {file: "dxbc.js", mime: JS, browser: true, test: "dxbc.test.mjs"},
   {file: "dxbc-glsl.js", mime: JS, browser: true, test: "dxbc-glsl.test.mjs"},
+  {file: "wasm-service.js", mime: JS, browser: true, test: "wasm-service.test.mjs"},
+  {file: "wasm-config.js", mime: JS, browser: true},
+  {file: "wasm-host.js", mime: JS, browser: true, test: "wasm-host.test.mjs"},
+  {file: "wasm-worker.js", mime: JS, browser: true},
   {file: "g1s.js", mime: JS, browser: true, test: "g1s.test.mjs"},
   {file: "texinfo.js", mime: JS, browser: true, test: "texinfo.test.mjs"},
   {file: "g1e.js", mime: JS, browser: true, test: "g1e.test.mjs"},
@@ -63,6 +69,7 @@ export const modules = [
   {file: "mtl.js", mime: JS, browser: true, test: "mtl.test.mjs"},
   {file: "motion-discovery.js", mime: JS, browser: true, test: "motion-discovery.test.mjs"},
   {file: "provoking.js", mime: JS, browser: true, test: "provoking.test.mjs"},
+  {file: "input-layout.js", mime: JS, browser: true, test: "input-layout.test.mjs"},
   {file: "renderer.js", mime: JS, browser: true, test: "renderer.test.mjs"},
   {file: "skeleton.js", mime: JS, browser: true, test: "skeleton.test.mjs"},
   {file: "demo.js", mime: JS, browser: true, test: "demo-discovery.test.mjs"},
@@ -100,7 +107,9 @@ export const sharedTests = [
   "kidsobjdb-app.test.mjs",
   "modules.test.mjs",
   "catalog-focus.browser.mjs",
+  "session-restore-race.browser.mjs",
   "provoking.browser.mjs",
+  "input-layout.browser.mjs",
   "dxbc-glsl.browser.mjs",
   "dxbc-ps.test.mjs",
   "dxbc-ps.browser.mjs",
@@ -118,6 +127,8 @@ export const sharedTests = [
   "export-integration.test.mjs",
   "privacy.test.mjs",
   "source-archive.test.mjs",
+  "wasm-service.browser.mjs",
+  "wasm-translated-render.browser.mjs",
   "website.integration.mjs"
 ];
 
@@ -125,6 +136,19 @@ export const sharedTests = [
 // Every src/ entry must be registered above or listed here; the registry test
 // fails otherwise so a forgotten module is a test failure, not a runtime 404.
 export const excluded = [];
+
+// Shared website theme files linked by the viewer page. They live outside
+// src/ but are part of the viewer's complete source, so the GPL archive
+// includes them under shared/theme/.
+export const sharedTheme = [
+  "tokens.css",
+  "themes.css",
+  "components.css",
+  "theme-boot.js",
+  "theme.js",
+  "moon.svg",
+  "favicon.svg"
+];
 
 // Fonts are shared with the website and live outside src/.
 export const fonts = [
@@ -163,10 +187,12 @@ export const viewerTests = [...new Set([
   ...modules.map(module => module.test).filter(Boolean),
   ...sharedTests
 ])];
+const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};
 export const previewTypes = new Map([
   ...modules.map(({file, mime}) => [file, mime]),
   ...generatedOutputs.map(({file, mime}) => [file, mime]),
-  ...fonts.map(({file, mime}) => ["fonts/" + file, mime])
+  ...fonts.map(({file, mime}) => ["fonts/" + file, mime]),
+  ...sharedTheme.map(file => ["shared/theme/" + file, sharedThemeMime[file.split(".").pop()]])
 ]);
 export const browserAssets = new Map([
   ...modules.filter(module => module.browser).map(({file, mime}) => [file, mime]),

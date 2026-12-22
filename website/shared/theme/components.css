@@ -1,0 +1,144 @@
+/* Shared EIGETSU components. Every value is a semantic token. */
+
+/* ---- Lunar mark ------------------------------------------------------- */
+.eigetsu-moon {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.eigetsu-home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.eigetsu-home:focus-visible {
+  outline: 2px solid var(--eigetsu-focus);
+  outline-offset: 4px;
+  border-radius: var(--eigetsu-radius-sm);
+}
+
+/* ---- Theme control ---------------------------------------------------- */
+.eigetsu-theme-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-pill);
+  background: var(--eigetsu-surface-panel);
+}
+.eigetsu-theme-control button {
+  min-height: 32px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--eigetsu-radius-pill);
+  background: transparent;
+  color: var(--eigetsu-text-secondary);
+  font: 650 11px/1 var(--eigetsu-font-body);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.eigetsu-theme-control button:hover { color: var(--eigetsu-text-primary); }
+.eigetsu-theme-control button[aria-pressed="true"] {
+  background: var(--eigetsu-selected-fill);
+  color: var(--eigetsu-selected-text);
+  box-shadow: inset 0 0 0 1px var(--eigetsu-selected-border);
+}
+.eigetsu-theme-control button:focus-visible {
+  outline: 2px solid var(--eigetsu-focus);
+  outline-offset: 2px;
+}
+.eigetsu-theme-select {
+  display: none;
+  min-height: 38px;
+  max-width: 9rem;
+  padding: 6px 8px;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-primary);
+  font: 600 12px/1.2 var(--eigetsu-font-body);
+}
+@media (max-width: 600px) {
+  .eigetsu-theme-control { display: none; }
+  .eigetsu-theme-select { display: inline-block; }
+}
+@media (pointer: coarse) {
+  .eigetsu-theme-control button { min-height: 44px; }
+}
+
+/* In dark chrome the control needs the chrome roles, not the content ones. */
+.eigetsu-on-chrome .eigetsu-theme-control {
+  background: transparent;
+  border-color: var(--eigetsu-border-control);
+}
+.eigetsu-on-chrome .eigetsu-theme-control button { color: var(--eigetsu-chrome-muted); }
+.eigetsu-on-chrome .eigetsu-theme-control button[aria-pressed="true"] {
+  background: var(--eigetsu-chrome-action-fill);
+  color: var(--eigetsu-chrome-action-text);
+  box-shadow: none;
+}
+
+/* ---- Focus and skip link --------------------------------------------- */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--eigetsu-focus);
+  outline-offset: 3px;
+}
+.eigetsu-skip {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 10;
+  transform: translateY(-200%);
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-inverse);
+  color: var(--eigetsu-text-on-inverse);
+  font: 600 0.9rem/1.4 var(--eigetsu-font-body);
+}
+.eigetsu-skip:focus { transform: none; }
+
+/* ---- Status badge ----------------------------------------------------- */
+.eigetsu-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.2em 0.55em;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-pill);
+  font: 650 12px/1.4 var(--eigetsu-font-body);
+}
+.eigetsu-badge[data-status="success"] {
+  background: var(--eigetsu-status-success-surface);
+  border-color: var(--eigetsu-status-success-border);
+  color: var(--eigetsu-status-success-text);
+}
+.eigetsu-badge[data-status="warning"] {
+  background: var(--eigetsu-status-warning-surface);
+  border-color: var(--eigetsu-status-warning-border);
+  color: var(--eigetsu-status-warning-text);
+}
+.eigetsu-badge[data-status="danger"] {
+  background: var(--eigetsu-status-danger-surface);
+  border-color: var(--eigetsu-status-danger-border);
+  color: var(--eigetsu-status-danger-text);
+}
+.eigetsu-badge[data-status="info"] {
+  background: var(--eigetsu-status-info-surface);
+  border-color: var(--eigetsu-status-info-border);
+  color: var(--eigetsu-status-info-text);
+}
+
+/* ---- Reduced motion --------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
