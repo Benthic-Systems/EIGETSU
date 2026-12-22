@@ -48,6 +48,7 @@ export const modules = [
   {file: "movie.js", mime: JS, browser: true, test: "movie.test.mjs"},
   {file: "dxbc.js", mime: JS, browser: true, test: "dxbc.test.mjs"},
   {file: "dxbc-glsl.js", mime: JS, browser: true, test: "dxbc-glsl.test.mjs"},
+  {file: "wasm-service.js", mime: JS, browser: true, test: "wasm-service.test.mjs"},
   {file: "g1s.js", mime: JS, browser: true, test: "g1s.test.mjs"},
   {file: "texinfo.js", mime: JS, browser: true, test: "texinfo.test.mjs"},
   {file: "g1e.js", mime: JS, browser: true, test: "g1e.test.mjs"},
