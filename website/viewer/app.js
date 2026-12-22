@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
 import {readKidsobjdbRecord,buildNameTable,resolveParentChain,referenceHops,readG1SSetName,compactRecord,compactCount,findCompactRecord,byteArrayText,KIDSOBJDB_PROPERTY_NAMES,MAX_KIDSOBJDB_COMPACT_RECORDS} from "./kidsobjdb.js";
+import {groupObjectsByStage,stageObjectRows,stageEvidenceText,stageModelFileId} from "./stage-tree.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
@@ -2776,7 +2777,127 @@ function showKidsobjdb(item){
   $("objdb-detail-rows").replaceChildren();
   $("objdb-detail-summary").textContent="Select a record to decode its typed property table.";
   $("objdb-parent").textContent="";
-}const OID_LIST_LIMIT=2000;
+  showObjdbStages(item);
+}
+// Stage scene tree: named objects grouped by their sNNN stage token, with
+// per-object reference rows. Nothing is placed in 3D: transforms are Unknown.
+let stageState=null;
+function objdbStageState(item){
+  if(stageState?.itemId!==item.id)
+    stageState={itemId:item.id,groups:groupObjectsByStage([...objdbItemNames(item).names].map(([object,name])=>({object,name}))),stage:null,object:null};
+  return stageState;
+}
+function showObjdbStages(item){
+  const state=objdbStageState(item),host=$("stage-rows");
+  host.replaceChildren();
+  $("stage-summary").textContent=fmt(state.groups.stages.length)+" stage"+(state.groups.stages.length===1?"":"s")+
+    " from obj-* names · "+fmt(state.groups.tokened)+" named object"+(state.groups.tokened===1?"":"s")+
+    " with a stage token · "+fmt(state.groups.unstaged.length)+" without";
+  $("stage-evidence").textContent=stageEvidenceText();
+  for(const group of state.groups.stages){
+    const row=node("tr");
+    row.dataset.stage=group.stage;row.tabIndex=0;
+    if(state.stage===group.stage)row.setAttribute("aria-current","true");
+    row.append(node("td",group.stage),node("td",fmt(group.objects.length)),node("td",group.objects[0]?.name??"·"));
+    const select=()=>objdbSelectStage(item,group.stage);
+    row.addEventListener("click",select);row.addEventListener("focus",select);
+    host.append(row);
+  }
+  if(!state.groups.stages.length){
+    const row=node("tr"),cell=node("td","No named objects in this database.","bind-more");
+    cell.colSpan=3;row.append(cell);host.append(row);
+  }
+  if(state.groups.unstaged.length){
+    const row=node("tr");
+    row.append(node("td","(no stage token)"),node("td",fmt(state.groups.unstaged.length)),
+      node("td","Not grouped by stage; these names stay in the object record list."));
+    host.append(row);
+  }
+  $("stage-object-rows").replaceChildren();
+  $("stage-object-summary").textContent="Select a stage to list its objects.";
+  $("stage-detail-rows").replaceChildren();
+  $("stage-detail-summary").textContent="Select a stage object to resolve its references.";
+}
+function objdbSelectStage(item,stage){
+  const state=objdbStageState(item);
+  state.stage=stage;state.object=null;
+  for(const row of $("stage-rows").children)if(row.dataset)row.setAttribute("aria-current",String(row.dataset.stage===stage));
+  const group=state.groups.stages.find(entry=>entry.stage===stage);
+  $("stage-object-summary").textContent=group?group.stage+" · "+fmt(group.objects.length)+
+    " named object"+(group.objects.length===1?"":"s"):"";
+  pagedList($("stage-object-rows"),group?.objects.length??0,4,"Show more stage objects",i=>{
+    const entry=group.objects[i],row=node("tr");
+    row.dataset.index=String(i);row.tabIndex=0;
+    if(state.object===entry.object)row.setAttribute("aria-current","true");
+    row.append(node("td",fmt(i)),node("td",entry.name),node("td",hash8(entry.object)),node("td","Select to resolve"));
+    const select=()=>{
+      state.object=entry.object;
+      for(const other of $("stage-object-rows").children)if(other.dataset)other.setAttribute("aria-current",String(other.dataset.index===String(i)));
+      void objdbStageDetail(item,entry);
+    };
+    row.addEventListener("click",select);row.addEventListener("focus",select);
+    $("stage-object-rows").append(row);
+  },"This stage has no named objects.");
+  $("stage-detail-rows").replaceChildren();
+  $("stage-detail-summary").textContent="Select a stage object to resolve its references.";
+}
+async function objdbStageDetail(item,entry){
+  const generation=folderGeneration,decodeOnly=new Set(stageDecodeProperties());
+  const meta=objdbFindRecord(item.data,record=>record.kind==="IDOK"&&record.object===entry.object);
+  if(!meta){$("stage-detail-summary").textContent=entry.name+" could not be found in this database.";return;}
+  let full;
+  try{full=readKidsobjdbRecord(item.data.view,meta.offset,{decodeOnly,maxValuesPerProperty:64,maxValuesTotal:4096});}
+  catch(error){$("stage-detail-summary").textContent=entry.name+" could not be decoded: "+error.message;return;}
+  const namedProperties=new Map(full.properties.filter(property=>property.decoded?.length).map(property=>[property.name,property.decoded]));
+  let objects=null;
+  if(folder.connected){
+    try{objects=await objectIndex(autoLinkToken);}catch{}
+    if(generation!==folderGeneration)return;
+  }
+  // The model object lives in another database in the corpus, so the shared
+  // object index is the normal path; the same-file lookup is the fallback when
+  // no folder is open.
+  const objectsByHash=objects?.objectsByHash??{get:object=>{
+    const record=objdbFindRecord(item.data,row=>row.kind==="IDOK"&&row.object===object);
+    if(!record)return undefined;
+    try{
+      const decoded=readKidsobjdbRecord(item.data.view,record.offset,{decodeOnly,maxValuesPerProperty:64,maxValuesTotal:4096});
+      return [{type:decoded.typeInfo,props:new Map(decoded.properties.filter(property=>property.decoded?.length).map(property=>[property.name,property.decoded]))}];
+    }catch{return undefined;}
+  }};
+  const assets=folder.connected?folderAssetMap():null;
+  let g1tIds=null;
+  const g1tMissing=[];
+  if(folder.connected&&objects){
+    const g1mId=stageModelFileId(namedProperties,objectsByHash);
+    if(g1mId===null)g1tMissing.push("No G1M file id was resolved for the texture chain.");
+    else try{
+      const result=await resolveModelTextures({g1mFileId:g1mId,objects,
+        ktid:fileId=>readKtidTable(fileId,assets,generation),
+        g1t:fileId=>assets.get(fileId)?.ext==="g1t"});
+      if(generation!==folderGeneration)return;
+      g1tIds=result.g1tIds;
+      g1tMissing.push(...result.missing.map(missing=>missing.message));
+      if(result.reason)g1tMissing.push(result.reason);
+    }catch(error){g1tMissing.push("The texture chain failed: "+String(error?.message||error));}
+    if(objects.truncated)g1tMissing.push("The object index is incomplete: "+(objects.reason??"a size cap was reached"));
+  }
+  if(generation!==folderGeneration)return;
+  const rows=stageObjectRows({name:entry.name,object:entry.object,namedProperties,objectsByHash,assets,g1tIds,g1tMissing});
+  $("stage-detail-summary").textContent=entry.name+" · object "+hash8(entry.object)+" · "+fmt(rows.length)+
+    " reference row"+(rows.length===1?"":"s")+" · transforms Unknown";
+  const host=$("stage-detail-rows");host.replaceChildren();
+  for(const row of rows){
+    const tr=node("tr");
+    tr.append(node("td",row.label),
+      node("td",row.propertyName?hash8(row.property)+" · "+row.propertyName:"·"),
+      node("td",row.value===null||row.value===undefined?"·":typeof row.value==="number"?hash8(row.value):row.value),
+      node("td",row.resolution??row.note??""),
+      node("td",row.evidence+(row.rate?" · "+row.rate:"")));
+    host.append(tr);
+  }
+}
+const OID_LIST_LIMIT=2000;
 function showOID(item){
   const entries=item.data.entries;
   $("kind-label").textContent="Object table";
