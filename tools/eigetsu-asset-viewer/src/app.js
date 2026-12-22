@@ -20,7 +20,7 @@ import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection,sampleCameraTrack,CAMERA_CHANNEL_NAMES} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
-import {parseEFPL,estimateEFPLBytes,efplRows,EFPL_UNKNOWN_NOTE} from "./efpl.js";
+import {parseEFPL,estimateEFPLBytes,efplRows,dvsRecord,EFPL_UNKNOWN_NOTE} from "./efpl.js";
 import {parseGRP,estimateGRPBytes} from "./grp.js";
 import {parseSID,estimateSIDBytes,sidSummary,sidEvidenceLines} from "./sid.js";
 import {parseSWG,estimateSWGBytes} from "./swg.js";
@@ -3709,14 +3709,14 @@ function showSWG(item){
     $("swg-rows").append(row);
   },"This shader parameter table has no records.");
 }
-// EFPL is a heterogeneous, listing-only payload: its structure is Unknown.
-// The panel shows the bounded classification from efpl.js (family, size,
-// float fraction, filler scan and hex preview) and never interprets the bytes
-// as an embedded asset or as effect semantics.
+// EFPL is a heterogeneous payload: the extension covers five unrelated data
+// shapes. The panel shows the evidence-labelled inspection from efpl.js
+// (shape, size law, stream profile, index window and the _DVS record table)
+// and never interprets the bytes as an embedded asset or as effect semantics.
 function showEFPL(item){
   const data=item.data;
   $("kind-label").textContent="EFPL payload";
-  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" EFPL LISTING"));
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" EFPL INSPECTOR"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
@@ -3724,12 +3724,18 @@ function showEFPL(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the classification listing"));
   details([["Format","EFPL parameter/payload"],["Source",item.demo?"Synthetic":"Local file"],
     ["Size",item.size===undefined?"Procedural":size(item.size)]]);
-  const percent=data.floats.fraction===null?"n/a":Math.round(data.floats.fraction*1000)/10+"%";
-  metrics([["Family",data.family.label],["Size",size(data.size)],["Float fraction",percent],
-    ["Family evidence",data.family.evidence]]);
-  $("efpl-summary").textContent=data.family.label+" · "+size(data.size)+" · float fraction "+percent+
-    " · family "+data.family.evidence;
+  const summary=[data.family.label,size(data.size)];
+  if(data.header20)summary.push("count "+fmt(data.header20.count),"size law "+(data.header20.sizeLawHolds?"holds":"violated"));
+  if(data.dvs)summary.push("_DVS "+(data.dvs.version||"n/a"),"records "+fmt(data.dvs.count??0));
+  summary.push("family "+data.family.evidence);
+  $("efpl-summary").textContent=summary.join(" · ");
   $("efpl-note").textContent=EFPL_UNKNOWN_NOTE;
+  if(data.header20&&!data.header20.sizeLawHolds)notice("EFPL size law does not hold: the file is "+fmt(Math.abs(data.header20.difference))+" B "+
+    (data.header20.difference>0?"longer":"shorter")+" than 16 + 4*count + 4156. It still opens read-only.");
+  metrics([["Family",data.family.label],["Size",size(data.size)],
+    ...(data.header20?[["Count @8",fmt(data.header20.count)],["Size law",data.header20.sizeLawHolds?"Holds":"Violated"]]:[]),
+    ...(data.dvs?[["_DVS version",data.dvs.version||"n/a"],["Records",fmt(data.dvs.count??0)]]:[]),
+    ["Family evidence",data.family.evidence]]);
   const rows=$("efpl-rows");rows.replaceChildren();
   for(const row of efplRows(data)){
     const tr=node("tr");
@@ -3737,6 +3743,18 @@ function showEFPL(item){
     rows.append(tr);
   }
   $("efpl-hex").textContent=data.preview.hex||"(empty)";
+  const dvs=data.dvs;
+  $("efpl-dvs-section").hidden=!(dvs&&dvs.layout&&dvs.readableRecords);
+  if(!$("efpl-dvs-section").hidden){
+    $("efpl-dvs-note").textContent=dvs.note;
+    pagedList($("efpl-dvs-rows"),dvs.readableRecords,7,"Show more _DVS records",i=>{
+      const r=dvsRecord(data,i),row=node("tr");
+      row.append(node("td",fmt(i)),node("td",r.direction.map(floatText).join(", ")),
+        node("td",floatText(r.length)),node("td",floatText(r.distance)),
+        node("td","0x"+r.packed.toString(16).padStart(8,"0")+" (low16 0x"+r.low16.toString(16).padStart(4,"0")+" Unknown)"));
+      $("efpl-dvs-rows").append(row);
+    },"This _DVS table has no records.");
+  }
 }
 // G1EM is a ME1G v1000 entry table. Entry 0 holds a count as data, entries
 // 12/14 are offset-shaped, and the payload extent is 0x50 to EOF because the
