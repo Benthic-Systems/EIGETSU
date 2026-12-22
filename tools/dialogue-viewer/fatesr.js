@@ -198,6 +198,7 @@
     if (select) select.value = value;
     syncStorySelection();
     applyFilters();
+    saveReadingState();
   }
 
   function renderStoryOutline(entries) {
@@ -524,14 +525,14 @@
       state.readerFocus = false;
       writePreference(PREFERENCES.readerFocus, "off");
       applyReaderPreferences();
-      metricReset(state.filtered.length);
-      renderWindow();
+      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
       updateReaderPosition();
     }
     const narrow = typeof innerWidth === "number" && innerWidth < 901;
     if (narrow) {
       if ($("sidebar")) $("sidebar").classList.add("is-open");
       if ($("mobile-filter-toggle")) $("mobile-filter-toggle").setAttribute("aria-expanded", "true");
+      if ($("reader-contents")) $("reader-contents").setAttribute("aria-expanded", "true");
     }
     const first = [...($("reader-toc").children || [])]
       .find(child => String(child.className || "").includes("reader-toc-entry"));
@@ -841,6 +842,7 @@
     }
     refreshChapterOptions();
     applyFilters();
+    if (state.mode === "reader") renderReaderToc();
     const status = $("mapping-status");
     if (status) {
       status.hidden = !mapping;
@@ -1048,6 +1050,7 @@
     associations.byLine = byLine;
     refreshChapterOptions();
     applyFilters();
+    if (state.mode === "reader") renderReaderToc();
     const status = $("mapping-status");
     if (status) {
       status.hidden = !associations.mapping;
@@ -1574,6 +1577,7 @@
     const dialog = $("detail-dialog");
     $("detail-copy").onclick = () => copyDetail(index);
     state.lastLineId = state.ids[index];
+    state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
     saveReadingState();
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
   }

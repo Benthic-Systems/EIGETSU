@@ -311,7 +311,10 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   font-size: 11px; font-weight: 650;
 }
 .reader-reveal:hover, .reader-reveal:focus-visible { opacity: 1; border-color: var(--line); }
-@media (pointer: coarse) { .reader-reveal { min-height: 40px; padding: 2px 12px; opacity: .85; } }
+@media (pointer: coarse) {
+  .reader-reveal { min-height: 40px; padding: 2px 12px; opacity: .85; }
+  .reader-size-field .size-button, .reader-focus-button, .reader-contents-button, .reader-toc-entry { min-height: 44px; }
+}
 .reader-secondary {
   display: none; margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--accent);
   color: var(--muted); font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.75;
@@ -337,8 +340,15 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   .reader-settings { position: static; }
   .reader-contents-button { display: inline-flex; }
   .reader-narrative { display: none; }
-  .reader-line { padding-inline: 16px; }
+  .reader-line { padding-inline: 18px; }
 }
+
+.skip-link {
+  position: absolute; left: 12px; top: -48px; z-index: 30; padding: 8px 12px;
+  border: 1px solid var(--accent); border-radius: 8px; background: var(--panel);
+  color: var(--ink); font-size: 13px; font-weight: 650; text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
 
 /* ---- Research ---------------------------------------------------------- */
 .research-card {

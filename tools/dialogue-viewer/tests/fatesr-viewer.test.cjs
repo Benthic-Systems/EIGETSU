@@ -1030,7 +1030,7 @@ test("measured row heights include the list gap (none in reader)", () => {
 test("the narrow-screen reader keeps its controls and touch targets", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
   assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.reader-contents-button \{ display: inline-flex; \}/);
-  assert.match(css, /@media \(pointer: coarse\) \{ \.reader-reveal \{ min-height: 40px;/);
+  assert.match(css, /@media \(pointer: coarse\) \{[\s\S]*?\.reader-reveal \{ min-height: 40px;/);
 });
 
 test("story entries keep provisional groups separate from mapped chapters", () => {
