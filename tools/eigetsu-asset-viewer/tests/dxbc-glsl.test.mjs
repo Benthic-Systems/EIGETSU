@@ -6,6 +6,7 @@ import {createHash} from "node:crypto";
 import {translateShaderPair, linkStageIo} from "../src/dxbc-glsl.js";
 import {parseG1S} from "../src/g1s.js";
 import {varyingsUseFlat} from "../src/provoking.js";
+import {parseDxbcBlob} from "../src/dxbc.js";
 import {
   dxbcP0Pair, dxbcP1Pair, dxbcP2FlatPair, dxbcShader, dxbcInstruction, dxbcRegister, dxbcImmediate,
   dxbcOpcode, dxbcRegisterType
@@ -22,6 +23,14 @@ const P1_VS_ID = "f5e2ead8cba253b41cc94bebcf35ae3da0036580";
 const P1_PS_ID = "731539b9a8e8fda1757debbf56d6903d604cd5ae";
 const P1_G1S = process.env.EIGETSU_P1_G1S ??
   "E:\\FateSR-Private-Extraction-f2daff3\\payloads\\b6e28c40\\0x38f972af\\00008623af70_1466cda8.g1s";
+// The real mask-mismatch pair from oracle5 (VS baaa42b0 / PS 23e5f916) lives
+// in these two shader sets. Read in place only; skipped when not mounted.
+const MASK_VS_ID = "baaa42b0767924fc42563ac274c6f8376b4c2954";
+const MASK_PS_ID = "23e5f916a798212d7c08f12eccf1b5f2a7caeabf";
+const MASK_VS_G1S = process.env.EIGETSU_MASK_VS_G1S ??
+  "E:\\FateSR-Private-Extraction-f2daff3\\payloads\\b6e28c40\\0x38f972af\\000064890a80_ddbbc8eb.g1s";
+const MASK_PS_G1S = process.env.EIGETSU_MASK_PS_G1S ??
+  "E:\\FateSR-Private-Extraction-f2daff3\\payloads\\b6e28c40\\0x38f972af\\00008bfd33c0_9c9e9c69.g1s";
 
 const positionElement = (extra = {}) =>
   ({name: "SV_Position", index: 0, systemValue: 1, componentType: 3, register: 0, mask: "xyzw", usedMask: "", ...extra});
@@ -163,7 +172,8 @@ test("stage linkage matches by semantic name+index, not register", () => {
   const linked = linkStageIo([vsOut, positionElement()], [positionElement(), psIn]);
   assert.deepEqual(linked.varyings, [{
     name: "v_texcoord0", semantic: "TEXCOORD", index: 0,
-    vsRegister: 3, psRegister: 1, vsMask: "xyzw", psMask: "xyzw", usedMask: "xy"
+    vsRegister: 3, psRegister: 1, vsMask: "xyzw", psMask: "xyzw", usedMask: "xy",
+    reconciled: false, missingMask: "", defaults: {}, readMissingMask: ""
   }]);
   assert.equal(linked.systemValues[0].vertex, "gl_Position");
   assert.deepEqual(linked.unmatchedVsOutputs, []);
@@ -173,15 +183,93 @@ test("stage linkage matches by semantic name+index, not register", () => {
 
 test("stage linkage rejects unmatchable or incompatible signatures", () => {
   const texcoord = (extra = {}) => ({name: "TEXCOORD", index: 0, componentType: 3, register: 0, mask: "xyzw", usedMask: "", ...extra});
-  assert.throws(() => linkStageIo([positionElement()], [texcoord()]),
-    /pixel shader input TEXCOORD0 has no matching vertex shader output/);
-  assert.throws(() => linkStageIo([texcoord({mask: "xy"})], [texcoord()]), /is not covered by vertex shader output mask/);
+  // A user input the vertex stage never writes is fully defaulted, not an error.
+  const defaulted = linkStageIo([positionElement()], [texcoord()]);
+  assert.deepEqual(defaulted.defaultedInputs.map(entry => [entry.name, entry.defaults]),
+    [["v_texcoord0", {x: 0, y: 0, z: 0, w: 1}]]);
+  assert.deepEqual(defaulted.varyings, []);
   assert.throws(() => linkStageIo([texcoord({componentType: 3})], [texcoord({componentType: 1})]), /component type differs/);
+  assert.throws(() => linkStageIo([texcoord({mask: ""})], [texcoord()]), /declares an empty component mask/);
   assert.throws(() => linkStageIo([positionElement()], [positionElement({usedMask: "xyzw"})]),
     /pixel shader reads SV_Position/);
   assert.throws(() => linkStageIo([positionElement()], [positionElement({name: "SV_ClipDistance"})]),
     /unsupported pixel shader system value/);
   assert.throws(() => linkStageIo([texcoord(), texcoord()], [texcoord()]), /duplicate vertex shader output/);
+});
+
+test("stage linkage reconciles wider pixel masks, both ways, and leaves covered masks untouched", () => {
+  const texcoord = (extra = {}) => ({name: "TEXCOORD", index: 0, componentType: 3, register: 0, mask: "xyzw", usedMask: "", ...extra});
+  // xyz vs xyzw: w is not written; the interface keeps xyz and w defaults to 1.
+  const wider = linkStageIo([texcoord({mask: "xyz"})], [texcoord({usedMask: "xyzw"})]).varyings[0];
+  assert.equal(wider.reconciled, true);
+  assert.equal(wider.missingMask, "w");
+  assert.deepEqual(wider.defaults, {w: 1});
+  assert.equal(wider.readMissingMask, "w");
+  // A declared but unread component is dead: classified separately.
+  const unread = linkStageIo([texcoord({mask: "xyz"})], [texcoord({usedMask: "xy"})]).varyings[0];
+  assert.equal(unread.missingMask, "w");
+  assert.equal(unread.readMissingMask, "");
+  // xyzw vs xyz: the pixel input is narrower than the vertex output - covered,
+  // so nothing is reconciled and no component is altered.
+  const narrower = linkStageIo([texcoord()], [texcoord({mask: "xyz", usedMask: "xyz"})]).varyings[0];
+  assert.equal(narrower.reconciled, false);
+  assert.equal(narrower.missingMask, "");
+  assert.deepEqual(narrower.defaults, {});
+  // Equal masks are never touched.
+  const equal = linkStageIo([texcoord()], [texcoord({usedMask: "xyzw"})]).varyings[0];
+  assert.equal(equal.reconciled, false);
+  assert.equal(equal.missingMask, "");
+  // w-only vs xyzw: x, y and z are not written and default to 0.
+  const wOnly = linkStageIo([texcoord({mask: "w"})], [texcoord({usedMask: "xyzw"})]).varyings[0];
+  assert.equal(wOnly.reconciled, true);
+  assert.equal(wOnly.missingMask, "xyz");
+  assert.deepEqual(wOnly.defaults, {x: 0, y: 0, z: 0});
+  // A gap in the vertex mask keeps each component's own default.
+  const gap = linkStageIo([texcoord({mask: "xz"})], [texcoord({usedMask: "xyzw"})]).varyings[0];
+  assert.equal(gap.missingMask, "yw");
+  assert.deepEqual(gap.defaults, {y: 0, w: 1});
+});
+
+test("the real oracle5 mask-mismatch pair reconciles across its interface (skipped when absent)", async t => {
+  let vsBytes, psBytes;
+  try {
+    vsBytes = await readFile(MASK_VS_G1S);
+    psBytes = await readFile(MASK_PS_G1S);
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) {
+      t.skip("mask extraction not mounted: " + MASK_VS_G1S);
+      return;
+    }
+    throw error;
+  }
+  const find = (bytes, id) => {
+    const set = parseG1S(bytes);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const blob = set.blobs.find(entry => createHash("sha1")
+      .update(bytes.subarray(entry.offset, entry.offset + entry.size)).digest("hex") === id);
+    assert.ok(blob, "shader " + id + " not found");
+    return parseDxbcBlob(view, blob.offset, blob.offset + blob.size, 0);
+  };
+  const vs = find(vsBytes, MASK_VS_ID);
+  const ps = find(psBytes, MASK_PS_ID);
+  // SV_Position is a system value and is dropped here: this real vertex shader
+  // declares none at all, which is a separate viewer gap from the mask bug.
+  const user = elements => elements.filter(element => !element.name.toUpperCase().startsWith("SV_"));
+  const linkage = linkStageIo(user(vs.outputs.elements), user(ps.inputs.elements));
+  const byName = new Map(linkage.varyings.map(varying => [varying.name, varying]));
+  // TEXCOORD3/TEXCOORD4 are written as xyz but read as xyzw (w defaults to 1);
+  // TEXCOORD5 is written only as w but read as xyzw (xyz default to 0).
+  for (const [name, missing] of [["v_texcoord3", "w"], ["v_texcoord4", "w"], ["v_texcoord5", "xyz"]]) {
+    assert.equal(byName.get(name).reconciled, true, name);
+    assert.equal(byName.get(name).missingMask, missing, name);
+  }
+  // Fully covered inputs stay untouched, and TEXCOORD6-8 are never written.
+  for (const name of ["v_texcoord0", "v_texcoord1", "v_texcoord2"]) assert.equal(byName.get(name).reconciled, false, name);
+  // Every mismatched component is read by the pixel stage, so each one carries
+  // the undefined-input classification, not the dead-component one.
+  assert.equal(byName.get("v_texcoord3").readMissingMask, "w");
+  assert.equal(byName.get("v_texcoord5").readMissingMask, "xyz");
+  assert.deepEqual(linkage.defaultedInputs.map(entry => entry.name), ["v_texcoord6", "v_texcoord7", "v_texcoord8"]);
 });
 
 test("the real P0 pair from the extraction translates (skipped when absent)", async t => {

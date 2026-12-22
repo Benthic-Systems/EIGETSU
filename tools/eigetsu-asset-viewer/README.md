@@ -104,6 +104,18 @@ The viewer also restores the last session by default: the last opened folder ass
 - Values are decoded with bounded previews (64 values per property, 8,192 per record); full row counts and byte lengths are always shown. No game payload is bundled: the inspector reads the file the user opened, plus sibling files from the folder the user selected.
 Use only files you are authorized to inspect. This project does not include game assets or modify the installation.
 
+### Shader-pair translation
+
+The viewer translates a vertex/pixel DXBC pair from the supported P0/P1 instruction subsets to WebGL2 GLSL ES 3.00 (`src/dxbc-glsl.js`). Stages link by semantic name and index, never by register. A pixel input may declare more components than the vertex output writes; the pair is then reconciled instead of rejected: both stages declare the vertex output's type and the pixel prologue rebuilds the register, filling the unwritten components with the viewer's compatibility fill (0 for x/y/z, 1 for w). A pixel input that the vertex stage never writes is filled entirely the same way, and pairs whose masks already match are untouched.
+
+Filling the unwritten components is a compatibility policy, not a measured default. D3D11 leaves missing interstage components **undefined**: the Direct3D 11.3 Functional Specification, section 4.4.3.2 (Stage-to-Stage Interface), states that if fewer Elements or components within Elements are output than are expected or declared for input by the subsequent Stage, "the missing data is undefined" (**Verified** - specification; provenance: the external review filed at `verification/chatgpt-review-2026-12-22-shader-effect-research.md`, section 2, in the Edo Research Division repository). The 0-for-xyz/1-for-w fill is therefore a deterministic viewer compatibility policy (**Verified** deterministic), not a reproduction of D3D11 or original-console behaviour (**Unknown**). The 0/1 defaults that D3D does document apply to memory-to-stage fetches (sections 4.4.3.1 and 19.1.3.3), not to shader-to-shader interfaces.
+
+Other evidence: the mask mismatches are **Verified** in the corpus (oracle5: VS baaa42b0 / PS 23e5f916 writes TEXCOORD3 and TEXCOORD4 as xyz but the pixel stage reads them as xyzw, and writes TEXCOORD5 only as w while the pixel stage reads xyzw), and the reconciled interface links and executes in WebGL2 (**Verified**, `tests/dxbc-ps.browser.mjs`). The one covered pair is insensitive to w within the tested conditions - supporting evidence only, since the synthetic vertex shader that D3D rejected and the native pairs that render nothing are inconclusive, not proof.
+
+Fidelity caveat: a missing component the pixel shader declares but never reads is dead - the fill is eliminated and there is no fidelity concern. A read missing component is only documented-insensitive when observable output is proven independent of it, which currently holds only for w of that one covered pair within the tested conditions. Every other read missing component gets the deterministic fill but remains an undefined-input caveat: D3D11 does not define the value, and original hardware behaviour is **Unknown**.
+
+The real pairs also need opcodes outside the subset, so the WebGL test uses their interface masks with synthetic instruction bodies. Unsupported opcodes, masks and encodings still throw instead of being approximated.
+
 ## Development
 
 Supported development runtime is Node.js 24.x. No packages are installed. The browser regression test requires an installed Edge, Chrome or Chromium browser.

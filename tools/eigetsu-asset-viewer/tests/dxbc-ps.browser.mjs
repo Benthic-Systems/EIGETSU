@@ -13,10 +13,51 @@ import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
-import {dxbcP2Pair, dxbcP3Pair, dxbcP5Pair} from "./dxbc-fixtures.mjs";
+import {
+  dxbcP2Pair, dxbcP3Pair, dxbcP5Pair,
+  dxbcShader, dxbcInstruction, dxbcRegister, dxbcInputPs, dxbcOpcode, dxbcRegisterType
+} from "./dxbc-fixtures.mjs";
 
 const SIZE = 64;
 const MAGENTA = [255, 0, 255, 255];
+
+// The masked interface of a real corpus pair (VS baaa42b0 / PS 23e5f916 from
+// oracle5: TEXCOORD3 and TEXCOORD4 written as xyz but read as xyzw, TEXCOORD5
+// written only as w but read as xyzw). The instruction bodies are minimal
+// synthetic DXBC: the real pair's stream needs opcodes outside the subset.
+// The pixel shader sums the reconciled inputs, so the render proves the
+// injected defaults: w = 1 for TEXCOORD3 and x/y/z = 0 for TEXCOORD5.
+function maskedPair() {
+  const r = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs",
+    inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f},
+      {name: "TEXCOORD", register: 1, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0},
+      {name: "TEXCOORD", index: 3, register: 1, mask: 0x7, usedMask: 0x7},
+      {name: "TEXCOORD", index: 5, register: 2, mask: 0x8, usedMask: 0x8}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, r(R.input, 0)), ins(op.dclInput, r(R.input, 1)),
+      ins(op.dclOutputSiv, r(R.output, 0), 1), ins(op.dclOutput, r(R.output, 1, 0x7)),
+      ins(op.dclOutput, r(R.output, 2, 0x8)),
+      ins(op.mov, r(R.output, 0), r(R.input, 0, 0xe4, {swizzle: true})),
+      ins(op.mov, r(R.output, 1), r(R.input, 1, 0xe4, {swizzle: true})),
+      ins(op.mov, r(R.output, 2), r(R.input, 1, 0xe4, {swizzle: true})),
+      ins(op.ret)]});
+  const ps = dxbcShader({stage: "ps",
+    inputs: [{name: "TEXCOORD", index: 3, register: 1, mask: 0x0f, usedMask: 0x0f},
+      {name: "TEXCOORD", index: 5, register: 2, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}],
+    code: [ins(op.dclGlobalFlags), dxbcInputPs({register: 1, mask: 0xf}), dxbcInputPs({register: 2, mask: 0xf}),
+      ins(op.dclOutput, r(R.output, 0)), ins(op.dclTemps, 1),
+      ins(op.add, r(R.temp, 0), r(R.input, 1, 0xe4, {swizzle: true}), r(R.input, 2, 0xe4, {swizzle: true})),
+      ins(op.mov, r(R.output, 0), r(R.temp, 0, 0xe4, {swizzle: true})),
+      ins(op.ret)]});
+  return {vs, ps};
+}
+// The attribute holds exact UNORM byte values, so TEXCOORD3 fixed is
+// (64/255, 128/255, 191/255, 1) and TEXCOORD5 fixed is (0, 0, 0, 0); the sum is
+// (64/255, 128/255, 191/255, 1) regardless of the UNORM rounding mode.
+const MASKED_ATTRIBUTE = [64 / 255, 128 / 255, 191 / 255, 0];
+const MASKED = [64, 128, 191, 255];
 
 const page = [
   "<!doctype html><meta charset=\"utf-8\"><title>DXBC PS</title>",
@@ -138,6 +179,8 @@ function reference(mode) {
       const vertexColours = [[1, 0, 0, 1], [0, 1, 0, 0.5], [0, 0, 1, 0.25]];
       const colour = [0, 1, 2, 3].map(c => bary.reduce((sum, weight, i) => sum + weight * vertexColours[i][c], 0));
       expected.set(y * SIZE + x, colour.map(toByte));
+    } else if (mode === "masked") {
+      expected.set(y * SIZE + x, MASKED);
     } else {
       const uvs = [[0.1, 0.1], [0.9, 0.2], [0.3, 0.9]];
       const uv = [0, 1].map(c => bary.reduce((sum, weight, i) => sum + weight * uvs[i][c], 0));
@@ -217,7 +260,9 @@ test("translated pixel shaders render interpolated, textured and discarded outpu
     {name: "P3 single textured material", mode: "texture", pair: dxbcP3Pair(), texture: TEXELS,
       attributes: [POSITIONS, [0.1, 0.1, 0, 0, 0.9, 0.2, 0, 0, 0.3, 0.9, 0, 0]]},
     {name: "P5 alpha discard", mode: "discard", pair: dxbcP5Pair(), texture: TEXELS,
-      attributes: [POSITIONS, [0.1, 0.1, 0, 0, 0.9, 0.2, 0, 0, 0.3, 0.9, 0, 0]]}
+      attributes: [POSITIONS, [0.1, 0.1, 0, 0, 0.9, 0.2, 0, 0, 0.3, 0.9, 0, 0]]},
+    {name: "masked VS/PS interface (corpus masks)", mode: "masked", pair: maskedPair(),
+      attributes: [POSITIONS, [...MASKED_ATTRIBUTE, ...MASKED_ATTRIBUTE, ...MASKED_ATTRIBUTE]]}
   ];
   for (const entry of scenes) {
     const rendered = await evaluate("(" + scene.toString() + ")(" + JSON.stringify({
