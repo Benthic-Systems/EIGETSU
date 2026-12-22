@@ -1664,11 +1664,23 @@
     if (node) node.textContent = message;
   }
 
+  // The banner names the action it can actually perform: re-selecting is not
+  // reconnecting (the Asset Viewer's wording for Brave).
+  let folderReselect = false;
+
+  function updateRestoreAction() {
+    const button = $("restore-connect");
+    if (!button) return;
+    const canReconnect = !!(savedFolder && savedFolder.dir) && !folderReselect;
+    button.textContent = canReconnect ? "Reconnect" : "Choose game folder";
+  }
+
   function showRestore(index, note) {
     if (!$("restore-banner")) return;
     $("restore-banner").hidden = false;
     if ($("restore-title")) $("restore-title").textContent = "Saved game folder · " + index.folderName;
     if ($("restore-note")) $("restore-note").textContent = note;
+    updateRestoreAction();
   }
 
   function hideRestore() {
@@ -1688,7 +1700,7 @@
       folderStatus("Saved folder: " + savedFolder.index.folderName);
       if (!savedFolder.dir) {
         folderStatus("Saved folder index found. Choose the game folder again to open it.");
-        showRestore(savedFolder.index, "Choose the folder again to restore it - this browser did not keep the folder handle.");
+        showRestore(savedFolder.index, "This browser did not keep folder access. Choose the game folder once - the saved index reopens the container without rescanning.");
         return;
       }
       // Query only: a permission request needs a user gesture, so startup
@@ -1701,10 +1713,14 @@
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
         folderStatus("Saved folder found. Reconnect to allow access.");
         showRestore(savedFolder.index, "The browser needs your permission again. Reconnect to restore the folder.");
-      } else {
+      } else if (permission === "denied") {
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
         folderStatus("Saved folder access is blocked. Choose the game folder again.");
         showRestore(savedFolder.index, "Access is blocked. Choose the game folder again, or Forget the saved entry.");
+      } else {
+        if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
+        folderStatus("This browser cannot restore folder access by itself. Choose the game folder again.");
+        showRestore(savedFolder.index, "Choose the game folder again - the saved index reopens it without rescanning.");
       }
     } catch (error) {
       folderStatus("Folder persistence unavailable: " + (error && error.message ? error.message : error));
@@ -1722,7 +1738,8 @@
       size: container.file.size, lastModified: container.file.lastModified
     };
     try {
-      const result = await folderStore.save(record, handle, storageVersion);
+      // The store is revisioned: an empty store starts at 0.
+      const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
       if (!result.ok) {
         storageVersion = result.revision;
         toast("Another tab changed the saved folder. Choose the folder again.");
@@ -1730,6 +1747,7 @@
       }
       storageVersion = result.revision;
       savedFolder = { index: record, dir: result.keptHandle ? handle : null };
+      folderReselect = false;
       if ($("forget-folder")) $("forget-folder").hidden = false;
       folderStatus(result.keptHandle
         ? "Game folder remembered. Access may need confirmation after a refresh."
@@ -1745,6 +1763,21 @@
     if ($("progress")) $("progress").hidden = false;
     folderStatus("Reading " + (handle.name || "the folder") + "…");
     try {
+      // Saved-index reuse (the Asset Viewer's mechanism): a remembered
+      // container is reopened directly instead of walking the whole folder.
+      if (savedFolder && savedFolder.index) {
+        try {
+          const found = await api.locateInFolder(handle, savedFolder.index);
+          if (attempt === connectAttempt && found && found.file) {
+            if ($("progress")) $("progress").hidden = true;
+            hideRestore();
+            folderStatus("Reopened the saved dialogue container: " + savedFolder.index.containerPath);
+            loadFile(found.file, savedFolder.index.containerPath);
+            if (found.changed && persist) await saveFolder(handle, { path: savedFolder.index.containerPath, file: found.file });
+            return;
+          }
+        } catch { /* a moved or unreadable file falls back to discovery */ }
+      }
       const result = await api.discoverContainer(handle, {
         shouldContinue: () => attempt === connectAttempt,
         onProgress: p => {
@@ -1775,11 +1808,15 @@
 
   async function reconnectFolder(automatic = false) {
     const api = folderApi();
-    if (!savedFolder || !savedFolder.dir) { await pickFolder(); return; }
+    // No usable handle (or a reconnect that already failed): re-selecting the
+    // folder is the recovery action, and the saved index makes it fast.
+    if (folderReselect || !savedFolder || !savedFolder.dir) { await pickFolder(); return; }
     const handle = savedFolder.dir;
     // A blocked permission cannot be re-prompted usefully; select again.
     const permission = await api.accessState(handle, !automatic);
     if (permission !== "granted") {
+      folderReselect = true;
+      updateRestoreAction();
       folderStatus(permission === "denied"
         ? "Folder access is blocked. Choose the game folder again."
         : "Folder access was not granted. Choose the game folder again.");
@@ -1820,19 +1857,71 @@
     return connectFiles([...files].map(file => ({ path: file.webkitRelativePath || file.name, name: file.name, file })));
   }
 
+  // The saved index names the container, so a re-selected folder reopens it
+  // without walking every file (the Asset Viewer's saved-index reuse).
+  function findSavedContainer(listing) {
+    const saved = savedFolder && savedFolder.index;
+    if (!saved || !listing) return null;
+    const segments = saved.containerPath.split("/").filter(Boolean);
+    const name = segments[segments.length - 1];
+    const tail = segments.slice(-2).join("/");
+    const matches = listing.filter(item => item.name === name ||
+      (item.path && (item.path === saved.containerPath || item.path.endsWith("/" + tail))));
+    if (!matches.length) return null;
+    return matches.find(item => item.file && item.file.size === saved.size && item.file.lastModified === saved.lastModified) || matches[0];
+  }
+
+  // Records the container identity even when the browser kept no directory
+  // handle (Brave without File System Access), so the next visit can offer a
+  // one-click re-selection instead of a full folder scan.
+  async function saveIndexOnly(container, folderName) {
+    if (!folderStore || !container || !container.file) return;
+    if ($("folder-remember") && !$("folder-remember").checked) return;
+    const record = {
+      version: 1,
+      folderName: (savedFolder && savedFolder.index.folderName) || folderName || "Game folder",
+      containerPath: container.path,
+      size: container.file.size,
+      lastModified: container.file.lastModified
+    };
+    try {
+      const handle = savedFolder && savedFolder.dir ? savedFolder.dir : null;
+      const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
+      if (!result.ok) { storageVersion = result.revision; return; }
+      storageVersion = result.revision;
+      savedFolder = { index: record, dir: result.keptHandle ? handle : null };
+      folderReselect = false;
+      if ($("forget-folder")) $("forget-folder").hidden = false;
+      updateRestoreAction();
+    } catch { /* remembering is a convenience; loading already succeeded */ }
+  }
+
   async function connectFiles(listing) {
     const api = folderApi();
     if (!api || !listing || !listing.length) return;
     const attempt = ++connectAttempt;
     if ($("progress")) $("progress").hidden = false;
     try {
+      const firstPath = listing[0].path || "";
+      const folderName = firstPath.includes("/") ? firstPath.split("/")[0] : "Game folder";
+      const reused = findSavedContainer(listing);
+      if (reused) {
+        if ($("progress")) $("progress").hidden = true;
+        hideRestore();
+        folderStatus("Reopened the saved dialogue container: " + reused.path);
+        loadFile(reused.file, reused.path);
+        await saveIndexOnly(reused, folderName);
+        return;
+      }
       const result = await api.discoverFromFiles(listing, { shouldContinue: () => attempt === connectAttempt });
       if (attempt !== connectAttempt) return;
       if ($("progress")) $("progress").hidden = true;
       if (!result.container) { folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + "."); return; }
+      hideRestore();
       folderStatus("Found the dialogue container: " + result.container.path);
       loadFile(result.container.file, result.container.path);
-      folderStatus("Loaded from the folder. This browser cannot remember the folder across refreshes; folder restore needs File System Access support.");
+      await saveIndexOnly(result.container, folderName);
+      folderStatus("Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.");
     } catch (error) {
       if ($("progress")) $("progress").hidden = true;
       if (attempt !== connectAttempt) return;
@@ -2182,7 +2271,7 @@
   globalThis.DialogueFatesr = {
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
-    setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
+    setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection, connectFiles,
     appendFormatted, detailText, plainKeysFor,
     readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
     renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,

@@ -546,7 +546,8 @@ test("a saved folder without a stored handle offers a clear restore action", asy
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.match(get("folder-status").textContent, /Choose the game folder again/);
   assert.equal(get("restore-banner").hidden, false);
-  assert.match(get("restore-note").textContent, /Choose the folder again/);
+  assert.match(get("restore-note").textContent, /Choose the game folder/);
+  assert.equal(get("restore-connect").textContent, "Choose game folder");
 });
 
 test("a saved folder whose permission needs renewal shows reconnect actions", async () => {
@@ -582,6 +583,64 @@ test("a legacy directory drop is routed through the entry adapter", async () => 
   assert.equal(workers[0].messages[0].type, "load");
 });
 
+test("a re-selected folder reopens the saved container without rescanning", async () => {
+  let discovered = 0;
+  const saved = { version: 1, folderName: "FateSamuraiRemnant", containerPath: "FateSamuraiRemnant/ebc8c781/170b1e1e.bin", size: 10, lastModified: 5 };
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({ revision: 3, keep: true, saved: { index: saved, dir: null } }),
+      save: async (record, dir, revision) => ({ ok: true, revision: revision + 1, keptHandle: false })
+    }),
+    discoverFromFiles: async () => { discovered++; return { container: null }; }
+  };
+  const { workers, get } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  get("folder-input").fire("change", { target: { files: [{ name: "170b1e1e.bin", webkitRelativePath: "FateSamuraiRemnant/ebc8c781/170b1e1e.bin", size: 10, lastModified: 5 }] } });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // The whole folder is not walked again: the saved index names the container.
+  assert.equal(discovered, 0);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages[0].type, "load");
+  assert.match(get("folder-status").textContent, /Reopened the saved dialogue container/);
+});
+
+test("the first remembered folder saves at revision zero", async () => {
+  const seen = [];
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({ revision: 0, keep: true, saved: null }),
+      save: async (record, dir, revision) => { seen.push({ record, dir, revision }); return { ok: true, revision: revision + 1, keptHandle: false }; }
+    }),
+    discoverFromFiles: async listing => ({ container: { path: listing[0].path, file: listing[0].file } })
+  };
+  const { get } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  get("folder-input").fire("change", { target: { files: [{ name: "t.bin", webkitRelativePath: "Game/t.bin", size: 7, lastModified: 1 }] } });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // An empty store starts at revision 0; a null revision used to throw.
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].revision, 0);
+  assert.equal(seen[0].dir, null);
+  assert.equal(seen[0].record.containerPath, "Game/t.bin");
+});
+test("a failed reconnect offers re-selection instead of a dead end", async () => {
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({
+        revision: 2, keep: true,
+        saved: { index: { version: 1, folderName: "Game", containerPath: "Game/170b1e1e.bin", size: 10, lastModified: 5 }, dir: {} }
+      })
+    }),
+    accessState: async () => "prompt"
+  };
+  const { get } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(get("restore-connect").textContent, "Reconnect");
+  get("restore-connect").fire("click");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(get("restore-connect").textContent, "Choose game folder");
+  assert.match(get("folder-status").textContent, /Choose the game folder again/);
+});
 test("Forget clears the remember option and the restore banner", async () => {
   const folderApi = {
     openFolderStore: () => ({

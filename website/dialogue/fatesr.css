@@ -229,14 +229,33 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 
 /* ---- Reader: continuous reading document -------------------------------- */
 :root[data-mode="reader"] .hero { display: none; }
-:root[data-mode="reader"] .results { margin-top: 12px; }
+:root[data-mode="reader"] .results { margin-top: 8px; }
 :root[data-mode="reader"] .virtual-window { gap: 0; max-width: var(--reader-measure, 68ch); margin-inline: auto; }
 :root[data-mode="reader"] .search-meta { display: none; }
-:root[data-mode="reader"] .virtual { min-height: 320px; max-height: calc(100vh - 220px); }
+:root[data-mode="reader"] .results-header { display: none; }
+:root[data-mode="reader"] .virtual { min-height: 320px; max-height: none; }
+/* Source management stays one click away (the topbar's Open game folder and
+   the Research mode) instead of dominating the reading rail. */
+:root[data-mode="reader"] #source-block { display: none; }
 
-.reader-doc-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 18px; margin-bottom: 10px; }
-.reader-doc-title h1 { margin: 2px 0 0; font: 500 30px/1.1 var(--serif); letter-spacing: -.02em; }
-.reader-doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); font-size: 12px; }
+/* One scroll surface: the reading list fills the window and the contents
+   rail scrolls independently, so the page itself never scrolls. */
+@media (min-width: 901px) {
+  :root[data-mode="reader"] body { height: 100vh; overflow: hidden; }
+  :root[data-mode="reader"] .workspace { height: calc(100vh - 128px); min-height: 0; }
+  :root[data-mode="reader"] .main-content { min-height: 0; }
+  :root[data-mode="reader"] .main-inner { height: 100%; min-height: 0; padding-top: 12px; padding-bottom: 12px; }
+  :root[data-mode="reader"] .results { flex: 1 1 0; min-height: 0; margin-top: 0; }
+  :root[data-mode="reader"] .virtual { flex: 1 1 0; min-height: 0; }
+  :root[data-mode="reader"] .sidebar { height: 100%; overflow-y: auto; }
+  :root[data-mode="reader"] .sidebar-inner { position: static; max-height: none; overflow: visible; }
+}
+
+.reader-doc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
+.reader-doc-title { display: flex; align-items: baseline; gap: 10px; }
+.reader-doc-title .section-kicker { margin: 0; font-size: 9px; }
+.reader-doc-title h1 { margin: 0; font: 500 21px/1.15 var(--serif); letter-spacing: -.02em; }
+.reader-doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 11px; }
 .evidence-chip {
   display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px;
   padding: 1px 7px; font-size: 10px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
@@ -250,27 +269,29 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 
 .reader-settings {
   position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center;
-  gap: 8px 16px; padding: 10px 14px; margin-bottom: 10px;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  gap: 6px 12px; padding: 7px 10px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
 }
-.reader-field { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 650; color: var(--muted); }
-.reader-field select.compact { width: auto; min-width: 130px; margin: 0; min-height: 32px; }
+.reader-field { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; color: var(--muted); }
+.reader-field select.compact { width: auto; min-width: 108px; margin: 0; min-height: 28px; font-size: 12px; padding: 3px 22px 3px 8px; }
 .reader-size-field .size-button {
   border: 1px solid var(--line); background: var(--hover); color: var(--ink);
-  border-radius: 7px; min-width: 32px; padding: 4px 8px; font-size: 12px; font-weight: 700;
+  border-radius: 7px; min-width: 28px; padding: 3px 6px; font-size: 11px; font-weight: 700;
 }
 .reader-size-field .size-button:disabled { opacity: .45; }
 .reader-focus-button, .reader-contents-button {
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-  border-radius: 7px; padding: 6px 11px; font-size: 12px; font-weight: 650;
+  border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 650;
 }
 .reader-focus-button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft-gold); }
 .reader-contents-button { display: none; }
 
-.reader-position {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
-  padding: 8px 14px; margin-bottom: 10px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--panel); font-size: 11px; color: var(--muted);
+/* Slim bottom position bar: the approved prototype's footer. */
+.reader-position { display: none; }
+:root[data-mode="reader"] .reader-position {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 10px;
+  flex: none; padding: 4px 14px; border-top: 1px solid var(--line);
+  background: var(--panel); font-size: 11px; color: var(--muted);
 }
 .reader-position-section { display: inline-flex; align-items: center; gap: 7px; min-width: 140px; color: var(--ink); font-weight: 650; }
 .reader-progress-track { flex: 1 1 140px; height: 3px; border-radius: 999px; background: var(--line); overflow: hidden; }
@@ -334,7 +355,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 /* Verified ruby uses native HTML ruby markup. Every unverified control stays a
    visible, inspectable marker - never silently removed. */
 .dialogue-ruby { ruby-position: over; }
-.dialogue-ruby rt { font-size: .62em; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.dialogue-ruby rt { font-size: .62em; line-height: 1; font-weight: 400; color: var(--muted); letter-spacing: 0; }
 .text-control {
   display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px dotted var(--line);
   border-radius: 4px; background: var(--chip); color: var(--muted);
@@ -356,6 +377,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   :root[data-mode="reader"] .virtual-window { max-width: none; }
   .reader-settings { position: static; }
   .reader-contents-button { display: inline-flex; }
+  :root[data-mode="reader"] .reader-position { flex-wrap: wrap; }
   .reader-narrative { display: none; }
   .reader-line { padding-inline: 18px; }
 }

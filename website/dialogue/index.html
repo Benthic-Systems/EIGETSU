@@ -68,6 +68,7 @@
         <svg class="icon"><use href="#i-layers"/></svg> <span id="mobile-filter-label">Filters and Settings</span>
       </button>
       <div class="sidebar-inner" id="sidebar-content">
+        <div id="source-block">
         <div class="section-kicker">Source</div>
         <h2 class="sidebar-title">Game folder</h2>
         <div class="collection-card">
@@ -85,6 +86,7 @@
           <button type="button" class="side-action forget-action" id="forget-folder" hidden>Forget saved folder</button>
         </div>
         <input type="file" id="folder-input" webkitdirectory multiple hidden>
+        </div>
 
         <div class="mode-panel" data-mode="story">
           <div class="sidebar-rule"></div>
@@ -276,15 +278,6 @@
             <button type="button" class="reader-focus-button" id="reader-focus" aria-pressed="false">Distraction-free</button>
             <button type="button" class="reader-contents-button" id="reader-contents" aria-expanded="false">Contents</button>
           </div>
-          <div class="reader-position">
-            <span class="reader-position-section"><span id="reader-position-label">All lines</span><span id="reader-position-chip" class="evidence-chip unknown">unclassified</span></span>
-            <span class="reader-progress-track" aria-hidden="true"><i id="reader-progress-fill"></i></span>
-            <span class="reader-position-metrics">
-              <span id="reader-position-percent" class="reader-corpus">0% corpus</span>
-              <span id="reader-position-line" class="reader-line-position">Line 0 of 0</span>
-              <span id="reader-narrative" class="reader-narrative" title="Corpus progress is reading position. Verified narrative completion needs a verified story sequence or chapter set; none is loaded.">verified narrative: none loaded</span>
-            </span>
-          </div>
         </div>
 
         <div class="mode-panel" data-mode="research" id="mode-research" role="tabpanel" aria-labelledby="mode-tab-research">
@@ -322,6 +315,15 @@
           </div>
           <div id="result-list" class="result-list virtual" tabindex="0" role="region" aria-label="Dialogue lines">
             <div id="virtual-spacer" class="virtual-spacer"><div id="virtual-window" class="virtual-window"></div></div>
+          </div>
+          <div class="reader-position">
+            <span class="reader-position-section"><span id="reader-position-label">All lines</span><span id="reader-position-chip" class="evidence-chip unknown">unclassified</span></span>
+            <span class="reader-progress-track" aria-hidden="true"><i id="reader-progress-fill"></i></span>
+            <span class="reader-position-metrics">
+              <span id="reader-position-percent" class="reader-corpus">0% corpus</span>
+              <span id="reader-position-line" class="reader-line-position">Line 0 of 0</span>
+              <span id="reader-narrative" class="reader-narrative" title="Corpus progress is reading position. Verified narrative completion needs a verified story sequence or chapter set; none is loaded.">verified narrative: none loaded</span>
+            </span>
           </div>
           <div id="empty-state" class="empty-state">
             <strong>No lines loaded yet</strong>
