@@ -57,7 +57,6 @@
       <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
       <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
-      <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
       <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
@@ -573,13 +572,18 @@
       <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
       <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
       <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
-      <nav class="inspector-nav" aria-label="Inspector sections">
-        <button type="button" data-inspector-target="inspector-overview" aria-current="true">Overview</button>
-        <button type="button" data-inspector-target="model-controls">Meshes &amp; materials</button>
-        <button type="button" data-inspector-target="texture-controls">Textures</button>
-        <button type="button" data-inspector-target="cloth-coll-controls">Cloth &amp; collision</button>
-        <button type="button" data-inspector-target="collision-controls">More</button>
-      </nav>
+      <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
+        <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
+        <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Meshes &amp; materials</button>
+        <button role="tab" type="button" id="inspector-tab-textures" data-inspector-tab="textures" aria-selected="false" aria-controls="inspector-panel-textures" tabindex="-1">Textures</button>
+        <button role="tab" type="button" id="inspector-tab-more" data-inspector-tab="more" aria-selected="false" aria-controls="inspector-panel-more" tabindex="-1">More</button>
+      </div>
+      <div class="inspector-tabpanels">
+        <section role="tabpanel" id="inspector-panel-overview" aria-labelledby="inspector-tab-overview" tabindex="0"></section>
+        <section role="tabpanel" id="inspector-panel-model" aria-labelledby="inspector-tab-model" tabindex="0" hidden></section>
+        <section role="tabpanel" id="inspector-panel-textures" aria-labelledby="inspector-tab-textures" tabindex="0" hidden></section>
+        <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
+      </div>
       <div class="inspector-overview" id="inspector-overview">
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
@@ -638,7 +642,7 @@
         </details>
       </section>
       </div>
-      <div class="inspector-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
+      <div class="inspector-section" id="file-info-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Model display</h3>
         <label class="field" id="g1mx-entry-label" hidden>Pack entry<select id="g1mx-entry"></select></label>

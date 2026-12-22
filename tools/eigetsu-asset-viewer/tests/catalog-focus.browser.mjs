@@ -506,7 +506,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Material 1 points at the unsupported G1T entry, so it stays unresolved.
   assert.match(await evaluate('document.querySelectorAll("#stage-list li")[1].textContent'),/Unresolved/);
   // Stage rows are keyboard-focusable buttons that preview that material.
-  await evaluate('document.querySelector("#stage-list button").focus()');
+  await evaluate('document.querySelector("#inspector-tab-model").click();document.querySelector("#stage-list button").focus()');
   assert.equal(await evaluate('document.activeElement.className'),"stage-row");
   assert.match(await evaluate('document.activeElement.textContent'),/Normal map · verified/);
   await evaluate('document.activeElement.click()');
@@ -514,6 +514,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
   assert.equal(await evaluate('document.querySelector("#stage-list button").getAttribute("aria-current")'),"true");
   // The glTF export button shares the inspector's keyboard-reachable style.
+  await evaluate('document.querySelector("[data-group=export]").open=true');
   assert.equal(await evaluate('document.querySelector("#gltf-export").disabled'),false);
   await evaluate('document.querySelector("#gltf-export").focus()');
   assert.equal(await evaluate('document.activeElement.id'),"gltf-export");
@@ -1759,6 +1760,22 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector("#asset-title")).fontSize)<=24'),
     "The asset header is compact");
   assert.equal(await evaluate('!!document.querySelector("#timeline .timeline-row")'),true,"The timeline is one row");
+  // Inspector tabs are real tab panels with arrow-key navigation.
+  await evaluate('document.querySelector("#files-tab").click();document.querySelector(".asset-row").click();true');
+  assert.equal(await evaluate('document.querySelector("#inspector-tab-overview").getAttribute("aria-selected")'),"true");
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-model").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").contains(document.querySelector("#summary-grid"))'),true,
+    "Research tables live behind their tab");
+  await evaluate('document.querySelector("#inspector-tab-overview").focus();document.querySelector("#inspector-tab-overview").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}))');
+  assert.equal(await evaluate('document.activeElement.id'),"inspector-tab-model","Arrow keys move between tabs");
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-model").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").hidden'),true);
+  // One folder management surface: the topbar has the pill, not a second picker.
+  assert.equal(await evaluate('!!document.querySelector("#open-folder")'),false,"No duplicated picker in the topbar");
+  await evaluate('document.querySelector("#topbar-folder-button").click();true');
+  assert.equal(await evaluate('document.querySelector("#folder-panel").hidden'),false,"The pill opens the folder management surface");
+  await evaluate('document.querySelector("#files-tab").click();true');
   // The timeline follows the asset kind and remembers each kind.
   await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
   await waitFor(()=>evaluate('document.body.classList.contains("timeline-collapsed")'),"timeline collapses for a texture");

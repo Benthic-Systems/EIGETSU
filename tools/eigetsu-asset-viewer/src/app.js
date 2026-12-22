@@ -4599,7 +4599,6 @@ async function restoreRememberedFolder(){
   }catch{ /* Storage is optional and may be disabled. */ }
   folderStatus();
 }
-$("open-folder").addEventListener("click",()=>void pickFolder());
 $("folder-choose").addEventListener("click",()=>void pickFolder());
 $("folder-standard").addEventListener("click",()=>{++connectAttempt;standardFolderPicker();});
 $("folder-reconnect").addEventListener("click",()=>void reconnectFolder());
@@ -6130,6 +6129,72 @@ function updateWorkspaceStatus(){
     folder.connected?"Indexing: idle":"Indexing: -";
   $("status-cache").textContent=saved?"Index saved · "+fmt(saved.entries.length)+" entries":"Index not saved";
 }
+// Inspector tabs: the existing sections are grouped into four real tab
+// panels. Nothing is rewritten, only re-parented, so every control and its
+// hidden-state logic keep working.
+// Group the model controls into collapsible disclosures inside their tab.
+function organizeModelControls(){
+  const controls=$("model-controls");
+  if(!controls||controls.dataset.organized)return;
+  controls.dataset.organized="1";
+  const groupOfId={};
+  for(const id of ["g1mx-entry-label","g1mx-entry-note","submesh","submesh-note","mesh-groups","wire"])groupOfId[id]="meshes";
+  for(const id of ["surface","surface-entry-label","surface-warning","toon-toggle","toon-note","toon-status","sampler-panel"])groupOfId[id]="materials";
+  for(const id of ["motion-load","motion-clear","motion-input","motion-camera-panel","motion-unknown","motion-discover","motion-discovery-status","motion-discovery-list"])groupOfId[id]="animation";
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export","label-model"])groupOfId[id]="export";
+  const groups={meshes:"Meshes",materials:"Materials & stages",animation:"Animation & discovery",export:"Exports & labels"};
+  const runs=new Map(Object.keys(groups).map(key=>[key,[]]));
+  let current=null;
+  for(const child of [...controls.children]){
+    if(child.id&&groupOfId[child.id])current=groupOfId[child.id];
+    if(current)runs.get(current).push(child);
+  }
+  for(const [key,label] of Object.entries(groups)){
+    const nodes=runs.get(key);
+    if(!nodes.length)continue;
+    const details=document.createElement("details");
+    details.className="inspector-disclosure";details.dataset.group=key;
+    details.open=key==="meshes"||key==="materials";
+    const summary=document.createElement("summary");
+    summary.textContent=label;
+    details.append(summary);
+    nodes[0].before(details);
+    for(const node of nodes)details.append(node);
+  }
+}
+function setupInspectorTabs(){
+  const host=$("preview-inspector");
+  if(!host)return;
+  organizeModelControls();
+  for(const [name,ids] of Object.entries({overview:["inspector-overview","file-info-section"],
+    model:["model-controls"],textures:["texture-controls"],more:["collision-controls","cloth-coll-controls"]}))
+    for(const id of ids){
+      const element=$(id),panel=$("inspector-panel-"+name);
+      if(element&&panel)panel.append(element);
+    }
+  const tabs=[...host.querySelectorAll('[role="tab"]')];
+  const select=(name,focus=false)=>{
+    for(const tab of tabs){
+      const active=tab.dataset.inspectorTab===name;
+      tab.setAttribute("aria-selected",String(active));
+      tab.tabIndex=active?0:-1;
+      $("inspector-panel-"+tab.dataset.inspectorTab).hidden=!active;
+      if(active&&focus)tab.focus();
+    }
+  };
+  for(const tab of tabs){
+    tab.addEventListener("click",()=>select(tab.dataset.inspectorTab));
+    tab.addEventListener("keydown",event=>{
+      const index=tabs.indexOf(tab);
+      const next=event.key==="ArrowRight"?(index+1)%tabs.length:event.key==="ArrowLeft"?(index-1+tabs.length)%tabs.length:
+        event.key==="Home"?0:event.key==="End"?tabs.length-1:null;
+      if(next===null)return;
+      event.preventDefault();
+      select(tabs[next].dataset.inspectorTab,true);
+    });
+  }
+  select("overview");
+}
 // The viewport canvas follows panel and window resizes (the renderer re-reads
 // its client size on the next draw).
 function setupViewportResize(){
@@ -6164,17 +6229,7 @@ function initWorkspaceShell(){
   setupDiagnostics();
   setupFullscreen();
   setupViewportResize();
-  // Inspector section navigator: opens the target's disclosure and moves there.
-  for(const button of document.querySelectorAll("[data-inspector-target]"))button.addEventListener("click",()=>{
-    const target=$(button.dataset.inspectorTarget);
-    if(!target)return;
-    const disclosure=target.closest("details");
-    if(disclosure)disclosure.open=true;
-    target.scrollIntoView({block:"start"});
-    if(typeof target.focus==="function")target.focus({preventScroll:true});
-    for(const other of document.querySelectorAll("[data-inspector-target]"))
-      other.setAttribute("aria-current",String(other===button));
-  });
+  setupInspectorTabs();
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");

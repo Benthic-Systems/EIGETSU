@@ -596,3 +596,12 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
 .folder-guide{margin-top:12px;padding-top:10px}
 .folder-guide h2{font-size:15px}
 .field-note{font-size:11.5px}
+
+/* Inspector tabs and internal disclosures. */
+.inspector-tabs{display:flex;flex-wrap:wrap;gap:3px;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:2}
+.inspector-tabs [role="tab"]{font-size:11px;padding:2px 8px;border-radius:999px;border-color:transparent;background:none}
+.inspector-tabs [role="tab"][aria-selected="true"]{background:var(--panel-3);border-color:var(--accent)}
+.inspector-tabpanels{min-height:0}
+.inspector-disclosure{margin:6px 0;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.inspector-disclosure>summary{cursor:pointer;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.inspector-disclosure[open]>summary{color:var(--paper)}

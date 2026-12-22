@@ -96,8 +96,9 @@ function bounds(meshes) {
   for(const m of meshes)for(let i=0;i<m.positions.length;i++) {
     const a=i%3,x=m.positions[i];lo[a]=Math.min(lo[a],x);hi[a]=Math.max(hi[a],x);
   }
-  if(!Number.isFinite(lo[0]))return {center:[0,0,0],scale:1};
-  return {center:lo.map((x,i)=>(x+hi[i])/2),scale:2/(Math.max(...hi.map((x,i)=>x-lo[i]))||1)};
+  if(!Number.isFinite(lo[0]))return {center:[0,0,0],scale:1,radius:1};
+  const size=hi.map((x,i)=>x-lo[i]);
+  return {center:lo.map((x,i)=>(x+hi[i])/2),scale:2/(Math.max(...size)||1),radius:Math.hypot(...size)/2};
 }
 // A texture's alpha decides its draw pass: fully opaque texels stay in the
 // opaque pass, binary alpha keeps the cutout discard, and any intermediate
@@ -555,7 +556,7 @@ export class ModelViewport {
       this.box=this.meshBounds.get(index);
     }
     // Keep the orbit angle while framing the selected geometry.
-    this.selected=index;this.distance=this.demoFrame&&index===-1?4.25/1.2:4.25;this.pan=[0,0,0];this.request();
+    this.selected=index;this.distance=this.demoFrame&&index===-1?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];this.request();
     return true;
   }
   setTexture(image, role = ROLES.UNKNOWN) {
@@ -691,7 +692,18 @@ export class ModelViewport {
   // Raw rampIndex per material parameter group (see ramp.js). The renderer
   // maps each mesh's material index to a row v coordinate at draw time.
   setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
-  reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?4.25/1.2:4.25;this.pan=[0,0,0];this.request();}
+  // Frame the model by fitting its bounding sphere with a small margin for the
+  // actual canvas aspect. Reset view and double-click use the same rule.
+  fitDistance() {
+    const radius = (this.box?.radius ?? 1) * (this.box?.scale ?? 1);
+    const aspect = this.canvas?.clientWidth && this.canvas?.clientHeight
+      ? this.canvas.clientWidth / this.canvas.clientHeight : 1;
+    const halfFov = Math.PI / 8;
+    const vertical = radius / Math.sin(halfFov);
+    const horizontal = radius / Math.sin(Math.atan(Math.tan(halfFov) * Math.max(aspect, 0.2)));
+    return Math.max(.35, Math.min(35, Math.max(vertical, horizontal) * 1.08));
+  }
+  reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];this.request();}
   // Drive the viewport from an authored camera track (G1A opcode 102) instead
   // of the orbit. The orbit state is snapshotted once when an override first
   // becomes active and restored when it is cleared, so free orbit resumes

@@ -120,7 +120,9 @@ test("selecting a submesh frames its own bounds and restores the full model",()=
   assert.deepEqual(viewport.box.center,[9,5,3]);
   assert.equal(viewport.box.scale,1);
   assert.deepEqual(viewport.pan,[0,0,0]);
-  assert.equal(viewport.distance,4.25);
+  // Phase 3 auto-fit: the camera now frames the submesh's bounding sphere with
+  // an 8% margin instead of the old fixed distance 4.25 (intentional change).
+  assert.equal(viewport.distance,viewport.fitDistance());
   assert.equal(viewport.yaw,1);assert.equal(viewport.pitch,.5);
   const cached=viewport.box;
   assert.equal(viewport.selectSubmesh(2),true);
@@ -141,12 +143,15 @@ test("demo framing resets independently of local models",()=>{
   view.clearMeshes=()=>{view.meshes=[];};view.upload=()=>({});view.request=()=>{};
   const meshes=[{index:0,positions:Float32Array.of(-1,0,0,1,1,0)}];
   view.setModel(meshes,{demo:true});
-  assert.equal(view.distance,4.25/1.2);
-  view.selectSubmesh(0);assert.equal(view.distance,4.25);
-  view.selectSubmesh(-1);assert.equal(view.distance,4.25/1.2);
-  view.distance=10;view.reset();assert.equal(view.distance,4.25/1.2);
-  view.setModel(meshes);assert.equal(view.distance,4.25);assert.equal(view.demoFrame,false);
-  view.selectSubmesh(-1);assert.equal(view.distance,4.25);
+  // Phase 3 auto-fit: distances follow fitDistance() (bounding sphere plus an
+  // 8% margin, demo framing 1.2x closer) instead of the fixed 4.25 values this
+  // test pinned before. Reset view uses the same rule.
+  assert.equal(view.distance,view.fitDistance()/1.2);
+  view.selectSubmesh(0);assert.equal(view.distance,view.fitDistance());
+  view.selectSubmesh(-1);assert.equal(view.distance,view.fitDistance()/1.2);
+  view.distance=10;view.reset();assert.equal(view.distance,view.fitDistance()/1.2);
+  view.setModel(meshes);assert.equal(view.distance,view.fitDistance());assert.equal(view.demoFrame,false);
+  view.selectSubmesh(-1);assert.equal(view.distance,view.fitDistance());
 });
 
 test("portrait demo framing and lighting do not alter imported model rendering",()=>{
