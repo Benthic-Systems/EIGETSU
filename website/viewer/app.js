@@ -86,7 +86,7 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
-let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null;
+let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
 // Resolved render-parts chains per folder generation and G1M file id. A
 // resolution is metadata only (u32 ids and counts), never payload bytes.
@@ -724,6 +724,13 @@ async function restoreSurface(saved){
   if(direct)return direct;
   const entry=folderSurfaceEntry(saved);
   if(!entry)return null;
+  // Automatic linking may already hold this texture under the same name and
+  // file ID. Reuse that copy: pushing a second one shifts every stage index
+  // that follows it, because stages resolve positionally.
+  const linkedCopy=()=>entry.fileId?
+    linkedTextures.find(x=>x.name===entry.name&&x.fileId===entry.fileId)??null:null;
+  const known=linkedCopy();
+  if(known)return known;
   if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return null;
   // Capture the folder identity before the asynchronous read. A folder switch
   // or reset while it is pending must neither store nor apply this texture.
@@ -731,6 +738,9 @@ async function restoreSurface(saved){
   try{
     const bytes=await readFolderEntryBytes(entry);
     if(generation!==folderGeneration||authority!==sessionAuthority)return null;
+    // A link that finished during the read already owns this texture.
+    const raced=linkedCopy();
+    if(raced)return raced;
     if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
     const data=parseG1T(bytes);
     const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
@@ -831,6 +841,13 @@ async function restoreSession(){
     await openFolderEntry(entry,{save:false});
     if(!live()||generation!==folderGeneration)return;
     if(!library.some(x=>x.folderKey===entry.key))return;
+    // Opening the model started its automatic texture linking. Wait for that
+    // run so the saved surface is restored after the chain is complete and is
+    // not overwritten by the automatic assignment. A newer linking run or a
+    // different selection abandons this restore instead.
+    const linkToken=autoLinkToken,openedId=current;
+    await autoLinkRun?.catch(()=>{});
+    if(linkToken!==autoLinkToken||current!==openedId||!live()||generation!==folderGeneration)return;
     noteSessionAsset(entry);
     if(saved.camera&&viewport){
       viewport.yaw=saved.camera.yaw;
@@ -4480,7 +4497,8 @@ function show(){
   }
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
-    if(changed)void autoLinkModel(item);
+    // Kept so a session restore can wait for the linking it races.
+    if(changed)autoLinkRun=autoLinkModel(item);
   }
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
