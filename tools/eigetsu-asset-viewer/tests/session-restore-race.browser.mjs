@@ -52,9 +52,10 @@ function dokRecord(kind,{object,typeInfo=0,props=[]}){
   return bytes;
 }
 function dokDatabase(...records){
-  const header=Buffer.alloc(28);
+  const header=Buffer.alloc(28),body=Buffer.concat(records);
   header.write("_DOK0000",0,"ascii");header.writeUInt32LE(28,8);header.writeUInt32LE(10,12);
-  return Buffer.concat([header,...records]);
+  header.writeUInt32LE(records.length,16);header.writeUInt32LE(28+body.length,24);
+  return Buffer.concat([header,body]);
 }
 function ktidTable(...records){
   const bytes=Buffer.alloc(records.length*8);
