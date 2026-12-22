@@ -85,13 +85,7 @@ function plainSearchKeys(texts, count) {
   const format = self.DialogueTextFormat;
   const keys = new Array(count);
   for (let i = 0; i < count; i++) {
-    let key = "";
-    for (let l = 0; l < texts.length; l++) {
-      const text = texts[l][i];
-      if (!text) continue;
-      key += (format ? format.readable(text, "base") : text) + "\n";
-    }
-    keys[i] = key.normalize("NFKC").toLowerCase();
+    keys[i] = format ? format.searchKey(texts.map(column => column[i])) : "";
   }
   return keys;
 }

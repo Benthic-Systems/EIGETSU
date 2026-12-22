@@ -1092,10 +1092,10 @@ test("malformed ruby stays text plus markers, nothing is lost", () => {
 test("research keeps raw text by default and offers a rendered preview", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
-  workers[0].fire("message", doneMessage(["a"], { texts: [["^8D鬼事^8E~おにごと~"], ["en"], [], [], []] }));
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^8D鬼事^8E~おにごと~^50"], ["en"], [], [], []] }));
   const viewer = sandbox.DialogueFatesr;
   const rawCell = get("virtual-window").children[0].children[1].children[0];
-  assert.equal(rawCell.children[1].textContent, "^8D鬼事^8E~おにごと~");
+  assert.equal(rawCell.children[1].textContent, "^8D鬼事^8E~おにごと~^50");
   assert.equal(byTag(rawCell.children[1], "ruby"), undefined);
   const preview = get("render-preview");
   preview.checked = true;
@@ -1103,6 +1103,11 @@ test("research keeps raw text by default and offers a rendered preview", () => {
   assert.equal(viewer.state.preview, true);
   const cell = get("virtual-window").children[0].children[1].children[0];
   assert.ok(byTag(cell.children[1], "ruby"));
+  // Markers in the rendered preview can be reached by keyboard for inspection.
+  const marker = (cell.children[1].children || []).find(child => String(child.className || "").includes("text-control"));
+  assert.ok(marker);
+  assert.equal(marker.attributes.tabindex, "0");
+  assert.equal(marker.textContent, "^50");
 });
 
 test("search matches across controls and inside ruby readings", () => {
@@ -1175,6 +1180,30 @@ test("ruby rows feed their measured height into the virtual list", () => {
   assert.equal(viewer.metricPrefix(1), 180);
 });
 
+test("hosted line sets share the interpreted search key", () => {
+  const { sandbox } = createViewer();
+  const keys = sandbox.DialogueFatesr.plainKeysFor([["^8D鬼事^8E~おにごと~^50"], ["demon business"], [], [], []]);
+  assert.equal(keys.length, 1);
+  assert.match(keys[0], /鬼事/);
+  assert.match(keys[0], /demon business/);
+  assert.doesNotMatch(keys[0], /おにごと|\^50/);
+  assert.deepEqual(Array.from(sandbox.DialogueFatesr.plainKeysFor(null)), []);
+});
+
+test("reader keeps search marks when a query is active", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["abc^50def"], { texts: [["abc^50def"], ["translation"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  viewer.state.query = "abc";
+  viewer.applyFilters();
+  const primary = byClass(get("virtual-window").children[0], "reader-primary");
+  const marks = (primary.children || []).filter(child => child.tagName === "MARK");
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].textContent, "abc");
+});
 test("the shared text layer is loaded by the page and the worker", () => {
   const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
   assert.match(html, /<script src="text-format\.js"><\/script>\s*<script src="fatesr\.js"><\/script>/);

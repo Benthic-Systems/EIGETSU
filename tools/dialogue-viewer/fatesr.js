@@ -626,7 +626,7 @@
       line.classList.add("missing");
       line.textContent = "(no text in this language)";
     } else {
-      appendFormatted(line, text);
+      appendFormatted(line, text, searchQuery());
     }
     card.append(line);
     if (state.readerReveal === "hidden") return card;
@@ -728,7 +728,7 @@
   // keeps the raw text.
   const textFormatApi = () => globalThis.DialogueTextFormat || null;
 
-  function appendFormatted(parent, text, query) {
+  function appendFormatted(parent, text, query, focusable) {
     const api = textFormatApi();
     if (!api) { parent.textContent = text; return; }
     let parsed;
@@ -744,6 +744,7 @@
         marker.dataset.code = segment.code;
         marker.title = segment.raw + " - " + (segment.name || "meaning not verified");
         marker.setAttribute("aria-label", "control " + segment.raw + (segment.name ? " " + segment.name : ", meaning not verified"));
+        if (focusable) marker.setAttribute("tabindex", "0");
         parent.append(marker);
       } else if (query && segment.kind === "text") {
         highlight(parent, segment.raw, query);
@@ -1115,6 +1116,14 @@
     return null;
   }
 
+  // Interpreted search keys for a line set (used for hosted data, whose
+  // client returns texts only; the worker builds its own with the same helper).
+  function plainKeysFor(texts) {
+    const api = textFormatApi();
+    if (!api || !texts || !texts.length) return [];
+    return texts[0].map((_, i) => api.searchKey(texts.map(column => column[i] || "")));
+  }
+
   function saveReadingState() {
     const api = readerApi();
     const dataset = datasetIdentity();
@@ -1248,6 +1257,7 @@
       state.eventIds = lines.eventIds;
       state.texts = lines.texts;
       state.keys = lines.keys;
+      state.plainKeys = plainKeysFor(lines.texts);
       state.languages = lines.languages;
       state.sourceSize = 0;
       state.sourceName = "";
@@ -1505,7 +1515,7 @@
       // Raw text by default; the rendered preview applies verified ruby and
       // marks unverified controls. The raw string stays available in the
       // detail panel and through "Copy raw".
-      if (state.preview) appendFormatted(text, value, state.query.trim());
+      if (state.preview) appendFormatted(text, value, state.query.trim(), true);
       else highlight(text, value, state.query.trim());
     } else { text.classList.add("missing"); text.textContent = "Untranslated placeholder"; }
     cell.append(text);
@@ -2173,7 +2183,7 @@
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
-    appendFormatted, detailText,
+    appendFormatted, detailText, plainKeysFor,
     readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
     renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
     updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,

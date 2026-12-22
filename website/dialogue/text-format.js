@@ -46,6 +46,20 @@
   });
   const UNKNOWN = Object.freeze({ family: null, name: null, grade: "Unknown", note: "No verified meaning." });
 
+  // Length of a [sN] or %s placeholder starting at at, or -1. No length limit:
+  // a placeholder with a long index is still one segment.
+  function placeholderAt(raw, at) {
+    if (raw[at] === "%" && raw[at + 1] === "s") return at + 2;
+    if (raw[at] !== "[") return -1;
+    let i = at + 1;
+    if (raw[i] !== "s") return -1;
+    i++;
+    const digits = i;
+    while (i < raw.length && raw[i] >= "0" && raw[i] <= "9") i++;
+    if (i === digits || raw[i] !== "]") return -1;
+    return i + 1;
+  }
+
   function codeInfo(code) {
     const key = String(code || "").toUpperCase();
     return REGISTRY[key] || UNKNOWN;
@@ -127,26 +141,20 @@
       }
       // Message placeholders are content markers, not style controls; they
       // keep their raw source like everything else.
-      if (ch === "[") {
-        const match = /^\[s(\d+)\]/.exec(raw.slice(at));
-        if (match) {
-          const end = at + match[0].length;
-          segments.push({ kind: "placeholder", raw: match[0], start: at, end, index: Number(match[1]) });
-          at = end;
-          continue;
-        }
-      }
-      if (ch === "%" && raw[at + 1] === "s") {
-        segments.push({ kind: "placeholder", raw: "%s", start: at, end: at + 2 });
-        at += 2;
+      const placeholderEnd = placeholderAt(raw, at);
+      if (placeholderEnd > at) {
+        const placeholderRaw = raw.slice(at, placeholderEnd);
+        const segment = { kind: "placeholder", raw: placeholderRaw, start: at, end: placeholderEnd };
+        if (placeholderRaw.startsWith("[s")) segment.index = Number(placeholderRaw.slice(2, -1));
+        segments.push(segment);
+        at = placeholderEnd;
         continue;
       }
       let next = at + 1;
       while (next < raw.length) {
         const c = raw[next];
         if (c === "^" || c === "\n") break;
-        if (c === "[" && /^\[s\d+\]/.test(raw.slice(next, next + 12))) break;
-        if (c === "%" && raw[next + 1] === "s") break;
+        if (placeholderAt(raw, next) > next) break;
         next++;
       }
       segments.push({ kind: "text", raw: raw.slice(at, next), start: at, end: next });
@@ -184,6 +192,15 @@
     return out;
   }
 
+  // Search key for a set of parallel language strings: the base text of every
+  // slot, joined, NFKC-normalized and lowercased. Ruby readings stay findable
+  // through the raw text, which callers search separately.
+  function searchKey(texts) {
+    let key = "";
+    for (const text of texts || []) if (text) key += readable(text, "base") + "\n";
+    return key.normalize("NFKC").toLowerCase();
+  }
+
   // Per-code counts for inspection (the detail panel): every code, with the
   // unnamed ones kept explicitly.
   function controlSummary(value) {
@@ -197,5 +214,5 @@
     return { codes, unnamed, ruby: document && Array.isArray(document.ruby) ? document.ruby.length : 0 };
   }
 
-  return { SCHEMA, REGISTRY, codeInfo, parseText, reconstruct, readable, controlSummary };
+  return { SCHEMA, REGISTRY, codeInfo, parseText, reconstruct, readable, searchKey, controlSummary };
 });

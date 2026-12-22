@@ -126,6 +126,22 @@ test("readable policies render the ruby and omit controls", () => {
   assert.equal(format.readable(raw), "前鬼事後");
 });
 
+test("search keys combine the base text of every language", () => {
+  const key = format.searchKey(["^8D鬼事^8E~おにごと~^50", "demon business"]);
+  assert.match(key, /鬼事/);
+  assert.match(key, /demon business/);
+  // The ruby reading and the control are not part of the interpreted key.
+  assert.doesNotMatch(key, /おにごと/);
+  assert.doesNotMatch(key, /\^/);
+  assert.equal(format.searchKey([]), "");
+  assert.equal(format.searchKey(["", ""]), "");
+});
+
+test("a placeholder index of any length is one segment", () => {
+  const document = format.parseText("a[s1234567890]b %s");
+  assert.deepEqual(document.segments.filter(segment => segment.kind === "placeholder").map(segment => segment.raw), ["[s1234567890]", "%s"]);
+  roundTrip(document);
+});
 test("control summaries count every code and keep unnamed ones", () => {
   const summary = format.controlSummary("^50^50^8Dx^8E~y~^EE");
   assert.deepEqual(summary.codes, { "50": 2, "EE": 1 });
