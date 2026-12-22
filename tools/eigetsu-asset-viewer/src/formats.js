@@ -1362,29 +1362,52 @@ export function parseG1M(input) {
         }
         if(!valid) {warnings.push("Submesh " + subIndex + " has unverified blend indices or an unavailable palette.");weights=null;joints=null;}
       }
+      // D3D strip topologies use an all-ones index as the strip-cut marker
+      // (0xFFFF / 0xFFFFFFFF for the 16- and 32-bit index formats D3D11
+      // defines); it is not a vertex, so it must not poison the range check
+      // below. There is no D3D 8-bit index format and no G1M evidence for an
+      // 8-bit cut, so a 1-byte index of 255 stays an ordinary vertex.
+      const stripCut=primitive===3||ib.bytes===1?null:(ib.bytes===2?0xFFFF:0xFFFFFFFF);
       const raw=new Uint32Array(ic);let min=Infinity,max=-Infinity;
       for(let j=0;j<ic;j++) {
         const at=ib.at+(is+j)*ib.bytes;
         const x=ib.bytes===1?v.getUint8(at):ib.bytes===2?v.getUint16(at,true):v.getUint32(at,true);
-        raw[j]=x;min=Math.min(min,x);max=Math.max(max,x);
+        raw[j]=x;
+        if(x!==stripCut){min=Math.min(min,x);max=Math.max(max,x);}
       }
       // G1M submesh indices normally address the sliced vertex buffer.
       const base=max<vc?0:min>=vs && max<vs+vc?vs:-1;
       if(base<0) {warnings.push("Skipped submesh " + subIndex + " with out-of-range indices.");continue;}
       if(base)warnings.push("Submesh " + subIndex + " used the absolute-index fallback.");
       const triangles=new Uint32Array(maxFaces);let written=0;
-      const add=(a,b,d)=>{a-=base;b-=base;d-=base;if(a!==b && b!==d && a!==d){triangles[written++]=a;triangles[written++]=b;triangles[written++]=d;}};
+      // D3D11 flat-shades with the leading vertex of each primitive. A strip's
+      // leading vertex is its oldest one, which is the second element of the
+      // GL winding order for odd triangles; keep that position per triangle so
+      // the renderer can rotate correctly after this expansion (provoking.js).
+      // Lists have no such ambiguity, so their leading array stays null.
+      const leading=new Uint8Array(maxFaces/3);let leadingWritten=0;
+      const add=(a,b,d,lead=0)=>{a-=base;b-=base;d-=base;if(a!==b && b!==d && a!==d){triangles[written++]=a;triangles[written++]=b;triangles[written++]=d;leading[leadingWritten++]=lead;}};
       if(primitive===3) {
         if(ic%3) {warnings.push("Skipped incomplete triangle list " + subIndex + ".");continue;}
         for(let j=0;j<ic;j+=3)add(raw[j],raw[j+1],raw[j+2]);
-      } else for(let j=2;j<ic;j++) {
-        if(j&1)add(raw[j-1],raw[j-2],raw[j]);else add(raw[j-2],raw[j-1],raw[j]);
+      } else {
+        // A cut restarts the strip: drop the marker and reset the winding
+        // parity, so the first triangle after it is an even triangle again
+        // (leading vertex = first).
+        let prev2=-1,prev1=-1,taken=0;
+        for(let j=0;j<ic;j++) {
+          const x=raw[j];
+          if(x===stripCut){prev2=prev1=-1;taken=0;continue;}
+          if(taken>=2) { if(taken&1)add(prev1,prev2,x,1); else add(prev2,prev1,x,0); }
+          prev2=prev1;prev1=x;taken++;
+        }
       }
       const faces=triangles.subarray(0,written);
       if(!hasNormals) computeNormals(positions,faces,normals);
       if(faces.length) {
         const meshType=meshTypeOf.get(i)??0;
-        const record={index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,hasUV,material:a[6],
+        const record={index:subIndex,sourceIndex:i,positions,normals,uvs,indices:faces,
+          leading:primitive===3?null:leading.subarray(0,leadingWritten),hasUV,material:a[6],
           paletteIndex:a[2],meshType,externalID:externalIDOf.get(i)??null,
           cloth:meshType===1?readClothStreams(v,buffers,attrs,vs,vc):null,
           skin:weights||joints?{weights,joints}:null};

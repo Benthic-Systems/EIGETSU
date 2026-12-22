@@ -5,8 +5,9 @@ import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {translateShaderPair, linkStageIo} from "../src/dxbc-glsl.js";
 import {parseG1S} from "../src/g1s.js";
+import {varyingsUseFlat} from "../src/provoking.js";
 import {
-  dxbcP0Pair, dxbcP1Pair, dxbcShader, dxbcInstruction, dxbcRegister, dxbcImmediate,
+  dxbcP0Pair, dxbcP1Pair, dxbcP2FlatPair, dxbcShader, dxbcInstruction, dxbcRegister, dxbcImmediate,
   dxbcOpcode, dxbcRegisterType
 } from "./dxbc-fixtures.mjs";
 
@@ -474,5 +475,14 @@ test("the real P1 pair from the extraction translates (skipped when absent)", as
   assert.match(result.vertexShader, /r0 = floatBitsToUint\(a_position0\.yyyy \* mW2P\[1\]\);/);
   assert.match(result.vertexShader, /a_position0\.wwww \* mW2P\[3\] \+ uintBitsToFloat\(r0\)/);
   assert.match(result.fragmentShader, /o_target0 = vec4\(0\.0, 0\.0, 0\.0, 1\.0\);/);
+});
+
+test("constant interpolation emits a flat varying", () => {
+  const result = translateShaderPair(dxbcP2FlatPair());
+  const color = result.varyings.find(varying => varying.semantic === "COLOR");
+  assert.equal(color.interpolation, "flat");
+  assert.match(result.vertexShader, /flat out vec4 v_color0;/);
+  assert.match(result.fragmentShader, /flat in vec4 v_color0;/);
+  assert.equal(varyingsUseFlat(result.varyings), true);
 });
 

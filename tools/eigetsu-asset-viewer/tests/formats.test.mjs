@@ -308,6 +308,35 @@ test("G1M converts triangle strips",()=>{
   const m=parseG1M(g1m({primitive:4,indices:[0,1,2,3]}));
   assert.deepEqual([...m.submeshes[0].indices],[0,1,2,2,1,3]);
 });
+test("G1M splits strips at D3D cut markers and resets the winding parity",()=>{
+  // 0xFFFF is the 16-bit strip-cut marker, not a vertex: [0,1,2, cut, 1,2,3]
+  // is two strips. Without the cut the second triangle would be odd (swap).
+  const cut=parseG1M(g1m({primitive:4,indices:[0,1,2,0xFFFF,1,2,3]})).submeshes[0];
+  assert.deepEqual([...cut.indices],[0,1,2,1,2,3]);
+  assert.deepEqual([...cut.leading],[0,0],"the first triangle after a cut is even again");
+  // A strip ending in a cut (or only cuts) keeps whatever real triangles it had.
+  const trailing=parseG1M(g1m({primitive:4,indices:[0,1,2,3,0xFFFF]})).submeshes[0];
+  assert.deepEqual([...trailing.indices],[0,1,2,2,1,3]);
+  // The cut marker no longer poisons the vertex-range check: without the fix
+  // max would be 0xFFFF and the submesh would be dropped as out of range.
+  assert.equal(cut.indices.length,6);
+  // 32-bit strips cut at 0xFFFFFFFF as well.
+  const wide=parseG1M(g1m({primitive:4,indexBits:32,indices:[0,1,2,0xFFFFFFFF,1,2,3]})).submeshes[0];
+  assert.deepEqual([...wide.indices],[0,1,2,1,2,3]);
+  // 8-bit buffers have no D3D cut convention, so 255 stays a vertex: it
+  // poisons the range check and the only submesh is dropped, which parseG1M
+  // reports as having no geometry. Were 255 treated as a cut, [0,1,2,3]
+  // would expand to two triangles and the parse would succeed.
+  assert.throws(()=>parseG1M(g1m({primitive:4,indexBits:8,indices:[0,1,2,3,255]})),/No supported static geometry/);
+});
+test("G1M keeps the D3D leading-vertex position for strips",()=>{
+  // The oldest vertex leads each strip triangle: position 0 on even ones and
+  // position 1 on odd ones (the GL winding order swaps the first two).
+  const strip=parseG1M(g1m({primitive:4,indices:[0,1,2,3]})).submeshes[0];
+  assert.deepEqual([...strip.leading],[0,1]);
+  const list=parseG1M(g1m({indices:[0,1,2]})).submeshes[0];
+  assert.equal(list.leading,null,"lists need no per-triangle leading record");
+});
 
 test("G1M supports half4 positions and rejects cross-stride attributes",()=>{
   const half=parseG1M(g1m({positionType:11,stride:8,normalOffset:8,uvOffset:8})).submeshes[0];

@@ -3,6 +3,7 @@ import {computeNormals} from "./formats.js";
 import {IDENTITY,multiply,computeWorlds,bindTransforms} from "./skeleton.js";
 import {rampRowV} from "./ramp.js";
 import {ROLES,resolveSamplerPolicy,samplerStateKey} from "./sampler-policy.js";
+import {glslUsesFlat,rotateLeading} from "./provoking.js";
 export {computeWorlds} from "./skeleton.js";
 
 // Packed byte indices address palette slots 0, 3, ... 255.
@@ -185,10 +186,21 @@ export function collisionOverlayGeometry(shapes, maxSegments = Infinity) {
 }
 
 export class ModelViewport {
-  constructor(canvas) {
+  constructor(canvas, shaders = null) {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
-    const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
+    const gl=this.gl;
+    // A caller that draws translated game shaders can pass its own program
+    // pair; the preview pair stays the default.
+    const vs=shaders?.vs??VERT, fs=shaders?.fs??FRAG;
+    this.prog=program(gl,vs,fs);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
+    // WebGL flattens to the last vertex while D3D flattens to the leading one,
+    // so triangle indices are rotated at upload when (and only when) the draw
+    // program declares a flat varying. The flag is derived from the program
+    // actually in use: the viewer's preview shader has none, so its rendering
+    // is untouched, and a translated program with flat varyings activates the
+    // correction automatically; see provoking.js for the evidence.
+    this.flatVaryings=glslUsesFlat(vs,fs);
     this.selected=-1;this.texture=null;this.textureRole=ROLES.UNKNOWN;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();this.samplerOverrides=new Map();this.samplerCache=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
@@ -197,7 +209,33 @@ export class ModelViewport {
     this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
+    // The viewport binds mesh data by these names, so a caller-supplied pair
+    // must consume the same interface. Translated DXBC pairs use their own
+    // input signature (a_position0, a_color0, ...); drawing them needs an
+    // input-layout mapping that the viewer does not have yet, so reject the
+    // pair up front instead of failing later with GL_INVALID_VALUE.
+    try {
+    if(this.attrs.some(x=>x<0))throw new Error("The shader pair must declare aPosition, aNormal and aUV.");
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
+    // vertexAttribPointer feeds float data, so an integer attribute type
+    // (e.g. ivec3 aPosition) would only fail later with GL_INVALID_OPERATION
+    // (1282) at draw time; require float types up front.
+    const attributeTypes=new Map();
+    for(let i=0,count=gl.getProgramParameter(this.prog,gl.ACTIVE_ATTRIBUTES);i<count;i++){
+      const info=gl.getActiveAttrib(this.prog,i);
+      if(info)attributeTypes.set(info.name,info.type);
+    }
+    // getActiveAttrib reports the full type enum (FLOAT_VEC3 for vec3), so
+    // accept the whole float family and reject the integer/bool ones.
+    const floatTypes=new Set([gl.FLOAT,gl.FLOAT_VEC2,gl.FLOAT_VEC3,gl.FLOAT_VEC4]);
+    for(const [name,location] of [["aPosition",this.attrs[0]],["aNormal",this.attrs[1]],["aUV",this.attrs[2]],["aJoints",this.skinAttrs[0]],["aWeights",this.skinAttrs[1]]]){
+      if(location>=0&&!floatTypes.has(attributeTypes.get(name)))throw new Error(name+" must be a float attribute; integer attributes need vertexAttribIPointer, which the viewer does not use.");
+    }
+    } catch(error) {
+      // A rejected pair must not leave its linked program on the GPU.
+      gl.deleteProgram(this.prog);
+      throw error;
+    }
     this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
     this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
     this.gridMesh=this.makeGrid();this.collision=null;this.collisionVisible=true;
@@ -210,29 +248,47 @@ export class ModelViewport {
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
   buffer(target,data) {
-    const gl=this.gl,b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);
+    const gl=this.gl,b=gl.createBuffer();
+    try{gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);}
+    catch(error){gl.deleteBuffer(b);throw error;}
     if(!b||gl.getError()!==gl.NO_ERROR){gl.deleteBuffer(b);throw new Error("The GPU could not allocate this model buffer.");}
     return b;
   }
   upload(m) {
-    const gl=this.gl, vao=gl.createVertexArray();gl.bindVertexArray(vao);
-    const bufs=[this.buffer(gl.ARRAY_BUFFER,m.positions),this.buffer(gl.ARRAY_BUFFER,m.normals),
-      this.buffer(gl.ARRAY_BUFFER,m.uvs||new Float32Array(m.positions.length/3*2))];
-    for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,bufs[i]);gl.enableVertexAttribArray(this.attrs[i]);gl.vertexAttribPointer(this.attrs[i],i===2?2:3,gl.FLOAT,false,0,0);}
-    const ib=this.buffer(gl.ELEMENT_ARRAY_BUFFER,m.indices);
-    let skinned=false;
-    if(m.skin?.joints && m.skin?.weights) {
-      const jointBuffer=this.buffer(gl.ARRAY_BUFFER,m.skin.joints);bufs.push(jointBuffer);
-      gl.bindBuffer(gl.ARRAY_BUFFER,jointBuffer);gl.enableVertexAttribArray(this.skinAttrs[0]);gl.vertexAttribPointer(this.skinAttrs[0],4,gl.UNSIGNED_BYTE,false,0,0);
-      const weightBuffer=this.buffer(gl.ARRAY_BUFFER,m.skin.weights);bufs.push(weightBuffer);
-      gl.bindBuffer(gl.ARRAY_BUFFER,weightBuffer);gl.enableVertexAttribArray(this.skinAttrs[1]);gl.vertexAttribPointer(this.skinAttrs[1],4,gl.FLOAT,false,0,0);
-      skinned=true;
+    const gl=this.gl, skinned=!!(m.skin?.joints && m.skin?.weights);
+    // Validate before allocating anything, so a rejected upload leaks nothing.
+    if(skinned&&(this.skinAttrs[0]<0||this.skinAttrs[1]<0))throw new Error("The shader pair does not declare aJoints/aWeights, so a skinned mesh cannot be drawn.");
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const created=[],make=(target,data)=>{const b=this.buffer(target,data);created.push(b);return b;};
+    try {
+      const bufs=[make(gl.ARRAY_BUFFER,m.positions),make(gl.ARRAY_BUFFER,m.normals),
+        make(gl.ARRAY_BUFFER,m.uvs||new Float32Array(m.positions.length/3*2))];
+      for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,bufs[i]);gl.enableVertexAttribArray(this.attrs[i]);gl.vertexAttribPointer(this.attrs[i],i===2?2:3,gl.FLOAT,false,0,0);}
+      // Provoking-vertex correction: a winding-preserving rotation that puts
+      // the D3D leading vertex last for WebGL. `leading` comes from the strip
+      // expansion in formats.js and is null for ordinary triangle lists. With
+      // no flat varying the original array is uploaded unchanged.
+      const indices=this.flatVaryings?rotateLeading(m.indices,m.leading):m.indices;
+      const ib=make(gl.ELEMENT_ARRAY_BUFFER,indices);
+      if(skinned) {
+        const jointBuffer=make(gl.ARRAY_BUFFER,m.skin.joints);bufs.push(jointBuffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER,jointBuffer);gl.enableVertexAttribArray(this.skinAttrs[0]);gl.vertexAttribPointer(this.skinAttrs[0],4,gl.UNSIGNED_BYTE,false,0,0);
+        const weightBuffer=make(gl.ARRAY_BUFFER,m.skin.weights);bufs.push(weightBuffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER,weightBuffer);gl.enableVertexAttribArray(this.skinAttrs[1]);gl.vertexAttribPointer(this.skinAttrs[1],4,gl.FLOAT,false,0,0);
+      }
+      gl.bindVertexArray(null);
+      const center=[0,0,0],vertices=m.positions.length/3||1;
+      for(let i=0;i<m.positions.length;i+=3){center[0]+=m.positions[i];center[1]+=m.positions[i+1];center[2]+=m.positions[i+2];}
+      for(let i=0;i<3;i++)center[i]/=vertices;
+      return {vao,bufs,ib,lb:null,indices,count:indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex,center};
+    } catch(error) {
+      // A failed upload must not leave the VAO or its buffers on the GPU, nor
+      // the half-built VAO bound.
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(vao);
+      for(const b of created)gl.deleteBuffer(b);
+      throw error;
     }
-    gl.bindVertexArray(null);
-    const center=[0,0,0],vertices=m.positions.length/3||1;
-    for(let i=0;i<m.positions.length;i+=3){center[0]+=m.positions[i];center[1]+=m.positions[i+1];center[2]+=m.positions[i+2];}
-    for(let i=0;i<3;i++)center[i]/=vertices;
-    return {vao,bufs,ib,lb:null,indices:m.indices,count:m.indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex,center};
   }
   wireBuffer(m) {
     if(m.lb)return;

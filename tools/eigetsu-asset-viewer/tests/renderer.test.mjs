@@ -879,3 +879,32 @@ test("a failed material upload releases earlier uploads from the same call",()=>
   assert.equal(deleted.length,1,"the first uploaded texture is released");
   assert.equal(deleted[0].id,1);
 });
+
+test("flat draw programs rotate uploaded indices while ordinary ones are untouched",()=>{
+  const noop=()=>{};
+  const make=()=>{
+    const view=Object.create(ModelViewport.prototype),uploads=[];
+    view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,UNSIGNED_BYTE:4,
+      createVertexArray:()=>({}),bindVertexArray:noop,bindBuffer:noop,
+      enableVertexAttribArray:noop,vertexAttribPointer:noop};
+    view.attrs=[0,1,2];view.skinAttrs=[3,4];view.request=noop;
+    view.buffer=(target,data)=>{uploads.push(data);return {target};};
+    return {view,uploads};
+  };
+  // [0,1,2] is a list triangle; [2,1,3] is an odd strip triangle whose D3D
+  // leading vertex is the middle one (position 1).
+  const mesh={positions:new Float32Array(18),normals:new Float32Array(18),
+    indices:Uint32Array.of(0,1,2,2,1,3),leading:Uint8Array.of(0,1)};
+  const plain=make();
+  plain.view.flatVaryings=false;
+  const uploaded=plain.view.upload(mesh);
+  assert.equal(uploaded.indices,mesh.indices,"no flat varying: the source array is uploaded unchanged");
+  assert.equal(plain.uploads.at(-1),mesh.indices);
+  const flat=make();
+  flat.view.flatVaryings=true;
+  const corrected=flat.view.upload(mesh);
+  assert.deepEqual([...corrected.indices],[1,2,0,3,2,1]);
+  assert.deepEqual([...flat.uploads.at(-1)],[1,2,0,3,2,1]);
+  assert.deepEqual([...mesh.indices],[0,1,2,2,1,3],"the parsed mesh is never mutated");
+  assert.equal(corrected.count,6);
+});
