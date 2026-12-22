@@ -15,6 +15,71 @@ import {
 const inputElement = register => ({name: "POSITION", register, mask: 0x0f, usedMask: 0x0f});
 const positionElement = {name: "SV_Position", index: 0, systemValue: 1, componentType: 3, register: 0, mask: 0x0f, usedMask: 0};
 
+// A VS/PS pair whose TEXCOORD0 interface is written by the vertex stage with
+// `vsMask` and declared by the pixel stage with `psMask`.
+function maskedPair({vsMask = 0x0f, psMask = 0x0f, psUsedMask = psMask, psSwizzle = 0xe4} = {}) {
+  const r = dxbcRegister, R = dxbcRegisterType, op = dxbcOpcode, ins = dxbcInstruction;
+  const vs = dxbcShader({stage: "vs",
+    inputs: [{name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0},
+      {name: "TEXCOORD", register: 1, mask: vsMask, usedMask: vsMask}],
+    code: [ins(op.dclGlobalFlags), ins(op.dclInput, r(R.input, 0)),
+      ins(op.dclOutputSiv, r(R.output, 0), 1), ins(op.dclOutput, r(R.output, 1, vsMask)),
+      ins(op.mov, r(R.output, 0), r(R.input, 0, 0xe4, {swizzle: true})),
+      ins(op.mov, r(R.output, 1), r(R.input, 0, 0xe4, {swizzle: true})),
+      ins(op.ret)]});
+  const read = dxbcRegister(R.input, 1, psSwizzle, {swizzle: true});
+  const ps = dxbcShader({stage: "ps",
+    inputs: [{name: "TEXCOORD", register: 1, mask: psMask, usedMask: psUsedMask}],
+    outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}],
+    code: [ins(op.dclGlobalFlags), dxbcInputPs({register: 1, mask: psMask}),
+      ins(op.dclOutput, r(R.output, 0)), ins(op.dclTemps, 1),
+      ins(op.mov, r(R.temp, 0), read),
+      ins(op.mov, r(R.output, 0), r(R.temp, 0, 0xe4, {swizzle: true})),
+      ins(op.ret)]});
+  return {vs, ps};
+}
+
+test("mask reconciliation truncates the interface and fills missing xyz with 0 and w with 1", () => {
+  // xyz vs xyzw: the VS output is declared vec3 and the PS prologue supplies w=1.
+  const wider = translateShaderPair(maskedPair({vsMask: 0x7, psMask: 0xf}));
+  assert.match(wider.vertexShader, /^out vec3 v_texcoord0;$/m);
+  assert.match(wider.vertexShader, /v_texcoord0 = \(uintBitsToFloat\(floatBitsToUint\(a_position0\)\)\)\.xyz;/);
+  assert.match(wider.fragmentShader, /^in vec3 v_texcoord0;$/m);
+  assert.match(wider.fragmentShader, /vec4 v_texcoord0_fixed = vec4\(v_texcoord0\.x, v_texcoord0\.y, v_texcoord0\.z, 1\.0\);/);
+  assert.match(wider.fragmentShader, /r0 = floatBitsToUint\(v_texcoord0_fixed\);/);
+  assert.deepEqual(wider.linkage.varyings[0].defaults, {w: 1});
+  assert.equal(wider.linkage.varyings[0].reconciled, true);
+  // w is read, so it carries the undefined-input classification.
+  assert.equal(wider.linkage.varyings[0].readMissingMask, "w");
+  // w only vs xyzw: the VS output is a scalar and the PS prologue supplies xyz=0.
+  const wOnly = translateShaderPair(maskedPair({vsMask: 0x8, psMask: 0xf}));
+  assert.match(wOnly.vertexShader, /^out float v_texcoord0;$/m);
+  assert.match(wOnly.vertexShader, /v_texcoord0 = \(uintBitsToFloat\(floatBitsToUint\(a_position0\)\)\)\.w;/);
+  assert.match(wOnly.fragmentShader, /^in float v_texcoord0;$/m);
+  assert.match(wOnly.fragmentShader, /vec4 v_texcoord0_fixed = vec4\(0\.0, 0\.0, 0\.0, v_texcoord0\);/);
+  assert.deepEqual(wOnly.linkage.varyings[0].defaults, {x: 0, y: 0, z: 0});
+  // xy only vs xyzw: x and y come from the interface, z defaults to 0 and w to 1.
+  const partial = translateShaderPair(maskedPair({vsMask: 0x3, psMask: 0xf}));
+  assert.match(partial.fragmentShader, /vec4 v_texcoord0_fixed = vec4\(v_texcoord0\.x, v_texcoord0\.y, 0\.0, 1\.0\);/);
+  // z and w are declared but never read: the fill is dead and the mismatch
+  // carries no fidelity concern.
+  const unread = translateShaderPair(maskedPair({vsMask: 0x3, psMask: 0xf, psUsedMask: 0x3, psSwizzle: 0x44}));
+  assert.equal(unread.linkage.varyings[0].readMissingMask, "");
+  assert.equal(unread.linkage.varyings[0].missingMask, "zw");
+});
+
+test("matching or narrower masks are never altered", () => {
+  for (const options of [{vsMask: 0xf, psMask: 0xf}, {vsMask: 0xf, psMask: 0x3, psSwizzle: 0x44}]) {
+    const result = translateShaderPair(maskedPair(options));
+    assert.equal(result.linkage.varyings[0].reconciled, false);
+    assert.doesNotMatch(result.vertexShader, /_fixed|out vec[123] v_texcoord0|out float v_texcoord0/);
+    assert.doesNotMatch(result.fragmentShader, /_fixed|in vec[123] v_texcoord0|in float v_texcoord0/);
+    assert.match(result.vertexShader, /^out vec4 v_texcoord0;$/m);
+    assert.match(result.fragmentShader, /^in vec4 v_texcoord0;$/m);
+  }
+});
+
 test("P2 interpolated vertex colours: varyings link by semantic", () => {
   const {vs, ps} = dxbcP2Pair();
   const result = translateShaderPair({vs, ps});

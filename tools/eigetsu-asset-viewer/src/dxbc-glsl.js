@@ -1091,6 +1091,35 @@ function maskText(mask) {
   return text;
 }
 
+// The component indices of a mask in ascending order: 0b0101 -> [0, 2].
+function componentList(mask) {
+  const components = [];
+  for (let component = 0; component < 4; component++) if (mask & (1 << component)) components.push(component);
+  return components;
+}
+
+// A GLSL vector type of `count` components with the varying's component type.
+// One component is a scalar (float/uint/int); GLSL has no vec1.
+function glslVectorType(componentType, count) {
+  if (count === 1) return componentType === 1 ? "uint" : componentType === 2 ? "int" : "float";
+  return (componentType === 1 ? "uvec" : componentType === 2 ? "ivec" : "vec") + count;
+}
+
+// The viewer's compatibility fill for a component the vertex stage never
+// writes: 0 for x/y/z and 1 for w. D3D11 does not define these components -
+// the Direct3D 11.3 Functional Specification section 4.4.3.2 says missing
+// stage-to-stage data "is undefined" (Verified, specification) - so this is a
+// deterministic viewer policy (Verified deterministic), not a reproduction of
+// D3D11 or original-console behaviour (Unknown). The documented 0/1 defaults
+// are for memory-to-stage fetches (sections 4.4.3.1 and 19.1.3.3), not for
+// shader-to-shader interfaces.
+function defaultComponentLiteral(componentType, component) {
+  const one = component === 3;
+  if (componentType === 1) return one ? "1u" : "0u";
+  if (componentType === 2) return one ? "1" : "0";
+  return one ? "1.0" : "0.0";
+}
+
 // The source components a read actually touches: for each destination
 // component in dstMask, the swizzled source component it selects.
 function referencedComponents(swizzle, dstMask) {
@@ -1340,10 +1369,16 @@ function planBody(program, env) {
   const assign = (dst, expression) => {
     if (dst.type === REGISTER.OUTPUT) {
       const output = env.outputs.get(dst.register);
-      if (output.kind === "position") statements.push("vec4 position = uintBitsToFloat(" + expression + ");");
-      else if (output.componentType === 1) statements.push(output.name + " = " + expression + ";");
-      else if (output.componentType === 2) statements.push(output.name + " = ivec4(" + expression + ");");
-      else statements.push(output.name + " = uintBitsToFloat(" + expression + ");");
+      if (output.kind === "position") {
+        statements.push("vec4 position = uintBitsToFloat(" + expression + ");");
+        return;
+      }
+      const value = output.componentType === 1 ? expression
+        : output.componentType === 2 ? "ivec4(" + expression + ")"
+        : "uintBitsToFloat(" + expression + ")";
+      // A reconciled varying is declared with only the components the vertex
+      // stage writes, so the write is truncated to that interface type.
+      statements.push(output.name + " = " + (output.writeSwizzle ? "(" + value + ")" + output.writeSwizzle : value) + ";");
       return;
     }
     if (dst.mask === FULL_MASK) {
@@ -1526,12 +1561,18 @@ function planVertex(program, linkage, sharedNames) {
       fail("unsupported vertex shader system value " + outputElement.name + outputElement.index + ": only SV_Position is supported.");
     }
     const varying = varyingByRegister.get(target);
+    // A reconciled varying is declared with the vertex output's own component
+    // mask on both stages (the pixel input is truncated to it), so the vertex
+    // write is truncated to the same interface type.
+    const interfaceMask = varying?.reconciled ? maskBits(varying.vsMask) : FULL_MASK;
     outputs.set(target, {
       kind: "output",
       register: target,
       name: varying ? varying.name : "v_" + outputElement.name.toLowerCase() + outputElement.index,
       componentType: outputElement.componentType,
-      interpolation: varying ? varying.interpolation : outputElement.componentType === 3 ? "smooth" : "flat"
+      interpolation: varying ? varying.interpolation : outputElement.componentType === 3 ? "smooth" : "flat",
+      interfaceMask,
+      writeSwizzle: interfaceMask === FULL_MASK ? "" : "." + componentList(interfaceMask).map(component => "xyzw"[component]).join("")
     });
   }
   program.inputNames = inputNames;
@@ -1576,6 +1617,8 @@ function planPixel(program, linkage, sharedNames) {
   }
   const varyingByRegister = new Map(linkage.varyings.map(varying => [varying.psRegister, varying]));
   const inputNames = new Map();
+  const varyingsIn = [];
+  const prologue = [];
   for (const [source, inputDeclaration] of program.inputDeclarations) {
     const inputElement = signatureElement(program.signature.inputs, source, "pixel input");
     if (inputElement.systemValue === SYSTEM_VALUE_POSITION) {
@@ -1583,8 +1626,25 @@ function planPixel(program, linkage, sharedNames) {
       continue;
     }
     const varying = varyingByRegister.get(source);
-    if (!varying) fail("pixel input v" + source + " has no linked vertex shader output.");
-    inputNames.set(source, {name: varying.name, componentType: inputElement.componentType, interpolation: varying.interpolation});
+    if (!varying) {
+      // The vertex stage never writes this input: no varying is declared and
+      // the body reads a full local of the viewer's compatibility fill.
+      const fixed = reserveLocalName("v_" + inputElement.name.toLowerCase() + inputElement.index + "_fixed", sharedNames);
+      prologue.push(defaultedInputStatement(fixed, inputElement.componentType));
+      inputNames.set(source, {name: fixed, componentType: inputElement.componentType});
+      continue;
+    }
+    const interfaceMask = varying.reconciled ? maskBits(varying.vsMask) : FULL_MASK;
+    let name = varying.name;
+    if (varying.reconciled) {
+      // The declaration keeps the truncated interface name; the body reads
+      // the full register reconstructed by the prologue.
+      name = reserveLocalName(varying.name + "_fixed", sharedNames);
+      prologue.push(reconciledInputStatement(varying, name, inputElement.componentType));
+    }
+    inputNames.set(source, {name, componentType: inputElement.componentType, interpolation: varying.interpolation});
+    varyingsIn.push({register: source, name: varying.name, componentType: inputElement.componentType,
+      interpolation: varying.interpolation, interfaceMask});
   }
   const outputs = new Map([[register, {kind: "output", name: "o_target" + element.index, componentType: 3}]]);
   program.inputNames = inputNames;
@@ -1596,13 +1656,52 @@ function planPixel(program, linkage, sharedNames) {
     cbuffers: body.constantPlan.cbuffers,
     buffers: body.bufferPlan,
     combinedSamplers: body.combinedPlan,
-    varyingsIn: [...inputNames.entries()].filter(([, binding]) => !binding.systemValue).map(([source, binding]) => ({register: source, ...binding})),
+    varyingsIn,
+    prologue,
     usesBitfield: body.usesBitfield,
     usesBufferWords: body.usesBufferWords,
     usesSampling: body.usesSampling,
     tempCount: program.tempCount ?? 0,
     statements: body.statements
   };
+}
+
+// A generated local name reserved against the shared GLSL namespace.
+function reserveLocalName(base, used) {
+  let name = base;
+  for (let suffix = 2; used.has(name); suffix++) name = base + "_" + suffix;
+  used.add(name);
+  return name;
+}
+
+// A pixel input the vertex stage never writes: the whole register gets the
+// viewer's compatibility fill (0 for x/y/z, 1 for w). D3D11 leaves it
+// undefined (Verified, specification 4.4.3.2); the fill is deterministic but
+// does not reproduce D3D11 or original-console behaviour (Unknown).
+function defaultedInputStatement(name, componentType) {
+  const type = varyingType(componentType);
+  const parts = [0, 1, 2, 3].map(component => defaultComponentLiteral(componentType, component));
+  return type + " " + name + " = " + type + "(" + parts.join(", ") + ");";
+}
+
+// The pixel-shader prologue for a reconciled input: the interface is the
+// vertex output type, so the full register is reconstructed from its written
+// components and every other component gets the viewer's compatibility fill
+// (0 for x/y/z, 1 for w). D3D11 leaves those components undefined (Verified,
+// specification 4.4.3.2); the fill is deterministic (Verified) and not a
+// reproduction of D3D11 or original-console behaviour (Unknown). Supporting
+// evidence only: oracle5 found w of one covered pair insensitive within its
+// tested conditions, which is not proof for other values or pairs.
+function reconciledInputStatement(varying, name, componentType) {
+  const written = componentList(maskBits(varying.vsMask));
+  const type = varyingType(componentType);
+  const parts = [0, 1, 2, 3].map(component => {
+    const rank = written.indexOf(component);
+    if (rank < 0) return defaultComponentLiteral(componentType, component);
+    // A one-component interface is a scalar: GLSL has no scalar .x swizzle.
+    return written.length === 1 ? varying.name : varying.name + "." + "xyzw"[rank];
+  });
+  return type + " " + name + " = " + type + "(" + parts.join(", ") + ");";
 }
 
 // Interpolation qualifiers: the PS declaration decides, the VS output must
@@ -1627,14 +1726,16 @@ function resolveInterpolation(ps, linkage) {
     varying.interpolation = qualifier;
   }
 }
-function varyingType(componentType) {
-  return componentType === 1 ? "uvec4" : componentType === 2 ? "ivec4" : "vec4";
+function varyingType(componentType, mask = FULL_MASK) {
+  const count = componentList(mask).length;
+  if (count === 0) fail("cannot emit a varying with an empty component mask.");
+  return glslVectorType(componentType, count);
 }
 function varyingQualifier(interpolation) {
   return interpolation === "flat" ? "flat " : "";
 }
-function emitVarying(lines, direction, name, componentType, interpolation) {
-  lines.push(varyingQualifier(interpolation) + direction + " " + varyingType(componentType) + " " + name + ";");
+function emitVarying(lines, direction, name, componentType, interpolation, mask = FULL_MASK) {
+  lines.push(varyingQualifier(interpolation) + direction + " " + varyingType(componentType, mask) + " " + name + ";");
 }
 function emitCombinedSamplerUniforms(lines, combinedSamplers) {
   for (const combined of combinedSamplers) lines.push("uniform highp " + combined.type + " " + combined.uniform + ";");
@@ -1648,7 +1749,7 @@ function emitVertex(program, plan) {
   });
   for (const varying of plan.varyingsOut) {
     const element = signatureElement(program.signature.outputs, varying.register, "vertex output");
-    emitVarying(lines, "out", varying.name, element.componentType, varying.interpolation);
+    emitVarying(lines, "out", varying.name, element.componentType, varying.interpolation, varying.interfaceMask);
   }
   lines.push("");
   if (plan.buffers.length) {
@@ -1686,7 +1787,7 @@ function emitPixel(program, plan) {
   if (!plan.fast) {
     for (const varying of plan.varyingsIn) {
       const element = signatureElement(program.signature.inputs, varying.register, "pixel input");
-      emitVarying(lines, "in", varying.name, element.componentType, varying.interpolation);
+      emitVarying(lines, "in", varying.name, element.componentType, varying.interpolation, varying.interfaceMask);
     }
     if (plan.varyingsIn.length) lines.push("");
     if (plan.buffers.length) {
@@ -1718,6 +1819,7 @@ function emitPixel(program, plan) {
     lines.push("  " + name + " = vec4(" + plan.values.map(floatLiteral).join(", ") + ");");
   } else {
     for (let i = 0; i < plan.tempCount; i++) lines.push("  uvec4 r" + i + ";");
+    for (const statement of plan.prologue) lines.push("  " + statement);
     for (const statement of plan.statements) lines.push("  " + statement);
   }
   lines.push("}");
@@ -1739,10 +1841,17 @@ function semanticKey(element) {
 //     register number; each stage reconstructs its own register from the match.
 //  2. SV_Position is a system value: the vertex stage writes gl_Position and
 //     the pixel stage would read gl_FragCoord. It is not a varying.
-//  3. Every pixel input must have a matching vertex output; extra vertex
+//  3. A pixel input with no matching vertex output is filled entirely by the
+//     compatibility policy (the vertex stage never writes it); extra vertex
 //     outputs are allowed (D3D permits them) and reported.
-//  4. Component types must agree and the pixel input mask must be covered by
-//     the vertex output mask. Incompatible pairs throw; nothing is repaired.
+//  4. Component types must agree. A pixel input mask wider than its vertex
+//     output mask is reconciled instead of rejected: the interface is
+//     truncated to the vertex output type and the pixel prologue fills the
+//     unwritten components with the viewer's policy (0 for x/y/z, 1 for w).
+//     D3D11 leaves that data undefined (Verified, Direct3D 11.3 Functional
+//     Specification 4.4.3.2), so the fill is deterministic (Verified) but not
+//     a reproduction of D3D11 or original-console behaviour (Unknown). Masks
+//     that already match are left untouched, other incompatibilities throw.
 //  5. Reading SV_Position in the pixel stage needs a y-flip against the
 //     viewport height (D3D is y-down window space, gl_FragCoord y-up), which
 //     the subset does not implement: an unused declaration is accepted,
@@ -1756,7 +1865,7 @@ export function linkStageIo(vsOutputSignature, psInputSignature) {
     if (outputs.has(key)) fail("duplicate vertex shader output " + element.name + element.index + ".");
     outputs.set(key, element);
   }
-  const varyings = [], systemValues = [];
+  const varyings = [], systemValues = [], defaultedInputs = [];
   const consumed = new Set(), seen = new Set();
   for (const element of psElements) {
     const key = semanticKey(element);
@@ -1775,7 +1884,21 @@ export function linkStageIo(vsOutputSignature, psInputSignature) {
       continue;
     }
     const match = outputs.get(key);
-    if (!match) fail("shader linkage: pixel shader input " + element.name + element.index + " has no matching vertex shader output.");
+    if (!match) {
+      // The vertex stage never writes this semantic: D3D11 leaves every
+      // component undefined (Verified, specification 4.4.3.2), so the pixel
+      // prologue declares the full register with the viewer's deterministic
+      // fill (0 for x/y/z, 1 for w) instead.
+      const psMask = maskBits(element.mask ?? "xyzw");
+      defaultedInputs.push({
+        name: "v_" + element.name.toLowerCase() + element.index,
+        semantic: element.name.toUpperCase(), index: element.index, psRegister: element.register,
+        psMask: element.mask, usedMask: element.usedMask,
+        defaults: Object.fromEntries(componentList(psMask).map(component => ["xyzw"[component], component === 3 ? 1 : 0])),
+        readMask: maskText(maskBits(element.usedMask) & psMask)
+      });
+      continue;
+    }
     if ((element.componentType ?? 0) !== (match.componentType ?? 0)) {
       fail("shader linkage: " + element.name + element.index + " component type differs between stages.");
     }
@@ -1784,20 +1907,38 @@ export function linkStageIo(vsOutputSignature, psInputSignature) {
     if (maskBits(element.usedMask) & ~psMask) {
       fail("shader linkage: " + element.name + element.index + " uses components outside its declared mask.");
     }
-    if (psMask & ~vsMask) {
-      fail("shader linkage: pixel shader input " + element.name + element.index + " mask " +
-        (element.mask ?? "xyzw") + " is not covered by vertex shader output mask " + (match.mask ?? "xyzw") + ".");
+    if (vsMask === 0) {
+      fail("shader linkage: vertex shader output " + element.name + element.index + " declares an empty component mask.");
     }
+    // Components the pixel shader declares but the vertex shader never
+    // writes. They are not an error: the interface carries only vsMask and
+    // the pixel prologue supplies the viewer's fill for the rest. D3D11 leaves
+    // them undefined (Verified, specification 4.4.3.2); the fill is the
+    // viewer's deterministic policy, not a reproduction of D3D11 or the
+    // original console (Unknown).
+    const missingMask = psMask & ~vsMask;
+    const defaults = {};
+    for (const component of componentList(missingMask)) defaults["xyzw"[component]] = component === 3 ? 1 : 0;
+    // The mismatch components the pixel shader actually reads. Empty means the
+    // fill is dead code (declared but never consumed, so eliminated, no
+    // fidelity concern). Non-empty means the value is undefined in D3D11: it
+    // is only documented-insensitive when observable output is proven
+    // independent of it - oracle5 established that for w of one covered pair
+    // within its tested conditions - and otherwise carries the undefined-input
+    // caveat.
+    const readMissingMask = maskBits(element.usedMask) & missingMask;
     varyings.push({
       name: "v_" + element.name.toLowerCase() + element.index,
       semantic: element.name.toUpperCase(), index: element.index,
       vsRegister: match.register, psRegister: element.register,
-      vsMask: match.mask, psMask: element.mask, usedMask: element.usedMask
+      vsMask: match.mask, psMask: element.mask, usedMask: element.usedMask,
+      reconciled: missingMask !== 0, missingMask: maskText(missingMask), defaults,
+      readMissingMask: maskText(readMissingMask)
     });
     consumed.add(key);
   }
   const unmatchedVsOutputs = [...outputs.entries()].filter(([key]) => !consumed.has(key)).map(([, element]) => element);
-  return {varyings, systemValues, unmatchedVsOutputs};
+  return {varyings, systemValues, defaultedInputs, unmatchedVsOutputs};
 }
 
 // Translates one DXBC VS/PS pair. Returns GLSL ES 3.00 sources, the linkage
