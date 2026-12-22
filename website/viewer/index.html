@@ -34,10 +34,28 @@
       </svg>
       <span class="brand-title">Asset Viewer</span>
     </a>
+    <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
+      <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
+      <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
+      <span id="topbar-progress" class="topbar-progress" hidden>
+        <span class="progress-track" aria-hidden="true"><span id="topbar-progress-fill" class="progress-fill"></span></span>
+        <span id="topbar-progress-text" class="topbar-progress-text"></span>
+      </span>
+    </button>
     <div class="header-actions">
       <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
       <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
       <span class="privacy"><span class="status-dot"></span> Local processing</span>
+      <label class="topbar-select" for="layout-preset">Layout
+        <select id="layout-preset">
+          <option value="balanced">Balanced</option>
+          <option value="viewport">Viewport-focused</option>
+          <option value="research">Research-oriented</option>
+        </select>
+      </label>
+      <button id="layout-reset" class="icon-button" type="button" aria-label="Reset layout to Balanced" title="Reset layout">⟲</button>
+      <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
+      <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
       <button id="open-folder" class="primary" type="button"><svg class="icon"><use href="#i-folder"/></svg> Open game folder</button>
       <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
@@ -48,7 +66,8 @@
   <div id="notice" class="notice" role="status" hidden></div>
   <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
-      <div class="section-heading"><div><h2>Asset library</h2></div><span id="library-count" class="count">2</span></div>
+      <div class="section-heading"><div><h2>Asset library</h2></div><span id="library-count" class="count">2</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">⟨</button></div>
+      <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">⟩</button>
       <div class="library-tabs" aria-label="Library view">
         <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Session</span></button>
         <button id="folder-tab" type="button" aria-pressed="false" aria-label="Game folder"><span class="tab-full">Game folder</span><span class="tab-short" aria-hidden="true">Folder</span></button>
@@ -101,12 +120,19 @@
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
+    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="180" aria-valuemax="420" aria-valuenow="248"></div>
     <main class="stage">
       <div id="preview-panel">
       <div class="stage-heading">
-        <div><p class="eyebrow">Asset workspace <span class="slash">/</span> <span id="kind-label">Model</span></p>
-          <h1 id="asset-title" tabindex="-1">Procedural gate</h1><p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p></div>
-        <button id="tablet-inspector-jump" class="secondary tablet-only" type="button" aria-controls="preview-inspector">Inspector</button>
+        <div class="stage-title-line">
+          <h1 id="asset-title" tabindex="-1">Procedural gate</h1>
+          <span id="kind-label" class="stage-kind">Model</span>
+          <p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p>
+        </div>
+        <div class="stage-heading-actions">
+          <button id="stage-warnings" class="stage-warnings" type="button" aria-expanded="false" aria-controls="diagnostics-popover" hidden>⚠ Warnings <span id="stage-warnings-count">0</span></button>
+          <button id="tablet-inspector-jump" class="secondary tablet-only" type="button" aria-controls="preview-inspector">Inspector</button>
+        </div>
       </div>
       <div id="preview-notice" class="notice" role="status" hidden></div>
       <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
@@ -114,7 +140,7 @@
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
           <div class="view-actions">
-            <button id="grid-button" class="view-button" type="button" aria-pressed="true" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
+            <button id="grid-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
             <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
@@ -442,59 +468,6 @@
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
-      <section class="summary">
-        <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
-        <div class="summary-grid" id="summary-grid"></div>
-        <div id="g1co-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
-          <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
-              <tbody id="g1co-rows"></tbody>
-            </table>
-          </div>
-        </div>
-        <div id="coll-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
-          <div id="coll-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
-              <tbody id="coll-rows"></tbody>
-            </table>
-          </div>
-        </div>
-        <div id="nuno-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>NUNO cloth</h3><p id="nuno-summary" class="field-note"></p></div>
-          <div id="nuno-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Section</th><th scope="col">Fields</th></tr></thead>
-              <tbody id="nuno-rows"></tbody>
-            </table>
-          </div>
-        </div>
-        <div id="cloth-mesh-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
-          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry by default. A cloth-only asset can preview its raw streams with Cloth solver streams, and Cloth surface draws an approximate rest-pose reconstruction where the NUNO5 control points support one.</p>
-          <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
-              <tbody id="cloth-mesh-rows"></tbody>
-            </table>
-          </div>
-          <div id="cloth-reconstruct-evidence"></div>
-        </div>
-        <div id="joints-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
-          <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
-          <p id="joints-detail" class="joints-detail" role="status"></p>
-        </div>
-        <details id="params-panel" class="params-panel" hidden>
-          <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
-          <p id="params-help" class="field-note">Read-only table from the model's material parameter section. Material associations and parameter meanings are described when a model is open.</p>
-          <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
-          <p id="params-note" class="field-note" role="status"></p>
-        </details>
-      </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
         <h1>Game folder</h1>
@@ -577,11 +550,84 @@
           </div>
         </div>
       </section>
+      <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
+      <section id="timeline" class="timeline" aria-label="Animation timeline">
+        <div class="timeline-row">
+          <span class="eyebrow timeline-title">Timeline</span>
+          <label class="field inline">Motion<select id="motion-select"><option value="">None</option></select></label>
+          <button id="motion-play" class="secondary" type="button" aria-pressed="false" disabled>Play</button>
+          <span id="motion-frame-readout" class="field-note mono" aria-live="off">0 / 0 · 0.00 s</span>
+          <label class="field inline timeline-scrub">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
+          <label class="check-row inline"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
+          <label class="check-row inline"><span>Camera</span><input id="motion-camera" type="checkbox" checked></label>
+          <label class="field inline">Blend<select id="motion-blend-select"><option value="">None</option></select></label>
+          <label class="field inline"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
+          <p id="motion-status" class="field-note" role="status"></p>
+          <button id="timeline-collapse" class="icon-button" type="button" aria-pressed="false" aria-label="Collapse timeline" title="Collapse timeline">▾</button>
+        </div>
+      </section>
     </main>
+    <div id="splitter-inspector" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0" aria-valuemin="220" aria-valuemax="480" aria-valuenow="274"></div>
     <aside class="inspector" aria-label="Asset inspector">
       <div id="preview-inspector" tabindex="-1">
       <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
-      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div></div>
+      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
+      <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
+      <div class="inspector-overview" id="inspector-overview">
+      <section class="summary">
+        <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
+        <div class="summary-grid" id="summary-grid"></div>
+        <div id="g1co-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
+          <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
+              <tbody id="g1co-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="coll-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
+          <div id="coll-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
+              <tbody id="coll-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="nuno-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>NUNO cloth</h3><p id="nuno-summary" class="field-note"></p></div>
+          <div id="nuno-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Section</th><th scope="col">Fields</th></tr></thead>
+              <tbody id="nuno-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="cloth-mesh-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
+          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry by default. A cloth-only asset can preview its raw streams with Cloth solver streams, and Cloth surface draws an approximate rest-pose reconstruction where the NUNO5 control points support one.</p>
+          <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
+              <tbody id="cloth-mesh-rows"></tbody>
+            </table>
+          </div>
+          <div id="cloth-reconstruct-evidence"></div>
+        </div>
+        <div id="joints-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
+          <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
+          <p id="joints-detail" class="joints-detail" role="status"></p>
+        </div>
+        <details id="params-panel" class="params-panel" hidden>
+          <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
+          <p id="params-help" class="field-note">Read-only table from the model's material parameter section. Material associations and parameter meanings are described when a model is open.</p>
+          <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
+          <p id="params-note" class="field-note" role="status"></p>
+        </details>
+      </section>
+      </div>
       <div class="inspector-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Model display</h3>
@@ -624,19 +670,12 @@
           <p class="field-note">Viewer defaults by texture role. Every default is an Approximation - Hypothesis; manual overrides are viewer settings, not recovered engine state. Comparison textures assume the LESS function and normalized depth (the original depth convention is Unknown).</p>
           <div id="sampler-list" class="sampler-list" tabindex="0" role="region" aria-label="Per-material sampler overrides"></div>
         </div>
-        <label class="field">Motion<select id="motion-select"><option value="">None</option></select></label>
-        <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
-        <button id="motion-clear" class="secondary" type="button" disabled>Clear motions</button>
-        <input id="motion-input" type="file" accept=".g1a,.g2a" multiple hidden>
         <div class="motion-actions">
-          <button id="motion-play" class="secondary" type="button" aria-pressed="false" disabled>Play</button>
-          <label class="check-row"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
-          <label class="check-row"><span>Camera motion</span><input id="motion-camera" type="checkbox" checked></label>
+          <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
+          <button id="motion-clear" class="secondary" type="button" disabled>Clear motions</button>
         </div>
-        <label class="field">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
-        <label class="field">Blend with<select id="motion-blend-select"><option value="">None</option></select></label>
-        <label class="field"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
-        <p id="motion-status" class="field-note" role="status"></p>
+        <input id="motion-input" type="file" accept=".g1a,.g2a" multiple hidden>
+        <p class="field-note">Transport, blending and camera motion are in the timeline beneath the viewport.</p>
         <div id="motion-camera-panel" class="stage-panel" hidden>
           <div class="stage-panel-head"><h4>Camera motion tracks</h4></div>
           <p class="field-note">Read-only. Opcode 102 camera channels are eye xyz, at xyz, roll, fov (radians) and aperture. Units and the up axis are unverified. The Camera motion checkbox drives the viewport during playback.</p>
@@ -658,15 +697,15 @@
       </div>
       <div class="inspector-section" id="collision-controls" hidden>
         <h3>Collision display</h3>
-        <label class="check-row"><span>Collision overlay</span><input type="checkbox" id="collision-overlay" checked></label>
+        <label class="check-row"><span>Collision overlay</span><input type="checkbox" id="collision-overlay"></label>
         <p id="collision-source" class="field-note"></p>
         <p class="field-note">Display-only G1CO overlay. It is never included in OBJ, glTF or DAE exports.</p>
       </div>
       <div class="inspector-section" id="cloth-coll-controls" hidden>
         <h3>Cloth &amp; collision</h3>
-        <label class="check-row"><span>COLL primitives</span><input type="checkbox" id="coll-overlay" checked></label>
-        <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay" checked></label>
-        <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay" checked></label>
+        <label class="check-row"><span>COLL primitives</span><input type="checkbox" id="coll-overlay"></label>
+        <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay"></label>
+        <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay"></label>
         <label class="check-row"><span>Cloth solver streams (raw preview)</span><input type="checkbox" id="cloth-mesh-overlay"></label>
 <label class="check-row"><span>Cloth surface (reconstructed, approximate)</span><input type="checkbox" id="cloth-reconstruct-overlay" checked></label>
 <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. NUNO3 point-pair records are read-only distance limits between control points, not colliders, and they are never drawn as spheres. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. Cloth solver streams previews the raw NUN solver data only for assets with no ordinary geometry; it is off by default because those streams are solver inputs (95.4% weight-like, 4.6% position-like), not positions. Cloth surface reconstructs the NUN solver submeshes from their stored weight and index streams against the NUNO5 control points (rest pose only, parent-bone placed; the index base and parent placement are Strongly supported, the blend formula is a Hypothesis - per-submesh evidence is listed in the Cloth solver meshes panel). These overlays do not follow animation and are excluded from exports.</p>
@@ -765,6 +804,21 @@
         <div class="inspector-section"><h3>Archive support</h3><p class="field-note">FData entries are decoded when opened. Unsupported or damaged archives are reported during indexing. The game folder is never modified.</p></div>
       </div>
     </aside>
+  </div>
+  <footer class="statusbar" aria-label="Workspace status">
+    <span class="status-item"><span id="status-folder-dot" class="status-dot" aria-hidden="true"></span><span id="status-folder">No folder</span></span>
+    <span class="status-item" id="status-indexing">Indexing: idle</span>
+    <span class="status-item" id="status-cache">Cache: not saved</span>
+    <span class="status-item mono" id="status-counts">V - · T -</span>
+    <span class="status-spacer"></span>
+    <!-- Phase 2C extension point: a loading indicator slot. -->
+    <span class="status-item status-slot" id="status-loading-slot" aria-live="polite"></span>
+    <button id="diagnostics-button-2" class="status-diagnostics" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">Diagnostics <span id="diagnostics-count-2" class="count" hidden>0</span></button>
+  </footer>
+  <div id="diagnostics-popover" class="diagnostics-popover" role="dialog" aria-label="Diagnostics" hidden>
+    <div class="diagnostics-head"><h2>Diagnostics</h2><button id="diagnostics-clear" class="text-button" type="button">Clear</button><button id="diagnostics-close" class="icon-button" type="button" aria-label="Close diagnostics">×</button></div>
+    <p id="diagnostics-empty" class="field-note">No warnings or errors in this session.</p>
+    <ol id="diagnostics-list" class="diagnostics-list"></ol>
   </div>
   <dialog id="label-dialog" aria-labelledby="label-title">
     <div class="dialog-head"><div><p class="eyebrow">Local catalog</p><h2 id="label-title">Label this model</h2></div><button id="label-close" class="icon-button" type="button" aria-label="Close">×</button></div>

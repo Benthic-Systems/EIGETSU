@@ -1763,7 +1763,22 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
   await waitFor(()=>evaluate('document.body.classList.contains("timeline-collapsed")'),"timeline collapses for a texture");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Procedural gate")).click()');
-  await waitFor(()=>evaluate('!document.body.classList.contains("timeline-collapsed")'),"timeline expands for a model");  // Diagnostics consolidate existing messages.
+  await waitFor(()=>evaluate('!document.body.classList.contains("timeline-collapsed")'),"timeline expands for a model");
+  // Recheck: the inspector scrolls when its content overflows.
+  const inspectorScroll=await evaluate(`(()=>{const el=document.querySelector(".inspector");const style=getComputedStyle(el);
+    return {overflow:style.overflowY,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight};})()`);
+  assert.equal(inspectorScroll.overflow,"auto");
+  assert.ok(inspectorScroll.scrollHeight>inspectorScroll.clientHeight,
+    "The inspector content overflows and scrolls: "+JSON.stringify(inspectorScroll));
+  // Recheck: the canvas drawing buffer follows a viewport resize.
+  await send("Emulation.setDeviceMetricsOverride",{width:1600,height:900,deviceScaleFactor:1,mobile:false});
+  await delay(400);
+  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  const resized=await evaluate(`(()=>{const canvas=document.querySelector("#model-canvas"),
+    rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+    return {buffer:[canvas.width,canvas.height],expected:[Math.round(rect.width*dpr),Math.round(rect.height*dpr)]};})()`);
+  assert.deepEqual(resized.buffer,resized.expected,"The canvas drawing buffer follows the viewport size");
+  await send("Emulation.clearDeviceMetricsOverride");  // Diagnostics consolidate existing messages.
   await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const shellMetrics=await evaluate(`(()=>{const stage=document.querySelector(".stage").getBoundingClientRect(),
     viewport=document.querySelector("#viewport").getBoundingClientRect();
