@@ -731,6 +731,13 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
   background-position: 0 0, 0 12px, 12px -12px, -12px 0;
 }
 
+/* The Phase 3 header carries more controls than the original bar. Between
+   the tablet and desktop breakpoints, let it wrap rather than overflow. */
+@media (max-width: 1100px) {
+  .topbar { height: auto; flex-wrap: wrap; padding-block: 6px; }
+  .header-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
+
 /* Tablet header: the shared theme control joins an already crowded action
    row, so use the compact select and let the bar wrap instead of overflowing. */
 @media (min-width: 601px) and (max-width: 850px) {
