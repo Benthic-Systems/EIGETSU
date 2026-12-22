@@ -6,8 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-import {materialGroupMap} from "../src/materials.js";
-import {ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE} from "../src/sampler-policy.js";
+import {materialGroupMap,assignableTargets,stageAssignmentIndex} from "../src/materials.js";
+import {ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE} from "../src/sampler-policy.js";
 
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
 const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
@@ -23,6 +23,9 @@ const setStart=app.indexOf("// Role of the manually previewed texture");
 const setEnd=app.indexOf("let stageRows=");
 assert.ok(surfaceStart>=0&&surfaceEnd>surfaceStart,"the surface preview block is present in app.js");
 assert.ok(setStart>=0&&setEnd>setStart,"the manual surface selection block is present in app.js");
+const autoStart=app.indexOf("function autoAssignTextures(){");
+const autoEnd=app.indexOf("// ---- Automatic texture linking ----");
+assert.ok(autoStart>=0&&autoEnd>autoStart,"the auto-assignment block is present in app.js");
 
 function element(){
   const listeners=new Map();
@@ -49,7 +52,7 @@ function harness({previewRole = null, assignedRoles = new Map(), surface = "", s
     ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,
     SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
-    ";({renderSamplerPolicy,restoreSamplerDefaults,setSamplerOverride,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
+    ";({renderSamplerPolicy,renderSamplerRows,restoreSamplerDefaults,setSamplerOverride,setAssigned:roles=>{autoMaterialRoles=roles;},assigned:()=>autoMaterialRoles,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
   return {ui,$,viewportCalls,groupCalls:()=>groupCalls};
 }
 const model={materialCount:2,
@@ -233,8 +236,10 @@ test("an unassigned toon-only material reports the fallback texture's role",()=>
   const row=fallback.$("sampler-list").children[0];
   assert.match(row.children[0].textContent,/Base colour \(fallback preview texture\)/);
   assert.match(row.children[3].textContent,/Effective: Linear · Repeat/);
-  const assigned=harness({assignedRoles:new Map([[0,ROLES.TOON_RAMP]]),surface:"tex"});
+  const assigned=harness({surface:"tex"});
   assigned.ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:16}]});
+  assigned.ui.setAssigned(new Map([[0,ROLES.TOON_RAMP]]));
+  assigned.ui.renderSamplerRows();
   assert.match(assigned.$("sampler-list").children[0].children[0].textContent,/Toon ramp \(assigned texture\)/);
   assert.match(assigned.$("sampler-list").children[0].children[3].textContent,/Effective: Linear · Clamp/);
 });
@@ -269,4 +274,51 @@ test("the policy line keeps reporting overrides after a re-render",()=>{
   assert.match($("sampler-policy-line").textContent,/1 manual override/);
   ui.restoreSamplerDefaults();
   assert.match($("sampler-policy-line").textContent,/viewer defaults/);
+});
+
+function autoHarness({fail = false} = {}) {
+  const refreshCalls = [], roleUploads = [];
+  const context = {
+    stageRows: [{status: "assigned", material: 0, stage: {type: 1},
+      entry: {itemId: "a", index: 0, itemName: "a.g1t"}}],
+    assignableTargets, stageAssignmentIndex, classifyTextureRole, ROLES,
+    textureItem: () => ({id: "a", data: {textures: [{supported: true}]}}),
+    getTexture: () => ({rgba: new Uint8Array(4), width: 1, height: 1}),
+    viewport: {
+      setMaterialTextures() { if (fail) throw new Error("upload failed"); },
+      setMaterialRoles(map) { roleUploads.push(map.size); }
+    },
+    refreshStagePanel() {}, setSurface() {},
+    autoSurfaces: [], autoMaterialRoles: new Map(),
+    renderSamplerRows() { refreshCalls.push(1); }
+  };
+  const ui = runInNewContext(app.slice(autoStart, autoEnd) +
+    ";({autoAssignTextures,assigned:()=>autoMaterialRoles})", context);
+  return {ui, refreshCalls, roleUploads};
+}
+
+test("auto-assignment refreshes the inspector rows",()=>{
+  const {ui,refreshCalls,roleUploads}=autoHarness();
+  ui.autoAssignTextures();
+  assert.equal(roleUploads.length,1);
+  assert.ok(refreshCalls.length>=1,"rows refresh after the upload");
+  assert.equal(ui.assigned().get(0),ROLES.BASE_COLOUR);
+});
+
+test("a failed upload is not recorded as an assignment",()=>{
+  const {ui,refreshCalls}=autoHarness({fail:true});
+  ui.autoAssignTextures();
+  assert.equal(ui.assigned().size,0);
+  assert.ok(refreshCalls.length>=1,"rows still refresh so the failure is visible");
+});
+
+test("assigned roles reset when the model changes",()=>{
+  const {ui,$}=harness({surface:"tex"});
+  ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1}]});
+  ui.setAssigned(new Map([[0,ROLES.TOON_RAMP]]));
+  assert.equal(ui.assigned().get(0), ROLES.TOON_RAMP);
+  ui.renderSamplerRows();
+  assert.match($("sampler-list").children[0].children[0].textContent,/Toon ramp \(assigned texture\)/);
+  ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1}]});
+  assert.doesNotMatch($("sampler-list").children[0].children[0].textContent,/assigned texture/);
 });

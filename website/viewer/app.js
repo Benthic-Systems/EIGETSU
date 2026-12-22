@@ -1373,8 +1373,16 @@ function autoAssignTextures(){
     if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
   }
   let uploadError="";
-  autoMaterialRoles=roles;
-  try{viewport?.setMaterialTextures(images);viewport?.setMaterialRoles(roles);}catch(error){uploadError=" "+error.message;}
+  try{
+    viewport?.setMaterialTextures(images);
+    viewport?.setMaterialRoles(roles);
+    // Only a completed upload counts as an assignment.
+    autoMaterialRoles=roles;
+  }catch(error){
+    autoMaterialRoles=new Map();
+    uploadError=" "+error.message;
+  }
+  renderSamplerRows();
   refreshStagePanel(last
     ?"Assigned diffuse textures for "+targets.length+" materials. The preview draws each material with its own texture; select a stage to preview one texture everywhere. Exports include the assigned textures."+uploadError
     :"No diffuse stage indices resolve against the loaded G1T files.");
@@ -1819,7 +1827,7 @@ function renderSamplerRows(){
 function renderSamplerPolicy(model){
   // Keep manual overrides while the same model is shown again (tab switches,
   // re-renders); a different model starts from the viewer defaults.
-  if(model!==samplerPolicyModel){samplerPolicyModel=model;samplerOverrides=new Map();}
+  if(model!==samplerPolicyModel){samplerPolicyModel=model;samplerOverrides=new Map();autoMaterialRoles=new Map();}
   samplerRoles=samplerRoleMap(model);
   samplerMaterialCount=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
   const panel=$("sampler-panel");
