@@ -1360,6 +1360,23 @@ test("each mode keeps its own scroll position", () => {
   assert.equal(get("result-list").scrollTop, 150);
 });
 
+test("Reader restores its exact offset and remembered line after a switch", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(Array.from({ length: 10 }, (_, i) => "line " + i)));
+  const viewer = sandbox.DialogueFatesr;
+  get("result-list").clientHeight = 300;
+  viewer.setMode("reader");
+  get("result-list").scrollTop = 450;
+  viewer.updateReaderPosition();
+  assert.equal(viewer.state.lastLineId, "id/3");
+  viewer.setMode("research");
+  viewer.setMode("reader");
+  // The exact offset is restored, not a re-anchored (clamped) estimate.
+  assert.equal(get("result-list").scrollTop, 450);
+  // And the bar still reports the line that was being read.
+  assert.equal(viewer.state.lastLineId, "id/3");
+});
 test("switching modes never reloads or duplicates the corpus", () => {
   const { workers, sandbox } = createViewer();
   sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
