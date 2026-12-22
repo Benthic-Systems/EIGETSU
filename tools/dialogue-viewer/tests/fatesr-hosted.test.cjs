@@ -189,11 +189,16 @@ test("a relative hosted base from the published site is resolved against the pag
   sandbox.EIGETSU_HOSTED_BASE = "./demo-api";
   sandbox.DialogueFatesr.prefillHostedBase();
   assert.equal(get("hosted-base").value, "https://example.test/dialogue/demo-api");
+  // A bare host without a scheme is left alone so validation can report it.
+  assert.equal(sandbox.DialogueFatesr.resolveHostedBase("api.example"), "api.example");
+  // The hero copy follows the actual source; the eyebrow keeps its dot node.
+  const eyebrow = get("source-eyebrow");
+  eyebrow.lastChild = { textContent: " Research Mode · Local source" };
   await sandbox.DialogueFatesr.loadHosted();
   assert.equal(calls[0].url, "https://example.test/dialogue/demo-api/v1/manifest");
   assert.equal(sandbox.DialogueFatesr.hosted.manifest.dataset, "fixture");
-  // The hero copy follows the actual source.
   assert.equal(get("source-title").textContent, "Dialogue from the hosted dataset");
+  assert.equal(eyebrow.lastChild.textContent, " Research Mode · Hosted source");
 });
 
 test("hosted mode reports API failures honestly and keeps the viewer usable", async () => {

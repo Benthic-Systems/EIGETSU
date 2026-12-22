@@ -381,6 +381,7 @@
   function resolveHostedBase(value) {
     const raw = String(value || "").trim();
     if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+    if (!/^(\.?\/|\/)/.test(raw)) return raw;
     const page = globalThis.location && globalThis.location.href ? globalThis.location.href : "http://localhost/";
     try { return new URL(raw, page).href; } catch { return raw; }
   }
@@ -1285,7 +1286,9 @@
       const api = readerApi();
       const dataset = datasetIdentity();
       if (!api || !dataset) { toast("Load a hosted dataset first"); return; }
-      try { api.clear(globalThis.localStorage, dataset); } catch { toast("Reading state could not be cleared"); return; }
+      let cleared = false;
+      try { cleared = api.clear(globalThis.localStorage, dataset); } catch { cleared = false; }
+      if (!cleared) { toast("Reading state could not be cleared"); return; }
       state.lastLineId = null;
       toast("Reading state cleared");
     });
