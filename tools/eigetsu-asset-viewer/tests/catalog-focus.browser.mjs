@@ -763,7 +763,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(listing.panel,true);
     assert.ok(listing.rows.some(row=>row.includes("Triangle hull")));
     assert.equal(listing.controls,true);
-    assert.equal(listing.checked,true);
+    // Technical overlays are off by default; the collision view is one toggle away.
+    assert.equal(listing.checked,false);
     assert.equal(listing.canvas,true,"a hull gets a standalone 3D view");
     // The selected G1CO owns the overlay, so a model selected afterwards keeps it.
     await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
@@ -783,7 +784,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(await evaluate('document.querySelector("#model-canvas").hidden'),true,"HVB_2 has no 3D view");
     assert.match(await evaluate('document.querySelector("#g1co-view-note").textContent'),/Unknown/);
     await evaluate('document.querySelector("#collision-overlay").click()');
-    assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),false);
+    assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),true);
   }
   // Loose folder entries must reach the same preview paths as individual files.
   // Large tables keep a fixed number of DOM rows while paging.
@@ -1046,8 +1047,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     grid:document.querySelector("#grid-button").textContent.trim(),
     reset:document.querySelector("#fit").textContent.trim()})`);
   assert.equal(mobilePreview.focus,"asset-title");
-  assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<40,"Preview heading should be in view");
-  assert.equal(mobilePreview.shortcut,"inline-flex");assert.equal(mobilePreview.back,"inline-flex");
+  // The topbar is fixed in the workspace shell (and wraps at phone width), so
+  // the heading parks below it but is still on screen.
+  assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<300,"Preview heading should be in view below the topbar: "+mobilePreview.titleTop);
+  assert.equal(mobilePreview.shortcut,"inline-flex");
+  // Inside the flex preview panel the back button is a flex item (blockified).
+  assert.notEqual(mobilePreview.back,"none");
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
   assert.equal(await evaluate('document.querySelector("#cull-button").getAttribute("aria-pressed")'),"false");
   await evaluate('document.querySelector("#cull-button").click()');
@@ -1679,6 +1684,83 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await send("Page.navigate",{url:origin+"/"});
   await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
   assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
+  // ---- Workspace shell: presets, splitters, timeline, overlays, diagnostics ----
+  const navigateShell=async query=>{
+    await send("Page.navigate",{url:viewerOrigin+"/"+query});
+    await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
+  };
+  await navigateShell("?shell=1");
+  // Start from a clean preference state to check the defaults.
+  await evaluate('localStorage.removeItem("eigetsu.overlays.v1");true');
+  await navigateShell("?shell=1b");
+  // Technical overlays are off by default.
+  assert.equal(await evaluate('document.querySelector("#grid-button").getAttribute("aria-pressed")'),"false");
+  for(const id of ["collision-overlay","coll-overlay","nuno-overlay","topology-overlay"])
+    assert.equal(await evaluate('document.querySelector("#'+id+'").checked'),false,id+" is off by default");
+  // The timeline is the single home of the transport controls.
+  for(const id of ["motion-select","motion-play","motion-time","motion-loop","motion-camera","motion-blend-select","motion-blend","motion-status"])
+    assert.equal(await evaluate('document.querySelector("#timeline").contains(document.querySelector("#'+id+'"))'),true,id+" is in the timeline");
+  assert.equal(await evaluate('document.querySelector("#model-controls").contains(document.querySelector("#motion-select"))'),false);
+  assert.equal(await evaluate('document.querySelector("#timeline").contains(document.querySelector("#motion-load"))'),false,
+    "File actions stay in the inspector");
+  // Splitter keyboard: arrows resize, Shift takes a bigger step, Enter collapses.
+  await evaluate('document.querySelector("#splitter-library").focus()');
+  const libraryWidth=()=>evaluate('parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--library-width"))');
+  const widthBefore=await libraryWidth();
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}))');
+  assert.equal(await libraryWidth(),widthBefore+8);
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true,bubbles:true}))');
+  assert.equal(await libraryWidth(),widthBefore+40,"Shift takes a bigger step");
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),true,"Enter collapses the panel");
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),false,"Enter expands it again");
+  // Pointer drag resizes, and a double-click restores the preset size.
+  const splitterPoint=await evaluate('(()=>{const r=document.querySelector("#splitter-library").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+60};})()');
+  const dragBefore=await libraryWidth();
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:splitterPoint.x,y:splitterPoint.y,button:"left",clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:splitterPoint.x+40,y:splitterPoint.y,button:"left"});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:splitterPoint.x+40,y:splitterPoint.y,button:"left",clickCount:1});
+  assert.equal(await libraryWidth(),dragBefore+40,"Pointer drag resizes the library");
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  assert.equal(await libraryWidth(),248,"Double-click restores the preset size");  // Panel collapse buttons.
+  await evaluate('document.querySelector("#collapse-inspector").click()');
+  assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),true);
+  await evaluate('document.querySelector("#expand-inspector").click()');
+  assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),false);
+  // Overlay preferences are remembered.
+  await evaluate('document.querySelector("#topology-overlay").click()');
+  assert.equal(await evaluate('document.querySelector("#topology-overlay").checked'),true);
+  // A layout preset only changes sizes and collapsed states; it is remembered.
+  await evaluate('const s=document.querySelector("#layout-preset");s.value="viewport";s.dispatchEvent(new Event("change"));true');
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),true);
+  assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),true);
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true);
+  await navigateShell("?shell=2");
+  assert.equal(await evaluate('document.querySelector("#layout-preset").value'),"viewport","The preset is remembered");
+  assert.equal(await evaluate('document.querySelector("#topology-overlay").checked'),true,"The overlay preference is remembered");
+  await evaluate('document.querySelector("#topology-overlay").click()');
+  // Reset layout restores the Balanced defaults.
+  await evaluate('document.querySelector("#layout-reset").click()');
+  assert.equal(await evaluate('document.querySelector("#layout-preset").value'),"balanced");
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),false);
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),false);
+  // Fullscreen/distraction-free toggle and Escape.
+  await evaluate('document.querySelector("#fullscreen-toggle").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("distraction-free")'),true);
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+  if(await evaluate('!!document.fullscreenElement'))await evaluate('document.querySelector("#fullscreen-toggle").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("distraction-free")'),false);
+  // Diagnostics consolidate existing messages.
+  await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
+    files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#notice").textContent.includes("unsupported file type")'),"diagnostic notice");
+  await evaluate('document.querySelector("#diagnostics-button").click()');
+  assert.match(await evaluate('document.querySelector("#diagnostics-list").textContent'),/unsupported file type/);
+  assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"true");
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+  assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"false");
   if(graphics.supported){
     // Designate a ramp before opening any model. The hidden canvas must not
     // leave the active texture unit pointing at the ramp during a later upload.

@@ -98,6 +98,11 @@ let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnable
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
 let storageMessage="Save the folder and its index in this browser.";
 let folderChannel=null,initialRecord=null,lastLocalSave=null,savedPermission=null;
+// Workspace shell state: remembered layout, technical overlay preferences and a
+// bounded diagnostics log consolidated from the existing status sources.
+const LAYOUT_KEY="eigetsu.workspace-layout.v1", OVERLAY_KEY="eigetsu.overlays.v1", MAX_DIAGNOSTICS=40;
+const diagnostics=[];
+let overlayPreferences=null,workspaceLayout=null;
 // Session restore keeps the last asset, camera, motion and texture selection.
 // Its preference lives outside the record so Reset session keeps the choice.
 const SESSION_PREFERENCE_KEY="eigetsu.session-restore.v1";
@@ -356,6 +361,7 @@ function revealCurrent(){
   if(libraryTab==="files"&&!filterSessionAssets([item],$("search").value).length)$("search").value="";
 }
 function notice(message){
+  if(message)recordDiagnostic(message,"info");
   const inPreview=window.matchMedia("(max-width: 600px)").matches&&
     document.querySelector(".workspace").dataset.mobilePanel==="preview";
   for(const id of ["notice","preview-notice"]){
@@ -363,7 +369,10 @@ function notice(message){
     $(id).textContent=show?message:"";$(id).hidden=!show;
   }
 }
-function viewError(message){$("view-error").textContent=message||"";$("view-error").hidden=!message;}
+function viewError(message){
+  $("view-error").textContent=message||"";$("view-error").hidden=!message;
+  if(message)recordDiagnostic(message,"error");
+}
 function list(){
   if(libraryTab==="catalog"){listCatalog();return;}
   if(libraryTab==="folder"){listFolder();return;}
@@ -477,6 +486,8 @@ function folderStatus(){
   $("session-restore").checked=sessionRestoreEnabled;
   $("session-status").textContent=sessionNotice;
   updateMotionDiscoveryControls();
+  // Consolidated display of the same folder state; nothing is recomputed.
+  updateWorkspaceStatus();
 }
 function scheduleFolderList(){
   if(libraryTab!=="folder"||folderRenderTimer!==null)return;
@@ -1212,7 +1223,13 @@ function getTexture(item,index,slice=0){
   return img;
 }
 function ensureViewport(){
-  if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
+  if(!viewport){
+    viewport=new ModelViewport($("model-canvas"));
+    // Technical overlays follow the remembered preference (off by default).
+    viewport.grid=overlayPreference("grid");
+    viewport.wire=false;
+    $("grid-button").setAttribute("aria-pressed",String(viewport.grid));
+  }
   return viewport;
 }
 function allTextureItems(){return [...linkedTextures,...library.filter(x=>x.kind==="texture")];}
@@ -1440,6 +1457,7 @@ function autoAssignTextures(){
 function autolinkStatus(message,state=""){
   const el=$("autolink-status");if(!el)return;
   el.textContent=message;el.dataset.state=state;
+  if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning");
 }
 function clearLinkedTextures(){
   if(!linkedTextures.length&&!linkedBytes)return;
@@ -2426,6 +2444,12 @@ function showModel(item){
   $("kind-label").textContent="Model";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" 3D VIEW"));
   $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
   $("grid-button").hidden=false;$("cull-button").hidden=false;$("fit").hidden=false;
+  {
+    // Consolidated counts for the workspace status bar.
+    const vertices=meshes.reduce((n,m)=>n+m.positions.length/3,0);
+    const triangles=meshes.reduce((n,m)=>n+m.indices.length/3,0);
+    $("status-counts").textContent="V "+fmt(vertices)+" · T "+fmt(triangles);
+  }
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
       ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"],
@@ -2437,7 +2461,7 @@ function showModel(item){
   details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
   $("wire").checked=false;surfaceOptions();buildMeshGroups(item);
   try{
-    const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
+    const vp=ensureViewport();vp.wire=false;vp.grid=overlayPreference("grid");$("grid-button").setAttribute("aria-pressed",String(vp.grid));
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
@@ -5538,6 +5562,10 @@ function syncMotionControls(){
   $("motion-time").max=String(length);
   $("motion-time").value=String(motionFrame>=motion?.motion.length?length:Math.min(Math.floor(motionFrame),length));
   $("motion-time").disabled=!canPlay;
+  // Readout derived from the existing frame state; no new behavior.
+  const readout=$("motion-frame-readout");
+  if(readout)readout.textContent=Math.floor(motionFrame)+" / "+length+
+    (motion&&motion.motion.fps?" · "+(motionFrame/motion.motion.fps).toFixed(2)+" s":"");
   $("motion-load").disabled=motionLoading;
   $("motion-clear").disabled=!motions.length&&!motionLoading;
   const canBlend=!!motion&&motionBlendSelection>=0&&motionBlendSelection!==motionSelection&&!!motions[motionBlendSelection];
@@ -5892,6 +5920,216 @@ window.addEventListener("drop",async e=>{
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
+// ---- Workspace shell: layout presets, splitters, overlays and diagnostics ----
+// Presets only set panel sizes and collapsed states; they never change what the
+// viewer can do. Standard/Research mode (Phase 4) stays independent of them.
+const LAYOUT_PRESETS={
+  balanced:{library:248,inspector:274,timeline:150,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false},
+  viewport:{library:248,inspector:274,timeline:150,libraryCollapsed:true,inspectorCollapsed:true,timelineCollapsed:true},
+  research:{library:300,inspector:420,timeline:170,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false}
+};
+function readWorkspaceLayout(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(LAYOUT_KEY)||"null");
+    if(saved&&typeof saved==="object")
+      return {...LAYOUT_PRESETS.balanced,...saved,preset:LAYOUT_PRESETS[saved.preset]?saved.preset:"balanced"};
+  }catch{}
+  return {...LAYOUT_PRESETS.balanced,preset:"balanced"};
+}
+function saveWorkspaceLayout(){
+  try{localStorage.setItem(LAYOUT_KEY,JSON.stringify(workspaceLayout));}catch{}
+}
+function applyWorkspaceLayout(){
+  const layout=workspaceLayout;
+  document.documentElement.style.setProperty("--library-width",(layout.libraryCollapsed?34:layout.library)+"px");
+  document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
+  document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
+  document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
+  document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
+  document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
+  $("layout-preset").value=layout.preset;
+  for(const [id,key] of [["splitter-library","library"],["splitter-inspector","inspector"],["splitter-timeline","timeline"]])
+    $(id).setAttribute("aria-valuenow",String(layout[key]));
+  $("timeline-collapse").setAttribute("aria-pressed",String(layout.timelineCollapsed));
+  $("timeline-collapse").textContent=layout.timelineCollapsed?"▸":"▾";
+  $("timeline-collapse").setAttribute("aria-label",layout.timelineCollapsed?"Expand timeline":"Collapse timeline");
+}
+function applyPreset(name){
+  const preset=LAYOUT_PRESETS[name]??LAYOUT_PRESETS.balanced;
+  workspaceLayout={...LAYOUT_PRESETS.balanced,...preset,preset:LAYOUT_PRESETS[name]?name:"balanced"};
+  applyWorkspaceLayout();saveWorkspaceLayout();
+}
+function setupSplitters(){
+  const setup=(element,{key,min,max,axis,pointer,collapse})=>{
+    let drag=null;
+    element.addEventListener("pointerdown",event=>{
+      if(event.button!==0)return;
+      drag={start:axis==="x"?event.clientX:event.clientY,value:workspaceLayout[key]};
+      element.setPointerCapture(event.pointerId);element.dataset.active="true";event.preventDefault();
+    });
+    element.addEventListener("pointermove",event=>{
+      if(!drag)return;
+      const delta=(axis==="x"?event.clientX:event.clientY)-drag.start;
+      workspaceLayout[key]=Math.max(min,Math.min(max,drag.value+delta*pointer));
+      workspaceLayout[collapse]=false;
+      applyWorkspaceLayout();
+    });
+    const end=()=>{if(!drag)return;drag=null;delete element.dataset.active;saveWorkspaceLayout();};
+    element.addEventListener("pointerup",end);
+    element.addEventListener("pointercancel",end);
+    element.addEventListener("dblclick",()=>{
+      const preset=LAYOUT_PRESETS[workspaceLayout.preset]??LAYOUT_PRESETS.balanced;
+      workspaceLayout[key]=preset[key];workspaceLayout[collapse]=false;
+      applyWorkspaceLayout();saveWorkspaceLayout();
+    });
+    element.addEventListener("keydown",event=>{
+      const step=event.shiftKey?32:8;
+      let delta=0;
+      if(axis==="x"&&event.key==="ArrowRight")delta=step*pointer;
+      else if(axis==="x"&&event.key==="ArrowLeft")delta=-step*pointer;
+      else if(axis==="y"&&event.key==="ArrowUp")delta=step;
+      else if(axis==="y"&&event.key==="ArrowDown")delta=-step;
+      else if(event.key==="Enter"||event.key===" "){
+        workspaceLayout[collapse]=!workspaceLayout[collapse];
+        applyWorkspaceLayout();saveWorkspaceLayout();event.preventDefault();return;
+      }else return;
+      event.preventDefault();
+      workspaceLayout[key]=Math.max(min,Math.min(max,workspaceLayout[key]+delta));
+      workspaceLayout[collapse]=false;applyWorkspaceLayout();saveWorkspaceLayout();
+    });
+  };
+  setup($("splitter-library"),{key:"library",min:180,max:420,axis:"x",pointer:1,collapse:"libraryCollapsed"});
+  setup($("splitter-inspector"),{key:"inspector",min:220,max:480,axis:"x",pointer:-1,collapse:"inspectorCollapsed"});
+  setup($("splitter-timeline"),{key:"timeline",min:80,max:260,axis:"y",pointer:-1,collapse:"timelineCollapsed"});
+  $("collapse-library").addEventListener("click",()=>{workspaceLayout.libraryCollapsed=true;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("expand-library").addEventListener("click",()=>{workspaceLayout.libraryCollapsed=false;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("collapse-inspector").addEventListener("click",()=>{workspaceLayout.inspectorCollapsed=!workspaceLayout.inspectorCollapsed;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("expand-inspector").addEventListener("click",()=>{workspaceLayout.inspectorCollapsed=false;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("layout-preset").addEventListener("change",()=>applyPreset($("layout-preset").value));
+  $("layout-reset").addEventListener("click",()=>applyPreset("balanced"));
+}
+function overlayPreference(name){
+  if(!overlayPreferences){
+    try{overlayPreferences=JSON.parse(localStorage.getItem(OVERLAY_KEY)||"{}")||{};}catch{overlayPreferences={};}
+  }
+  return overlayPreferences[name]===true;
+}
+function setOverlayPreference(name,value){
+  overlayPreference(name);
+  overlayPreferences={...overlayPreferences,[name]:value===true};
+  try{localStorage.setItem(OVERLAY_KEY,JSON.stringify(overlayPreferences));}catch{}
+}
+function setupOverlays(){
+  for(const [id,name] of [["collision-overlay","collision"],["coll-overlay","coll"],["nuno-overlay","nuno"],
+    ["topology-overlay","topology"],["cloth-mesh-overlay","clothStreams"],["cloth-reconstruct-overlay","clothSurface"]]){
+    const element=$(id);if(!element)continue;
+    element.checked=overlayPreference(name);
+    element.addEventListener("change",()=>setOverlayPreference(name,element.checked));
+  }
+  $("grid-button").setAttribute("aria-pressed",String(overlayPreference("grid")));
+  $("grid-button").addEventListener("click",()=>setOverlayPreference("grid",viewport?.grid===true));
+}
+function recordDiagnostic(message,severity="info"){
+  const text=String(message??"").trim();
+  if(!text)return;
+  // Move repeats to the front instead of growing the log.
+  const existing=diagnostics.findIndex(entry=>entry.text===text);
+  if(existing>=0)diagnostics.splice(existing,1);
+  diagnostics.unshift({text,severity});
+  if(diagnostics.length>MAX_DIAGNOSTICS)diagnostics.length=MAX_DIAGNOSTICS;
+  renderDiagnostics();
+}
+function renderDiagnostics(){
+  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning").length;
+  for(const id of ["diagnostics-count","diagnostics-count-2"]){
+    const element=$(id);if(!element)continue;
+    element.textContent=String(count);element.hidden=count===0;
+  }
+  const list=$("diagnostics-list");
+  if(!list)return;
+  list.replaceChildren();
+  for(const entry of diagnostics){
+    const row=node("li"),severity=node("span",entry.severity,"severity");
+    severity.dataset.severity=entry.severity;
+    row.append(severity,node("span",entry.text));
+    list.append(row);
+  }
+  $("diagnostics-empty").hidden=diagnostics.length>0;
+}
+function setupDiagnostics(){
+  const popover=$("diagnostics-popover");
+  const setOpen=open=>{
+    popover.hidden=!open;
+    for(const id of ["diagnostics-button","diagnostics-button-2"])$(id).setAttribute("aria-expanded",String(open));
+  };
+  for(const id of ["diagnostics-button","diagnostics-button-2"])$(id).addEventListener("click",()=>setOpen(popover.hidden));
+  $("diagnostics-close").addEventListener("click",()=>setOpen(false));
+  $("diagnostics-clear").addEventListener("click",()=>{diagnostics.length=0;renderDiagnostics();});
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!popover.hidden)setOpen(false);});
+  document.addEventListener("pointerdown",event=>{
+    if(popover.hidden)return;
+    if(popover.contains(event.target)||event.target.closest("#diagnostics-button,#diagnostics-button-2"))return;
+    setOpen(false);
+  });
+  renderDiagnostics();
+}
+function setDistractionFree(on){
+  document.body.classList.toggle("distraction-free",on);
+  $("fullscreen-toggle").setAttribute("aria-pressed",String(on));
+  $("fullscreen-toggle").setAttribute("aria-label",on?"Exit fullscreen workspace":"Fullscreen workspace");
+}
+async function toggleFullscreen(){
+  const on=!document.body.classList.contains("distraction-free");
+  setDistractionFree(on);
+  try{
+    if(on&&!document.fullscreenElement&&document.documentElement.requestFullscreen)
+      await document.documentElement.requestFullscreen();
+    else if(!on&&document.fullscreenElement)await document.exitFullscreen();
+  }catch{}
+}
+function setupFullscreen(){
+  $("fullscreen-toggle").addEventListener("click",()=>void toggleFullscreen());
+  document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setDistractionFree(false);});
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&document.body.classList.contains("distraction-free")&&!document.fullscreenElement)
+      setDistractionFree(false);
+  });
+}
+function folderProgress(){
+  const match=/(\d[\d,]*)\s+of\s+(\d[\d,]*)/.exec(folder.status||"");
+  if(!match)return null;
+  const done=Number(match[1].replaceAll(",","")),total=Number(match[2].replaceAll(",",""));
+  if(!Number.isFinite(done)||!Number.isFinite(total)||total<=0)return null;
+  return {done,total,percent:Math.min(100,Math.round(done/total*100))};
+}
+function updateWorkspaceStatus(){
+  const saved=savedRecord?.snapshot??null,name=folder.name||saved?.name||"No folder";
+  const dotClass="status-dot"+(folder.connected?" connected":saved?" saved":"");
+  $("topbar-folder-name").textContent=name;
+  $("topbar-folder-dot").className=dotClass;
+  $("status-folder-dot").className=dotClass;
+  $("status-folder").textContent=folder.connected?"Folder connected: "+name:saved?"Saved index: "+name:"No folder";
+  const progress=folderProgress();
+  $("topbar-progress").hidden=!progress;
+  if(progress){
+    $("topbar-progress-fill").style.width=progress.percent+"%";
+    $("topbar-progress-text").textContent=progress.percent+"%";
+  }
+  $("status-indexing").textContent=folder.indexing?
+    "Indexing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
+    folder.connected?"Indexing: idle":"Indexing: -";
+  $("status-cache").textContent=saved?"Index saved · "+fmt(saved.entries.length)+" entries":"Index not saved";
+}
+function initWorkspaceShell(){
+  workspaceLayout=readWorkspaceLayout();
+  applyWorkspaceLayout();
+  setupSplitters();
+  setupOverlays();
+  setupDiagnostics();
+  setupFullscreen();
+  updateWorkspaceStatus();
+}
+initWorkspaceShell();
 setLibraryTab("folder");
 folderStatus();
 void initialFolderState.then(()=>folderStatus());
