@@ -47,6 +47,11 @@ export function initThemeControls(doc = document, win = window) {
   const apply = (preference, persist) => {
     const theme = applyTheme(doc.documentElement, preference, prefersDark());
     syncControls(doc, preference);
+    const meta = doc.querySelector?.('meta[name="theme-color"]');
+    if (meta && typeof win.getComputedStyle === "function") {
+      const canvas = win.getComputedStyle(doc.documentElement).getPropertyValue("--eigetsu-surface-canvas").trim();
+      if (canvas) meta.setAttribute("content", canvas);
+    }
     if (persist) {
       try { win.localStorage.setItem(STORAGE_KEY, preference); } catch (error) { /* session only */ }
     }
@@ -77,7 +82,7 @@ export function initThemeControls(doc = document, win = window) {
   win.EIGETSUTheme = {
     get: () => readPreference(win.localStorage),
     set: (preference) => apply(preference, true),
-    resolve: resolveTheme,
+    resolve: (preference) => resolveTheme(preference, prefersDark()),
   };
 }
 

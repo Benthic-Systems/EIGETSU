@@ -63,7 +63,7 @@ dialog{width:min(96vw,72rem);height:min(84vh,52rem);max-width:none;max-height:92
 dialog::backdrop{background:var(--eigetsu-overlay-backdrop)}
 .preview-controls{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.6rem .75rem;background:var(--panel);border-bottom:1px solid var(--line)}
 .preview-layout{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(15rem,1fr)}
-.preview-stage{display:grid;place-items:center;align-self:start;min-width:0;height:min(68vh,42rem);background:var(--eigetsu-surface-sunken)}
+.preview-stage{display:grid;place-items:center;align-self:start;min-width:0;height:min(68vh,42rem);background:var(--eigetsu-studio-canvas)}
 .preview-state{padding:1.5rem;text-align:center;color:var(--muted)}
 .preview-state button{margin-top:.7rem}
 #preview-image{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}

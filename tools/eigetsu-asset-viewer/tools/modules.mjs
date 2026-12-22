@@ -187,10 +187,12 @@ export const viewerTests = [...new Set([
   ...modules.map(module => module.test).filter(Boolean),
   ...sharedTests
 ])];
+const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};
 export const previewTypes = new Map([
   ...modules.map(({file, mime}) => [file, mime]),
   ...generatedOutputs.map(({file, mime}) => [file, mime]),
-  ...fonts.map(({file, mime}) => ["fonts/" + file, mime])
+  ...fonts.map(({file, mime}) => ["fonts/" + file, mime]),
+  ...sharedTheme.map(file => ["shared/theme/" + file, sharedThemeMime[file.split(".").pop()]])
 ]);
 export const browserAssets = new Map([
   ...modules.filter(module => module.browser).map(({file, mime}) => [file, mime]),

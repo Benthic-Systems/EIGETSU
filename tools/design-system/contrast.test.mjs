@@ -20,6 +20,10 @@ const PAIRS = [
   ["action-border", "surface-canvas", 3, "button boundary vs canvas"],
   ["focus", "surface-canvas", 3, "focus ring"],
   ["focus", "surface-panel", 3, "focus ring on panels"],
+  // Composed states (13px labels, muted rows, badges on raised surfaces).
+  ["accent", "selected-fill", 4.5, "accent text on a selected row"],
+  ["text-secondary", "selected-fill", 4.5, "muted text on a selected row"],
+  ["text-secondary", "surface-raised", 4.5, "muted text on a raised surface"],
 ];
 
 // Status always carries an icon and a word; colour is supporting.
@@ -36,6 +40,15 @@ test("semantic pairs meet their WCAG threshold in both themes", async () => {
       const ratio = contrast(foreground, background);
       assert.ok(ratio >= minimum, themeName + ": " + role + " (" + fg + " on " + bg + ") = " + ratio.toFixed(2) + " < " + minimum);
     }
+  }
+});
+
+test("tertiary text is documented as canvas-only", async () => {
+  const {first, last} = await themeMaps();
+  for (const [themeName, tokens] of [["First Light", first], ["Last Light", last]]) {
+    assert.ok(contrast(token(tokens, "text-tertiary"), token(tokens, "surface-canvas")) >= 4.5, themeName + " tertiary/canvas");
+    // On panel, raised or selected it does not reach 4.5; those combinations
+    // are unsupported by contract (DESIGN-SYSTEM section 4.3).
   }
 });
 

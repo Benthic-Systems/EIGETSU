@@ -184,6 +184,10 @@ dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
 .main-content[data-eigetsu-reading-theme="paper"] .empty-state { border-color: #ccc5b7; }
 
 /* ---- 5. Narrow header ------------------------------------------------- */
+@media (max-width: 900px) {
+  .topbar { height: auto; min-height: 76px; flex-wrap: wrap; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
 /* Keep the theme label readable; wrap the actions instead of clipping. */
 @media (max-width: 600px) {
   .topbar { height: auto; min-height: 76px; flex-wrap: wrap; padding: 10px 16px; }

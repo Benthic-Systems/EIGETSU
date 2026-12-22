@@ -38,11 +38,11 @@
   --eigetsu-surface-overlay: #F3EEE5;
 
   --eigetsu-text-primary: #2E3941;
-  --eigetsu-text-secondary: #5A656C;
+  --eigetsu-text-secondary: #4A545B;
   --eigetsu-text-tertiary: #60696E;
   --eigetsu-text-on-inverse: #EDE6DA;
   --eigetsu-text-on-chrome: #EDE6DA;
-  --eigetsu-text-link: #556771;
+  --eigetsu-text-link: #455761;
   --eigetsu-text-disabled: #9A948A;
 
   --eigetsu-border-subtle: #DDD3C4;
@@ -50,7 +50,7 @@
   --eigetsu-border-strong: #A79B89;
   --eigetsu-border-control: #857A6B;
 
-  --eigetsu-accent: #556771;
+  --eigetsu-accent: #455761;
   --eigetsu-accent-hover: #45565F;
   --eigetsu-accent-soft: #DCE2E3;
   --eigetsu-accent-warm: #8F7358;
@@ -110,7 +110,7 @@
   --eigetsu-text-tertiary: #908D87;
   --eigetsu-text-on-inverse: #1D252E;
   --eigetsu-text-on-chrome: #DDD2C3;
-  --eigetsu-text-link: #C99A72;
+  --eigetsu-text-link: #CFA078;
   --eigetsu-text-disabled: #6E6B66;
 
   --eigetsu-border-subtle: #333C45;
@@ -118,7 +118,7 @@
   --eigetsu-border-strong: #5E676F;
   --eigetsu-border-control: #707980;
 
-  --eigetsu-accent: #C99A72;
+  --eigetsu-accent: #CFA078;
   --eigetsu-accent-hover: #DDB48F;
   --eigetsu-accent-soft: #3A302B;
   --eigetsu-accent-warm: #AD7954;

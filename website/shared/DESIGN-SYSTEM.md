@@ -56,7 +56,7 @@ website/shared/theme/
   themes.css          resolution of data-eigetsu-theme and color-scheme
   components.css      shared chrome and control patterns
   theme.js            preference, system listener, cross-tab sync, control state
-  theme-boot.html     canonical inline no-flash snippet (copy into <head>)
+  theme-boot.js       synchronous no-flash boot (load in <head> before CSS)
   README.md           integration notes for app owners
 
 website/shared/DESIGN-SYSTEM.md   (this document)
@@ -78,14 +78,13 @@ The shared directory lives **outside** the generated `website/viewer/` and `webs
   <link rel="stylesheet" href="../shared/theme/components.css">
   <!-- 3. application layout -->
   <link rel="stylesheet" href="./style.css">
-  <!-- 4. temporary bridge, removed after migration -->
-  <link rel="stylesheet" href="../shared/theme/bridges/viewer.css">
+  <!-- 4. temporary adapter, removed after migration (currently inside style.css) -->
 </head>
 ```
 
 ### 3.4 Resolution
 
-- `<html data-eigetsu-theme="first-light" data-theme-preference="system">`
+- `<html data-eigetsu-theme="first-light" data-eigetsu-theme-preference="system">`
 - `color-scheme: light` for First Light, `dark` for Last Light (set inline by the boot script so native controls match immediately).
 - The CSS never reads the preference; it only reads the resolved theme attribute.
 - App-local `data-theme` attributes are kept only while a legacy app needs them, and must be synchronised from the same resolver - never a second preference.
@@ -125,17 +124,17 @@ Values are the prototype's measured set. "Ratio" is against the theme's canvas u
 | `--eigetsu-surface-inverse` | `#35424B` | `#DDD2C3` | inverse blocks |
 | `--eigetsu-surface-overlay` | `#F3EEE5` | `#232B33` | menus, dialogs |
 | `--eigetsu-text-primary` | `#2E3941` | `#DDD2C3` | body and headings - 9.52 / 10.38 PASS |
-| `--eigetsu-text-secondary` | `#5A656C` | `#ABA39A` | labels, subtitles - 4.82 / 6.22 PASS |
-| `--eigetsu-text-tertiary` | `#60696E` | `#908D87` | metadata - 4.52 / 4.68 PASS, weakest values |
+| `--eigetsu-text-secondary` | `#4A545B` | `#ABA39A` | labels, subtitles - 6.25 / 6.22 PASS; also passes on raised and selected |
+| `--eigetsu-text-tertiary` | `#60696E` | `#908D87` | metadata - 4.52 / 4.68 on canvas and panel; NOT supported on raised or selected surfaces |
 | `--eigetsu-text-on-inverse` | `#EDE6DA` | `#1D252E` | text on inverse |
 | `--eigetsu-text-on-chrome` | `#EDE6DA` | `#DDD2C3` | text on chrome |
-| `--eigetsu-text-link` | `#556771` | `#C99A72` | links - 4.75 / 6.16 PASS |
+| `--eigetsu-text-link` | `#455761` | `#CFA078` | links - 6.07 / 6.60 PASS |
 | `--eigetsu-text-disabled` | `#9A948A` | `#6E6B66` | disabled only, never information |
 | `--eigetsu-border-subtle` | `#DDD3C4` | `#333C45` | separators |
 | `--eigetsu-border-default` | `#C9BEAD` | `#454E57` | panel borders |
 | `--eigetsu-border-strong` | `#A79B89` | `#5E676F` | emphasised dividers |
 | `--eigetsu-border-control` | `#857A6B` | `#707980` | input/control boundary - >=3:1 PASS |
-| `--eigetsu-accent` | `#556771` | `#C99A72` | accent text and icons - 4.75 / 6.16 PASS |
+| `--eigetsu-accent` | `#455761` | `#CFA078` | accent text and icons - 6.07 / 6.60 PASS; 4.58 / 4.82 on selected |
 | `--eigetsu-accent-hover` | `#45565F` | `#DDB48F` | accent hover |
 | `--eigetsu-accent-soft` | `#DCE2E3` | `#3A302B` | accent wash |
 | `--eigetsu-accent-warm` | `#8F7358` | `#AD7954` | warm accent, horizon references |
