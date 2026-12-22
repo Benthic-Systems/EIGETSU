@@ -1,0 +1,9 @@
+/* Theme resolution.
+   theme-boot.js writes data-eigetsu-theme on <html> before first paint.
+   The media query is the no-JavaScript fallback only. */
+:root { color-scheme: light; }
+:root[data-eigetsu-theme="first-light"] { color-scheme: light; }
+:root[data-eigetsu-theme="last-light"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-eigetsu-theme]) { color-scheme: dark; }
+}
