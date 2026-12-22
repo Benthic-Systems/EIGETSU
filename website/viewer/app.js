@@ -38,7 +38,7 @@ import {parseG1COX,entryCollisionShapes,estimateG1COXBytes} from "./g1cox.js";
 import {parseKSCL,estimateKSCLBytes} from "./kscl.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
-  sameArchiveFingerprints,sameLooseDatabases} from "./folder-store.js";
+  sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
@@ -1386,10 +1386,7 @@ function databaseOrderIdentity(){
     ?[entry.path,entry.name,entry.descriptor.id,entry.descriptor.offset].join("|")
     :[entry.path,entry.name,entry.size??"",entry.lastModified??""].join("|"));
 }
-function sameDatabaseOrder(a,b){
-  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
-  return a.every((value,index)=>value===b[index]);
-}
+
 async function restorePersistedObjectIndex(token){
   if(!folder.connected||!folder.archiveFingerprints)return null;
   let record=null;

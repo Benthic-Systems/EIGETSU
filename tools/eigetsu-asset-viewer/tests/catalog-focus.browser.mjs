@@ -2571,9 +2571,6 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(folderSettled,"changed database archive indexed");
   await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index rebuilt after an archive change");
   await waitFor(async()=>{try{const r=await readObjectIndex();return r&&r.archives[0].size!==objectRecord.archives[0].size;}catch{return false;}},"object index record follows the new archive");
-  // Forget removes it with the folder data.
-  await evaluate('document.querySelector("#folder-forget").click()');
-  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
   // A partial folder index never persists an object index.
   await evaluate('delete document.querySelector("#autolink-status").dataset.objectIndex;true');
   await evaluate(`(async()=>{
@@ -2603,6 +2600,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(folderSettled,"database folder reconnected after the partial test");
+
+  // Forget removes it with the folder data.
+  await evaluate('document.querySelector("#folder-forget").click()');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
+
 
   assert.equal(await readObjectIndex(),null,"Forget removes the object index");
   // A save started before Forget cannot recreate the object index: it is held

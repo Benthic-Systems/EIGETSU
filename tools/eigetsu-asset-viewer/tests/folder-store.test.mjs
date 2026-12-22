@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore,matchesFolderSnapshot,planFolderReuse,readSessionRecord,
-  sameArchiveFingerprints,sameLooseDatabases} from "../src/folder-store.js";
+  sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "../src/folder-store.js";
 
 const entry={key:"archive-1",name:"0x12345678.g1m",ext:"g1m",path:"Game/data.fdata",fileId:"12345678"};
 test("saved snapshots contain only bounded index metadata",()=>{
@@ -391,4 +391,13 @@ test("saved-index cache comparisons reject malformed records instead of throwing
   }
   assert.equal(sameArchiveFingerprints([archive,archive],[archive]),false);
   assert.equal(sameLooseDatabases([database],[database,database]),false);
+  // Duplicates on both sides are still malformed.
+  assert.equal(sameArchiveFingerprints([archive,archive],[archive,archive]),false);
+  assert.equal(sameLooseDatabases([database,database],[database,database]),false);
+  // Sparse arrays have holes that every() would skip.
+  const sparse=new Array(3);sparse[0]="a";
+  assert.equal(sameDatabaseOrder(sparse,["a",undefined,undefined]),false);
+  assert.equal(sameDatabaseOrder(new Array(2),new Array(2)),false);
+  assert.equal(sameDatabaseOrder(["a","b"],["a","b"]),true);
+  assert.equal(sameDatabaseOrder(["a","b"],["b","a"]),false);
 });

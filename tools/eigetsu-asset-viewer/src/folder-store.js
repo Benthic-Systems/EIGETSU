@@ -188,19 +188,34 @@ export function sameArchiveFingerprints(a, b) {
   const byPath = new Map();
   for (const archive of b) {
     if (!archive || typeof archive !== "object" || typeof archive.path !== "string") return false;
+    // Duplicate paths would collapse into one map entry and hide a mismatch.
+    if (byPath.has(archive.path)) return false;
     byPath.set(archive.path, archive);
   }
+  const seen = new Set();
   for (const archive of a) {
     if (!archive || typeof archive !== "object" || typeof archive.path !== "string") return false;
+    if (seen.has(archive.path)) return false;
+    seen.add(archive.path);
     const other = byPath.get(archive.path);
     if (!other || other.size !== archive.size || other.lastModified !== archive.lastModified) return false;
   }
+  return true;
+}
+export function sameDatabaseOrder(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  // A sparse array has holes that .every() would silently skip.
+  if (Object.keys(a).length !== a.length || Object.keys(b).length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (typeof a[i] !== "string" || a[i] !== b[i]) return false;
   return true;
 }
 export function sameLooseDatabases(a, b) {
   const left = a ?? [], right = b ?? [];
   if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
   const key = x => x && typeof x === "object" ? JSON.stringify([x.path, x.name, x.size, x.lastModified]) : null;
+  // A folder has one entry per path; duplicates are malformed records.
+  if (new Set(left.map(x => x?.path)).size !== left.length) return false;
+  if (new Set(right.map(x => x?.path)).size !== right.length) return false;
   const counts = new Map();
   for (const x of left) {
     const k = key(x);
