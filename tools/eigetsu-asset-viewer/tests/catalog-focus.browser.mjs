@@ -1771,6 +1771,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.activeElement.id'),"inspector-tab-model","Arrow keys move between tabs");
   assert.equal(await evaluate('document.querySelector("#inspector-panel-model").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").hidden'),true);
+  // The timeline collapses in folder and catalog views, not only per asset kind.
+  await evaluate('document.querySelector("#folder-tab").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the folder view");
+  await evaluate('document.querySelector("#catalog-tab").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the catalog view");
+  await evaluate('document.querySelector("#files-tab").click();true');
   // One folder management surface: the topbar has the pill, not a second picker.
   assert.equal(await evaluate('!!document.querySelector("#open-folder")'),false,"No duplicated picker in the topbar");
   await evaluate('document.querySelector("#topbar-folder-button").click();true');
@@ -2166,6 +2172,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="View open model"'),"catalog open ready");
   await evaluate('document.querySelector("#catalog-open").click();true');
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog selection saved");
+  // The catalog label is shown next to the filename with its evidence.
+  assert.match(await evaluate('document.querySelector("#identity-badge").textContent'),/Catalog test/,
+    "The catalog label appears next to the filename");
+  assert.match(await evaluate('document.querySelector("#identity-badge").textContent'),/SHA-256 match/,
+    "The identity evidence is preserved");
   // An inventory selection that opens an already loaded asset saves it too.
   const catalogSha=await evaluate('JSON.parse(localStorage.getItem("eigetsu.personal-labels.v1")).find(x=>x.name==="Catalog test").sha256');
   assert.match(catalogSha,/^[0-9a-f]{64}$/);
@@ -2538,9 +2549,34 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(folderSettled,"database folder indexed");
+  await evaluate(`{
+    window.__textureStates=[];
+    const el=document.querySelector("#texture-progress");
+    new MutationObserver(()=>{const s=el.dataset.state;
+      if(s&&window.__textureStates.at(-1)!==s)window.__textureStates.push(s);}).observe(el,{attributes:true,attributeFilter:["data-state"]});
+  }`);
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
   const surfaceNames=()=>evaluate('[...document.querySelectorAll("#surface option")].map(o=>o.textContent).join(",")');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the full index");
+  // The indicator follows real processing states and disappears after success.
+  const textureStates=await evaluate("window.__textureStates");
+  assert.ok(textureStates.includes("resolving"),"resolving state shown: "+textureStates.join(","));
+  assert.ok(textureStates.includes("loading"),"loading state shown: "+textureStates.join(","));
+  assert.ok(["complete","missing"].includes(textureStates.at(-1)),textureStates.join(","));
+  assert.equal(await evaluate('document.querySelector("#texture-progress-detail").textContent.length>0'),true);
+  await delay(1800);
+  assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),true,"The indicator disappears after success");
+  // The Textures tab reports the real assignment instead of being empty.
+  await evaluate('document.querySelector("#inspector-tab-textures").click()');
+  assert.ok(await evaluate('Number(document.querySelector("#assignment-required").textContent.replaceAll(",",""))>0'),
+    "Required count is shown");
+  assert.ok(await evaluate('Number(document.querySelector("#assignment-linked").textContent.replaceAll(",",""))>0'),
+    "Linked count is shown");
+  assert.match(await evaluate('document.querySelector("#texture-assignment-state").textContent'),/Complete|Missing/);
+  assert.ok(await evaluate('Number(document.querySelector("#linked-textures-count").textContent)>0'),
+    "Linked texture names are listed");
+  assert.equal(await evaluate('document.querySelector("#retry-autolink").disabled'),false,"Retry is available");
+  await evaluate('document.querySelector("#inspector-tab-overview").click()');
   assert.match(await surfaceNames(),/0x33333333\.g1t/,"The loose KTID wins in a fresh index");
   assert.doesNotMatch(await surfaceNames(),/0x44444444\.g1t/);
   await waitFor(async()=>{try{const s=await readSnapshot();return s?.version===3&&s.databases?.length===3;}catch{return false;}},"database snapshot saved");

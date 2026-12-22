@@ -605,3 +605,25 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
 .inspector-disclosure{margin:6px 0;border:1px solid var(--line);border-radius:8px;padding:4px 8px}
 .inspector-disclosure>summary{cursor:pointer;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .inspector-disclosure[open]>summary{color:var(--paper)}
+
+/* ---- Texture loading indicator, assignment summary and identity badge ---- */
+.texture-progress{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;max-width:760px;
+  background:rgba(27,33,52,.94);border:1px solid var(--line);border-radius:10px;padding:8px 10px;box-shadow:0 10px 30px #0006}
+.texture-progress-head{display:flex;align-items:center;gap:8px}
+.texture-progress-head strong{font-size:12.5px}
+.texture-progress-head .mono{margin-left:auto;color:var(--muted);font-size:11.5px}
+.texture-progress .field-note{margin:2px 0 6px}
+.texture-progress .progress-track{display:block;width:100%;height:5px}
+.texture-progress[data-state="missing"]{border-color:var(--warn)}
+.texture-progress[data-state="error"]{border-color:#a66d76}
+.spinner{width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin 900ms linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.progress-track.indeterminate .progress-fill{width:35%!important;animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{0%{margin-left:0}50%{margin-left:65%}100%{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.spinner,.progress-track.indeterminate .progress-fill{animation:none}}
+.stage-identity{font-size:11px;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.assignment-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
+.assignment-counts .stat strong{font-size:18px}
+.linked-textures-list{margin:6px 0;padding-left:18px;display:grid;gap:2px;font-size:11.5px}
+.linked-textures-list li{display:flex;justify-content:space-between;gap:8px}
+#retry-autolink{width:100%;margin-top:4px}

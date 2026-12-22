@@ -126,6 +126,7 @@
         <div class="stage-title-line">
           <h1 id="asset-title" tabindex="-1">Procedural gate</h1>
           <span id="kind-label" class="stage-kind">Model</span>
+          <span id="identity-badge" class="stage-identity" hidden></span>
           <p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p>
         </div>
         <div class="stage-heading-actions">
@@ -464,6 +465,16 @@
           </div>
         </div>
         <div id="view-error" class="view-error" hidden></div>
+        <div id="texture-progress" class="texture-progress" role="status" aria-live="polite" hidden>
+          <div class="texture-progress-head">
+            <span class="spinner" id="texture-progress-spinner" aria-hidden="true"></span>
+            <strong id="texture-progress-title">Resolving texture dependencies…</strong>
+            <span id="texture-progress-percent" class="mono" hidden></span>
+            <button id="texture-progress-close" class="icon-button" type="button" aria-label="Dismiss texture status" hidden>×</button>
+          </div>
+          <p id="texture-progress-detail" class="field-note">Reading the object database…</p>
+          <div class="progress-track" id="texture-progress-track" aria-hidden="true"><span id="texture-progress-fill" class="progress-fill"></span></div>
+        </div>
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
@@ -581,7 +592,23 @@
       <div class="inspector-tabpanels">
         <section role="tabpanel" id="inspector-panel-overview" aria-labelledby="inspector-tab-overview" tabindex="0"></section>
         <section role="tabpanel" id="inspector-panel-model" aria-labelledby="inspector-tab-model" tabindex="0" hidden></section>
-        <section role="tabpanel" id="inspector-panel-textures" aria-labelledby="inspector-tab-textures" tabindex="0" hidden></section>
+        <section role="tabpanel" id="inspector-panel-textures" aria-labelledby="inspector-tab-textures" tabindex="0" hidden>
+          <div class="inspector-section" id="texture-assignment">
+            <h3>Automatic texture assignment <span id="texture-assignment-state" class="chip">Not run</span></h3>
+            <div class="assignment-counts">
+              <div class="stat"><span>Required</span><strong id="assignment-required">-</strong></div>
+              <div class="stat"><span>Linked</span><strong id="assignment-linked">-</strong></div>
+              <div class="stat"><span>Missing</span><strong id="assignment-missing">-</strong></div>
+            </div>
+            <p id="texture-assignment-note" class="field-note">Open a model in the game folder to resolve its textures.</p>
+            <details id="linked-textures-disclosure">
+              <summary>Linked textures <span id="linked-textures-count" class="chip">0</span></summary>
+              <p class="field-note">Inspect assigned textures. Thumbnails are planned for Phase 4.</p>
+              <ol id="linked-textures-list" class="linked-textures-list"></ol>
+            </details>
+            <button id="retry-autolink" class="secondary" type="button" disabled>Retry automatic assignment</button>
+          </div>
+        </section>
         <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
       </div>
       <div class="inspector-overview" id="inspector-overview">

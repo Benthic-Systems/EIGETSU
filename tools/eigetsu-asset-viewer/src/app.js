@@ -178,6 +178,10 @@ function setLibraryTab(tab){
   $("clear").hidden=catalog||folderView;
   $("catalog-filters").hidden=!(catalog&&inventory);
   if(!folderView)$("folder-more").hidden=true;
+  // The timeline belongs to the asset workspace: folder and catalog views
+  // have no animatable asset, so it collapses there too.
+  if(!workspaceLayout){}else if(tab!=="files"){workspaceLayout.timelineCollapsed=true;applyWorkspaceLayout();}
+  else applyTimelineForAsset(selected()?.kind);
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s or .texinfo files. Your session clears when you close this page.";
@@ -360,13 +364,19 @@ function revealCurrent(){
   if(libraryTab==="files")$("type-filter").value=typeFilters.files;
   if(libraryTab==="files"&&!filterSessionAssets([item],$("search").value).length)$("search").value="";
 }
+// Only a failure is critical enough for the strip; other messages are
+// warnings collected by the compact diagnostics chip.
+function noticeSeverity(message){
+  return /unsupported|could not|failed|invalid|exceeds|truncated|error|limit|no selected file matched/i.test(String(message))?"error":"warning";
+}
 function notice(message){
-  if(message)recordDiagnostic(message,"info");
+  const text=message||"",severity=text?noticeSeverity(text):"info";
+  if(text)recordDiagnostic(text,severity);
   const inPreview=window.matchMedia("(max-width: 600px)").matches&&
     document.querySelector(".workspace").dataset.mobilePanel==="preview";
   for(const id of ["notice","preview-notice"]){
-    const show=!!message&&id===(inPreview?"preview-notice":"notice");
-    $(id).textContent=show?message:"";$(id).hidden=!show;
+    const show=severity==="error"&&id===(inPreview?"preview-notice":"notice");
+    $(id).textContent=show?text:"";$(id).hidden=!show;
   }
 }
 function viewError(message){
@@ -1620,6 +1630,71 @@ async function loadLinkedTexture(fileId,assets,token){
 function retryAutoLink(){
   if(autoLinkEnabled&&selected()?.kind==="model")void autoLinkModel(selected());
 }
+// ---- Texture assignment progress ----
+// Every state below is derived from the running autolink (token, resolution
+// result, loaded textures, failures). No timer invents progress; the only
+// timer hides the indicator shortly after a successful completion.
+let textureRun=0,textureHideTimer=null,textureAssignment=null;
+function textureProgress(state,{done=0,total=null,missing=0,message=""}={}){
+  const panel=$("texture-progress");
+  if(!panel)return;
+  panel.hidden=false;
+  panel.dataset.state=state;
+  $("texture-progress-title").textContent={resolving:"Resolving texture dependencies…",
+    loading:"Loading and applying textures…",applying:"Applying textures to materials…",
+    complete:"Textures applied",missing:"Textures applied with missing entries",
+    error:"Texture linking failed"}[state]??"Texture linking";
+  const known=Number.isSafeInteger(total)&&total>=0;
+  const percent=known&&total>0?Math.min(100,Math.round(done/total*100)):null;
+  $("texture-progress-percent").hidden=percent===null;
+  $("texture-progress-percent").textContent=percent===null?"":percent+"%";
+  $("texture-progress-fill").style.width=percent===null?"":percent+"%";
+  $("texture-progress-track").classList.toggle("indeterminate",percent===null);
+  $("texture-progress-spinner").hidden=state==="complete"||state==="missing"||state==="error";
+  $("texture-progress-close").hidden=!(state==="missing"||state==="error");
+  $("texture-progress-detail").textContent=message||
+    (known?fmt(done)+" of "+fmt(total)+" textures applied"+(missing?" · "+fmt(missing)+" missing":""):"Working…");
+  if(textureHideTimer){clearTimeout(textureHideTimer);textureHideTimer=null;}
+  if(state==="complete")textureHideTimer=setTimeout(()=>{
+    if(panel.dataset.state==="complete")panel.hidden=true;
+  },1600);
+}
+function renderTextureAssignment(){
+  const info=textureAssignment;
+  if(!$("texture-assignment"))return;
+  $("texture-assignment-state").textContent=info?.state??"Not run";
+  $("assignment-required").textContent=Number.isSafeInteger(info?.required)?fmt(info.required):"-";
+  $("assignment-linked").textContent=info?fmt(info.linked):"-";
+  $("assignment-missing").textContent=info?fmt(info.missing):"-";
+  $("texture-assignment-note").textContent=info?.note??"Open a model in the game folder to resolve its textures.";
+  const list=$("linked-textures-list");
+  list.replaceChildren();
+  for(const entry of info?.textures??[]){
+    const row=node("li");
+    row.append(node("span",entry.name,"mono"),node("span",entry.fileId?"0x"+entry.fileId:"", "field-note"));
+    list.append(row);
+  }
+  $("linked-textures-count").textContent=String(info?.textures?.length??0);
+  $("retry-autolink").disabled=!(selected()?.kind==="model"&&folder.connected);
+}
+function assignmentRecord(state,{required=null,linked=0,missing=0,note=""}={}){
+  textureAssignment={state,required,linked,missing,note,
+    textures:linkedTextures.map(entry=>({name:entry.name,fileId:entry.fileId??null}))};
+  renderTextureAssignment();
+}
+// Human-readable catalog identity next to the filename, with its evidence.
+function updateIdentityBadge(item){
+  const badge=$("identity-badge");
+  if(!badge)return;
+  const matches=item?.sha256?matchCatalog(catalogEntries(),item.sha256):[];
+  const reference=item?.fileId?referencesById.get(item.fileId)?.[0]??null:null;
+  const label=matches.find(entry=>entry.status==="personal")??matches[0]??reference;
+  if(!label){badge.hidden=true;badge.textContent="";return;}
+  const evidence=matches.length?"SHA-256 match":reference?"file ID hint":"";
+  badge.hidden=false;
+  badge.textContent=label.name+(evidence?" · "+evidence:"");
+  badge.dataset.status=label.status??"candidate";
+}
 async function autoLinkModel(item){
   if(!autoLinkEnabled||item.demo)return;
   const token=++autoLinkToken;
@@ -1635,20 +1710,34 @@ async function autoLinkModel(item){
   const g1m=item.fileId?parseInt(item.fileId,16):null;
   if(!Number.isSafeInteger(g1m)){autolinkStatus("Automatic linking needs a G1M file ID in the file name.");return;}
   const generation=folderGeneration,assets=folderAssetMap();
+  const run=++textureRun;
   clearLinkedTextures();
   autolinkStatus("Resolving textures from the game folder…","busy");
+  assignmentRecord("Resolving",{note:"Resolving the model's texture chain."});
+  textureProgress("resolving",{message:"Resolving the model's texture chain."});
   try{
     const objects=await objectIndex(token);
-    if(!objects||token!==autoLinkToken)return;
+    if(!objects||token!==autoLinkToken||run!==textureRun)return;
+    assignmentRecord("Resolving",{note:"Reading the bind tables and object records."});
     const result=await resolveModelTextures({
       g1mFileId:g1m,objects,
       ktid:fileId=>readKtidTable(fileId,assets,generation),
       g1t:fileId=>assets.get(fileId)?.ext==="g1t"
     });
-    if(token!==autoLinkToken||selected()?.id!==item.id)return;
-    let failed=0;
-    for(const fileId of result.g1tIds)if(!await loadLinkedTexture(fileId,assets,token))failed++;
-    if(token!==autoLinkToken)return;
+    if(token!==autoLinkToken||selected()?.id!==item.id||run!==textureRun)return;
+    // The total is genuinely known only from the resolution result.
+    const required=result.g1tIds.length;
+    let failed=0,applied=0;
+    assignmentRecord("Loading",{required,linked:0,missing:result.missing.length,
+      note:required?"Loading the resolved textures.":"The chain resolved no textures."});
+    textureProgress("loading",{done:0,total:required,missing:result.missing.length});
+    for(const fileId of result.g1tIds){
+      if(await loadLinkedTexture(fileId,assets,token))applied++;else failed++;
+      if(token!==autoLinkToken||run!==textureRun)return;
+      textureProgress("loading",{done:applied,total:required,missing:failed});
+    }
+    if(token!==autoLinkToken||run!==textureRun)return;
+    textureProgress("applying",{done:applied,total:required,missing:failed});
     surfaceOptions();refreshStagePanel();
     if(stageRows.length)autoAssignTextures();
     const missing=result.missing.length+failed;
@@ -1656,9 +1745,16 @@ async function autoLinkModel(item){
     if(missing)message+=" Stage indices after a missing slot are shifted.";
     if(result.truncated&&result.reason)message+=" "+result.reason;
     autolinkStatus(message,missing?"warn":"ok");
+    assignmentRecord(missing?"Missing":"Complete",{required,linked:applied,missing,
+      note:missing?"Some texture entries are missing; stage indices after a missing slot are shifted.":"Every required texture was applied."});
+    textureProgress(missing?"missing":"complete",{done:applied,total:required,missing,
+      message:missing?message:undefined});
   }catch(error){
-    if(token!==autoLinkToken)return;
-    autolinkStatus("Automatic linking failed: "+String(error?.message||error),"error");
+    if(token!==autoLinkToken||run!==textureRun)return;
+    const text="Automatic linking failed: "+String(error?.message||error);
+    autolinkStatus(text,"error");
+    assignmentRecord("Failed",{note:text});
+    textureProgress("error",{message:text});
   }
 }
 // Joint panel: bind skeleton rows in parent-first order. The list is the one
@@ -4358,6 +4454,7 @@ function show(){
   }
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
+  updateIdentityBadge(item);
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="efpl"?"EFPL parameter payload listing":item.kind==="grp"?"Group descriptor listing":item.kind==="sid"?"Shader bind table listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="rig-table"?"Rig metadata listing":item.kind==="kids-records"?"Object database listing":item.kind==="ktf2"?"KTF2 container summary":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":item.kind==="kscl"?"Node tree listing":item.kind==="oneoff"?"One-off family listing":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("sid-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("rigbin-wrap").hidden=true;$("kidsdb-wrap").hidden=true;$("ktf2-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;$("kscl-wrap").hidden=true;$("efpl-wrap").hidden=true;$("oneoff-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
@@ -6235,6 +6332,11 @@ function initWorkspaceShell(){
     setLibraryTab("folder");
     $("folder-choose").focus({preventScroll:true});
   });
+  $("retry-autolink").addEventListener("click",()=>{
+    const item=selected();
+    if(item?.kind==="model")void autoLinkModel(item);
+  });
+  $("texture-progress-close").addEventListener("click",()=>{$("texture-progress").hidden=true;});
   $("timeline-collapse").addEventListener("click",()=>{
     workspaceLayout.timelineCollapsed=!workspaceLayout.timelineCollapsed;
     rememberTimelineState();

@@ -86,6 +86,7 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   await waitFor(async () => (await evaluate('document.querySelector("#asset-title").textContent')) === "mixed.g1m", "model open");
   const state = await evaluate(`({
     notice: document.querySelector("#notice").textContent,
+    diagnostics: document.querySelector("#diagnostics-list").textContent,
     clothPanelHidden: document.querySelector("#cloth-mesh-panel").hidden,
     clothSummary: document.querySelector("#cloth-mesh-summary").textContent,
     clothRows: document.querySelector("#cloth-mesh-rows").textContent,
@@ -93,8 +94,11 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
     exportsDisabled: ["obj-export","gltf-export","dae-export","fbx-export"].map(id => document.getElementById(id).disabled),
     submeshOptions: [...document.querySelectorAll("#submesh option")].map(option => option.textContent)
   })`);
-  assert.match(state.notice, /1 cloth solver submesh is listed but not drawn/);
-  assert.match(state.notice, /attachment is unresolved/);
+  // This warning is consolidated into the compact diagnostics chip, not the
+  // prominent notice strip.
+  assert.doesNotMatch(state.notice, /1 cloth solver submesh is listed but not drawn/);
+  assert.match(state.diagnostics, /1 cloth solver submesh is listed but not drawn/);
+  assert.match(state.diagnostics, /attachment is unresolved/);
   assert.equal(state.clothPanelHidden, false);
   assert.match(state.clothSummary, /1 submesh/);
   assert.match(state.clothSummary, /attachment unresolved/);
@@ -109,6 +113,7 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   await waitFor(async () => (await evaluate('document.querySelector("#asset-title").textContent')) === "clothOnly.g1m", "cloth-only model open");
   const readClothOnly = () => evaluate(`({
     notice: document.querySelector("#notice").textContent,
+    diagnostics: document.querySelector("#diagnostics-list").textContent,
     checked: document.querySelector("#cloth-mesh-overlay").checked,
     exportsDisabled: ["obj-export","gltf-export","dae-export","fbx-export"].map(id => document.getElementById(id).disabled),
     disabled: document.querySelector("#cloth-mesh-overlay").disabled,
@@ -119,14 +124,15 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   assert.equal(before.checked, false, "the raw cloth preview is off by default");
   assert.equal(before.disabled, false);
   assert.deepEqual(before.exportsDisabled, [true,true,true,true]);
-  assert.match(before.notice, /they are not drawn/);
-  assert.match(before.notice, /enable Cloth solver streams/);
+  // Consolidated into the diagnostics chip like the other cloth warnings.
+  assert.match(before.diagnostics, /they are not drawn/);
+  assert.match(before.diagnostics, /enable Cloth solver streams/);
   assert.match(before.summary, /not drawn/);
   assert.deepEqual(before.submeshOptions, ["All submeshes"]);
   await evaluate('document.querySelector("#cloth-mesh-overlay").click()');
   const after = await readClothOnly();
   assert.deepEqual(after.exportsDisabled, [true,true,true,true], "raw streams cannot be exported");
-  assert.match(after.notice, /raw solver streams are previewed/);
+  assert.match(after.diagnostics, /raw solver streams are previewed/);
   assert.match(after.summary, /raw streams previewed/);
   assert.deepEqual(after.submeshOptions, ["All submeshes", "Submesh 0"]);
 
