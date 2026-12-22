@@ -26,6 +26,8 @@ export const CHAIN = Object.freeze({
   texturesState: 0xF92C5190,
   bindTable: 0x7A1E1EF8,
   texContext: 0x6C7321D2,
+  // Stage scene tree reads the collision reference of the same Model records.
+  g1co: 0x1E9DEBBD,
   typeModel: 0xD40B3C8F,
   typeTextures: 0x3059B9C3,
   typeTextureStatic: 0xFF7DBFD4,
@@ -35,7 +37,7 @@ export const CHAIN = Object.freeze({
   partsArray: MODEL_STATE_CHAIN.partsSetArray
 });
 const CHAIN_NAMES = Object.freeze([CHAIN.modelData, CHAIN.texturesState, CHAIN.bindTable, CHAIN.texContext,
-  CHAIN.partsContainer, CHAIN.grpTable, CHAIN.hiParts, CHAIN.partsArray]);
+  CHAIN.g1co, CHAIN.partsContainer, CHAIN.grpTable, CHAIN.hiParts, CHAIN.partsArray]);
 const CHAIN_NAME_SET = new Set(CHAIN_NAMES);
 
 // Bounds for one object-database scan and one chain resolution. The defaults
@@ -197,7 +199,7 @@ export function buildKidsobjdbIndex(payloads, limits = {}) {
 // their numeric values plus scan counters - no strings from the game data and
 // no payload bytes. This version is part of the saved cache key: bump it when
 // decodeRecordProperties or the retained chain changes.
-export const OBJECT_INDEX_VERSION = 2;
+export const OBJECT_INDEX_VERSION = 3;
 const isU32 = value => Number.isInteger(value) && value >= 0 && value <= 0xFFFFFFFF;
 
 // Compact metadata form: [object hash, object type, flat [name, count, ...values]].

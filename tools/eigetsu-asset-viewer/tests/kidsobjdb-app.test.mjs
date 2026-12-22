@@ -12,6 +12,9 @@ import {
 } from "../src/kidsobjdb.js";
 import {parseKTID} from "../src/formats.js";
 import {parseSID} from "../src/sid.js";
+import {
+  groupObjectsByStage, stageObjectRows, stageEvidenceText, stageModelFileId, stageDecodeProperties
+} from "../src/stage-tree.js";
 
 const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
 const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
@@ -100,12 +103,13 @@ function harness() {
     readKidsobjdbRecord, buildNameTable, resolveParentChain, referenceHops, readG1SSetName,
     compactRecord, compactCount, findCompactRecord, byteArrayText,
     KIDSOBJDB_PROPERTY_NAMES, MAX_KIDSOBJDB_COMPACT_RECORDS,
+    groupObjectsByStage, stageObjectRows, stageEvidenceText, stageModelFileId, stageDecodeProperties,
     parseKidsobjdb: (bytes, options) => parseKidsobjdb(bytes, options),
     parseKTID, parseSID, hexId: n => n.toString(16).padStart(8, "0"),
     readFolderEntryBytes: async () => { throw new Error("no folder in this test"); },
     folderAssetMap: () => new Map()
   };
-  const ui = runInNewContext(app.slice(start, end) + ";({showKidsobjdb, objdbSelect})", context);
+  const ui = runInNewContext(app.slice(start, end) + ";({showKidsobjdb, objdbSelect, objdbSelectStage, objdbStageDetail})", context);
   return {ui, $, calls};
 }
 const syntheticItem = () => {
@@ -187,4 +191,48 @@ test("kidsobjdb is opened in compact mode and streams in autolink", () => {
   assert.match(app, /ext==="kidsobjdb"\?parseKidsobjdb\(bytes,\{compact:true,maxRecords:MAX_KIDSOBJDB_COMPACT_RECORDS\}\)/);
   assert.match(app, /parseKidsobjdb\(data,\{maxRecords:cap\.maxRecords,valuesHex:false,decodeValues:false,onRecord:/);
   assert.match(app, /else if\(item\.kind==="kidsobjdb"\)showKidsobjdb\(item\);/);
+});
+test("the stage scene tree groups named objects and resolves their references", () => {
+  const name = Buffer.from("obj-s000-castle", "ascii");
+  const bytes = database([
+    record("IDOK", {object: 0x50, typeInfo: 0xC4B9B28D, descriptors: [
+      {type: 1, name: 0xC69EB271, values: [...name]},
+      {type: 5, name: 0x0B6E1578, values: [0x60]}]}),
+    record("IDOK", {object: 0x51, typeInfo: 0xC4B9B28D, descriptors: [
+      {type: 1, name: 0xC69EB271, values: [...Buffer.from("obj-twn-shop", "ascii")]},
+      {type: 5, name: 0x0B6E1578, values: [0x60]}]}),
+    record("IDOK", {object: 0x60, typeInfo: 0xD40B3C8F, descriptors: [
+      {type: 5, name: 0x8AB68B3F, values: [0x700]},
+      {type: 5, name: 0x1E9DEBBD, values: [0x701]},
+      {type: 5, name: 0xF92C5190, values: [0x61]}]}),
+    record("IDOK", {object: 0x61, typeInfo: 0x3059B9C3, descriptors: [
+      {type: 5, name: 0x7A1E1EF8, values: [0x800]}]})
+  ]);
+  const item = {id: "f-stage", name: "stage.kidsobjdb", fileId: "12dc4a1d", size: bytes.length, demo: false,
+    folderKey: null, data: parseKidsobjdb(bytes, {compact: true})};
+  const {ui, $} = harness();
+  ui.showKidsobjdb(item);
+  assert.match($("stage-summary").textContent, /1 stage from obj-\* names/);
+  assert.match($("stage-summary").textContent, /1 named object with a stage token · 1 without/);
+  assert.match($("stage-evidence").textContent, /Stage grouping: Strongly supported/);
+  assert.match($("stage-evidence").textContent, /Transforms: Unknown/);
+  const stageRows = $("stage-rows").children;
+  assert.equal(stageRows.length, 2);
+  assert.deepEqual(stageRows[0].children.map(cell => cell.textContent), ["s000", "1", "obj-s000-castle"]);
+  assert.deepEqual(stageRows[1].children.map(cell => cell.textContent).slice(0, 2), ["(no stage token)", "1"]);
+  stageRows[0].handlers.click();
+  const objectRows = $("stage-object-rows").children;
+  assert.equal(objectRows.length, 1);
+  assert.equal(objectRows[0].children[1].textContent, "obj-s000-castle");
+  objectRows[0].handlers.click();
+  const detail = $("stage-detail-rows").children;
+  const text = detail.map(row => row.children.map(cell => cell.textContent).join(" | ")).join("\n");
+  assert.match(text, /obj-\* name \| · \| obj-s000-castle \|  \| Strongly supported/);
+  assert.match(text, /Model object \| · \| 0x00000060 \|  \| Strongly supported/);
+  assert.match(text, /G1M model file \| 0x8ab68b3f · KTGLModelDataResourceHash \| 0x00000700 \| game folder not connected \| Verified/);
+  assert.match(text, /G1CO collision \| 0x1e9debbd · G1COCollisionResourceNameHash/);
+  assert.match(text, /G1T texture \| · \| · \| Open the game folder to resolve the KTID texture chain\. \| Unknown/);
+  assert.match(text, /G1E effect \| 0x96d20025 · KTGLEffectDataResourceHash \| · \| No established link from stage objects to Effect records/);
+  assert.match(text, /G1EM effect mesh \| 0x8d69c872 · KTGLEffectMeshDataResourceHash \| · \| No established link/);
+  assert.match($("stage-detail-summary").textContent, /transforms Unknown/);
 });

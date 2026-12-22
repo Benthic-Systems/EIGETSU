@@ -152,6 +152,31 @@
               <tbody id="objdb-detail-rows"></tbody>
             </table>
           </div>
+          <details class="stage-block" id="stage-block" open>
+            <summary><span id="stage-summary" class="bind-summary"></span></summary>
+            <p id="stage-evidence" class="field-note"></p>
+            <div id="stage-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Stage scene tree">
+              <table class="bind-table">
+                <thead><tr><th scope="col">Stage</th><th scope="col">Named objects</th><th scope="col">First object</th></tr></thead>
+                <tbody id="stage-rows"></tbody>
+              </table>
+            </div>
+            <p id="stage-object-summary" class="bind-summary"></p>
+            <div id="stage-object-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Objects of the selected stage">
+              <table class="bind-table">
+                <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Object</th><th scope="col">References</th></tr></thead>
+                <tbody id="stage-object-rows"></tbody>
+              </table>
+            </div>
+            <div id="stage-detail" class="objdb-detail" tabindex="0" role="region" aria-label="Selected stage object references">
+              <p id="stage-detail-summary" class="bind-summary"></p>
+              <table class="bind-table">
+                <caption class="bind-summary">References of the selected stage object (no 3D placement)</caption>
+                <thead><tr><th scope="col">Family</th><th scope="col">Property</th><th scope="col">Value</th><th scope="col">Resolution</th><th scope="col">Evidence</th></tr></thead>
+                <tbody id="stage-detail-rows"></tbody>
+              </table>
+            </div>
+          </details>
         </div>
         <div class="bind-wrap" id="oid-wrap" hidden>
           <p id="oid-summary" class="bind-summary"></p>
