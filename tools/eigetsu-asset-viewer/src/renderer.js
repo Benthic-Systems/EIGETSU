@@ -2,10 +2,15 @@
 import {computeNormals} from "./formats.js";
 import {IDENTITY,multiply,computeWorlds,bindTransforms} from "./skeleton.js";
 import {rampRowV} from "./ramp.js";
+import {ROLES,resolveSamplerPolicy,samplerStateKey} from "./sampler-policy.js";
 export {computeWorlds} from "./skeleton.js";
 
 // Packed byte indices address palette slots 0, 3, ... 255.
 const MAX_BLEND_SLOTS=86;
+// Semantic sampler tokens from sampler-policy.js -> WebGL enum names.
+const MIN_FILTER_ENUMS={linear:"LINEAR",nearest:"NEAREST","linear-mipmap-linear":"LINEAR_MIPMAP_LINEAR"};
+const MAG_FILTER_ENUMS={linear:"LINEAR",nearest:"NEAREST"};
+const WRAP_ENUMS={repeat:"REPEAT",clamp:"CLAMP_TO_EDGE",mirror:"MIRRORED_REPEAT"};
 
 function shader(gl,type,source) {
   const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
@@ -184,7 +189,7 @@ export class ModelViewport {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;this.prog=program(gl,VERT,FRAG);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
-    this.selected=-1;this.texture=null;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
+    this.selected=-1;this.texture=null;this.textureRole=ROLES.UNKNOWN;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();this.samplerOverrides=new Map();this.samplerCache=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
@@ -430,8 +435,9 @@ export class ModelViewport {
     this.selected=index;this.distance=this.demoFrame&&index===-1?4.25/1.2:4.25;this.pan=[0,0,0];this.request();
     return true;
   }
-  setTexture(image) {
+  setTexture(image, role = ROLES.UNKNOWN) {
     const gl=this.gl;gl.activeTexture(gl.TEXTURE0);
+    this.textureRole = role ?? ROLES.UNKNOWN;
     if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}
     if(image?.rgba) {
       const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -453,26 +459,81 @@ export class ModelViewport {
   setMaterialTextures(images) {
     const gl=this.gl;
     for(const texture of this.materialTextures?.values()??[])gl.deleteTexture(texture);
-    this.materialTextures=new Map();this.materialAlpha=new Map();
+    this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();
     const entries=images instanceof Map?images:new Map(Object.entries(images??{}));
-    for(const [material,image] of entries) {
-      const index=Number(material);
-      if(!Number.isSafeInteger(index)||index<0||!image?.rgba)continue;
-      const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if(image.width>max||image.height>max)throw new Error("Texture exceeds this GPU's size limit.");
-      const texture=gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
-      if(!texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("The GPU could not upload a material texture.");}
-      this.materialTextures.set(index,texture);
-      this.materialAlpha.set(index,alphaClass(image));
+    try {
+      for(const [material,image] of entries) {
+        const index=Number(material);
+        if(!Number.isSafeInteger(index)||index<0||!image?.rgba)continue;
+        const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if(image.width>max||image.height>max)throw new Error("Texture exceeds this GPU's size limit.");
+        const texture=gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        if(!texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("The GPU could not upload a material texture.");}
+        this.materialTextures.set(index,texture);
+        this.materialAlpha.set(index,alphaClass(image));
+      }
+    } catch(error) {
+      // A later failure must not leave earlier uploads bound: release every
+      // texture this call created and keep the maps empty.
+      for(const texture of this.materialTextures.values())gl.deleteTexture(texture);
+      this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();
+      throw error;
     }
     this.request();
+  }
+  // Sampler policy state for the material textures. Roles come from decoded
+  // evidence (see sampler-policy.js); overrides are user choices in the
+  // inspector. Both are plain maps keyed by material index.
+  setMaterialRoles(roles) {
+    this.materialRoles=new Map();
+    for(const [material, role] of roles instanceof Map ? roles : Object.entries(roles ?? {})) {
+      const index=Number(material);
+      if(Number.isSafeInteger(index) && index >= 0) this.materialRoles.set(index, role);
+    }
+    this.request();
+  }
+  setSamplerOverrides(overrides) {
+    this.samplerOverrides=overrides instanceof Map ? new Map(overrides) : new Map(Object.entries(overrides ?? {}));
+    this.request();
+  }
+  materialRole(material) {
+    const index=Number.isSafeInteger(material) ? material : 0;
+    return this.materialRoles?.get(index) ?? this.textureRole ?? ROLES.UNKNOWN;
+  }
+  // Resolve and bind one sampler through a WebGLSampler object on the given
+  // texture unit. The fidelity matrix found independent sampler objects over
+  // one texture exact, so this is the hardware-first path. Without sampler
+  // objects (older mocks, a lost context) the texture's own parameters remain
+  // in effect and the resolved state is still returned for inspection.
+  applySampler(unit, role, material = null) {
+    const gl=this.gl, override=material === null ? null : this.samplerOverrides?.get(material);
+    const state=resolveSamplerPolicy(role, override, {mipmaps:false});
+    if(typeof gl?.createSampler !== "function" || typeof gl.bindSampler !== "function") return state;
+    if(!this.samplerCache) this.samplerCache=new Map();
+    const key=samplerStateKey(state);
+    let sampler=this.samplerCache.get(key);
+    if(!sampler) {
+      sampler=gl.createSampler();
+      if(!sampler) return state;
+      gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl[MIN_FILTER_ENUMS[state.minFilter]]);
+      gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl[MAG_FILTER_ENUMS[state.magFilter]]);
+      gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl[WRAP_ENUMS[state.wrapS]]);
+      gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl[WRAP_ENUMS[state.wrapT]]);
+      if(state.comparison && gl.TEXTURE_COMPARE_MODE !== undefined) {
+        gl.samplerParameteri(sampler, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+        gl.samplerParameteri(sampler, gl.TEXTURE_COMPARE_FUNC, gl.LESS);
+      }
+      this.samplerCache.set(key, sampler);
+    }
+    gl.bindSampler(unit, sampler);
+    return state;
   }
   // EXPERIMENTAL: designate a decoded G1T texture as the toon ramp. The row
   // mapping v = (rampIndex - 0.5) / height is unverified for this game.
@@ -565,6 +626,7 @@ export class ModelViewport {
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform3fv(l.uEye,eye);gl.uniform1i(l.uDemo,this.demoFrame?1:0);
     // Unit 2 keeps the ramp separate from the diffuse map (0) and bones (1).
     if(this.rampTexture){
+      this.applySampler(2,ROLES.TOON_RAMP);
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.rampTexture);
       gl.activeTexture(gl.TEXTURE0);gl.uniform1i(l.uRamp,2);
     }else gl.uniform1i(l.uRamp,0);
@@ -605,9 +667,13 @@ export class ModelViewport {
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       // Automatic assignment gives each material its own texture; a manual
       // preview selection applies one texture to every mesh instead.
-      const map=(this.materialTextures?.get(m.material??0))??this.texture;
+      const materialHasMap=this.materialTextures?.has(m.material??0);
+      const map=(materialHasMap?this.materialTextures.get(m.material??0):null)??this.texture;
       const textured=!this.wire&&!!map&&!!m.hasUV;
       if(map){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map);}
+      // A manual preview texture still belongs to the mesh's material, so
+      // that material's sampler overrides keep applying.
+      this.applySampler(0,materialHasMap?this.materialRole(m.material??0):(this.textureRole??ROLES.UNKNOWN),m.material??0);
       gl.uniform1i(l.uTextured,textured?1:0);
       // The group<->material association is inferred, so this row is a guess.
       const rampV=this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
@@ -623,6 +689,7 @@ export class ModelViewport {
           if(uploadedPalette!==m.paletteIndex) {
             const matrices=this.skinMatrixFor(m);
             if(!this.boneTexture)this.boneTexture=gl.createTexture();
+            this.applySampler(1,ROLES.DISCRETE_LOOKUP);
             gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.boneTexture);
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,4,rows,0,gl.RGBA,gl.FLOAT,matrices);
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);

@@ -2,7 +2,7 @@
 // Synthetic material-stage tests. No game data is involved.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets, materialStageMap, materialGroupMap, groupMaterialMap} from "../src/materials.js";
+import {stageTypeInfo, textureEntries, resolveStage, stageAssignments, assignableTargets, stageAssignmentIndex, materialStageMap, materialGroupMap, groupMaterialMap} from "../src/materials.js";
 
 const texture = (supported = true) => ({supported, width: 4, height: 4, formatName: "BC1"});
 const g1t = (id, textures) => ({id, name: id + ".g1t", data: {textures}});
@@ -106,6 +106,29 @@ test("malformed binding records are rejected", () => {
     {material: 0}, null, {material: 0, group: 1}
   ], {materialCount: 3, groupCount: 2});
   assert.deepEqual([...map], [[0, [1]]]);
+});
+
+test("the assignment index skips unresolved rows before a valid stage", () => {
+  const textureItems = [g1t("a", [texture(false), texture()])];
+  const rows = stageAssignments({textureStages: [{...stage(0, 1), material: 0}, {...stage(1, 1), material: 0}],
+    materialCount: 1, textureItems});
+  assert.equal(rows[0].status, "unresolved");
+  assert.equal(rows[0].entry, undefined);
+  const index = stageAssignmentIndex(rows);
+  assert.equal(index.size, 1);
+  assert.equal(index.get("0:a:1").entry.index, 1);
+  assert.equal(stageAssignmentIndex(null).size, 0);
+  assert.equal(stageAssignmentIndex([{material: 0, status: "unresolved"}]).size, 0);
+});
+
+test("the assignment index prefers the diffuse row when stages share a texture", () => {
+  const shared = type => ({status: "assigned", material: 0, stage: {type}, entry: {itemId: "a", index: 0}});
+  assert.equal(stageAssignmentIndex([shared(16), shared(1)]).get("0:a:0").stage.type, 1,
+    "a later diffuse stage wins over the ramp stage that shares the texture");
+  assert.equal(stageAssignmentIndex([shared(1), shared(16)]).get("0:a:0").stage.type, 1,
+    "an earlier diffuse stage is not overwritten");
+  assert.equal(stageAssignmentIndex([shared(16), shared(21)]).get("0:a:0").stage.type, 16,
+    "without a diffuse stage the first resolved row is kept");
 });
 
 test("no stages or no textures yields an empty assignment list", () => {

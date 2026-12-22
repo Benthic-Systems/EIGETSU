@@ -40,10 +40,11 @@ import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from ".
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
   sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
-import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
+import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
+import {SAMPLER_POLICY_VERSION,ROLES,UNKNOWN_ENGINE_STATE,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel} from "./sampler-policy.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS,
   serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "./autolink.js";
@@ -1249,7 +1250,7 @@ function applySurfaceTexture(){
       " texture coordinates (UVs). Assigned textures cannot be exported for these submeshes.");
   if(!viewport)return;
   try{
-    viewport.setTexture(getTexture(item,surfaceIndex));
+    viewport.setTexture(getTexture(item,surfaceIndex),surfaceRole);
   }
   catch(e){viewport.setTexture(null);surfaceWarning(e.message);}
 }
@@ -1263,14 +1264,57 @@ function refreshToonStatus(){
     ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+(item.data.textures[rampTextureIndex]?.slices>1?" · Face/slice "+(rampSlice+1):"")+" · "+fmt(viewport?.rampHeight||0)+" rows."
     :"No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.";
 }
+// Role of the manually previewed texture, from the selected stage's decoded
+// usage (or the matching stage row) - never a guess.
+let surfaceRole=ROLES.UNKNOWN;
+// How the current surface was selected: "auto" from Auto-assign textures,
+// "manual" from a stage row or dropdown, or null when nothing is previewed.
+// Auto-assignment also sets a surface, but its per-material textures - not the
+// single preview role - are what the renderer uses.
+let surfaceMode=null;
+// Roles of the per-material textures Auto-assign actually uploaded. Empty
+// whenever the single-texture preview is in effect.
+let autoMaterialRoles=new Map();
+// Model whose material textures are still on the GPU, so a re-render of the
+// same model keeps them instead of falling back to the single preview texture.
+let materialTexturesModel=null,materialSurfaces=[];
+function recordMaterialAssignment(item, roles, surfaces = []){
+  materialTexturesModel=item??null;
+  // Duck-typed so a Map from another realm (tests, workers) is accepted.
+  autoMaterialRoles=roles&&typeof roles.get==="function"?roles:new Map();
+  materialSurfaces=Array.isArray(surfaces)?surfaces:[];
+}
+// A re-render of the same model can reuse its GPU textures, roles and export
+// targets. Any other model starts clean.
+function materialAssignmentFor(item){
+  const keep=!!item&&item===materialTexturesModel;
+  return {keep, roles:keep?autoMaterialRoles:new Map(), surfaces:keep?materialSurfaces:[]};
+}
+// The role of the texture currently previewed by hand, or null when the
+// per-material automatic assignment (or no selection) is in effect.
+function currentSurfaceRole(){return surfaceMode==="manual"&&surface?surfaceRole:null;}
+// Drop the preview state and refresh the inspector rows that mirror it. The
+// GPU material assignments go with the selection: None must render nothing
+// from a previous Auto-assign.
+function clearSurfaceSelection(nextSurface=""){
+  surface=nextSurface;surfaceIndex=-1;surfaceMode=null;surfaceRole=ROLES.UNKNOWN;
+  recordMaterialAssignment(null,new Map());
+  autoSurfaces=[];
+  viewport?.setMaterialTextures(new Map());
+  renderSamplerRows();
+}
 // Manual and automatic assignment share this path, so the renderer always
 // receives the same texture state.
-function setSurface(itemId,index){
+function setSurface(itemId,index,usage=null,mode="manual"){
   const item=textureItem(itemId);
   if(!item?.data.textures[index]?.supported)return false;
-  // A manual selection replaces the per-material automatic assignment.
+  // A single-texture selection replaces the per-material automatic assignment;
+  // Auto-assign calls back with mode "auto" before uploading its own textures.
   viewport?.setMaterialTextures(new Map());
-  surface=itemId;surfaceIndex=index;
+  recordMaterialAssignment(null,new Map());
+  surface=itemId;surfaceIndex=index;surfaceMode=mode;
+  surfaceRole=roleForTextureSelection({usage,rows:stageRows,itemId,index}).role;
+  renderSamplerRows();
   // Rebuild the dropdown: the item may have just been reopened for a restore
   // and is not listed yet, in which case setting a value would show None.
   surfaceOptions();$("surface-entry").value=String(surfaceIndex);
@@ -1304,7 +1348,7 @@ function refreshStagePanel(message){
         node("span",row.entry.itemName+" · Texture "+row.entry.index,"stage-texture"));
       b.setAttribute("aria-label","Material "+row.material+", "+typeText+", "+row.entry.itemName+" texture "+row.entry.index+". Preview this texture.");
       b.dataset.itemId=row.entry.itemId;b.dataset.index=String(row.entry.index);
-      b.addEventListener("click",()=>setSurface(row.entry.itemId,row.entry.index));
+      b.addEventListener("click",()=>setSurface(row.entry.itemId,row.entry.index,row.stage.type));
       li.append(b);
     }else{
       const div=node("div",undefined,"stage-row stage-unresolved");
@@ -1328,19 +1372,48 @@ function markStageActive(){
 function autoAssignTextures(){
   if(!stageRows.length)return;
   const targets=assignableTargets(stageRows);
-  autoSurfaces=targets;
-  const last=targets.at(-1);
-  if(last)setSurface(last.itemId,last.index);
   // Upload every material's diffuse texture so the preview draws the model the
   // way the export does instead of one texture over every submesh.
-  const images=new Map();
+  const images=new Map(),roles=new Map(),rowIndex=stageAssignmentIndex(stageRows),assignedTargets=[];
   for(const target of targets){
     const item=textureItem(target.itemId);
     if(!item)continue;
-    try{images.set(target.material,getTexture(item,target.index));}catch{ /* unsupported entries were filtered out */ }
+    let decoded=false;
+    try{images.set(target.material,getTexture(item,target.index));decoded=true;}catch{ /* unsupported entries were filtered out */ }
+    if(!decoded)continue;
+    assignedTargets.push(target);
+    // The role comes from the bound stage's decoded usage field only; an
+    // unmapped usage stays Unknown instead of being guessed.
+    const row=rowIndex.get(target.material+":"+target.itemId+":"+target.index);
+    const role=classifyTextureRole({usage:row?.stage?.type}).role;
+    if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
+  }
+  // The preview, the inspector and the export read the same successful list.
+  autoSurfaces=assignedTargets;
+  const last=assignedTargets.at(-1);
+  if(last)setSurface(last.itemId,last.index,null,"auto");
+  else{
+    // Nothing decoded: drop any previous selection so Export cannot fall back
+    // to a texture that just failed to decode. surfaceOptions() keeps the
+    // dropdowns in sync, so re-selecting the same texture fires a change event.
+    clearSurfaceSelection();
+    surfaceOptions();
+    viewport?.setTexture(null);
   }
   let uploadError="";
-  try{viewport?.setMaterialTextures(images);}catch(error){uploadError=" "+error.message;}
+  try{
+    viewport?.setMaterialTextures(images);
+    viewport?.setMaterialRoles(roles);
+    // Only a completed upload counts as an assignment.
+    recordMaterialAssignment(previewModelItem??selected(),roles,assignedTargets);
+  }catch(error){
+    // Keep the app-side roles in step with the GPU: a failed upload leaves no
+    // assignment behind.
+    recordMaterialAssignment(null,new Map());
+    try{viewport?.setMaterialTextures(new Map());}catch{}
+    uploadError=" "+error.message;
+  }
+  renderSamplerRows();
   refreshStagePanel(last
     ?"Assigned diffuse textures for "+targets.length+" materials. The preview draws each material with its own texture; select a stage to preview one texture everywhere. Exports include the assigned textures."+uploadError
     :"No diffuse stage indices resolve against the loaded G1T files.");
@@ -1663,6 +1736,141 @@ function renderMaterialParams(groups,bindings,materialCount){
     note.textContent="Showing the first "+fmt(Math.min(groups.length,PARAM_GROUP_LIMIT))+" of "+fmt(groups.length)+
       " groups and "+fmt(shown)+" of "+fmt(total)+" parameters. The rest of the table is not displayed.";
 }
+
+// ---- Sampler approximation policy ----
+// No sampler state is recoverable from the static assets, so the preview uses
+// versioned viewer defaults by texture role (see sampler-policy.js). The
+// evidence table keeps Decoded, Attributed and Reconstructed claims separate;
+// there is no single overall confidence score.
+const SAMPLER_MATERIAL_LIMIT=64;
+let samplerOverrides=new Map(),samplerRoles=new Map(),samplerMaterialCount=0,samplerPolicyModel=null;
+// A material can own several stages (diffuse, normal, mask ...). The texture
+// the viewer actually assigns is the first diffuse stage (assignableTargets),
+// otherwise a lone stage; several non-diffuse stages leave the role Unknown
+// instead of treating the material's own stage set as conflicting evidence.
+function assignedStageType(stages){
+  const list=stages??[],diffuse=list.find(stage=>stage.type===1);
+  if(diffuse)return diffuse.type;
+  return list.length===1?list[0].type:null;
+}
+// Index stages and parameter names once per model so the inspector stays
+// linear in the file size instead of rescanning for every material.
+function samplerRoleMap(model){
+  const roles=new Map(),count=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
+  const stagesByMaterial=new Map();
+  for(const stage of model?.textureStages??[]){
+    if(!Number.isSafeInteger(stage?.material))continue;
+    const list=stagesByMaterial.get(stage.material);
+    if(list)list.push(stage);else stagesByMaterial.set(stage.material,[stage]);
+  }
+  const groups=model?.materialParams,bindings=model?.materialBindings;
+  const groupsByMaterial=Array.isArray(groups)&&groups.length&&Array.isArray(bindings)&&bindings.length
+    ?materialGroupMap(bindings,{materialCount:model.materialCount,groupCount:groups.length}):new Map();
+  // Classify each parameter group once: many materials share a group, and
+  // copying every name per material was quadratic.
+  const groupRoles=new Map();
+  for(let group=0;group<(Array.isArray(groups)?groups.length:0);group++){
+    const names=[];
+    for(const param of groups[group]?.params??[]){const name=param?.name;if(name)names.push(name);}
+    if(names.length)groupRoles.set(group,classifyMaterialRole({parameterNames:names}));
+  }
+  // Stage-type evidence is cached too; there are only a handful of types.
+  const stageRoles=new Map();
+  const stageEvidence=type=>{
+    const key=type===null?"none":type;
+    if(!stageRoles.has(key))stageRoles.set(key,classifyMaterialRole({stageTypes:type===null?[]:[type]}));
+    return stageRoles.get(key);
+  };
+  for(let material=0;material<count;material++){
+    const stage=stageEvidence(assignedStageType(stagesByMaterial.get(material)));
+    if(stage.role!==ROLES.UNKNOWN){roles.set(material,stage);continue;}
+    const parameter=mergeRoleClassifications((groupsByMaterial.get(material)??[]).map(group=>groupRoles.get(group)));
+    roles.set(material,parameter.role!==ROLES.UNKNOWN?parameter:stage);
+  }
+  return roles;
+}
+function updateSamplerPolicyLine(){
+  const count=samplerOverrides.size;
+  $("sampler-policy-line").textContent="Active preview policy v"+SAMPLER_POLICY_VERSION+" · "+
+    (count?count+" manual override"+(count===1?"":"s"):"viewer defaults")+" · "+UNKNOWN_ENGINE_STATE;
+}
+function applySamplerOverrides(){
+  viewport?.setSamplerOverrides(samplerOverrides);
+  renderSamplerRows();
+  updateSamplerPolicyLine();
+}
+function setSamplerOverride(material,key,value){
+  const current={...(samplerOverrides.get(material)??{})};
+  if(value)current[key]=value;else delete current[key];
+  if(current.filter||current.address)samplerOverrides.set(material,current);else samplerOverrides.delete(material);
+  applySamplerOverrides();
+}
+function restoreSamplerDefaults(material){
+  if(material===undefined)samplerOverrides.clear();else samplerOverrides.delete(material);
+  applySamplerOverrides();
+}
+function renderSamplerEvidence(){
+  const host=$("sampler-evidence-rows");if(!host)return;
+  host.replaceChildren();
+  for(const row of MATERIAL_EVIDENCE_ROWS){
+    const tr=node("tr");
+    tr.append(node("th",row.layer+" · "+row.label),node("td",row.status+(row.detail?" · "+row.detail:"")));
+    host.append(tr);
+  }
+}
+// The role the renderer actually uses for this material: an uploaded
+// per-material texture role, else the manual preview, else the fallback
+// preview texture, else nothing bound (Unknown -> the viewer fallback). The
+// model's stage list alone is not evidence once a texture is or is not bound.
+function boundSamplerInfo(material){
+  const assigned=autoMaterialRoles?.get(material);
+  if(assigned)return {role:assigned,source:"assigned texture"};
+  const manual=currentSurfaceRole();
+  if(manual)return {role:manual,source:"manual preview"};
+  if(surface)return {role:surfaceRole??ROLES.UNKNOWN,source:"fallback preview texture"};
+  return {role:ROLES.UNKNOWN,source:"no texture bound"};
+}
+function renderSamplerRows(){
+  const host=$("sampler-list");if(!host)return;
+  host.replaceChildren();
+  for(let material=0;material<Math.min(samplerMaterialCount,SAMPLER_MATERIAL_LIMIT);material++){
+    const info=boundSamplerInfo(material);
+    const override=samplerOverrides.get(material)??{};
+    const state=resolveSamplerPolicy(info.role,override,{mipmaps:false});
+    const row=node("div",undefined,"sampler-row");
+    row.append(node("span","Material "+material+" · "+roleLabel(info.role)+" ("+info.source+")","sampler-material"));
+    const filter=node("select");filter.setAttribute("aria-label","Material "+material+" filter");
+    for(const [value,label] of [["","Viewer default"],["linear","Linear"],["linear-mipmapped","Linear mipmapped"],["nearest","Nearest"]])filter.append(option(value,label));
+    filter.value=override.filter??"";
+    filter.addEventListener("change",()=>setSamplerOverride(material,"filter",filter.value));
+    const address=node("select");address.setAttribute("aria-label","Material "+material+" address mode");
+    for(const [value,label] of [["","Viewer default"],["repeat","Repeat"],["clamp","Clamp"],["mirror","Mirror"]])address.append(option(value,label));
+    address.value=override.address??"";
+    address.addEventListener("change",()=>setSamplerOverride(material,"address",address.value));
+    const restore=node("button","Restore viewer defaults","secondary");restore.type="button";
+    restore.addEventListener("click",()=>restoreSamplerDefaults(material));
+    row.append(filter,address,node("span","Effective: "+policySummary(state),"sampler-effective"),restore);
+    host.append(row);
+  }
+  if(samplerMaterialCount>SAMPLER_MATERIAL_LIMIT)
+    host.append(node("p","Showing the first "+SAMPLER_MATERIAL_LIMIT+" of "+samplerMaterialCount+" materials. Overrides are per material.","field-note"));
+}
+function renderSamplerPolicy(model){
+  // Keep manual overrides while the same model is shown again (tab switches,
+  // re-renders); a different model starts from the viewer defaults.
+  if(model!==samplerPolicyModel){samplerPolicyModel=model;samplerOverrides=new Map();recordMaterialAssignment(null,new Map());}
+  samplerRoles=samplerRoleMap(model);
+  samplerMaterialCount=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
+  const panel=$("sampler-panel");
+  if(panel)panel.hidden=!samplerMaterialCount;
+  if(!samplerMaterialCount){viewport?.setSamplerOverrides(samplerOverrides);return;}
+  renderSamplerEvidence();renderSamplerRows();updateSamplerPolicyLine();
+  viewport?.setSamplerOverrides(samplerOverrides);
+  const roles=new Map();
+  for(const [material,info] of samplerRoles)if(info.role!==ROLES.UNKNOWN)roles.set(material,info.role);
+  viewport?.setMaterialRoles(roles);
+}
+// ---- end Sampler approximation policy ----
 const CLOTH_COLL_LIST_LIMIT=200;
 const CLOTH_RECONSTRUCT_BASE=100000;
 // Rest-pose reconstruction of the listed NUN cloth submeshes. Returns null
@@ -2209,7 +2417,13 @@ function showModel(item){
     const hasSkeleton=!item.demo && !!model.skeleton;
     vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
     updateModelMeshes(item,vp,false);
-    vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
+    // Re-rendering the same model keeps its uploaded material textures (and
+    // restores their roles); any other model starts clean.
+    const assignment=materialAssignmentFor(item);
+    vp.setTexture(null);
+    if(assignment.keep){autoSurfaces=assignment.surfaces;vp.setMaterialRoles(assignment.roles);}
+    else{vp.setMaterialTextures(new Map());recordMaterialAssignment(null,new Map());}
+    applySurface();
     vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
     $("collision-controls").hidden=!collisionShapes;
     const collisionOwner=collisionShapes&&collisionItemId!==null?library.find(x=>x.id===collisionItemId):null;
@@ -2229,6 +2443,7 @@ function showModel(item){
   refreshStagePanel();
   renderJoints(model.skeleton);
   renderMaterialParams(model.materialParams,model.materialBindings,model.materialCount);
+  renderSamplerPolicy(model);
 }
 function drawTexture(item,index,slice=0){
   const canvas=$("texture-canvas"),image=getTexture(item,index,slice);
@@ -4219,7 +4434,7 @@ $("surface").addEventListener("change",()=>{
   const item=textureItem($("surface").value);
   const index=item?.data.textures.findIndex(t=>t.supported)??-1;
   if(!item||index<0){
-    surface=item?.id??"";surfaceIndex=-1;surfaceEntryOptions();applySurface();return;
+    clearSurfaceSelection(item?.id??"");surfaceEntryOptions();applySurface();return;
   }
   setSurface(item.id,index);
 });
@@ -4228,6 +4443,9 @@ $("surface-entry").addEventListener("change",()=>{
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
 $("auto-assign").addEventListener("click",autoAssignTextures);
+// ---- Sampler policy controls ----
+$("sampler-restore-all").addEventListener("click",()=>restoreSamplerDefaults());
+// ---- end Sampler policy controls ----
 $("auto-link").addEventListener("change",()=>{
   autoLinkEnabled=$("auto-link").checked;
   autoLinkToken++;

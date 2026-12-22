@@ -24,6 +24,7 @@ export const modules = [
   {file: "app.js", mime: JS, browser: true},
   {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
   {file: "materials.js", mime: JS, browser: true, test: "materials.test.mjs"},
+  {file: "sampler-policy.js", mime: JS, browser: true, test: "sampler-policy.test.mjs"},
   {file: "autolink.js", mime: JS, browser: true, test: "autolink.test.mjs"},
   {file: "ramp.js", mime: JS, browser: true, test: "ramp.test.mjs"},
   {file: "texture-slices.js", mime: JS, browser: true, test: "texture-slices.test.mjs"},
@@ -83,6 +84,7 @@ export const modules = [
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
   "catalog-inventory-limits.test.mjs",
+  "sampler-policy-app.test.mjs",
   "breakables-app.test.mjs",
   "unviewed-app.test.mjs",
   "cloth-app.test.mjs",

@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {ModelViewport,computeWorlds,alphaClass,collisionOverlayGeometry} from "../src/renderer.js";
+import {ROLES} from "../src/sampler-policy.js";
 
 test("collision geometry rejects coordinates overflowing GPU floats",()=>{
   assert.throws(()=>collisionOverlayGeometry([{type:"capsule",position:[3e38,0,0],
@@ -771,4 +772,110 @@ test("dynamic cloth overlays update in place and stay outside the model meshes",
   view.clearClothDynamics();
   assert.equal(view.dynamics,null);
   assert.equal(deleted.length,3,"the vertex array and both buffers are released");
+});
+
+test("sampler objects cache one per effective state and bind per unit",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const created=[],bound=[],params=[];
+  view.request=()=>{};
+  view.gl={
+    TEXTURE_MIN_FILTER:1,TEXTURE_MAG_FILTER:2,TEXTURE_WRAP_S:3,TEXTURE_WRAP_T:4,
+    LINEAR:10,NEAREST:11,LINEAR_MIPMAP_LINEAR:12,REPEAT:20,CLAMP_TO_EDGE:21,MIRRORED_REPEAT:22,
+    createSampler:()=>{const sampler={id:created.length+1};created.push(sampler);return sampler;},
+    bindSampler:(unit,sampler)=>bound.push([unit,sampler.id]),
+    samplerParameteri:(sampler,param,value)=>params.push([sampler.id,param,value])
+  };
+  const ramp=view.applySampler(2,ROLES.TOON_RAMP);
+  assert.equal(ramp.minFilter,"linear");assert.equal(ramp.wrapS,"clamp");
+  view.applySampler(2,ROLES.TOON_RAMP);
+  assert.equal(created.length,1,"the same state reuses one sampler object");
+  assert.deepEqual(bound,[[2,1],[2,1]]);
+  const lookup=view.applySampler(1,ROLES.DISCRETE_LOOKUP);
+  assert.equal(created.length,2);
+  assert.equal(lookup.minFilter,"nearest");
+  assert.deepEqual(params.slice(0,4),[[1,1,10],[1,2,10],[1,3,21],[1,4,21]]);
+  view.setSamplerOverrides(new Map([[0,{filter:"nearest",address:"mirror"}]]));
+  const overridden=view.applySampler(0,ROLES.TOON_RAMP,0);
+  assert.equal(overridden.source,"manual-override");
+  assert.equal(overridden.address,"mirror");
+  assert.equal(created.length,3,"an override resolves to a different sampler state");
+});
+
+test("sampler policy still resolves when sampler objects are unavailable",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  view.gl={};
+  const state=view.applySampler(0,ROLES.NORMAL_MAP);
+  assert.equal(state.role,"normal-map");
+  assert.equal(state.wrapS,"repeat");
+  assert.equal(state.evidence,"Approximation - Hypothesis");
+});
+
+test("draw binds the material sampler with its classified role",()=>{
+  const view=Object.create(ModelViewport.prototype),calls=[],noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform1i:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,
+    bindVertexArray:noop,bindBuffer:noop,drawElements:noop,activeTexture:noop,bindTexture:noop};
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.grid=false;view.wire=false;view.selected=-1;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;view.loc={};
+  view.materialTextures=new Map([[2,{id:"map"}]]);
+  view.materialRoles=new Map([[2,ROLES.NORMAL_MAP]]);
+  view.meshes=[{index:0,material:2,hasUV:true,vao:{},ib:{},count:3}];
+  view.applySampler=(unit,role,material)=>{calls.push([unit,role,material]);return null;};
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(calls,[[0,ROLES.NORMAL_MAP,2]]);
+});
+
+test("a manual preview texture keeps the mesh material's sampler override",()=>{
+  const view=Object.create(ModelViewport.prototype),params=[],noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform1i:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,
+    bindVertexArray:noop,bindBuffer:noop,drawElements:noop,activeTexture:noop,bindTexture:noop,
+    TEXTURE_MIN_FILTER:1,TEXTURE_MAG_FILTER:2,TEXTURE_WRAP_S:3,TEXTURE_WRAP_T:4,
+    LINEAR:10,NEAREST:11,LINEAR_MIPMAP_LINEAR:12,REPEAT:20,CLAMP_TO_EDGE:21,MIRRORED_REPEAT:22,
+    createSampler:()=>({}),bindSampler:noop,
+    samplerParameteri:(sampler,param,value)=>params.push([param,value])};
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.grid=false;view.wire=false;view.selected=-1;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;view.loc={};
+  view.texture={id:"preview"};view.textureRole="base-colour";
+  view.materialTextures=new Map();view.materialRoles=new Map();
+  view.samplerOverrides=new Map([[2,{filter:"nearest"}]]);
+  view.meshes=[{index:0,material:2,hasUV:true,vao:{},ib:{},count:3}];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(params.slice(0,4),[[1,11],[2,11],[3,20],[4,20]],
+    "the override's nearest filter is applied to the manual preview");
+});
+
+test("a failed material upload releases earlier uploads from the same call",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const deleted=[];let created=0,uploads=0;
+  view.gl={TEXTURE_2D:1,RGBA:2,UNSIGNED_BYTE:3,LINEAR:4,REPEAT:5,UNPACK_ALIGNMENT:6,NO_ERROR:0,
+    activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    getParameter:()=>4096,getError:()=>0,
+    createTexture:()=>({id:++created}),
+    deleteTexture:texture=>deleted.push(texture),
+    texImage2D:()=>{if(++uploads===2)throw new Error("upload failed");}
+  };
+  view.request=()=>{};
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  assert.throws(()=>view.setMaterialTextures(new Map([[0,image],[1,image]])),/upload failed/);
+  assert.equal(view.materialTextures.size,0);
+  assert.equal(view.materialAlpha.size,0);
+  assert.equal(deleted.length,1,"the first uploaded texture is released");
+  assert.equal(deleted[0].id,1);
 });

@@ -132,6 +132,22 @@ export function groupMaterialMap(materialGroups) {
   return map;
 }
 
+// Index resolved stage rows by material + G1T item + entry index, the
+// identity automatic assignment looks up for each target. Unresolved rows are
+// skipped, so a missing texture before a valid stage can never hide it.
+export function stageAssignmentIndex(assignments) {
+  const index = new Map();
+  for (const row of assignments ?? []) {
+    if (row?.status !== "assigned" || !row.entry) continue;
+    const key = row.material + ":" + row.entry.itemId + ":" + row.entry.index;
+    const previous = index.get(key);
+    // Automatic assignment only binds diffuse stages, so a diffuse row must
+    // win over an earlier non-diffuse row that shares the same texture entry.
+    if (!previous || (previous.stage?.type !== 1 && row.stage?.type === 1)) index.set(key, row);
+  }
+  return index;
+}
+
 // Only diffuse stages are suitable for automatic base-color assignment.
 export function assignableTargets(assignments) {
   const targets = [], assigned = new Set();
