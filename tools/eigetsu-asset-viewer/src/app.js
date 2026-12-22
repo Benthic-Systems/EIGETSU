@@ -2962,21 +2962,25 @@ function showG1E(item){
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the effect listing"));
+  const groups=data.groups??1;
   details([["Format","G1E effect container"],["Version",data.version],["Source",item.demo?"Synthetic":"Local file"],["Size",size(data.size)]]);
-  metrics([["Blocks",fmt(data.blocks.length)],["Records",fmt(data.recordCount)],["Groups (N)",fmt(data.count)]]);
+  metrics([["Blocks",fmt(data.blocks.length)],["Records",fmt(data.recordCount)],["Groups",fmt(groups)+" / "+fmt(data.count)]]);
   $("g1e-summary").textContent=fmt(data.blocks.length)+" block"+(data.blocks.length===1?"":"s")+
     " · "+fmt(data.recordCount)+" record"+(data.recordCount===1?"":"s")+
-    " · N = "+fmt(data.count)+" · directory "+fmt(data.dirSize)+" B";
+    " · "+fmt(groups)+" of "+fmt(data.count)+" group"+(data.count===1?"":"s")+
+    " · directory "+fmt(data.dirSize)+" B";
   $("g1e-matrix").hidden=data.matrixIdentity;
   $("g1e-matrix").textContent=data.matrixIdentity?"":"Transform · "+data.matrix.map(floatText).join(", ");
   const notices=[];
-  if(!data.complete)notices.push("Multi-group effect (N = "+fmt(data.count)+"): only the first group is listed; the remaining "+fmt(data.trailingBytes)+" bytes use an undecoded layout.");
+  if(!data.complete)notices.push("Multi-group effect (N = "+fmt(data.count)+"): only "+fmt(groups)+" group"+(groups===1?"":"s")+" could be listed; the remaining "+fmt(data.trailingBytes)+" bytes use an undecoded layout.");
+  else if(data.trailingBytes)notices.push("All "+fmt(groups)+" groups are listed; the remaining "+fmt(data.trailingBytes)+
+    (data.tail?" bytes are a header-variant tail":" bytes have an undecoded layout")+".");
   if(data.truncated)notices.push("The record listing reached the viewer limit; later records are not displayed.");
   notice(notices.join(" "));
   const rows=$("g1e-blocks");rows.replaceChildren();
   for(const block of data.blocks){
     const row=node("tr");
-    row.append(node("td","0x"+block.offset.toString(16)),node("td",fmt(block.size)),
+    row.append(node("td",(block.group>1?"G"+block.group+" · ":"")+"0x"+block.offset.toString(16)),node("td",fmt(block.size)),
       node("td",block.recordCount===null?"not scanned":block.truncated?fmt(block.recordCount)+" (capped)":fmt(block.recordCount)),
       node("td","0x"+block.word1.toString(16)));
     rows.append(row);
@@ -2989,7 +2993,7 @@ function showG1E(item){
   for(const block of data.blocks){
     if(!block.types.length)continue;
     const card=node("li",undefined,"objdb-record"),details=node("details"),head=node("summary",undefined,"objdb-head");
-    head.append(node("span","Block 0x"+block.offset.toString(16),"objdb-kind"),
+    head.append(node("span","Block "+(block.group>1?"G"+block.group+" ":"")+"0x"+block.offset.toString(16),"objdb-kind"),
       node("span",fmt(block.recordCount)+(block.truncated?" (capped)":"")+" record"+(block.recordCount===1?"":"s")+" · "+fmt(block.size)+" B","objdb-count"));
     details.append(head);card.append(details);types.append(card);
     // Build the type table only when requested. Large containers can contain

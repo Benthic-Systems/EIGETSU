@@ -8,20 +8,29 @@
 // own byte size (16/32/48/64); entry i at 0x114+4i points to the start of block
 // i+1 (entry + value == next block start, verified on every non-zero entry in
 // the corpus). Block A begins at 0x110 + dirSize and the size-prefixed blocks
-// tile to EOF for N <= 1. Blocks hold 16-byte-aligned records
+// tile to the end of the first group. Blocks hold 16-byte-aligned records
 // {u32 size, u32 0, u32 1, u32 typeId, ...payload}; size includes the 16-byte
 // header and records are zero-padded to 16 bytes. Observed type IDs are
 // 0, 1, 2, 11, 12, 13, 15, 30, 31 and 32; type 13 carries {count, id,
 // components, f32...} in its payload (verified on 32/36-byte records).
 // What the headers, blocks, type IDs and parameters mean is Unknown.
 //
-// N >= 2 containers keep further group data after the first group's block
-// chain (the next prologue starts with u32 1 in all 1,512 such files); that
-// layout is undecoded, so only the first group is listed and the result is
-// marked incomplete. Eleven files with a different header are rejected as an
-// unknown variant: ten have directory size 0 with 0x10 = 2 and 0x14 = 28, and
-// one has directory size 0x3f800000 (1.0-bits) with 0x10 = 8 and 0x14 = 52.
-
+// Groups (Verified on the corpus): N at 0x68 is the number of groups. Group 1
+// is the block chain after the directory. Every further group starts where the
+// previous one ends, with a 0x54-byte header {u32 1, identity 4x4 matrix,
+// u32 0, u32 0, f32 -1, u32 1} followed by exactly one block that ends where
+// the next group starts. Walking that way lists every group and the walked
+// count equals N in all 3,250 files (5,131 groups; N is 0-5, at most 5).
+//
+// Header variants (11 files, all in one directory of the extraction): 0x10 is
+// 1 + k instead of 1, k u32 values sit at 0x18, the matrix moves to 0x14
+// (= 0x18 + 4k) and every later prologue field and the directory move by 4k
+// bytes (k = 1 for ten files, k = 7 for one). The k values at 0x18 are offsets
+// of the undecoded remainder after the groups; that remainder starts with a
+// matrix-aligned header whose second half matches a regular group header
+// (Strongly supported: it is a tail section, not a group, because the walked
+// group count already equals N). The tail's full layout is Unknown, so it is
+// reported as trailing bytes instead of being rejected.
 const MAGIC = "XF1G";
 const VERSION = "5200";
 const MATRIX = 0x18;
@@ -31,6 +40,8 @@ const DIRECTORY = 0x110;
 const HEADER_END = 0x6C;
 const DIR_SIZES = new Set([16, 32, 48, 64]);
 const IDENTITY = Array.from({length: 16}, (_, i) => i % 5 === 0 ? 1 : 0);
+// Continuation group header: marker, matrix, two zeros, -1, 1.
+const GROUP_HEADER = 0x54;
 const MAX_GROUPS = 4096;
 const MAX_BLOCKS = 64;
 const MAX_RECORDS = 4096;
@@ -42,8 +53,6 @@ const MAX_PREVIEW_WORDS = 8;
 // Largest canonical record in the corpus is 152 bytes (a type-13 record).
 const MAX_RECORD_BYTES = 0x1000;
 const MAX_TYPE_ID = 0xFFFF;
-// First word of the undecoded continuation after a multi-group first chain.
-const GROUP_MARKER = 1;
 
 function viewOf(input) {
   if (input instanceof ArrayBuffer) return new DataView(input);
@@ -117,13 +126,21 @@ function scanBlock(v, block, budget) {
     if (entry.previews.length < MAX_PREVIEWS_PER_TYPE) entry.previews.push(readRecord(v, offset, size, typeId));
     offset += padded;
   }
-  return {offset: block.offset, size: block.size, word1: block.word1, recordCount,
-    truncated: budget.truncated,
+  return {offset: block.offset, size: block.size, word1: block.word1, group: block.group,
+    recordCount, truncated: budget.truncated,
     types: [...types.values()].sort((a, b) => a.typeId - b.typeId)};
 }
 
-// Parse one G1E payload into a bounded listing of its header, block chain and
-// canonical records. No payload bytes are modified or written.
+// A continuation group header: u32 1, identity 4x4 matrix, u32 0, u32 0,
+// f32 -1 and u32 1 (verified on every continuation group in the corpus).
+function isGroupHeader(v, at) {
+  if (at + GROUP_HEADER + 16 > v.byteLength || u32(v, at) !== 1) return false;
+  for (let i = 0; i < 16; i++) if (f32(v, at + 4 + i * 4) !== IDENTITY[i]) return false;
+  return u32(v, at + 0x48) === 0 && u32(v, at + 0x4C) === 0xBF800000 && u32(v, at + 0x50) === 1;
+}
+
+// Parse one G1E payload into a bounded listing of its header, every group's
+// blocks and canonical records. No payload bytes are modified or written.
 export function parseG1E(input) {
   const v = viewOf(input);
   span(v, 0, HEADER_END);
@@ -135,49 +152,72 @@ export function parseG1E(input) {
   // Observed 0x0C words are 9, 0x20009 and 0x30009; the low 16 bits stay 9.
   const flags = u32(v, 0x0C);
   if ((flags & 0xFFFF) !== 9) throw new Error("Unexpected G1E header constant at 0x0C.");
-  if (u32(v, 0x10) !== 1 || u32(v, 0x14) !== 24) throw new Error("Unsupported G1E header variant.");
+  // 0x10 is 1 in ordinary files. A variant stores 1 + k there, k u32 tail
+  // offsets at 0x18, and the matrix offset (0x14) is 0x18 + 4k.
+  const headerWords = u32(v, 0x10);
+  const extra = headerWords >= 1 ? (headerWords - 1) * 4 : -1;
+  if (extra < 0 || u32(v, 0x14) !== MATRIX + extra) throw new Error("Unsupported G1E header variant.");
+  span(v, 0, HEADER_END + extra);
+  const tailOffsets = [];
+  for (let i = 0; i < headerWords - 1; i++) tailOffsets.push(u32(v, MATRIX + i * 4));
   const matrix = [];
   for (let i = 0; i < 16; i++) {
-    const value = f32(v, MATRIX + i * 4);
+    const value = f32(v, MATRIX + extra + i * 4);
     if (!Number.isFinite(value)) throw new Error("Invalid G1E transform.");
     matrix.push(value);
   }
-  const count = u32(v, COUNT);
+  const count = u32(v, COUNT + extra);
   if (count > MAX_GROUPS) throw new Error("G1E group count exceeds the viewer limit.");
   const result = {kind: "effect", format: "G1E", version, size, flags, count,
     matrix, matrixIdentity: matrix.every((value, i) => value === IDENTITY[i]),
-    dirSize: 0, blocks: [], recordCount: 0, truncated: false, complete: true, trailingBytes: 0};
-  if (v.byteLength === HEADER_END) {
+    headerWords, headerExtra: extra, tailOffsets,
+    dirSize: 0, groups: 0, blocks: [], recordCount: 0, truncated: false,
+    complete: true, trailingBytes: 0, tail: false};
+  if (v.byteLength === HEADER_END + extra) {
     if (count !== 0) throw new Error("Truncated G1E: no pointer directory.");
     return result;
   }
-  const dirSize = u32(v, DIRECTORY);
+  const dirAt = DIRECTORY + extra;
+  const dirSize = u32(v, dirAt);
   if (!DIR_SIZES.has(dirSize)) throw new Error("Unsupported G1E header variant (directory size " + dirSize + ").");
   result.dirSize = dirSize;
   const raw = [];
-  let cursor = DIRECTORY + dirSize;
+  let cursor = dirAt + dirSize;
   while (cursor < v.byteLength) {
     if (cursor + 8 > v.byteLength) throw new Error("Truncated G1E: incomplete block header.");
     const blockSize = u32(v, cursor);
     if (blockSize === 0 || blockSize % 16 !== 0 || blockSize > v.byteLength - cursor) break;
     if (raw.length >= MAX_BLOCKS) throw new Error("G1E block chain exceeds the viewer limit.");
-    raw.push({offset: cursor, size: blockSize, word1: u32(v, cursor + 4)});
+    raw.push({offset: cursor, size: blockSize, word1: u32(v, cursor + 4), group: 1});
     cursor += blockSize;
   }
+  result.groups = 1;
+  // Continuation groups. The corpus has one block per group; a group is only
+  // accepted when its whole 0x54-byte header matches.
+  while (cursor < v.byteLength && result.groups < count) {
+    if (!isGroupHeader(v, cursor)) break;
+    const groupSize = u32(v, cursor + GROUP_HEADER);
+    if (groupSize === 0 || groupSize % 16 !== 0 || groupSize > v.byteLength - cursor - GROUP_HEADER) break;
+    if (raw.length >= MAX_BLOCKS) throw new Error("G1E block chain exceeds the viewer limit.");
+    raw.push({offset: cursor + GROUP_HEADER, size: groupSize,
+      word1: u32(v, cursor + GROUP_HEADER + 4), group: result.groups + 1});
+    cursor += GROUP_HEADER + groupSize;
+    result.groups++;
+  }
+  // Complete means every declared group was listed - whether or not bytes
+  // remain: a walk that stops at EOF having listed fewer groups is incomplete.
+  result.complete = result.groups === count;
   if (cursor < v.byteLength) {
-    // Multi-group containers continue after the first group's chain. The
-    // continuation starts with u32 1 in every corpus file with N >= 2, and its
-    // layout is Unknown, so the first group is listed and the rest is reported.
-    if (count < 2 || cursor + 4 > v.byteLength || u32(v, cursor) !== GROUP_MARKER) {
-      throw new Error("G1E block chain does not reach the end of the file.");
-    }
-    result.complete = false;
+    // Leftover bytes. Ordinary files must tile exactly; a header variant may
+    // end with its undecoded tail, which the prologue table points at.
     result.trailingBytes = v.byteLength - cursor;
+    result.tail = tailOffsets.includes(cursor);
+    if (extra === 0) throw new Error("G1E block chain does not reach the end of the file.");
   }
   // Directory entry i at 0x114+4i is self-relative to the start of block i+1.
   const entries = dirSize / 4 - 1;
   for (let i = 0; i < entries; i++) {
-    const at = 0x114 + i * 4;
+    const at = dirAt + 4 + i * 4;
     const value = u32(v, at);
     if (value === 0) continue;
     if (i + 1 >= raw.length || at + value !== raw[i + 1].offset) {
@@ -190,7 +230,7 @@ export function parseG1E(input) {
       // The record cap stops the scan; later blocks keep their sizes but are
       // not counted (null) so the listing never invents a zero.
       result.blocks.push({offset: block.offset, size: block.size, word1: block.word1,
-        recordCount: null, truncated: true, types: []});
+        group: block.group, recordCount: null, truncated: true, types: []});
       continue;
     }
     const scanned = scanBlock(v, block, budget);
