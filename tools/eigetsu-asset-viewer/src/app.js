@@ -37,6 +37,7 @@ import {parseG1MX,estimateG1MXBytes} from "./g1mx.js";
 import {parseG1P,estimateG1PBytes} from "./g1p.js";
 import {parseG1COX,entryCollisionShapes,estimateG1COXBytes} from "./g1cox.js";
 import {parseKSCL,estimateKSCLBytes} from "./kscl.js";
+import {layoutKSCL,anchorGrid} from "./kscl-layout.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
   sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
@@ -3323,10 +3324,11 @@ function showG1COX(item){
   if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
 }
 // KSCL is a node-tree inspector: the container, the type-8 node table and the
-// inline names are decoded, while geometry-like words stay labelled by their
-// evidence level and no 2D layout is drawn.
+// inline names are decoded, and the evidence-backed geometry words feed a
+// clearly labelled 2D layout preview. Nothing is written back to the data.
 function showKSCL(item){
   const data=item.data;
+  const kf=v=>fmt(Math.round(v*1000)/1000);
   $("kind-label").textContent="Node tree";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KSCL NODE TREE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
@@ -3343,20 +3345,68 @@ function showKSCL(item){
   $("kscl-summary").textContent="LCSK "+data.version+" · "+fmt(data.counts.records)+" records · "+
     fmt(data.counts.nodes)+" nodes · max depth "+fmt(data.counts.maxDepth)+
     " · "+fmt(data.nodeTable.names.length)+" names";
-  $("kscl-evidence").textContent="Evidence: child count = entry word [12] high u16 (Verified) · "+
+  $("kscl-evidence").textContent="Evidence: child count = entry word [12] high u16 and parent = word [11] high u16 (Verified; the parent matches the preorder tree in the corpus) · "+
     "size (w,h) = word [10] u16 pair (Strongly supported) · "+
-    "node count = header @0x14 low u16 = record count = name-table count (Verified) · "+
-    "names are inline in section B (Verified).";
+    "offset px = words [1]/[2] from the parent anchor, y-up (Strongly supported; y-up rests on naming evidence) · "+
+    "rotation = words [6]/[7] sin/cos (sin^2+cos^2=1 Verified; rotation semantics Strongly supported) · "+
+    "scale = words [8]/[9] (Strongly supported) · "+
+    "anchor = word [11] low u16, 3x3 grid, 0x1111 = center (Strongly supported enum; the exact anchor application is Hypothesis).";
+  $("kscl-preview-note").textContent="Preview (Hypothesis): boxes = [10] size, anchor dots and rotation ticks in the centered screen space; "+
+    "Raw uses the stored offsets only, Composed accumulates parent rotation and scale. "+
+    "Measured confidence: anchor point inside the parent rect in 93.5% of 5,332 pairs; full-rect containment 66-71%. "+
+    "The tree, names, parent/child links and the size and offset readings are Verified or Strongly supported; the computed screen rect, anchor application, y sign and rotation/scale composition are Hypothesis.";
+  drawKSCL(data);
   // Bound both DOM size and indentation for deeply nested layouts.
   pagedList($("kscl-rows"),data.nodes.length,5,"Show more nodes",i=>{
     const n=data.nodes[i],row=node("tr");
     const indent="\u00a0\u00a0".repeat(Math.min(n.depth,16))+(n.depth>16?"… ":"");
+    const anchor=n.anchorCode===null?null:anchorGrid(n.anchorCode);
     row.append(node("td",fmt(n.ordinal)),node("td",indent+(n.name??"")),
-      node("td",fmt(n.depth)),node("td",fmt(n.childCount)),
-      node("td",n.size?"("+fmt(n.size[0])+", "+fmt(n.size[1])+")":"Unknown"));
+      node("td",fmt(n.depth)),
+      node("td",n.parent===null?"root":fmt(n.parent)),
+      node("td",fmt(n.childCount)),
+      node("td",n.size?"("+fmt(n.size[0])+", "+fmt(n.size[1])+")":"Unknown"),
+      node("td",n.offset?"("+kf(n.offset[0])+", "+kf(n.offset[1])+")":"Unknown"),
+      node("td",n.rotation?"("+kf(n.rotation.sin)+", "+kf(n.rotation.cos)+")":"Unknown"),
+      node("td",n.scale?"("+kf(n.scale[0])+", "+kf(n.scale[1])+")":"Unknown"),
+      node("td",anchor===null?"Unknown":"0x"+anchor.code.toString(16).padStart(4,"0")+" → ("+anchor.x+", "+anchor.y+")"));
     $("kscl-rows").append(row);
   },"This file has no decodable nodes.");
   if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
+}
+const KSCL_FAMILY_COLORS=[[/^NUL/,"#8a9bb8"],[/^PIC/,"#c9a35b"],[/^TXT/,"#6fa8c9"],[/^WIN/,"#a58bc9"]];
+function ksclFamilyColor(name){
+  for(const [pattern,color] of KSCL_FAMILY_COLORS)if(pattern.test(name??""))return color;
+  return "#9aa7b8";
+}
+// Canvas 2D approximation: axis-aligned boxes, anchor dots and rotation ticks
+// in the centered y-up space, scaled to fit. Exact placement is a Hypothesis.
+function drawKSCL(data){
+  const canvas=$("kscl-canvas"),ctx=canvas?.getContext?.("2d");
+  if(!ctx)return;
+  const mode=$("kscl-mode")?.value==="composed"?"composed":"raw";
+  const layout=layoutKSCL(data.nodes,{mode});
+  const width=canvas.width||960,height=canvas.height||540,pad=14;
+  const scale=Math.min((width-pad*2)/Math.max(1,layout.viewport.width),(height-pad*2)/Math.max(1,layout.viewport.height));
+  const toX=x=>width/2+x*scale,toY=y=>height/2-y*scale;
+  ctx.clearRect(0,0,width,height);
+  ctx.lineWidth=1;
+  ctx.strokeStyle="#39415a";
+  ctx.setLineDash?.([4,4]);
+  ctx.strokeRect(toX(-layout.viewport.width/2),toY(layout.viewport.height/2),layout.viewport.width*scale,layout.viewport.height*scale);
+  ctx.setLineDash?.([]);
+  for(const entry of layout.entries){
+    const box=entry.box;
+    ctx.globalAlpha=Math.max(0.3,1-entry.depth*0.09);
+    ctx.strokeStyle=ksclFamilyColor(entry.name);
+    ctx.strokeRect(toX(box.x),toY(box.y+box.height),Math.max(0,box.width*scale),Math.max(0,box.height*scale));
+    const px=toX(entry.anchor.x),py=toY(entry.anchor.y);
+    ctx.fillStyle="#e8e2d4";
+    ctx.beginPath();ctx.arc(px,py,2.5,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle="#e8b04b";
+    ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px+entry.rotation.cos*12,py-entry.rotation.sin*12);ctx.stroke();
+  }
+  ctx.globalAlpha=1;
 }
 const KTSR_LIST_LIMIT=100;
 let ktsrAudio=null,ktsrSource=null,ktsrCache=null,ktsrPlayback=0,ktsrPage=0;
@@ -4408,6 +4458,10 @@ $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("su
 $("g1mx-entry").addEventListener("change",()=>{
   const item=selected();
   if(item?.kind==="model-pack")showG1MXEntry(item,Number($("g1mx-entry").value));
+});
+$("kscl-mode").addEventListener("change",()=>{
+  const item=selected();
+  if(item?.kind==="kscl")drawKSCL(item.data);
 });
 // Mesh groups from 0x10009 decide which submeshes are drawn together. Each
 // tag is one group checkbox that expands into its submeshes; a submesh can be

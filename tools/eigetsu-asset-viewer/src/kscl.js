@@ -20,10 +20,13 @@
 //   starts with the name table {u32 count, u32 blockSize, u32 0,
 //   u32 offsets[count-1], {u32 len, bytes} x count, u32 5, u32 terminator}.
 //
-// Only fields with local evidence are named. Word [10] is shown as a u16
-// (width, height) pair (Strongly supported); word [12] high u16 is the child
-// count and word [13] low u16 the component count (Verified). Position-like
-// and scale-like floats stay raw words and no layout is drawn.
+// Only fields with local evidence are named. Word [10] is a u16 (width,
+// height) pair, words [1]/[2] are pixel offsets from the parent anchor (y-up),
+// [6]/[7] a sin/cos rotation and [8]/[9] scale factors (Strongly supported);
+// word [11] high u16 is the explicit parent index (Verified) and its low u16 a
+// 3x3 anchor grid enum, [12] high u16 is the child count and [13] low u16 the
+// component count (Verified). The exact anchor application and transform
+// composition are Hypothesis and live in kscl-layout.js, not here.
 
 const MAGIC = "LCSK";
 const HEADER = 0x50;
@@ -51,6 +54,9 @@ function tag(v, at, length, end) {
 }
 function u16(v, at, end) { span(v, at, 2, end); return v.getUint16(at, true); }
 function u32(v, at, end) { span(v, at, 4, end); return v.getUint32(at, true); }
+// Interpret one stored u32 word as a little-endian f32.
+const FLOAT_WORD = new DataView(new ArrayBuffer(4));
+function f32(word) { FLOAT_WORD.setUint32(0, word, true); return FLOAT_WORD.getFloat32(0, true); }
 
 // Walk the record chain. Every record carries its section sizes, and the last
 // record may declare 4 bytes past EOF (the verified writer quirk).
@@ -154,9 +160,15 @@ export function parseKSCL(input) {
     const truncated = available < CORE_WORDS;
     if (!truncated && core[0] !== 1) warnings.push("Node entry " + ordinal + " does not start with 1.");
     if (truncated) warnings.push("Node entry " + ordinal + " is truncated (" + available + " of " + CORE_WORDS + " core words).");
+    const parentIndex = available > 11 ? word(11) >>> 16 : 0xffff;
     nodes.push({index: nodes.length, ordinal, wordOffset: at, wordCount: end - at,
       name: null, depth: 0, childCount: word(12) >>> 16, componentCount: word(13) & 0xffff,
+      parent: parentIndex === 0xffff ? null : parentIndex,
       size: available > 10 ? [word(10) & 0xffff, word(10) >>> 16] : null,
+      offset: available > 2 ? [f32(word(1)), f32(word(2))] : null,
+      rotation: available > 7 ? {sin: f32(word(6)), cos: f32(word(7))} : null,
+      scale: available > 9 ? [f32(word(8)), f32(word(9))] : null,
+      anchorCode: available > 11 ? word(11) & 0xffff : null,
       core, selfIndex, truncated});
     at = end;
   }
@@ -255,8 +267,9 @@ export function parseKSCL(input) {
 export function estimateKSCLBytes(data) {
   return (data.view?.buffer?.byteLength ?? 0) + 512 +
     (data.records?.length ?? 0) * 160 +
-    // Account for node objects, typed-array cores, child arrays and references.
-    (data.nodes?.length ?? 0) * (CORE_WORDS * 4 + 640) +
+    // Account for node objects, typed-array cores, child arrays, the decoded
+    // offset/rotation/scale/anchor fields and references.
+    (data.nodes?.length ?? 0) * (CORE_WORDS * 4 + 760) +
     (data.nodeTable?.names ?? []).reduce((total, name) => total + 64 + name.length * 2, 0) +
     (data.nodeTable?.nameOffsets?.length ?? 0) * 8;
 }

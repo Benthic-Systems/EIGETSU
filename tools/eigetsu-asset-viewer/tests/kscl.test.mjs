@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {parseKSCL,estimateKSCLBytes} from "../src/kscl.js";
+import {anchorGrid,layoutKSCL} from "../src/kscl-layout.js";
 
 // Entirely synthetic KSCL bytes built from the verified layout. No game data.
 const u16=n=>{const b=Buffer.alloc(2);b.writeUInt16LE(n>>>0);return b;};
 const u32=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n>>>0);return b;};
 const cat=(...parts)=>Buffer.concat(parts.flat(Infinity));
 const ONE=0x3f800000; // f32 1.0
+const f32=n=>{const b=Buffer.alloc(4);b.writeFloatLE(n);return b.readUInt32LE();};
 
 // A component is opaque to the parser: it only ends with the entry self-index.
 function componentWords(k,count){
@@ -39,17 +41,27 @@ function record(type,count,a,b,body,{short=0}={}){
 // Builds a whole LCSK file. Default records mirror the corpus order
 // (type 0, type 1, two type 2, then the type 8 node table).
 function ksclFile({version="1600",names=["NUL_root"],childCounts=[0],componentCounts=[],
-  sizes=null,trailing=0,records=[0,1,2,2,8],lastOvershoot=false,lastEntryShort=0,
-  nameOptions={}}={}){
+  sizes=null,offsets=null,rotations=null,scales=null,anchors=null,trailing=0,records=[0,1,2,2,8],
+  lastOvershoot=false,lastEntryShort=0,nameOptions={}}={}){
   assert.equal(names.length,childCounts.length,"fixture names and child counts must pair");
+  // Explicit parent pointers as the corpus stores them: preorder tree parent, 0xffff for the root.
+  const parentOf=new Array(childCounts.length).fill(0xffff),stack=[];
+  childCounts.forEach((children,k)=>{
+    while(stack.length&&stack[stack.length-1].remaining===0)stack.pop();
+    if(stack.length)parentOf[k]=stack[stack.length-1].index;
+    stack.push({index:k,remaining:children});
+  });
   const entryWords=[];
   childCounts.forEach((children,k)=>{
     const words=new Array(22).fill(0);
     words[0]=1;
     words[7]=words[8]=words[9]=ONE;
+    words[1]=f32(offsets?.[k]?.[0]??0);words[2]=f32(offsets?.[k]?.[1]??0);
+    if(rotations?.[k]){words[6]=f32(rotations[k][0]);words[7]=f32(rotations[k][1]);}
+    if(scales?.[k]){words[8]=f32(scales[k][0]);words[9]=f32(scales[k][1]);}
     const [width,height]=sizes?.[k]??(k===0?[1920,1080]:[50,50]);
     words[10]=(width&0xffff)|((height&0xffff)<<16);
-    words[11]=0xffff1111;
+    words[11]=(parentOf[k]<<16)|(anchors?.[k]??0x1111);
     words[12]=(children<<16)|0;
     const components=componentCounts[k]??0;
     words[13]=0xffff0000|components;
@@ -224,13 +236,38 @@ test("KSCL tree validation warns instead of throwing",()=>{
 test("KSCL exposes only evidence-backed node fields",()=>{
   const parsed=parseKSCL(ksclFile({names:["NUL_root","PIC_a"],childCounts:[1,0],componentCounts:[2,0]}).bytes);
   const root=parsed.nodes[0];
-  // (w,h) is the u16 pair at word [10]; the floats at [1]/[2] stay raw words.
+  // (w,h) is the u16 pair at word [10]; [1]/[2], [6]-[9] and [11] are decoded.
   assert.deepEqual(root.size,[1920,1080]);
   assert.equal(root.core[10],(1920)|(1080<<16));
   assert.equal(root.core[0],1);
   assert.equal(root.componentCount,2);
   assert.equal(root.wordCount,22+14+14);
   assert.equal(parsed.nodeTable.nameTerminator[0],5);
+  assert.equal(root.parent,null);
+  assert.deepEqual(root.offset,[0,0]);
+  assert.deepEqual(root.rotation,{sin:0,cos:1});
+  assert.deepEqual(root.scale,[1,1]);
+  assert.equal(root.anchorCode,0x1111);
+});
+
+test("KSCL decodes the parent pointer, offset, rotation, scale and anchor words",()=>{
+  const file=ksclFile({names:["NUL_root","PIC_a","WIN_b","TXT_c"],childCounts:[2,0,1,0],
+    offsets:[[5,-7],[10,20],[0,0],[1,2]],rotations:[[0.6,0.8],[0,1],[1,0],[0,1]],
+    scales:[[2,3],[1,1],[0.5,0.5],[1,1]],anchors:[0x1111,0x1121,0x1100,0x1102]});
+  const parsed=parseKSCL(file.bytes);
+  // [11].hi is the explicit parent index; the root stores 0xffff.
+  assert.deepEqual(parsed.nodes.map(n=>n.parent),[null,0,0,2]);
+  assert.deepEqual(parsed.nodes.map(n=>n.anchorCode),[0x1111,0x1121,0x1100,0x1102]);
+  const root=parsed.nodes[0];
+  assert.deepEqual(root.offset,[5,-7]);
+  assert.ok(Math.abs(root.rotation.sin-0.6)<1e-6);
+  assert.ok(Math.abs(root.rotation.cos-0.8)<1e-6);
+  assert.deepEqual(root.scale,[2,3]);
+  assert.deepEqual(parsed.nodes[3].size,[50,50]);
+  // A truncated entry only exposes the words it actually has.
+  const truncated=parseKSCL(ksclFile({names:["a","b"],childCounts:[1,0],lastEntryShort:12}).bytes);
+  assert.equal(truncated.nodes[1].anchorCode,null);
+  assert.equal(truncated.nodes[1].parent,null);
 });
 
 test("KSCL estimate counts the source buffer and node cores",()=>{
@@ -257,17 +294,25 @@ const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
 const start=app.indexOf("function showKSCL(item){"),end=app.indexOf("const KTSR_LIST_LIMIT=100;");
 assert.ok(start>=0&&end>start,"the KSCL panel block is present in app.js");
 
-function element(){
-  return {hidden:false,checked:true,value:"",children:[],textContent:"",colSpan:0,
+function context2d(){
+  const calls=[];
+  const record=name=>(...args)=>calls.push([name,...args]);
+  return {calls,globalAlpha:1,lineWidth:1,strokeStyle:"",fillStyle:"",
+    clearRect:record("clearRect"),strokeRect:record("strokeRect"),beginPath:record("beginPath"),
+    arc:record("arc"),fill:record("fill"),moveTo:record("moveTo"),lineTo:record("lineTo"),
+    stroke:record("stroke"),setLineDash:record("setLineDash")};
+}
+function element(ctx){
+  return {hidden:false,checked:true,value:"",children:[],textContent:"",colSpan:0,width:960,height:540,
     classList:{remove(){},toggle(){}},
     replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);},
-    addEventListener(){},setAttribute(){},remove(){}};
+    addEventListener(){},setAttribute(){},remove(){},getContext:()=>ctx};
 }
 function panel(){
-  const elements=new Map(),notices=[];
-  const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
-  const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
-  const context={$,node,document:{createTextNode:t=>({text:String(t)}),createElement:tag=>node(tag)},
+  const elements=new Map(),notices=[],ctx=context2d();
+  const $=id=>{if(!elements.has(id))elements.set(id,element(ctx));return elements.get(id);};
+  const node=(tag,text,cls)=>{const n=element(ctx);n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
+  const context={$,node,anchorGrid,layoutKSCL,document:{createTextNode:t=>({text:String(t)}),createElement:tag=>node(tag)},
     details(){},metrics(){},fmt:n=>String(n),size:n=>String(n)+" B",notice:message=>notices.push(message),
     pagedList(host,total,colspan,label,append,empty){
       host.replaceChildren();
@@ -275,7 +320,7 @@ function panel(){
       for(let i=0;i<total;i++)append(i);
     }};
   const ui=runInNewContext(app.slice(start,end)+";({showKSCL})",context);
-  return {ui,$,notices};
+  return {ui,$,notices,ctx};
 }
 
 test("KSCL panel renders the indented tree with evidence labels",()=>{
@@ -287,8 +332,10 @@ test("KSCL panel renders the indented tree with evidence labels",()=>{
   assert.equal($("texture-wrap").hidden,true);
   const rows=$("kscl-rows").children;
   assert.equal(rows.length,3);
-  assert.deepEqual(rows[0].children.map(cell=>cell.textContent),["1","NUL_root","0","2","(1920, 1080)"]);
-  assert.deepEqual(rows[1].children.map(cell=>cell.textContent),["2","\u00a0\u00a0NUL_child","1","0","(50, 50)"]);
+  assert.deepEqual(rows[0].children.map(cell=>cell.textContent),
+    ["1","NUL_root","0","root","2","(1920, 1080)","(0, 0)","(0, 1)","(1, 1)","0x1111 → (0.5, 0.5)"]);
+  assert.deepEqual(rows[1].children.map(cell=>cell.textContent),
+    ["2","\u00a0\u00a0NUL_child","1","0","0","(50, 50)","(0, 0)","(0, 1)","(1, 1)","0x1111 → (0.5, 0.5)"]);
   assert.match($("kscl-summary").textContent,/LCSK 1600/);
   assert.match($("kscl-summary").textContent,/3 nodes/);
   assert.match($("kscl-evidence").textContent,/Verified/);
@@ -314,6 +361,41 @@ test("KSCL panel caps indentation for deep trees",()=>{
   ui.showKSCL({name:"deep.kscl",data});
   const label=$("kscl-rows").children[24].children[1].textContent;
   assert.equal(label,"\u00a0".repeat(32)+"… n");
+});
+
+test("KSCL panel draws boxes, anchor dots and rotation ticks on the canvas",()=>{
+  const {ui,ctx}=panel();
+  const data=parseKSCL(ksclFile({names:["NUL_root","PIC_a","TXT_b"],childCounts:[2,0,0]}).bytes);
+  ui.showKSCL({name:"draw.kscl",size:data.view.byteLength,data});
+  // One viewport outline plus one box per node.
+  assert.equal(ctx.calls.filter(call=>call[0]==="strokeRect").length,4);
+  assert.equal(ctx.calls.filter(call=>call[0]==="arc").length,3);
+  assert.equal(ctx.calls.filter(call=>call[0]==="moveTo").length,3);
+  assert.equal(ctx.calls.filter(call=>call[0]==="lineTo").length,3);
+  assert.equal(ctx.calls.filter(call=>call[0]==="clearRect").length,1);
+});
+
+test("KSCL composed preview moves a rotated child's anchor",()=>{
+  const file=ksclFile({names:["NUL_root","PIC_a"],childCounts:[1,0],offsets:[[0,0],[10,0]],rotations:[[1,0],[0,1]]});
+  const raw=panel(),composed=panel();
+  raw.ui.showKSCL({name:"a.kscl",data:parseKSCL(file.bytes)});
+  composed.$("kscl-mode").value="composed";
+  composed.ui.showKSCL({name:"a.kscl",data:parseKSCL(file.bytes)});
+  const childRect=p=>p.ctx.calls.filter(call=>call[0]==="strokeRect")[2];
+  assert.notDeepEqual(childRect(raw),childRect(composed));
+});
+
+test("KSCL footer states the measured confidence and evidence levels",()=>{
+  const {ui,$}=panel();
+  ui.showKSCL({name:"ev.kscl",data:parseKSCL(ksclFile().bytes)});
+  const note=$("kscl-preview-note").textContent;
+  assert.match(note,/93\.5%/);
+  assert.match(note,/66-71%/);
+  assert.match(note,/Hypothesis/);
+  const evidence=$("kscl-evidence").textContent;
+  assert.match(evidence,/parent = word \[11\] high u16 \(Verified/);
+  assert.match(evidence,/y-up rests on naming evidence/);
+  assert.match(evidence,/anchor application is Hypothesis/);
 });
 
 test("KSCL panel only uses element ids that exist in index.html",()=>{
