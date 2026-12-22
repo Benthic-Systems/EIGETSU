@@ -1,0 +1,41 @@
+{
+  "schema": "eigetsu-dialogue/1",
+  "dataset": "eigetsu-demo",
+  "version": "0.1.0",
+  "generated": "2026-12-22T00:00:00.000Z",
+  "languages": [
+    "ja",
+    "en"
+  ],
+  "languageLabels": {
+    "ja": "Japanese",
+    "en": "English"
+  },
+  "counts": {
+    "lines": 12,
+    "shards": 1,
+    "withEvent": 0
+  },
+  "associations": {
+    "chapter": "unverified",
+    "speaker": "unverified"
+  },
+  "shards": [
+    {
+      "name": "0000.jsonl",
+      "path": "shards/0000.jsonl",
+      "bytes": 3711,
+      "sha256": "02af20e5f5334077de6ea5d11c24bf633667f5e65499bb73e0e1f74c9d2d47c9",
+      "lines": 12,
+      "firstId": "demo/00001",
+      "lastId": "demo/00012",
+      "firstGroup": 0,
+      "lastGroup": 11
+    }
+  ],
+  "source": {
+    "product": "EIGETSU fictional sample",
+    "kind": "synthetic",
+    "note": "Fictional placeholder dialogue from demo.js. Not game content and not derived from any game file."
+  }
+}

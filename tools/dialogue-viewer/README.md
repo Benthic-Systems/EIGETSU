@@ -116,6 +116,24 @@ Serve the folder over HTTP (any static server) and open `fatesr.html`; Web Worke
 
 Measured baseline (Node 24, same shared code as the worker, verified install): open index 10 ms; parse all 77,121 resources 322 ms; group < 1 ms; build lines and search keys 89 ms; total about 0.43 s. Search: 2 ms (宮本), 3.7 ms (イオリ), 3.8 ms (saber) over the pre-exclusion 67k-line set, so these are conservative. 17 lazy reads totalling 248 MB; JS heap +133 MB. The page reports its own timings and heap size, so browser numbers can be re-measured there.
 
+### Hosted dialogue
+
+The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous: the client refuses base URLs with credentials, sends no cookies, and sets only the `accept` header and a `no-referrer` policy on each GET.
+
+An optional **Group range** (for example `19436-19440`) streams only the shards covering that group range. The status line reports `N of M shards` and says that search covers the loaded lines only; container-bound mappings are skipped while a load is incomplete, so partial data never produces wrong associations.
+
+The shared reading state (`reading-state.js`, schema `eigetsu-reader-state/1`) keeps the selected line, mode and filters per dataset in localStorage so Story, Reader and Research modes can hand off to each other. It stores navigation metadata only - never dialogue text - and a **Reset reading state** button clears it. `docs/VIEWER-MODES.md` describes the three-mode architecture.
+
+### Publishing to the website
+
+`build-website.mjs` copies the viewer into `website/dialogue/` and generates a static demo API under `website/dialogue/demo-api/` from the fictional sample collection in `demo.js`. The public preview therefore always shows synthetic, clearly labelled data - never extracted game dialogue. Rebuild it from the repository root after viewer changes:
+
+~~~powershell
+node tools/dialogue-viewer/build-website.mjs
+~~~
+
+Do not hand-edit `website/dialogue/`; it is generated.
+
 ### Browser-side extraction
 
 Feasible and read-only. The browser can take the file through a file input or drag-and-drop (or the File System Access API in Chromium) and read it lazily with `File.slice(offset, size)` as an ArrayBuffer: read the 32-byte header, the index at the end, then only the text resources on demand. The container is about 210 MB and the parsed text is a few MB, so the full file never has to be loaded into memory. The ARCH parser is plain byte manipulation with no Node-only calls beyond Buffer, which maps directly onto DataView/Uint8Array, so the same decoding logic can run in the page next to the existing asset viewer.
@@ -136,5 +154,5 @@ Feasible and read-only. The browser can take the file through a file input or dr
 Run the dependency-free tests from the repository root with Node.js 18 or later.
 
 ~~~powershell
-node --test tools/dialogue-viewer/tests/core.test.cjs tools/dialogue-viewer/tests/assets.test.cjs tools/dialogue-viewer/tests/fatesr-arch.test.cjs tools/dialogue-viewer/tests/arch-core.test.cjs tools/dialogue-viewer/tests/fatesr-worker.test.cjs tools/dialogue-viewer/tests/fatesr-viewer.test.cjs tools/dialogue-viewer/tests/fatesr-folder.test.cjs
+node --test tools/dialogue-viewer/tests/*.test.cjs
 ~~~

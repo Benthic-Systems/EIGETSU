@@ -12,7 +12,8 @@
     languages: "eigetsu-dialogue-languages",
     coverage: "eigetsu-dialogue-coverage",
     technical: "eigetsu-dialogue-technical",
-    remember: "eigetsu-dialogue-remember"
+    remember: "eigetsu-dialogue-remember",
+    hosted: "eigetsu-dialogue-hosted-base"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
@@ -22,7 +23,7 @@
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
-    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map()
+    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null
   };
 
   // ---- Preferences -------------------------------------------------------
@@ -123,6 +124,7 @@
     if (!file) return;
     // A different container invalidates any loaded association mapping.
     if (associations.mapping && (file.size !== state.sourceSize || file.name !== state.sourceName)) applyAssociations(null);
+    if (hosted.manifest) clearHosted();
     state.sourceSize = file.size;
     state.sourceName = file.name;
     $("progress").hidden = false;
@@ -168,7 +170,7 @@
   // that are verified AND carry a label become chapter navigation. Everything
   // else stays reachable under Unclassified; no chapter name is ever invented.
   const associations = { mapping: null, byLine: new Map() };
-  const ASSOCIATION_KINDS = ["conversation", "scene", "chapter", "route", "category"];
+  const ASSOCIATION_KINDS = ["conversation", "scene", "chapter", "route", "category", "speaker"];
   const ASSOCIATION_STATUSES = ["verified", "strongly-supported", "hypothesis", "unknown"];
   const NAVIGATION_KINDS = ["chapter", "route", "category"];
 
@@ -346,7 +348,7 @@
     fields.push(["Chapter", chapters.length ? chapters.map(a => a.label).join(", ") : "Unclassified"]);
     if (context.length) fields.push(["Verified context", context.slice(0, 3).map(a => a.label + " · " + a.kind).join("; ")]);
     if (candidates.length) fields.push(["Candidates", candidates.slice(0, 3).map(a => a.id + " · " + a.kind + " (strongly supported)").join("; ")]);
-    if (raw.length) fields.push(["Raw grouping", raw.slice(0, 3).map(a => a.id + " · " + a.kind + " (" + a.status + ")").join("; ")]);
+    if (raw.length) fields.push(["Unverified associations", raw.slice(0, 3).map(a => a.id + " · " + a.kind + " (" + a.status + ")").join("; ")]);
     return fields;
   }
 
@@ -358,6 +360,264 @@
       toast("Loaded " + mapping.associations.length + " associations");
     } catch (error) {
       toast("Could not read the associations: " + (error && error.message ? error.message : error));
+    }
+  }
+
+  // ---- Hosted dialogue ---------------------------------------------------
+  // A public read-only dataset from the EIGETSU-DATA API: no game files, no
+  // uploads, anonymous GET requests only, and dialogue text is never stored.
+  // The local folder stays available for future audio and asset integration.
+  const hosted = { manifest: null, requests: 0, bytes: 0, hashesVerified: false, droppedLanguages: [], shardsLoaded: 0, shardsTotal: 0, complete: true };
+
+  const hostedApi = () => globalThis.DialogueHosted || null;
+
+  function hostedStatus(message) {
+    const node = $("hosted-status");
+    if (node) node.textContent = message;
+  }
+
+  // The published website points at its demo API with a relative address, so
+  // a base without a scheme is resolved against the page before use.
+  function resolveHostedBase(value) {
+    const raw = String(value || "").trim();
+    if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+    if (!/^(\.?\/|\/)/.test(raw)) return raw;
+    const page = globalThis.location && globalThis.location.href ? globalThis.location.href : "http://localhost/";
+    try { return new URL(raw, page).href; } catch { return raw; }
+  }
+
+  function prefillHostedBase() {
+    const field = $("hosted-base");
+    if (!field) return;
+    let value = readPreference(PREFERENCES.hosted) || "";
+    // The published website points at its synthetic demo API by default.
+    if (!value && typeof globalThis.EIGETSU_HOSTED_BASE === "string") value = globalThis.EIGETSU_HOSTED_BASE;
+    try {
+      const param = new URL(globalThis.location ? globalThis.location.href : "http://localhost/").searchParams.get("api");
+      if (param) value = param;
+    } catch { /* an unparsable location is ignored */ }
+    field.value = resolveHostedBase(value);
+  }
+
+  function setSourceLabel(isHosted) {
+    const eyebrow = $("source-eyebrow");
+    const title = $("source-title");
+    // The eyebrow keeps its decorative dot; only the trailing text changes.
+    if (eyebrow && eyebrow.lastChild && typeof eyebrow.lastChild.textContent === "string") {
+      eyebrow.lastChild.textContent = isHosted ? " Research Mode · Hosted source" : " Research Mode · Local source";
+    }
+    if (title) title.textContent = isHosted ? "Dialogue from the hosted dataset" : "Dialogue from the game folder";
+  }
+
+  function clearHosted() {
+    hosted.manifest = null;
+    hosted.requests = 0;
+    hosted.bytes = 0;
+    hosted.hashesVerified = false;
+    hosted.droppedLanguages = [];
+    hosted.shardsLoaded = 0;
+    hosted.shardsTotal = 0;
+    hosted.complete = true;
+    setSourceLabel(false);
+    hostedStatus("No hosted dataset loaded.");
+  }
+
+  // Hosted associations are keyed by group:line, exactly like the local
+  // mapping, so chapter navigation, coverage and details share one path.
+  // Nothing unverified is promoted: the existing UI marks candidates and raw
+  // statuses explicitly.
+  function applyHostedAssociations(perLine) {
+    const byLine = new Map();
+    const distinct = new Map();
+    (perLine || []).forEach((list, index) => {
+      if (!list || !list.length) return;
+      byLine.set(state.groupStarts[index] + ":" + state.lineNumbers[index], list);
+      for (const association of list) {
+        const key = association.kind + ":" + (association.id || association.label || "");
+        if (!distinct.has(key)) distinct.set(key, association);
+      }
+    });
+    associations.mapping = distinct.size ? { hosted: true, associations: [...distinct.values()] } : null;
+    associations.byLine = byLine;
+    refreshChapterOptions();
+    applyFilters();
+    const status = $("mapping-status");
+    if (status) {
+      status.hidden = !associations.mapping;
+      if (associations.mapping) {
+        const verified = [...distinct.values()].filter(a => a.status === "verified" && a.label && NAVIGATION_KINDS.includes(a.kind)).length;
+        status.textContent = "Hosted metadata · " + distinct.size + " associations · " + verified +
+          " verified chapter labels · everything else stays Unclassified";
+      }
+    }
+  }
+
+  // ---- Shared reading state ---------------------------------------------
+  // One bounded record per dataset keeps the selected line, mode and filters
+  // so future Story and Reader modes can hand off to Research Mode. Only
+  // navigation metadata is stored - never dialogue text.
+  const readerApi = () => globalThis.DialogueReaderState || null;
+
+  function datasetIdentity() {
+    return hosted.manifest ? { name: hosted.manifest.dataset, version: hosted.manifest.version } : null;
+  }
+
+  function saveReadingState() {
+    const api = readerApi();
+    const dataset = datasetIdentity();
+    if (!api || !dataset) return;
+    try {
+      const languages = state.languages.filter((tag, index) => state.enabled[index]);
+      api.save(globalThis.localStorage, {
+        ...api.empty(dataset, "research"),
+        lineId: state.lastLineId || null,
+        filters: { query: state.query, chapter: state.chapter, coverage: state.coverage, languages },
+        progress: state.lastLineId ? { lineId: state.lastLineId, percent: 0, updated: new Date().toISOString() } : null
+      });
+    } catch { /* reading state must never break the viewer */ }
+  }
+
+  function chapterOptionValues() {
+    const values = [];
+    for (const child of $("chapter-filter").children) {
+      if (child.children && child.children.length) for (const option of child.children) values.push(option.value);
+      else values.push(child.value);
+    }
+    return values;
+  }
+
+  function restoreReadingState() {
+    const api = readerApi();
+    const dataset = datasetIdentity();
+    if (!api || !dataset) return;
+    let storage;
+    try { storage = globalThis.localStorage; } catch { return; }
+    const saved = api.load(storage, dataset);
+    if (!saved) return;
+    state.query = saved.filters.query;
+    if ($("search")) $("search").value = saved.filters.query;
+    state.coverage = saved.filters.coverage;
+    if ($("coverage-filter")) $("coverage-filter").value = saved.filters.coverage;
+    if (saved.filters.chapter && chapterOptionValues().includes(saved.filters.chapter)) {
+      state.chapter = saved.filters.chapter;
+      $("chapter-filter").value = saved.filters.chapter;
+    }
+    state.lastLineId = saved.lineId;
+    applyFilters();
+    // Bring the saved line back into view when the filters still show it.
+    const index = saved.lineId ? state.ids.indexOf(saved.lineId) : -1;
+    const position = index >= 0 ? state.filtered.indexOf(index) : -1;
+    if (position >= 0) $("result-list").scrollTop = metricPrefix(position);
+  }
+
+  function renderHostedStats(started) {
+    const manifest = hosted.manifest;
+    if (!manifest) return;
+    const set = (id, value) => { const node = $(id); if (node) node.textContent = value; };
+    if ($("stats")) $("stats").hidden = false;
+    let paired = 0;
+    for (let i = 0; i < state.ids.length; i++) {
+      if ((state.texts[0][i] || "").trim() || (state.texts[1][i] || "").trim()) paired++;
+    }
+    set("stat-resources", hosted.shardsLoaded + " of " + manifest.shards.length + " shards");
+    set("stat-tables", "hosted");
+    set("stat-groups", number(new Set(state.groupStarts).size));
+    set("stat-lines", number(state.ids.length));
+    set("stat-events", number(paired) + " paired (" + number(new Set(state.eventIds.filter(Boolean)).size) + " ids)");
+    set("stat-untranslated", number(countUntranslated()));
+    set("stat-load", Math.round(performance.now() - started) + " ms");
+    set("stat-read", (hosted.bytes / 1048576).toFixed(1) + " MB in " + hosted.requests + " requests");
+    updateMemory();
+  }
+
+  async function loadHosted() {
+    const api = hostedApi();
+    if (!api) { toast("Hosted dialogue is unavailable: the client module did not load."); return; }
+    const started = performance.now();
+    // An optional group range streams only the shards covering it; global
+    // search then honestly covers the loaded lines only.
+    let range = null;
+    const rangeField = $("hosted-groups") ? $("hosted-groups").value.trim() : "";
+    if (rangeField) {
+      const match = rangeField.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+      const from = match ? Number(match[1]) : NaN;
+      const to = match && match[2] ? Number(match[2]) : from;
+      if (!match || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to < from) {
+        hostedStatus("Group range must be a number or from-to, for example 19436-19440.");
+        return;
+      }
+      range = { from, to };
+    }
+    hostedStatus("Fetching the hosted dataset…");
+    if ($("progress")) { $("progress").hidden = false; $("progress-fill").style.width = "10%"; }
+    // A bounded wait: a hung API must not leave the viewer loading forever.
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 60000) : null;
+    try {
+      const result = await api.fetchDataset({
+        baseUrl: $("hosted-base") ? resolveHostedBase($("hosted-base").value) : "",
+        fetchImpl: globalThis.fetch ? globalThis.fetch.bind(globalThis) : null,
+        verify: true,
+        signal: controller ? controller.signal : undefined,
+        groups: range,
+        onShard: progress => hostedStatus("Reading shard " + (progress.index + 1) + " of " + progress.total + "…")
+      });
+      const lines = api.toViewerLines(result.records, result.manifest);
+      // Hosted text replaces the current line set; a local folder mapping is
+      // bound to a different container and must not leak onto it.
+      associations.mapping = null;
+      associations.byLine = new Map();
+      state.ids = lines.ids;
+      state.groupStarts = lines.groupStarts;
+      state.lineNumbers = lines.lineNumbers;
+      state.eventIds = lines.eventIds;
+      state.texts = lines.texts;
+      state.keys = lines.keys;
+      state.languages = lines.languages;
+      state.sourceSize = 0;
+      state.sourceName = "";
+      hosted.manifest = result.manifest;
+      hosted.requests = result.requests;
+      hosted.bytes = result.bytes;
+      hosted.hashesVerified = result.hashesVerified;
+      hosted.droppedLanguages = lines.droppedLanguages;
+      hosted.shardsLoaded = result.shardsLoaded;
+      hosted.shardsTotal = result.shardsTotal;
+      hosted.complete = result.complete;
+      setSourceLabel(true);
+      if ($("source-name")) $("source-name").textContent = "Hosted · " + result.manifest.dataset;
+      if ($("source-size")) $("source-size").textContent = result.manifest.version + " · " + result.records.length + " lines · read-only API";
+      renderHostedStats(started);
+      rebuildProvisional();
+      // Container-bound mapping files use the same evidence-graded format as
+      // the local viewer, so they take precedence over unbound inline metadata.
+      let mapped = false;
+      for (const item of result.mappings || []) {
+        for (const container of result.manifest.containers || []) {
+          const mapping = readAssociations(item.data, container.bytes, container.id);
+          if (mapping && applyAssociations(mapping)) { mapped = true; break; }
+        }
+        if (mapped) break;
+      }
+      if (!mapped) applyHostedAssociations(lines.associations);
+      restoreReadingState();
+      if ($("drop-zone")) $("drop-zone").hidden = true;
+      hostedStatus("Hosted dataset loaded · " + result.manifest.dataset + " " + result.manifest.version +
+        " · " + result.records.length + " lines · " + result.shardsLoaded + " of " + result.shardsTotal + " shards" +
+        (result.manifest.source && result.manifest.source.kind === "synthetic" ? " · synthetic demo data" : "") +
+        (result.hashesVerified ? " · hashes verified" : " · hashes not verified (no SubtleCrypto)") +
+        (lines.droppedLanguages.length ? " · languages not shown: " + lines.droppedLanguages.join(", ") : "") +
+        (!result.complete ? " · group range " + range.from + "-" + range.to + " · search covers loaded lines only" : ""));
+      toast("Loaded hosted dialogue");
+    } catch (error) {
+      const message = error && error.name === "AbortError"
+        ? "the hosted API did not answer within 60 seconds"
+        : error && error.message ? error.message : String(error);
+      hostedStatus("Could not load the hosted dataset: " + message);
+      toast("Hosted dialogue failed: " + message);
+    } finally {
+      if (timer) clearTimeout(timer);
+      if ($("progress")) $("progress").hidden = true;
     }
   }
 
@@ -624,6 +884,11 @@
         ["Group start", String(state.groupStarts[index])],
         ["Line in group", String(state.lineNumbers[index])]
       ];
+      if (hosted.manifest) {
+        fields.push(["Dataset", hosted.manifest.dataset + " " + hosted.manifest.version]);
+        fields.push(["Dataset schema", hosted.manifest.schema]);
+        if (!hosted.hashesVerified) fields.push(["Integrity", "shard hashes not verified by this browser"]);
+      }
       for (const [label, value] of associationFields(index)) fields.push([label, value]);
       const major = majorOf(state.eventIds[index]);
       if (major) fields.push(["Provisional grouping", major + " · event-ID prefix, not a verified chapter"]);
@@ -654,6 +919,8 @@
     for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(languageCell(index, l));
     const dialog = $("detail-dialog");
     $("detail-copy").onclick = () => copyDetail(index);
+    state.lastLineId = state.ids[index];
+    saveReadingState();
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
   }
 
@@ -1006,6 +1273,7 @@
     if ($("chapter-filter")) $("chapter-filter").addEventListener("change", event => {
       state.chapter = event.target.value;
       applyFilters();
+      saveReadingState();
     });
     if ($("load-associations")) $("load-associations").addEventListener("click", () => $("associations-input").click());
     if ($("associations-input")) $("associations-input").addEventListener("change", event => {
@@ -1013,19 +1281,37 @@
       event.target.value = "";
       if (file) void loadAssociations(file);
     });
+    if ($("load-hosted")) $("load-hosted").addEventListener("click", () => void loadHosted());
+    if ($("reset-reading-state")) $("reset-reading-state").addEventListener("click", () => {
+      const api = readerApi();
+      const dataset = datasetIdentity();
+      if (!api || !dataset) { toast("Load a hosted dataset first"); return; }
+      let cleared = false;
+      try { cleared = api.clear(globalThis.localStorage, dataset); } catch { cleared = false; }
+      if (!cleared) { toast("Reading state could not be cleared"); return; }
+      state.lastLineId = null;
+      toast("Reading state cleared");
+    });
+    if ($("hosted-base")) {
+      $("hosted-base").addEventListener("change", () => writePreference(PREFERENCES.hosted, resolveHostedBase($("hosted-base").value)));
+      $("hosted-base").addEventListener("keydown", event => {
+        if (event.key === "Enter") { event.preventDefault(); void loadHosted(); }
+      });
+    }
     if ($("coverage-filter")) {
       $("coverage-filter").value = state.coverage;
       $("coverage-filter").addEventListener("change", event => {
         state.coverage = event.target.value;
         writePreference(PREFERENCES.coverage, state.coverage);
         applyFilters();
+        saveReadingState();
       });
     }
     let searchTimer = null;
     $("search").addEventListener("input", event => {
       const value = event.target.value;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { state.query = value; applyFilters(); }, 120);
+      searchTimer = setTimeout(() => { state.query = value; applyFilters(); saveReadingState(); }, 120);
     });
     document.querySelectorAll("[data-language]").forEach(box => {
       box.checked = !!state.enabled[Number(box.dataset.language)];
@@ -1055,6 +1341,7 @@
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
   applyTheme(savedTheme());
+  prefillHostedBase();
   metricReset(0);
   bindEvents();
   renderWindow();
@@ -1062,7 +1349,7 @@
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
-    readAssociations, applyAssociations,
+    readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
   };
 })();
