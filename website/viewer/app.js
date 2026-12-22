@@ -56,6 +56,7 @@ import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDEN
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
+import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 
 const $=id=>document.getElementById(id);
@@ -84,6 +85,9 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // same texture-item path as manually loaded G1T files.
 let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null;
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
+// Resolved render-parts chains per folder generation and G1M file id. A
+// resolution is metadata only (u32 ids and counts), never payload bytes.
+const modelStateResolutions=new Map();
 const LINKED_TEXTURE_BUDGET=128*1024*1024;
 let folderRenderTimer=null,folderOpening=false;
 const folderStore=createFolderStore();
@@ -505,7 +509,7 @@ function resetFolder(){
   clearMotions();
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
-  autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();
+  autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
   linkedTextures=[];linkedBytes=0;
   motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryResults=[];
   renderMotionDiscovery();motionDiscoveryStatus("");
@@ -1512,8 +1516,17 @@ async function persistObjectIndex(index){
     });
   }catch{}
 }
+// One shared build: automatic texture linking and the model-state resolver
+// must not each walk every database when they start together.
+let objectIndexTask=null;
 async function objectIndex(token){
   if(autoLinkIndex)return autoLinkIndex;
+  if(objectIndexTask)return objectIndexTask;
+  const task=buildObjectIndex(token);
+  objectIndexTask=task;
+  try{return await task;}finally{if(objectIndexTask===task)objectIndexTask=null;}
+}
+async function buildObjectIndex(token){
   const restored=await restorePersistedObjectIndex(token);
   if(restored){autoLinkIndex=restored;return autoLinkIndex;}
   if(token!==autoLinkToken)return null;
@@ -4511,7 +4524,8 @@ const meshSource=mesh=>mesh.sourceIndex??mesh.index;
 function meshGroupView(item){
   let view=item?meshGroupViews.get(item):null;
   if(!view){
-    view={list:"all",query:"",collapsed:new Set(),sets:[],generation:0,lastApplied:false};
+    view={list:"all",query:"",collapsed:new Set(),sets:[],generation:0,lastApplied:false,
+      modelState:"all",modelStateNotice:""};
     if(item)meshGroupViews.set(item,view);
   }
   return view;
@@ -4560,6 +4574,51 @@ function applyMeshVisibilityAction(){
   if(select.value!=="-1"){select.value="-1";viewport?.selectSubmesh(-1);}
   applyMeshGroups();
 }
+// Resolve the loaded model's render-parts chain against this folder. The
+// result is cached per folder generation and G1M id; a failed chain is not
+// cached. Everything is read-only: one kidsobjdb object index and one GRP file.
+async function resolveModelState(item,{fresh=false}={}){
+  const fallback=reason=>({ok:false,reason});
+  if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
+  if(item?.g1mxModelIndex!==undefined)return fallback("Embedded G1MX models have no G1M file ID.");
+  if(!folder.connected)return fallback("Open the game folder to resolve the model's parts data.");
+  const g1m=item?.fileId?parseInt(item.fileId,16):null;
+  if(!Number.isSafeInteger(g1m))return fallback("This model has no G1M file ID.");
+  const generation=folderGeneration,key=generation+":"+g1m;
+  if(!fresh&&modelStateResolutions.has(key))return modelStateResolutions.get(key);
+  const task=(async()=>{
+    // The autolink index may be mid-build; a token change aborts it, so retry
+    // once against the current token instead of reporting a false failure.
+    let objects=await objectIndex(autoLinkToken);
+    if(!objects&&generation===folderGeneration)objects=await objectIndex(autoLinkToken);
+    if(generation!==folderGeneration)return fallback("The folder changed while resolving parts data.");
+    if(!objects)return fallback("The object database index is unavailable.");
+    if(!objects.records)return fallback("No kidsobjdb records are indexed in this folder.");
+    if(objects.truncated)return fallback("The object database index is incomplete: "+(objects.reason??"a size cap was reached")+".");
+    const chain=resolvePartsChain(objects.objectsByHash,g1m);
+    if(!chain.ok)return chain;
+    const entry=folderAssetMap().get(chain.grpFileId);
+    if(!entry||entry.ext!=="grp")return fallback("The model's GRP group table is not in this folder.");
+    let bytes;
+    try{bytes=await readFolderEntryBytes(entry);}
+    catch(error){return fallback("The GRP group table could not be read: "+(error?.message||error));}
+    if(generation!==folderGeneration)return fallback("The folder changed while resolving parts data.");
+    let grp;
+    try{grp=parseGRP(bytes);}
+    catch(error){return fallback("The GRP group table is invalid: "+(error?.message||error));}
+    const ranges=grpPartRanges(grp.records);
+    const list1=(item.data.meshGroups??[]).filter(group=>group.list===1);
+    const partition=validateGrpPartition(grp.records,list1);
+    if(!partition.ok)return fallback(partition.reason);
+    const visible=defaultVisibleKeys(meshGroupRows(item.data.meshGroups??[]),chain.partHashes,ranges.ranges);
+    if(!visible.matchedParts)return fallback("The Hi parts set names no part of this model's GRP table.");
+    if(!visible.keys.size)return fallback("The Hi parts set selects no mesh group of this model.");
+    return {ok:true,chain,visible,totalGroups:ranges.totalGroups};
+  })();
+  modelStateResolutions.set(key,task);
+  task.then(result=>{if(!result?.ok&&modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);});
+  return task;
+}
 function buildMeshGroups(item){
   const materialOf=new Map();
   for(const mesh of item?.kind==="model"?item.data.submeshes??[]:[])
@@ -4604,23 +4663,90 @@ function buildMeshGroups(item){
     if(title)button.title=title;button.addEventListener("click",handler);toolbar.append(button);return button;
   };
   action("All groups","Display every mesh group.",()=>{
-    meshGroupIsolates.delete(item);submeshHidden.clear();
-    for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
-    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    setAllGroups();setModelState("all");
   });
   action("Main groups (heuristic)","Selects mesh groups classified as 0x20000. This is a viewer-generated selection, not a recovered in-game visibility preset.",()=>{
     meshGroupIsolates.delete(item);
     const keys=presetVisibleKeys(meshGroupState,"main"),main=hasMainGroups(meshGroupState);
     for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
     renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    markModelStateCustom();
     if(!main)reportStatus("No 0x20000 groups in this model; the heuristic shows all groups instead of blanking the preview.");
   });
   action("Hide all","Hide every mesh group.",()=>{
     meshGroupIsolates.delete(item);
     for(const row of meshGroupState){row.checked=false;checks.set(row.key,false);}
     renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    markModelStateCustom();
   });
   const counter=node("span",undefined,"mesh-group-counter");counter.id="mesh-group-visible";toolbar.append(counter);
+
+  // Model state: Default resolves the render-parts Hi set, All shows every
+  // group, Custom keeps the manual selection and Reset re-applies Default.
+  // The resolved set is an Inferred default, never the game default: no
+  // initialization evidence exists (see model-state.js).
+  const stateBar=node("div",undefined,"mesh-group-toolbar mesh-group-states");stateBar.id="mesh-group-states";
+  stateBar.append(node("span","Model state","mesh-group-field"));
+  const stateButtons={};
+  let resetButton=null;
+  for(const [action,label,title] of [
+    ["default","Default","Show the groups named by the model's render-parts Hi set. This is an Inferred default (render-parts Hi set), not the game default."],
+    ["all","All","Show every mesh group."],
+    ["custom","Custom","Keep the current manual group and submesh selection."],
+    ["reset","Reset","Re-apply the inferred Default after manual changes."]]){
+    const button=document.createElement("button");button.type="button";
+    button.id="mesh-state-"+action;button.textContent=label;button.title=title;
+    button.addEventListener("click",()=>void chooseModelState(action));
+    if(action==="reset")resetButton=button;
+    else {button.setAttribute("aria-pressed","false");stateButtons[action]=button;}
+    stateBar.append(button);
+  }
+  const stateStatus=node("p",undefined,"field-note mesh-state-status");stateStatus.id="mesh-state-status";
+  stateStatus.setAttribute("role","status");
+
+  function setModelState(state,notice){
+    view.modelState=state;view.modelStateNotice=notice??"";
+    for(const [action,button] of Object.entries(stateButtons))
+      button.setAttribute("aria-pressed",String(action===state));
+    stateStatus.textContent=notice||defaultStateHint();
+  }
+  function markModelStateCustom(){
+    if(view.modelState!=="custom")setModelState("custom");
+  }
+  function setStateBusy(busy){
+    stateButtons.default.disabled=busy;
+    if(resetButton)resetButton.disabled=busy;
+  }
+  function setAllGroups(){
+    meshGroupIsolates.delete(item);submeshHidden.clear();
+    for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
+    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+  }
+  async function chooseModelState(action){
+    // Any later explicit choice invalidates a pending resolution.
+    const request=(view.stateRequest??0)+1;view.stateRequest=request;
+    if(action==="all"){setAllGroups();setModelState("all");return;}
+    if(action==="custom"){setModelState("custom");return;}
+    // Default and Reset both resolve the chain; Reset ignores the cache.
+    setModelState("default","Resolving the model's render-parts data…");
+    setStateBusy(true);
+    const result=await resolveModelState(item,{fresh:action==="reset"});
+    setStateBusy(false);
+    // The preview may have moved on while the GRP and database bytes were read;
+    // a rebuilt inspector has a new status element, so the old one is detached.
+    if(request!==view.stateRequest||!stateStatus.isConnected||(previewModelItem??selected())!==item)return;
+    const outcome=modelStateOutcome(action,result);
+    if(outcome.state==="default"){
+      meshGroupIsolates.delete(item);submeshHidden.clear();
+      for(const row of meshGroupState){row.checked=row.synthetic?true:result.visible.keys.has(row.key);checks.set(row.key,row.checked);}
+      renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+      setModelState("default",defaultStateSummary(result.chain,result.visible,result.totalGroups));
+    }else{
+      setAllGroups();
+      setModelState("all",outcome.notice);
+    }
+  }
+  setModelState(view.modelState,view.modelStateNotice);
 
   // Filter toolbar: filtering and tag search never change visibility on
   // their own; Show/Hide filtered are the explicit actions.
@@ -4646,6 +4772,7 @@ function buildMeshGroups(item){
   function setFilteredVisibility(visible){
     for(const row of filteredRows()){row.checked=visible;checks.set(row.key,visible);}
     renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    markModelStateCustom();
   }
 
   // Per-list tri-state parents and collapsible lists.
@@ -4675,6 +4802,7 @@ function buildMeshGroups(item){
       box.addEventListener("change",()=>{
         for(const row of rows){row.checked=box.checked;checks.set(row.key,row.checked);}
         renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+        markModelStateCustom();
       });
       const toggle=document.createElement("button");toggle.id="mesh-group-list"+(listNumber||"ungrouped")+"-collapse";toggle.type="button";toggle.textContent=label;
       toggle.title="Collapse or expand "+label+".";
@@ -4702,6 +4830,7 @@ function buildMeshGroups(item){
       box.addEventListener("change",()=>{
         group.checked=box.checked;checks.set(group.key,group.checked);
         syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+        markModelStateCustom();
       });
       const kind=group.synthetic?"":meshGroupKindLabel(group);
       row.append(box,node("span",(group.label??(group.tag||"Unnamed group"))+(kind?" · "+kind:"")));
@@ -4726,7 +4855,7 @@ function buildMeshGroups(item){
           const subBox=document.createElement("input");subBox.type="checkbox";subBox.checked=!submeshHidden.has(source);
           subBox.addEventListener("change",()=>{
             if(subBox.checked)submeshHidden.delete(source);else submeshHidden.add(source);
-            sync();applyMeshVisibilityAction();
+            sync();applyMeshVisibilityAction();markModelStateCustom();
           });
           const material=materialOf.get(source);
           toggle.append(subBox,node("span","Submesh "+source+(material===undefined?"":" · Material "+material)));
@@ -4809,7 +4938,7 @@ function buildMeshGroups(item){
   function applyMask(visible){
     for(const row of meshGroupState){row.checked=row.synthetic?true:visible.has(row.key);checks.set(row.key,row.checked);}
     submeshHidden.clear();meshGroupIsolates.delete(item);
-    renderGroups();syncListControls();applyMeshVisibilityAction();
+    renderGroups();syncListControls();applyMeshVisibilityAction();markModelStateCustom();
   }
   async function saveSet(){
     const name=nameInput.value.trim();
@@ -4870,7 +4999,7 @@ function buildMeshGroups(item){
     }catch(error){if(generation===view.generation)reportStatus(error.message);}
   }
 
-  list.append(toolbar,filters,listsBar,content,setsPanel);
+  list.append(toolbar,stateBar,stateStatus,filters,listsBar,content,setsPanel);
   renderListControls();renderGroups();applyMeshGroups();
   void refreshSets();
 }

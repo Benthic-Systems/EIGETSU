@@ -2446,7 +2446,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const objectRecord=await readObjectIndex();
   assert.ok(objectRecord,"The object index is persisted");
   assert.equal(objectRecord.folderName,"Database game");
-  assert.equal(objectRecord.version,1);
+  // Mirrors autolink.js OBJECT_INDEX_VERSION: bumped when the retained chain grows.
+  assert.equal(objectRecord.version,2);
   assert.ok(objectRecord.objects>0&&objectRecord.bytes>0);
   const revisionWithObjectIndex=await readRevision();
   await navigateQuery("?databases=3");
