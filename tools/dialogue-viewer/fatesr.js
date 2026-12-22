@@ -191,12 +191,15 @@
       // Rendering updates the live anchor, so the snapshot's anchor is kept
       // locally and restored after the document has been rebuilt.
       applyFilters();
-      if (mode === "reader") {
-        if (saved.anchor !== null && saved.anchor !== undefined) restoreReaderAnchor({ index: saved.anchor, atEnd: false });
-        else updateReaderPosition();
-      } else if ($("result-list")) {
+      // The exact offset is restored for every mode: re-anchoring a line can
+      // clamp to the end of a short chapter and lose the position.
+      if ($("result-list")) {
         $("result-list").scrollTop = saved.scrollTop || 0;
         renderWindow();
+      }
+      if (mode === "reader") {
+        const anchorPosition = saved.anchor === null || saved.anchor === undefined ? -1 : state.filtered.indexOf(saved.anchor);
+        updateReaderPosition(anchorPosition >= 0 ? anchorPosition : undefined);
       }
       if (!options || !options.silent) saveReadingState();
     }
@@ -524,9 +527,9 @@
       : "verified narrative: none loaded";
   }
 
-  function updateReaderPosition() {
+  function updateReaderPosition(fixedPosition) {
     if (state.mode !== "reader") return;
-    const position = readingLinePosition();
+    const position = fixedPosition === undefined ? readingLinePosition() : fixedPosition;
     if (position < 0) {
       $("reader-position-label").textContent = "No lines";
       $("reader-position-percent").textContent = state.readerChapter ? "0% chapter" : "0% corpus";
