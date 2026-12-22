@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
+import {readKidsobjdbRecord,buildNameTable,resolveParentChain,referenceHops,readG1SSetName,compactRecord,compactCount,findCompactRecord,byteArrayText,KIDSOBJDB_PROPERTY_NAMES,MAX_KIDSOBJDB_COMPACT_RECORDS} from "./kidsobjdb.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
@@ -1534,7 +1535,7 @@ async function objectIndex(token){
       bytes+=Math.max(0,data.byteLength-expected);
       if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
       const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
-      parseKidsobjdb(data,{maxRecords:cap.maxRecords,valuesHex:false,onRecord:record=>{
+      parseKidsobjdb(data,{maxRecords:cap.maxRecords,valuesHex:false,decodeValues:false,onRecord:record=>{
         if(!builder.addRecord(record,view)){stopped=true;throw AUTOLINK_STOP;}
       }});
       files++;
@@ -2517,56 +2518,249 @@ function showKTID(item){
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
 }
-const OBJDB_LIST_LIMIT=500;
+const OBJDB_PAGE_LIMIT=100;
 const hash8=n=>"0x"+n.toString(16).padStart(8,"0");
+// kidsobjdb object inspector. The record walk keeps compact metadata (32 bytes
+// per record) and decodes one selected record's typed property table on
+// demand, so the preview never materialises a whole database. Every field
+// carries its evidence label; the header NameKTID and the OID object hash
+// space stay Unknown.
+function objdbItemNames(item){
+  if(!item.objdbNames)item.objdbNames=buildNameTable(item.data.view,item.data.compact??item.data.records);
+  return item.objdbNames;
+}
+function objdbRecordAt(data,index){
+  return data.compact?compactRecord(data.compact,index):(data.records[index]??null);
+}
+function objdbRecordCount(data){
+  return data.compact?compactCount(data.compact):data.records.length;
+}
+function objdbFindRecord(data,predicate){
+  if(data.compact)return findCompactRecord(data.compact,predicate);
+  return data.records.find(predicate)??null;
+}
+function objdbValueText(descriptor){
+  if(!descriptor.decoded?.length)return descriptor.count?"(not decoded)":"(none)";
+  if(descriptor.kind==="Byte"){
+    const text=byteArrayText(descriptor.decoded,64);
+    if(text)return '"'+text+'"'+(descriptor.truncated?" … ("+fmt(descriptor.count)+" rows)":"");
+  }
+  const shown=descriptor.decoded.slice(0,16).map(value=>Array.isArray(value)?value.map(n=>floatText(n)).join(", "):String(value));
+  return shown.join(", ")+(descriptor.count>shown.length?" … ("+fmt(descriptor.count)+" rows)":"");
+}
+function objdbPropertyText(name){
+  const label=KIDSOBJDB_PROPERTY_NAMES.get(name);
+  return hash8(name)+(label?" · "+label:"");
+}
+let objdbSelection=null,objdbKidsobjdbCache=new Map();
+function objdbDatabaseLookup(data){
+  return {records:{find:predicate=>objdbFindRecord(data,predicate)??undefined}};
+}
+async function objdbLoadDatabase(item,fileId,generation){
+  if(item.fileId&&parseInt(item.fileId,16)===fileId)return objdbDatabaseLookup(item.data);
+  if(!folder.connected)return null;
+  const key=generation+":"+fileId;
+  if(objdbKidsobjdbCache.has(key))return objdbKidsobjdbCache.get(key);
+  const entry=folder.databases.find(e=>e.ext==="kidsobjdb"&&e.fileId===hexId(fileId));
+  if(!entry)return null;
+  try{
+    const bytes=await readFolderEntryBytes(entry);
+    if(generation!==folderGeneration)return null;
+    const parsed=parseKidsobjdb(bytes,{compact:true,maxRecords:MAX_KIDSOBJDB_COMPACT_RECORDS});
+    const lookup=objdbDatabaseLookup(parsed);
+    if(objdbKidsobjdbCache.size>8)objdbKidsobjdbCache.clear();
+    objdbKidsobjdbCache.set(key,lookup);
+    return lookup;
+  }catch{return null;}
+}
+async function objdbShowParent(item,record){
+  const host=$("objdb-parent"),generation=folderGeneration;
+  host.textContent="Parent file "+hash8(record.parentFile)+" / object "+hash8(record.parentObject)+" · resolving…";
+  const database=await objdbLoadDatabase(item,record.parentFile,generation);
+  if(generation!==folderGeneration)return;
+  const chain=resolveParentChain(record,fileId=>fileId===record.parentFile?database:null);
+  host.textContent="Parent chain: "+chain.hops.map(hop=>"file "+hop.fileIdHex+" -> object "+hop.objectHex+
+    (hop.found?" = IDOK type "+hash8(hop.typeInfo):" ("+hop.note+")")+" ["+hop.evidence+"]").join(" -> ")+
+    (chain.truncated?" · chain truncated":"");
+}
+async function objdbReferenceContext(item,full,generation){
+  const data=item.data,assets=folder.connected?folderAssetMap():new Map();
+  const context={objects:new Set(),names:objdbItemNames(item).names,ktidObjects:new Map(),
+    ktidObjectsByFile:new Map(),sidRowsByObject:new Map(),g1sByObject:new Map(),
+    ktidFiles:new Set(),sidFiles:new Set(),g1sNames:new Map()};
+  const total=objdbRecordCount(data);
+  for(let i=0;i<total;i++){const record=objdbRecordAt(data,i);if(record.kind==="IDOK")context.objects.add(record.object);}
+  if(!folder.connected)return context;
+  const values=[];
+  for(const descriptor of full.properties){
+    if(descriptor.kind!=="Int32"&&descriptor.kind!=="UInt32")continue;
+    for(const value of descriptor.decoded??[]){
+      if(values.length>=32)break;
+      const id=value>>>0;if(!values.includes(id))values.push(id);
+    }
+  }
+  const addSidRow=(object,fileId,shader)=>{
+    const list=context.sidRowsByObject.get(object)??[];
+    if(list.length<8&&!list.some(row=>row.fileId===fileId&&row.shader===shader))list.push({fileId,shader});
+    context.sidRowsByObject.set(object,list);
+  };
+  const loadKtid=async fileId=>{
+    const entry=assets.get(fileId);if(entry?.ext!=="ktid")return null;
+    try{const bytes=await readFolderEntryBytes(entry);if(generation!==folderGeneration)return null;return parseKTID(bytes);}catch{return null;}
+  };
+  const loadSid=async fileId=>{
+    const entry=assets.get(fileId);if(entry?.ext!=="133d2c3b")return null;
+    try{const bytes=await readFolderEntryBytes(entry);if(generation!==folderGeneration)return null;return parseSID(bytes);}catch{return null;}
+  };
+  const loadG1sName=async fileId=>{
+    const entry=assets.get(fileId);if(entry?.ext!=="g1s")return null;
+    // Only the 0x30-byte header is needed; skip payloads too large to read
+    // whole and leave the hop Unknown rather than pulling them into memory.
+    const expected=entry.descriptor?.raw??entry.file?.size??0;
+    if(expected>16*1024*1024)return null;
+    try{const bytes=await readFolderEntryBytes(entry);if(generation!==folderGeneration)return null;return readG1SSetName(bytes);}catch{return null;}
+  };
+  for(const id of values){
+    const entry=assets.get(id);if(!entry)continue;
+    if(entry.ext==="ktid"){
+      const table=await loadKtid(id);if(!table)continue;
+      context.ktidFiles.add(id);
+      for(const record of table.records.slice(0,8192))context.ktidObjects.set(record.object,{fileId:id,slot:record.slot});
+      context.ktidObjectsByFile.set(id,table.records.slice(0,64).map(record=>record.object));
+    }else if(entry.ext==="133d2c3b"){
+      const table=await loadSid(id);if(!table)continue;
+      context.sidFiles.add(id);
+      for(const record of table.records){if(record.words.length>1)addSidRow(record.words[1],id,record.words[0]);}
+    }else if(entry.ext==="g1s"){
+      const name=await loadG1sName(id);if(name)context.g1sNames.set(id,name);
+    }
+  }
+  const follow=new Set();
+  for(const id of values)if(context.objects.has(id)&&follow.size<16)follow.add(id);
+  for(const id of context.ktidObjects.keys())if(context.objects.has(id)&&follow.size<16)follow.add(id);
+  let loads=0;
+  for(const object of follow){
+    const target=objdbFindRecord(data,record=>record.kind==="IDOK"&&record.object===object);
+    if(!target)continue;
+    let decoded;try{decoded=readKidsobjdbRecord(data.view,target.offset,
+      {decodeOnly:new Set([0xAD260326,0x07AAF542,0x193025DF]),maxValuesPerProperty:64});}catch{continue;}
+    for(const descriptor of decoded.properties){
+      const ids=(descriptor.decoded??[]).filter(value=>Number.isInteger(value)).map(value=>value>>>0);
+      if(descriptor.name===0xAD260326||descriptor.name===0x07AAF542){
+        for(const sidId of ids.slice(0,4)){
+          if(loads>=8)break;
+          loads++;
+          const table=await loadSid(sidId);if(!table)continue;
+          context.sidFiles.add(sidId);
+          for(const record of table.records)if(record.words[1]===object)addSidRow(object,sidId,record.words[0]);
+        }
+      }else if(descriptor.name===0x193025DF){
+        for(const g1sId of ids.slice(0,4)){
+          if(loads>=8)break;
+          loads++;
+          const name=await loadG1sName(g1sId);if(name===null)continue;
+          context.g1sNames.set(g1sId,name);
+          const list=context.g1sByObject.get(object)??[];
+          if(list.length<4)list.push({fileId:g1sId,name});
+          context.g1sByObject.set(object,list);
+        }
+      }
+    }
+  }
+  return context;
+}
+function objdbHopText(hop,value){
+  const target=hop.value===undefined?null:
+    typeof hop.value==="string"?'"'+hop.value+'"':hop.valueHex;
+  return hop.label+(target?(target===hash8(value)?"":" "+target):"")+
+    " ["+hop.evidence+(hop.rate?" · "+hop.rate:"")+"]";
+}
+async function objdbShowReferences(item,full,cells){
+  if(!cells.length)return;
+  const generation=folderGeneration,context=await objdbReferenceContext(item,full,generation);
+  if(generation!==folderGeneration)return;
+  for(const [descriptor,cell] of cells){
+    const values=[...new Set(descriptor.decoded.filter(value=>Number.isInteger(value)).map(value=>value>>>0))].slice(0,8);
+    cell.replaceChildren(...values.map(value=>{
+      const hops=referenceHops(value,context);
+      return node("p",hash8(value)+": "+hops.map(hop=>objdbHopText(hop,value)).join(" -> "),"objdb-ref-line");
+    }));
+    if(!values.length)cell.textContent="(no u32 values)";
+  }
+}
+function objdbSelect(item,index){
+  objdbSelection={itemId:item.id,index};
+  for(const row of $("objdb-rows").children)row.setAttribute("aria-current",String(row.dataset?.index===String(index)));
+  const summary=objdbRecordAt(item.data,index);
+  if(!summary){$("objdb-detail-summary").textContent="";$("objdb-parent").textContent="";$("objdb-detail-rows").replaceChildren();return;}
+  let full;try{full=readKidsobjdbRecord(item.data.view,summary.offset);}catch(error){
+    $("objdb-detail-summary").textContent="Record #"+fmt(index)+" could not be decoded: "+error.message;return;}
+  const names=objdbItemNames(item).names;
+  $("objdb-detail-summary").textContent=summary.kind+" record #"+fmt(index)+" · object "+hash8(summary.object)+
+    (names.has(summary.object)?" ("+names.get(summary.object)+")":"")+
+    (summary.kind==="IDOK"?" · type "+hash8(summary.typeInfo):" · parent file "+hash8(summary.parentFile)+" / object "+hash8(summary.parentObject))+
+    " · "+fmt(full.columnCount)+" column"+(full.columnCount===1?"":"s")+" · "+fmt(full.size)+" bytes · value size "+
+    (full.values.consistent===null?"Unknown":full.values.consistent?"equation Verified":"inconsistent");
+  $("objdb-parent").textContent=summary.kind==="RDOK"?"":"IDOK records have no parent chain.";
+  if(summary.kind==="RDOK")void objdbShowParent(item,summary);
+  const rows=$("objdb-detail-rows"),referenceCells=[];
+  rows.replaceChildren();
+  for(const descriptor of full.properties){
+    const row=node("tr");
+    const reference=node("td","·","objdb-ref");
+    row.append(node("td",objdbPropertyText(descriptor.name)),
+      node("td",descriptor.kind+(descriptor.kind==="Unknown"?" (0x"+descriptor.type.toString(16)+")":" · id "+descriptor.type)),
+      node("td",fmt(descriptor.count)),node("td",objdbValueText(descriptor)),reference);
+    rows.append(row);
+    if(descriptor.decoded?.length&&(descriptor.kind==="Int32"||descriptor.kind==="UInt32"))referenceCells.push([descriptor,reference]);
+  }
+  if(!full.properties.length){
+    const row=node("tr"),cell=node("td","This record declares no property columns.","bind-more");
+    cell.colSpan=5;row.append(cell);rows.append(row);
+  }
+  void objdbShowReferences(item,full,referenceCells);
+}
 function showKidsobjdb(item){
-  const records=item.data.records;
+  const data=item.data,header=data.header,stats=data.stats;
   $("kind-label").textContent="Object database";
-  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT RECORDS"));
+  $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT INSPECTOR"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=false;
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
-  $("view-hint").replaceChildren(node("span","Arrow keys scroll the record list"));
-  const idok=records.filter(r=>r.kind==="IDOK").length,rdok=records.length-idok;
-  const objects=new Set(records.map(r=>r.object));
-  details([["Format","kidsobjdb object database"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
-  metrics([["Records",fmt(records.length)],["IDOK / RDOK",fmt(idok)+" / "+fmt(rdok)],["Object hashes",fmt(objects.size)]]);
-  $("objdb-summary").textContent=fmt(records.length)+" record"+(records.length===1?"":"s")+
-    " · "+fmt(idok)+" IDOK · "+fmt(rdok)+" RDOK · "+fmt(objects.size)+" unique object hash"+(objects.size===1?"":"es")+
-    " · property values are not decoded";
-  const list=$("objdb-records");list.replaceChildren();
-  for(const record of records.slice(0,OBJDB_LIST_LIMIT)){
-    const card=node("li",undefined,"objdb-record");
-    const head=node("div",undefined,"objdb-head");
-    head.append(node("span",record.kind,"objdb-kind"),
-      node("span","Object "+hash8(record.object),"objdb-id"),
-      node("span","Type "+hash8(record.typeInfo),"objdb-id"));
-    if(record.parent!==null)head.append(node("span","Parent "+hash8(record.parent),"objdb-id"));
-    head.append(node("span",fmt(record.properties.length)+" propert"+(record.properties.length===1?"y":"ies"),"objdb-count"));
-    card.append(head);
-    if(record.properties.length){
-      const table=node("table",undefined,"objdb-props"),thead=node("thead"),headRow=node("tr");
-      for(const label of ["Type","Count","Name hash"]){const th=node("th",label);th.scope="col";headRow.append(th);}
-      thead.append(headRow);
-      const tbody=node("tbody");
-      for(const p of record.properties){
-        const row=node("tr");
-        row.append(node("td",hash8(p.type)),node("td",fmt(p.count)),node("td",hash8(p.name)));
-        tbody.append(row);
-      }
-      table.append(thead,tbody);card.append(table);
-    }
-    const values=record.values;
-    card.append(node("p","Values · UNKNOWN layout · "+fmt(values.length)+" byte"+(values.length===1?"":"s")+
-      " at 0x"+values.offset.toString(16)+" · "+(values.hex||"(empty)")+(values.truncated?" …":""),"objdb-values"));
-    list.append(card);
-  }
-  if(!records.length)list.append(node("li","This object database has no records.","bind-more"));
-  else if(records.length>OBJDB_LIST_LIMIT){
-    list.append(node("li","Showing the first "+fmt(OBJDB_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more"));
-  }
-}
-const OID_LIST_LIMIT=2000;
+  $("view-hint").replaceChildren(node("span","Arrow keys scroll the record list; select a record for its typed properties"));
+  details([["Format","kidsobjdb object database"],
+    ["Header",header.present?"_DOK"+header.version+" · "+fmt(header.headerSize)+" bytes":"No header · bare IDOK/RDOK sequence"],
+    ["Platform",header.present?(header.platformName==="WinMac"?"10 · WinMac":fmt(header.platform)+" · Unknown"):"n/a"],
+    ["Database name id",header.present?hash8(header.nameKtid)+" · Unknown":"n/a"],
+    ["Entry count",header.present?fmt(header.entryCount)+" declared · "+fmt(stats.records)+" read":fmt(stats.records)],
+    ["Total size",fmt(header.present?header.totalSize:data.view.byteLength)+" bytes"],
+    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  metrics([["Records",fmt(stats.records)],["IDOK / RDOK",fmt(stats.idok)+" / "+fmt(stats.rdok)],
+    ["Size equations",stats.sizeErrors?fmt(stats.sizeErrors)+" inconsistent":"0 inconsistent"],
+    ["Padding",stats.paddingErrors?fmt(stats.paddingErrors)+" non-zero":"0 non-zero"]]);
+  $("objdb-summary").textContent=fmt(stats.records)+" record"+(stats.records===1?"":"s")+
+    " · header name id Unknown · OID object hash space Unknown · typed values decode on selection";
+  $("objdb-evidence").textContent="Grammar: container, header and record framing Verified; 10 value kinds Verified by exact size equations. "+
+    "Name table C69EB271 / C4B9B28D Strongly supported. Header NameKTID and OID object hashes remain Unknown.";
+  if(header.warnings.length)notice(header.warnings.join(" "));
+  objdbSelection=null;
+  pagedList($("objdb-rows"),objdbRecordCount(data),7,"Show more object records",i=>{
+    const record=objdbRecordAt(data,i),name=objdbItemNames(item).names.get(record.object),row=node("tr");
+    row.dataset.index=String(i);
+    row.tabIndex=0;
+    if(objdbSelection?.itemId===item.id&&objdbSelection.index===i)row.setAttribute("aria-current","true");
+    row.append(node("td",fmt(i)),node("td",record.kind),node("td",hash8(record.object)),
+      node("td",record.kind==="IDOK"?"Type "+hash8(record.typeInfo):"Parent "+hash8(record.parentFile)),
+      node("td",fmt(record.columnCount)),node("td",fmt(record.size)),node("td",name??"·"));
+    const select=()=>objdbSelect(item,i);
+    row.addEventListener("click",select);
+    row.addEventListener("focus",select);
+    $("objdb-rows").append(row);
+  },"This object database has no records.");
+  $("objdb-detail-rows").replaceChildren();
+  $("objdb-detail-summary").textContent="Select a record to decode its typed property table.";
+  $("objdb-parent").textContent="";
+}const OID_LIST_LIMIT=2000;
 function showOID(item){
   const entries=item.data.entries;
   $("kind-label").textContent="Object table";
@@ -3839,7 +4033,7 @@ async function openFiles(files,folderKey=null){
       const bytes=await file.arrayBuffer();
       if(generation!==loadGeneration||!folderLive())return;
       const ktsr=["ktsr","srsa","sgcbin","file"].includes(ext);
-      const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="efpl"?parseEFPL(bytes):ext==="grp"?parseGRP(bytes):ext==="133d2c3b"?parseSID(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="rigbin"?parseRigbin(bytes):(ext==="kidsrender"||ext==="kidstask")?parseKidsdb(bytes):ext==="5b2970fc"?parseKTF2(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):ext==="kscl"?parseKSCL(bytes):ext==="2a7f3f74"?parseMNS(bytes):ext==="g1n"?parseG1N(bytes):ext==="1a6300fd"?parseSE1G(bytes):ext==="sclshape"?parseSclShape(bytes):ext==="6dbd6ea6"?parsePairWords(bytes):parseOID(bytes);
+      const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="efpl"?parseEFPL(bytes):ext==="grp"?parseGRP(bytes):ext==="133d2c3b"?parseSID(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="rigbin"?parseRigbin(bytes):(ext==="kidsrender"||ext==="kidstask")?parseKidsdb(bytes):ext==="5b2970fc"?parseKTF2(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes,{compact:true,maxRecords:MAX_KIDSOBJDB_COMPACT_RECORDS}):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):ext==="kscl"?parseKSCL(bytes):ext==="2a7f3f74"?parseMNS(bytes):ext==="g1n"?parseG1N(bytes):ext==="1a6300fd"?parseSE1G(bytes):ext==="sclshape"?parseSclShape(bytes):ext==="6dbd6ea6"?parsePairWords(bytes):parseOID(bytes);
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","efpl","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration||!folderLive())return;
       const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="efpl"?estimateEFPLBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="133d2c3b"?estimateSIDBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="rigbin"?estimateRigbinBytes(data):(ext==="kidsrender"||ext==="kidstask")?estimateKidsdbBytes(data):ext==="5b2970fc"?estimateKTF2Bytes(data):ext==="kscl"?estimateKSCLBytes(data):["2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)?estimateOneoffBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);

@@ -68,9 +68,10 @@ function dokRecord(kind,{object,typeInfo=0,props=[]}){
   return bytes;
 }
 function dokDatabase(...records){
-  const header=Buffer.alloc(28);
+  const header=Buffer.alloc(28),body=Buffer.concat(records);
   header.write("_DOK0000",0,"ascii");header.writeUInt32LE(28,8);header.writeUInt32LE(10,12);
-  return Buffer.concat([header,...records]);
+  header.writeUInt32LE(records.length,16);header.writeUInt32LE(28+body.length,24);
+  return Buffer.concat([header,body]);
 }
 function ktidTable(...records){
   const bytes=Buffer.alloc(records.length*8);
@@ -2555,6 +2556,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // A changed archive invalidates the stored index and it is rebuilt.
   const kidsobjdbPayload2=Buffer.concat([kidsobjdbPayload,
     dokRecord("IDOK",{object:0xD0000005,typeInfo:CHAIN.typeModel,props:[{type:4,name:CHAIN.modelData,values:[0xDEADBEEF]}]})]);
+  // Keep the _DOK header consistent with the appended record.
+  kidsobjdbPayload2.writeUInt32LE(kidsobjdbPayload2.readUInt32LE(16)+1,16);
+  kidsobjdbPayload2.writeUInt32LE(kidsobjdbPayload2.length,24);
   const databaseArchive2=fdataArchive([
     {payload:kidsobjdbPayload2,id:0x44444444,type:0x20a6a0bb},
     {payload:ktidTable({slot:0,object:databaseTextureObjectB}),id:databaseKtid,type:0x8e39aa37}

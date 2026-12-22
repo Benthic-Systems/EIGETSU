@@ -43,9 +43,10 @@ function record(kind,{object,typeInfo=0,parent=0,props=[]}){
 // The real database payloads start with a "_DOK0000" header whose u32 at
 // offset 8 is the first record offset.
 function database(...records){
-  const header=Buffer.alloc(28);
+  const header=Buffer.alloc(28),body=Buffer.concat(records);
   header.write("_DOK0000",0,"ascii");header.writeUInt32LE(28,8);header.writeUInt32LE(10,12);
-  return Buffer.concat([header,...records]);
+  header.writeUInt32LE(records.length,16);header.writeUInt32LE(28+body.length,24);
+  return Buffer.concat([header,body]);
 }
 function bindTableBytes(...records){
   const bytes=Buffer.alloc(records.length*8);

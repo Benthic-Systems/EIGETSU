@@ -292,6 +292,19 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .objdb-props td:nth-child(2){color:var(--muted);font-variant-numeric:tabular-nums}
 .objdb-values{margin:7px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--dim);overflow-wrap:anywhere}
 .objdb-records>.bind-more{padding:10px 12px}
+#objdb-wrap{gap:8px}
+#objdb-scroll{flex:0 1 42%}
+#objdb-detail{flex:1 1 auto;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px}
+#objdb-detail:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#objdb-detail td{vertical-align:top}
+#objdb-detail td:first-child{width:auto}
+#objdb-detail td:nth-child(4){max-width:36ch;overflow-wrap:anywhere}
+#objdb-rows tr{cursor:pointer}
+#objdb-rows tr[aria-current="true"]{background:#293958;box-shadow:inset 3px 0 var(--accent)}
+#objdb-rows tr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.objdb-ref{max-width:48ch;overflow-wrap:anywhere}
+.objdb-ref-line{margin:0 0 3px;font-size:11px;line-height:1.45;color:var(--dim)}
+.objdb-ref-line:last-child{margin-bottom:0}
 /* TEXINFO texture-name table */
 .texinfo-table td:first-child{width:auto;max-width:30ch;overflow-wrap:anywhere;color:var(--paper)}
 .texinfo-table td:not(:first-child){font-family:ui-monospace,Consolas,monospace;color:var(--paper);font-variant-numeric:tabular-nums}
