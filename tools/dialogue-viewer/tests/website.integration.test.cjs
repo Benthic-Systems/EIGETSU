@@ -61,8 +61,23 @@ test("the generated demo API feeds the hosted client with fictional data", async
 test("the published website dialogue section uses the synthetic demo API", async () => {
   const root = path.resolve(__dirname, "..", "..", "..");
   const index = await readFile(path.join(root, "website", "dialogue", "index.html"), "utf8");
-  assert.match(index, /window\.EIGETSU_HOSTED_BASE = "\.\/demo-api"/);
+  const match = index.match(/window\.EIGETSU_HOSTED_BASE = "([^"]+)"/);
+  assert.ok(match, "the published page sets a hosted base");
   const manifest = JSON.parse(await readFile(path.join(root, "website", "dialogue", "demo-api", "v1", "manifest"), "utf8"));
   assert.equal(manifest.source.kind, "synthetic");
   assert.match(manifest.source.note, /Fictional/);
+  // The injected value is relative, so it must resolve against the page
+  // address and load through the hosted client exactly as the site does.
+  const server = await serveDirectory(path.join(root, "website"));
+  try {
+    const page = new URL("/dialogue/index.html", server.base);
+    const base = new URL(match[1], page).href;
+    const result = await hosted.fetchDataset({ baseUrl: base, fetchImpl: fetch });
+    assert.equal(result.complete, true);
+    assert.equal(result.manifest.dataset, "eigetsu-demo");
+    assert.equal(result.records.length, manifest.counts.lines);
+    assert.equal(result.manifest.source.kind, "synthetic");
+  } finally {
+    await server.close();
+  }
 });

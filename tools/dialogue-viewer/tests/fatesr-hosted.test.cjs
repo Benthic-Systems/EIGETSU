@@ -79,6 +79,7 @@ function createViewer(options = {}) {
     document, console, URL, TextDecoder, TextEncoder, crypto: webcrypto,
     ...(options.storage ? { localStorage: options.storage } : {}),
     navigator: { clipboard: { writeText: async () => {} } },
+    ...(options.location ? { location: options.location } : {}),
     performance: { now: () => 0 },
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; },
     clearTimeout, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
@@ -181,6 +182,18 @@ test("reading state restores the chapter and saves the opened line", async () =>
   assert.equal(saved.lineId, "fixture/1000/0000");
   assert.equal(saved.mode, "research");
   assert.equal(saved.schema, "eigetsu-reader-state/1");
+});
+
+test("a relative hosted base from the published site is resolved against the page", async () => {
+  const { sandbox, get, calls } = createViewer({ location: { href: "https://example.test/dialogue/index.html" } });
+  sandbox.EIGETSU_HOSTED_BASE = "./demo-api";
+  sandbox.DialogueFatesr.prefillHostedBase();
+  assert.equal(get("hosted-base").value, "https://example.test/dialogue/demo-api");
+  await sandbox.DialogueFatesr.loadHosted();
+  assert.equal(calls[0].url, "https://example.test/dialogue/demo-api/v1/manifest");
+  assert.equal(sandbox.DialogueFatesr.hosted.manifest.dataset, "fixture");
+  // The hero copy follows the actual source.
+  assert.equal(get("source-title").textContent, "Dialogue from the hosted dataset");
 });
 
 test("hosted mode reports API failures honestly and keeps the viewer usable", async () => {

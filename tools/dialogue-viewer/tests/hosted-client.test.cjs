@@ -128,6 +128,24 @@ test("a group range fetches only the covering shards and reports partial data", 
   } finally { await server.close(); }
 });
 
+test("unordered, overlapping or mis-bounded shards are rejected", async () => {
+  const data = fixture();
+  const server = await serve(data);
+  try {
+    const [first, second] = data.manifest.shards;
+    data.manifest.shards = [second, first];
+    await assert.rejects(hosted.fetchDataset({ baseUrl: server.base, fetchImpl: fetch }), /ordered by group/);
+    data.manifest.shards = [first, { ...second, firstGroup: first.lastGroup }];
+    await assert.rejects(hosted.fetchDataset({ baseUrl: server.base, fetchImpl: fetch }), /must not overlap/);
+    // A record outside its shard's declared bounds would make ranges lie.
+    data.manifest.shards = [first, { ...second, firstGroup: 1002, lastGroup: 1002 }];
+    await assert.rejects(hosted.fetchDataset({ baseUrl: server.base, fetchImpl: fetch }), /outside its declared group range/);
+    // Selecting by range also rejects a manifest whose bounds are wrong.
+    data.manifest.shards = [first, { ...second, firstGroup: first.lastGroup, lastGroup: 1001 }];
+    await assert.rejects(hosted.fetchDataset({ baseUrl: server.base, fetchImpl: fetch, groups: { from: 1001, to: 1001 } }), /must not overlap/);
+  } finally { await server.close(); }
+});
+
 test("only verified labels are promoted when building an archive collection", () => {
   const data = fixture();
   const collection = hosted.toCollection(records, data.manifest);

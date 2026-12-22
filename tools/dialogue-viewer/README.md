@@ -118,7 +118,7 @@ Measured baseline (Node 24, same shared code as the worker, verified install): o
 
 ### Hosted dialogue
 
-The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous - the client refuses base URLs with credentials and sends no cookies or headers beyond what the browser adds.
+The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous: the client refuses base URLs with credentials, sends no cookies, and sets only the `accept` header and a `no-referrer` policy on each GET.
 
 An optional **Group range** (for example `19436-19440`) streams only the shards covering that group range. The status line reports `N of M shards` and says that search covers the loaded lines only; container-bound mappings are skipped while a load is incomplete, so partial data never produces wrong associations.
 

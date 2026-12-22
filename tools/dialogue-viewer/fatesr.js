@@ -376,6 +376,15 @@
     if (node) node.textContent = message;
   }
 
+  // The published website points at its demo API with a relative address, so
+  // a base without a scheme is resolved against the page before use.
+  function resolveHostedBase(value) {
+    const raw = String(value || "").trim();
+    if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+    const page = globalThis.location && globalThis.location.href ? globalThis.location.href : "http://localhost/";
+    try { return new URL(raw, page).href; } catch { return raw; }
+  }
+
   function prefillHostedBase() {
     const field = $("hosted-base");
     if (!field) return;
@@ -386,7 +395,17 @@
       const param = new URL(globalThis.location ? globalThis.location.href : "http://localhost/").searchParams.get("api");
       if (param) value = param;
     } catch { /* an unparsable location is ignored */ }
-    field.value = value;
+    field.value = resolveHostedBase(value);
+  }
+
+  function setSourceLabel(isHosted) {
+    const eyebrow = $("source-eyebrow");
+    const title = $("source-title");
+    // The eyebrow keeps its decorative dot; only the trailing text changes.
+    if (eyebrow && eyebrow.lastChild && typeof eyebrow.lastChild.textContent === "string") {
+      eyebrow.lastChild.textContent = isHosted ? " Research Mode · Hosted source" : " Research Mode · Local source";
+    }
+    if (title) title.textContent = isHosted ? "Dialogue from the hosted dataset" : "Dialogue from the game folder";
   }
 
   function clearHosted() {
@@ -398,6 +417,7 @@
     hosted.shardsLoaded = 0;
     hosted.shardsTotal = 0;
     hosted.complete = true;
+    setSourceLabel(false);
     hostedStatus("No hosted dataset loaded.");
   }
 
@@ -469,7 +489,9 @@
     const api = readerApi();
     const dataset = datasetIdentity();
     if (!api || !dataset) return;
-    const saved = api.load(globalThis.localStorage, dataset);
+    let storage;
+    try { storage = globalThis.localStorage; } catch { return; }
+    const saved = api.load(storage, dataset);
     if (!saved) return;
     state.query = saved.filters.query;
     if ($("search")) $("search").value = saved.filters.query;
@@ -532,7 +554,7 @@
     const timer = controller ? setTimeout(() => controller.abort(), 60000) : null;
     try {
       const result = await api.fetchDataset({
-        baseUrl: $("hosted-base") ? $("hosted-base").value : "",
+        baseUrl: $("hosted-base") ? resolveHostedBase($("hosted-base").value) : "",
         fetchImpl: globalThis.fetch ? globalThis.fetch.bind(globalThis) : null,
         verify: true,
         signal: controller ? controller.signal : undefined,
@@ -561,6 +583,7 @@
       hosted.shardsLoaded = result.shardsLoaded;
       hosted.shardsTotal = result.shardsTotal;
       hosted.complete = result.complete;
+      setSourceLabel(true);
       if ($("source-name")) $("source-name").textContent = "Hosted · " + result.manifest.dataset;
       if ($("source-size")) $("source-size").textContent = result.manifest.version + " · " + result.records.length + " lines · read-only API";
       renderHostedStats(started);
@@ -1261,12 +1284,13 @@
     if ($("reset-reading-state")) $("reset-reading-state").addEventListener("click", () => {
       const api = readerApi();
       const dataset = datasetIdentity();
-      if (api && dataset) api.clear(globalThis.localStorage, dataset);
+      if (!api || !dataset) { toast("Load a hosted dataset first"); return; }
+      try { api.clear(globalThis.localStorage, dataset); } catch { toast("Reading state could not be cleared"); return; }
       state.lastLineId = null;
       toast("Reading state cleared");
     });
     if ($("hosted-base")) {
-      $("hosted-base").addEventListener("change", () => writePreference(PREFERENCES.hosted, $("hosted-base").value));
+      $("hosted-base").addEventListener("change", () => writePreference(PREFERENCES.hosted, resolveHostedBase($("hosted-base").value)));
       $("hosted-base").addEventListener("keydown", event => {
         if (event.key === "Enter") { event.preventDefault(); void loadHosted(); }
       });
@@ -1322,7 +1346,7 @@
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
-    readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, restoreReadingState, saveReadingState,
+    readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
   };
 })();

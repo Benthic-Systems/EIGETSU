@@ -79,6 +79,13 @@
         firstGroup: shard.firstGroup, lastGroup: shard.lastGroup
       };
     });
+    // Shards are group-bounded and are read in manifest order, so a range
+    // selection is only sound when the bounds are ordered and disjoint.
+    for (let index = 1; index < shards.length; index++) {
+      if (shards[index].firstGroup <= shards[index - 1].lastGroup) {
+        throw new Error("Hosted shards must be ordered by group and must not overlap.");
+      }
+    }
     const containers = [];
     if (value.containers !== undefined) {
       if (!Array.isArray(value.containers)) throw new Error("The hosted manifest containers must be an array.");
@@ -252,6 +259,9 @@
       if (parsed.length !== shard.lines) throw new Error("Hosted shard " + shard.name + " has the wrong line count.");
       parsed.forEach((record, index) => {
         const clean = validateRecord(record, manifest.languages, shard.name + " line " + (index + 1));
+        if (clean.group < shard.firstGroup || clean.group > shard.lastGroup) {
+          throw new Error("Hosted shard " + shard.name + " contains a line outside its declared group range.");
+        }
         if (ids.has(clean.id)) throw new Error("The hosted dataset repeats a line ID: " + clean.id + ".");
         ids.add(clean.id);
         const location = clean.group + ":" + clean.line;
