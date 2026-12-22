@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 /* Builds the EIGETSU website copy of the Dialogue Viewer.
    The source of truth is this directory; website/dialogue/ is generated.
-   Run with --check to verify the committed copy is current. */
+   Run with --check to verify the committed copy is current.
+
+   The public preview points at a synthetic demo API generated from demo.js -
+   fictional sample text only, never extracted game dialogue. */
 "use strict";
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const sourceDir = __dirname;
 const root = path.resolve(sourceDir, "..", "..");
@@ -12,6 +17,7 @@ const targetDir = path.join(root, "website", "dialogue");
 const check = process.argv.includes("--check");
 
 const read = name => fs.readFileSync(path.join(sourceDir, name), "utf8");
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 const siteBrand = `<div class="bar-left">
       <a class="brand" href="../" aria-label="EIGETSU home">
@@ -47,33 +53,131 @@ function page() {
   <\/script>`);
   html = html.replace(/<div class="brand">[\s\S]*?<\/div>\s*(?=<div class="top-actions">)/, siteBrand);
   html = html.replace(/<link rel="stylesheet" href="fatesr.css">/, '<link rel="stylesheet" href="fatesr.css">\n  <link rel="stylesheet" href="site.css">');
+  // The public preview points at its synthetic demo API by default.
+  const anchor = '  <script src="hosted-client.js"></script>';
+  if (html.split(anchor).length - 1 !== 1) throw new Error("hosted-client.js script tag not found exactly once.");
+  html = html.replace(anchor, '  <script>window.EIGETSU_HOSTED_BASE = "./demo-api";</script>\n' + anchor);
   return html;
 }
 
-const outputs = {
-  "index.html": page(),
-  "styles.css": read("styles.css"),
-  // The site fonts live one level up, shared with the landing page.
-  "fatesr.css": read("fatesr.css").replaceAll('url("fonts/', 'url("../fonts/'),
-  "site.css": read("site.css"),
-  "arch-core.js": read("arch-core.js"),
-  "game-folder.js": read("game-folder.js"),
-  "fatesr.js": read("fatesr.js"),
-  "fatesr-worker.js": read("fatesr-worker.js")
-};
+function loadDemoCollection(directory = sourceDir) {
+  const sandbox = {};
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(directory, "demo.js"), "utf8"), sandbox);
+  if (!sandbox.DialogueDemo || !Array.isArray(sandbox.DialogueDemo.entries)) throw new Error("demo.js did not define a sample collection.");
+  return sandbox.DialogueDemo;
+}
 
-const stale = [];
+/* Builds a hosted-API-shaped demo dataset from the fictional sample. */
+function buildDemoDataset(collection, version = "0.1.0") {
+  const records = collection.entries.map((entry, index) => {
+    const text = {};
+    if (entry.ja) text.ja = entry.ja;
+    if (entry.en) text.en = entry.en;
+    const record = { id: "demo/" + String(index + 1).padStart(5, "0"), group: index, line: 0, event: null, text };
+    const meta = {};
+    // The sample's own labels are fictional; they are shown as unverified so
+    // the public preview never presents an association as fact.
+    if (entry.chapter) meta.chapter = { id: "demo-chapter:" + entry.chapter, label: entry.chapter, status: "unknown" };
+    if (entry.speaker) meta.speaker = { id: "demo-speaker:" + entry.speaker, label: entry.speaker, status: "unknown" };
+    if (Object.keys(meta).length) record.meta = meta;
+    return record;
+  });
+  const body = Buffer.from(records.map(record => JSON.stringify(record)).join("\n") + "\n", "utf8");
+  const groups = records.map(record => record.group);
+  const shard = {
+    name: "0000.jsonl", path: "shards/0000.jsonl", bytes: body.length, sha256: sha256(body),
+    lines: records.length, firstId: records[0].id, lastId: records[records.length - 1].id,
+    firstGroup: Math.min(...groups), lastGroup: Math.max(...groups)
+  };
+  const manifest = {
+    schema: "eigetsu-dialogue/1",
+    dataset: "eigetsu-demo",
+    version,
+    generated: "2026-12-22T00:00:00.000Z",
+    languages: ["ja", "en"],
+    languageLabels: { ja: "Japanese", en: "English" },
+    counts: { lines: records.length, shards: 1, withEvent: 0 },
+    associations: { chapter: "unverified", speaker: "unverified" },
+    shards: [shard],
+    source: {
+      product: "EIGETSU fictional sample",
+      kind: "synthetic",
+      note: "Fictional placeholder dialogue from demo.js. Not game content and not derived from any game file."
+    }
+  };
+  return { manifest, shardBody: body };
+}
+
+/* Static API layout for the preview: v1/manifest and
+   v1/datasets/<version>/shards/<name>. Returned as relative path -> content. */
+function demoApiFiles(collection, version = "0.1.0") {
+  const { manifest, shardBody } = buildDemoDataset(collection, version);
+  const datasetDir = "v1/datasets/" + version;
+  const files = {};
+  files["v1/manifest"] = JSON.stringify(manifest, null, 2) + "\n";
+  files[datasetDir + "/manifest.json"] = JSON.stringify(manifest, null, 2) + "\n";
+  files[datasetDir + "/shards/0000.jsonl"] = shardBody;
+  return { manifest, files };
+}
+
+function outputs() {
+  const collection = loadDemoCollection();
+  const demo = demoApiFiles(collection);
+  const files = {
+    "index.html": page(),
+    "styles.css": read("styles.css"),
+    // The site fonts live one level up, shared with the landing page.
+    "fatesr.css": read("fatesr.css").replaceAll('url("fonts/', 'url("../fonts/'),
+    "site.css": read("site.css"),
+    "arch-core.js": read("arch-core.js"),
+    "game-folder.js": read("game-folder.js"),
+    "fatesr.js": read("fatesr.js"),
+    "fatesr-worker.js": read("fatesr-worker.js"),
+    "hosted-client.js": read("hosted-client.js"),
+    "reading-state.js": read("reading-state.js"),
+    // The import-based archive shell and its dependencies.
+    "archive.html": read("index.html"),
+    "app.js": read("app.js"),
+    "core.js": read("core.js"),
+    "demo.js": read("demo.js")
+  };
+  for (const [name, content] of Object.entries(demo.files)) files["demo-api/" + name] = content;
+  return { files, manifest: demo.manifest };
+}
+
+const asText = content => (Buffer.isBuffer(content) ? content.toString("utf8") : content);
+
+// Only run as a script; the tests require this module for the demo helpers.
+if (require.main === module) {
+const { files } = outputs();
 if (check) {
-  for (const [name, content] of Object.entries(outputs)) {
+  const stale = [];
+  for (const [name, content] of Object.entries(files)) {
     const file = path.join(targetDir, name);
-    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== content) stale.push(name);
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== asText(content)) stale.push(name);
+  }
+  if (fs.existsSync(targetDir)) {
+    const expected = new Set(Object.keys(files));
+    for (const entry of fs.readdirSync(targetDir, { recursive: true })) {
+      const rel = entry.replaceAll("\\", "/");
+      if (!expected.has(rel) && fs.statSync(path.join(targetDir, rel)).isFile()) stale.push(rel + " (unexpected)");
+    }
   }
   if (stale.length) {
     console.error("website/dialogue is stale: " + stale.join(", ") + "\nRun node tools/dialogue-viewer/build-website.cjs");
     process.exitCode = 1;
-  } else console.log("website/dialogue is up to date (" + Object.keys(outputs).length + " files)");
+  } else console.log("website/dialogue is up to date (" + Object.keys(files).length + " files)");
 } else {
-  fs.mkdirSync(targetDir, { recursive: true });
-  for (const [name, content] of Object.entries(outputs)) fs.writeFileSync(path.join(targetDir, name), content);
-  console.log("wrote " + Object.keys(outputs).length + " files to website/dialogue");
+  fs.rmSync(targetDir, { recursive: true, force: true });
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(targetDir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  console.log("wrote " + Object.keys(files).length + " files to website/dialogue");
 }
+}
+
+module.exports = { root, sourceDir, targetDir, loadDemoCollection, buildDemoDataset, demoApiFiles, outputs };

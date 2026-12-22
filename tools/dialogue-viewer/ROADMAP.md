@@ -90,3 +90,22 @@ names). Unknown: audio command semantics, cross-track synchronization, BGM
 assignment for the PoC cutscene MV00_03. The next implementation round may add
 per-line voice badges from verified hash links only - never a speaker - once
 this research is reviewed.
+
+## Follow-ups - Phase 1 closure review (P4, non-blocking)
+
+Documented by the independent LANCER review of the hosted-dialogue closure
+and kept here so they are not lost when the PR body is archived:
+
+- Load/reload races: a local worker load can finish after a hosted load and
+  overwrite its state, and two concurrent hosted loads have no generation
+  guard.
+- Reading state restores the line and filters but not the enabled languages,
+  and `progress.percent` is always 0 - it is a line ID plus a timestamp, not
+  real progress.
+- The website visual test does not read the dialogue page yet.
+- A manifest `dataset` name that does not match the reading-state key pattern
+  silently disables reading state for that dataset.
+- Hosted response bodies are size-checked only after `arrayBuffer()`
+  completes, so a hostile API can force a large allocation.
+- The hosted base URL is stored with whatever userinfo the user typed and is
+  rejected only at load time.

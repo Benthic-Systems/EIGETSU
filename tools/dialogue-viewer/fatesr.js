@@ -13,7 +13,9 @@
     coverage: "eigetsu-dialogue-coverage",
     technical: "eigetsu-dialogue-technical",
     remember: "eigetsu-dialogue-remember",
-    hosted: "eigetsu-dialogue-hosted-base"
+    hosted: "eigetsu-dialogue-hosted-base",
+    mode: "eigetsu-dialogue-mode",
+    readerLanguage: "eigetsu-dialogue-reader-language"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
@@ -23,7 +25,7 @@
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
-    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null
+    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1
   };
 
   // ---- Preferences -------------------------------------------------------
