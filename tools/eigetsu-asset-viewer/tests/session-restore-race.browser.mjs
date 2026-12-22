@@ -541,4 +541,20 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await delay(500);
     assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),true,"The superseded run does not update it again");
   });
+
+  // 12. Re-opening a model hits the decoded cache: a linked texture's key is
+  //     its folder entry identity, not the transient library item.
+  await t.test("re-opening a model reuses decoded textures",async()=>{
+    await startRace("cache-reuse");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"session restored before cache reuse");
+    const stats=()=>evaluate('(async()=>{const m=await import("./texture-cache.js");return m.textureCache.stats();})()');
+    const before=await stats();
+    await openRow(NAME_B);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 0 textures")'),"model B linked");
+    await openRow(NAME_A);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"model A relinked");
+    const after=await stats();
+    assert.equal(after.misses-before.misses,0,"Every texture of the re-opened model is a cache hit");
+    assert.ok(after.hits-before.hits>0,"The chain's textures were served from the cache");
+  });
 });
