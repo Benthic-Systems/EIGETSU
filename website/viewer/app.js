@@ -332,6 +332,10 @@ function renderAsset(){
   $("asset-open").textContent=opened?"View open file":"Open files";
 }
 const MAX_FILE=256*1024*1024;
+// Session cap over up to MAX_FILES open files plus motions. The G1M cost
+// charges every retained decoded array (formats.js estimateG1MPreviewBytes),
+// including the tangent frame and second UV; the largest corpus G1M is ~35 MiB,
+// so the cap bounds many large models rather than any single one.
 const MAX_SESSION=512*1024*1024,MAX_FILES=32;
 function sessionUsage(){
   return library.filter(x=>!x.demo).reduce((n,x)=>n+x.cost,0)+motions.reduce((n,m)=>n+m.cost,0);

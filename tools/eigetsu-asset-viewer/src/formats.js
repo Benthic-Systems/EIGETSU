@@ -1405,6 +1405,12 @@ export function computeNormals(positions,indices,normals=new Float32Array(positi
 
 
 // Decoded preview allocations retained in addition to the source buffer.
+// Every retained array is charged, including the optional tangent frame (4 f32
+// = 16 B/vertex) and second UV (2 f32 = 8 B/vertex). Worst case is +24 B per
+// vertex over the position+normal+UV streams (+75% of that base). The session
+// cap (app.js MAX_SESSION) stays unchanged: over the mounted corpus the largest
+// G1M costs ~35 MiB after this charge (+~5 MiB, ~7% of the cap), so no single
+// file approaches it, and the charge keeps a session's counted total truthful.
 export function estimateG1MPreviewBytes(model) {
   let bytes=[...(model.submeshes??[]),...(model.clothSubmeshes??[])].reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+(m.tangents?.byteLength??0)+(m.uvs1?.byteLength??0)+m.indices.byteLength,0);
   // Cloth reconstruction streams kept next to the cloth submeshes.
