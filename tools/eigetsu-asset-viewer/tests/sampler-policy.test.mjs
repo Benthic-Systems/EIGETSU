@@ -46,6 +46,8 @@ test("the recommended default table maps texture roles to viewer state", () => {
 test("a mipmapped default degrades honestly when the texture has no mips", () => {
   const plain = resolveSamplerPolicy(ROLES.BASE_COLOUR);
   assert.equal(plain.source, "viewer-default");
+  assert.equal(plain.filter, "linear", "the effective filter is reported, not the mipmapped request");
+  assert.equal(plain.requestedFilter, "linear-mipmapped");
   assert.equal(plain.minFilter, "linear");
   assert.equal(plain.magFilter, "linear");
   assert.equal(plain.wrapS, "repeat");
@@ -54,6 +56,8 @@ test("a mipmapped default degrades honestly when the texture has no mips", () =>
   assert.match(plain.degraded[0], /mip 0 only/);
   const withMips = resolveSamplerPolicy(ROLES.BASE_COLOUR, null, {mipmaps: true});
   assert.equal(withMips.minFilter, "linear-mipmap-linear");
+  assert.equal(withMips.filter, "linear-mipmapped");
+  assert.equal(policySummary(withMips), "Linear mipmapped · Repeat");
   assert.deepEqual(withMips.degraded, []);
 });
 
@@ -77,7 +81,8 @@ test("an undocumented role never becomes a specific role", () => {
     const state = resolveSamplerPolicy(role);
     assert.equal(state.role, ROLES.UNKNOWN);
     assert.equal(state.wrapS, "repeat");
-    assert.equal(state.filter, "linear-mipmapped");
+    assert.equal(state.filter, "linear", "the effective filter is reported");
+    assert.equal(state.requestedFilter, "linear-mipmapped");
   }
   assert.equal(roleLabel("not-a-role"), "Unknown");
 });
@@ -194,6 +199,6 @@ test("inexpressible state is documented, not silently emulated", () => {
 
 test("the policy summary is plain language", () => {
   assert.equal(policySummary(resolveSamplerPolicy(ROLES.DISCRETE_LOOKUP)), "Nearest · Clamp");
-  assert.equal(policySummary(resolveSamplerPolicy(ROLES.BASE_COLOUR)), "Linear mipmapped · Repeat");
+  assert.equal(policySummary(resolveSamplerPolicy(ROLES.BASE_COLOUR)), "Linear · Repeat", "no mip levels means the applied filter is linear");
   assert.equal(policySummary(null), "Linear · Repeat");
 });

@@ -29,6 +29,7 @@ function element(){
 }
 function harness(){
   const elements=new Map(),viewportCalls=[];
+  let groupCalls=0;
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   const node=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text===undefined?"":String(text);n.className=cls;return n;};
   const option=(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;};
@@ -36,15 +37,16 @@ function harness(){
     setSamplerOverrides(overrides){viewportCalls.push(["overrides",[...overrides]]);},
     setMaterialRoles(roles){viewportCalls.push(["roles",[...roles]]);}
   };
-  const context={$,node,option,fmt:String,viewport,materialGroupMap,
+  const countedGroupMap=(...args)=>{groupCalls++;return materialGroupMap(...args);};
+  const context={$,node,option,fmt:String,viewport,materialGroupMap:countedGroupMap,
     ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,resolveSamplerPolicy,policySummary,roleLabel,
     SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
     ";({renderSamplerPolicy,restoreSamplerDefaults,setSamplerOverride,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
-  return {ui,$,viewportCalls};
+  return {ui,$,viewportCalls,groupCalls:()=>groupCalls};
 }
 const model={materialCount:2,
-  textureStages:[{material:0,type:3},{material:0,type:21},{material:1,type:1}],
+  textureStages:[{material:0,type:3},{material:1,type:1}],
   materialParams:[{params:[{name:"rampIndex"}]}],
   materialBindings:[{material:1,group:0}]};
 
@@ -97,7 +99,7 @@ test("manual overrides take precedence and restore returns to defaults",()=>{
   const row=$("sampler-list").children[0];
   const [label,filter,address,effective,restore]=row.children;
   assert.match(label.textContent,/Material 0/);
-  assert.match(effective.textContent,/Effective: Linear mipmapped · Repeat/);
+  assert.match(effective.textContent,/Effective: Linear · Repeat/);
   filter.value="nearest";filter.dispatch("change");
   assert.deepEqual(JSON.parse(JSON.stringify(ui.samplerOverrides().get(0))),{filter:"nearest"});
   assert.match($("sampler-policy-line").textContent,/1 manual override/);
@@ -107,7 +109,7 @@ test("manual overrides take precedence and restore returns to defaults",()=>{
   assert.match($("sampler-list").children[0].children[3].textContent,/Nearest · Mirror/);
   restore.dispatch("click");
   assert.equal(ui.samplerOverrides().size,0);
-  assert.match($("sampler-list").children[0].children[3].textContent,/Effective: Linear mipmapped · Repeat/);
+  assert.match($("sampler-list").children[0].children[3].textContent,/Effective: Linear · Repeat/);
   filter.value="linear";filter.dispatch("change");
   $("sampler-restore-all").dispatch("click");
   assert.equal(ui.samplerOverrides().size,0);
@@ -118,4 +120,41 @@ test("a model without materials hides the sampler panel",()=>{
   ui.renderSamplerPolicy({materialCount:null});
   assert.equal($("sampler-panel").hidden,true);
   assert.equal($("sampler-list").children.length,0);
+});
+
+test("a material with diffuse and normal stages reports the assigned texture's role",()=>{
+  const {ui}=harness();
+  ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1},{material:0,type:3}],
+    materialParams:[],materialBindings:null});
+  const info=ui.samplerRoles().get(0);
+  assert.equal(info.role,ROLES.BASE_COLOUR,"the diffuse stage is the assigned texture, not a conflict");
+  assert.equal(info.evidence,"Hypothesis");
+  ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:3},{material:0,type:16}],
+    materialParams:[],materialBindings:null});
+  assert.equal(ui.samplerRoles().get(0).role,ROLES.UNKNOWN,"two non-diffuse stages have no single assigned texture");
+});
+
+test("overrides survive re-rendering the same model and reset for another",()=>{
+  const {ui}=harness();
+  const model={materialCount:1,textureStages:[{material:0,type:1}]};
+  ui.renderSamplerPolicy(model);
+  ui.setSamplerOverride(0,"filter","nearest");
+  assert.equal(ui.samplerOverrides().size,1);
+  ui.renderSamplerPolicy(model);
+  assert.equal(ui.samplerOverrides().size,1,"the same model keeps its manual override");
+  ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1}]});
+  assert.equal(ui.samplerOverrides().size,0,"a different model starts from the defaults");
+});
+
+test("role indexing scans the stage table and bindings once",()=>{
+  const {ui,groupCalls}=harness();
+  const materialCount=200;
+  const model={materialCount,
+    textureStages:Array.from({length:materialCount},(_,i)=>({material:i,type:1})),
+    materialParams:[{params:[{name:"albedo"}]}],
+    materialBindings:Array.from({length:materialCount},(_,i)=>({material:i,group:0}))};
+  ui.renderSamplerPolicy(model);
+  assert.equal(groupCalls(),1,"materialGroupMap is built once, not once per material");
+  assert.equal(ui.samplerRoles().size,materialCount);
+  assert.equal(ui.samplerRoles().get(199).role,ROLES.BASE_COLOUR);
 });

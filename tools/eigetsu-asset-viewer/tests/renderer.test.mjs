@@ -832,3 +832,31 @@ test("draw binds the material sampler with its classified role",()=>{
   }
   assert.deepEqual(calls,[[0,ROLES.NORMAL_MAP,2]]);
 });
+
+test("a manual preview texture keeps the mesh material's sampler override",()=>{
+  const view=Object.create(ModelViewport.prototype),params=[],noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:noop,uniform1i:noop,uniform3fv:noop,uniform1f:noop,uniform4fv:noop,
+    bindVertexArray:noop,bindBuffer:noop,drawElements:noop,activeTexture:noop,bindTexture:noop,
+    TEXTURE_MIN_FILTER:1,TEXTURE_MAG_FILTER:2,TEXTURE_WRAP_S:3,TEXTURE_WRAP_T:4,
+    LINEAR:10,NEAREST:11,LINEAR_MIPMAP_LINEAR:12,REPEAT:20,CLAMP_TO_EDGE:21,MIRRORED_REPEAT:22,
+    createSampler:()=>({}),bindSampler:noop,
+    samplerParameteri:(sampler,param,value)=>params.push([param,value])};
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  view.grid=false;view.wire=false;view.selected=-1;
+  view.box={center:[0,0,0],scale:1};view.pan=[0,0,0];view.yaw=0;view.pitch=0;view.distance=4;view.loc={};
+  view.texture={id:"preview"};view.textureRole="base-colour";
+  view.materialTextures=new Map();view.materialRoles=new Map();
+  view.samplerOverrides=new Map([[2,{filter:"nearest"}]]);
+  view.meshes=[{index:0,material:2,hasUV:true,vao:{},ib:{},count:3}];
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(params.slice(0,4),[[1,11],[2,11],[3,20],[4,20]],
+    "the override's nearest filter is applied to the manual preview");
+});

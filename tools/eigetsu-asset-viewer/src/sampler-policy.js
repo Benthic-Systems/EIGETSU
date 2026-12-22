@@ -241,13 +241,16 @@ export function resolveSamplerPolicy(role, overrides = null, {mipmaps = false} =
   const resolvedRole = normalizeRole(role);
   const defaults = SAMPLER_DEFAULTS[resolvedRole];
   const manual = sanitizeOverrides(overrides);
-  const filter = manual?.filter ?? defaults.filter;
+  const requestedFilter = manual?.filter ?? defaults.filter;
   const address = manual?.address ?? defaults.address;
   const degraded = [];
-  let minFilter;
+  // Report the filter that is actually applied: a mipmapped request without
+  // mip levels renders as plain LINEAR, so the inspector must say LINEAR too.
+  let filter = requestedFilter, minFilter;
   if (filter === "linear-mipmapped") {
     if (mipmaps) minFilter = "linear-mipmap-linear";
     else {
+      filter = "linear";
       minFilter = "linear";
       degraded.push("Mipmapped default needs mip levels; the viewer uploads mip 0 only, so the min filter is LINEAR.");
     }
@@ -260,6 +263,7 @@ export function resolveSamplerPolicy(role, overrides = null, {mipmaps = false} =
     requestedRole: role,
     source: manual ? "manual-override" : "viewer-default",
     filter,
+    requestedFilter,
     address,
     minFilter,
     magFilter,

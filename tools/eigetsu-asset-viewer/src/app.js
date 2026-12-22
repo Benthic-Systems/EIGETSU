@@ -40,7 +40,7 @@ import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from ".
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
   sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
-import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
+import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
@@ -1334,14 +1334,14 @@ function autoAssignTextures(){
   if(last)setSurface(last.itemId,last.index);
   // Upload every material's diffuse texture so the preview draws the model the
   // way the export does instead of one texture over every submesh.
-  const images=new Map(),roles=new Map();
+  const images=new Map(),roles=new Map(),rowIndex=stageAssignmentIndex(stageRows);
   for(const target of targets){
     const item=textureItem(target.itemId);
     if(!item)continue;
     try{images.set(target.material,getTexture(item,target.index));}catch{ /* unsupported entries were filtered out */ }
     // The role comes from the bound stage's decoded usage field only; an
     // unmapped usage stays Unknown instead of being guessed.
-    const row=stageRows.find(x=>x.material===target.material&&x.entry.itemId===target.itemId&&x.entry.index===target.index);
+    const row=rowIndex.get(target.material+":"+target.itemId+":"+target.index);
     const role=classifyTextureRole({usage:row?.stage?.type}).role;
     if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
   }
@@ -1676,25 +1676,39 @@ function renderMaterialParams(groups,bindings,materialCount){
 // evidence table keeps Decoded, Attributed and Reconstructed claims separate;
 // there is no single overall confidence score.
 const SAMPLER_MATERIAL_LIMIT=64;
-let samplerOverrides=new Map(),samplerRoles=new Map(),samplerMaterialCount=0;
-// Parameter names are only associated with a material through the verified
-// submesh binding; without that binding the group order is inferred, so the
-// names are not used as evidence.
-function materialParameterNames(model,material){
-  const groups=model?.materialParams,bindings=model?.materialBindings;
-  if(!Array.isArray(groups)||!groups.length||!Array.isArray(bindings)||!bindings.length)return [];
-  const map=materialGroupMap(bindings,{materialCount:model.materialCount,groupCount:groups.length});
-  const names=[];
-  for(const group of map.get(material)??[])for(const param of groups[group]?.params??[])if(param?.name)names.push(param.name);
-  return names;
+let samplerOverrides=new Map(),samplerRoles=new Map(),samplerMaterialCount=0,samplerPolicyModel=null;
+// A material can own several stages (diffuse, normal, mask ...). The texture
+// the viewer actually assigns is the first diffuse stage (assignableTargets),
+// otherwise a lone stage; several non-diffuse stages leave the role Unknown
+// instead of treating the material's own stage set as conflicting evidence.
+function assignedStageType(stages){
+  const list=stages??[],diffuse=list.find(stage=>stage.type===1);
+  if(diffuse)return diffuse.type;
+  return list.length===1?list[0].type:null;
 }
-function samplerRoleFor(model,material){
-  const stageTypes=(model?.textureStages??[]).filter(stage=>stage.material===material).map(stage=>stage.type);
-  return classifyMaterialRole({stageTypes,parameterNames:materialParameterNames(model,material)});
-}
+// Index stages and parameter names once per model so the inspector stays
+// linear in the file size instead of rescanning for every material.
 function samplerRoleMap(model){
   const roles=new Map(),count=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
-  for(let material=0;material<count;material++)roles.set(material,samplerRoleFor(model,material));
+  const stagesByMaterial=new Map();
+  for(const stage of model?.textureStages??[]){
+    if(!Number.isSafeInteger(stage?.material))continue;
+    const list=stagesByMaterial.get(stage.material);
+    if(list)list.push(stage);else stagesByMaterial.set(stage.material,[stage]);
+  }
+  const groups=model?.materialParams,bindings=model?.materialBindings;
+  const groupsByMaterial=Array.isArray(groups)&&groups.length&&Array.isArray(bindings)&&bindings.length
+    ?materialGroupMap(bindings,{materialCount:model.materialCount,groupCount:groups.length}):new Map();
+  const namesByMaterial=new Map();
+  for(const [material,groupIndices] of groupsByMaterial){
+    const names=[];
+    for(const group of groupIndices)for(const param of groups[group]?.params??[])if(param?.name)names.push(param.name);
+    if(names.length)namesByMaterial.set(material,names);
+  }
+  for(let material=0;material<count;material++){
+    const stageType=assignedStageType(stagesByMaterial.get(material));
+    roles.set(material,classifyMaterialRole({stageTypes:stageType===null?[]:[stageType],parameterNames:namesByMaterial.get(material)??[]}));
+  }
   return roles;
 }
 function applySamplerOverrides(){
@@ -1749,7 +1763,9 @@ function renderSamplerRows(){
     host.append(node("p","Showing the first "+SAMPLER_MATERIAL_LIMIT+" of "+samplerMaterialCount+" materials. Overrides are per material.","field-note"));
 }
 function renderSamplerPolicy(model){
-  samplerOverrides=new Map();
+  // Keep manual overrides while the same model is shown again (tab switches,
+  // re-renders); a different model starts from the viewer defaults.
+  if(model!==samplerPolicyModel){samplerPolicyModel=model;samplerOverrides=new Map();}
   samplerRoles=samplerRoleMap(model);
   samplerMaterialCount=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
   const panel=$("sampler-panel");

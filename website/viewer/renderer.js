@@ -663,7 +663,9 @@ export class ModelViewport {
       const map=(materialHasMap?this.materialTextures.get(m.material??0):null)??this.texture;
       const textured=!this.wire&&!!map&&!!m.hasUV;
       if(map){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map);}
-      this.applySampler(0,materialHasMap?this.materialRole(m.material??0):(this.textureRole??ROLES.UNKNOWN),materialHasMap?m.material??0:null);
+      // A manual preview texture still belongs to the mesh's material, so
+      // that material's sampler overrides keep applying.
+      this.applySampler(0,materialHasMap?this.materialRole(m.material??0):(this.textureRole??ROLES.UNKNOWN),m.material??0);
       gl.uniform1i(l.uTextured,textured?1:0);
       // The group<->material association is inferred, so this row is a guess.
       const rampV=this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
