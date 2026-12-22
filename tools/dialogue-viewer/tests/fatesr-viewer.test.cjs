@@ -1,0 +1,622 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+// Minimal DOM stand-in so the real fatesr.js source can run in a VM.
+function stubElement() {
+  const listeners = {};
+  const element = {
+    textContent: "", hidden: false, checked: false, dataset: {}, attributes: {},
+    style: {}, scrollTop: 0, clientHeight: 0, offsetHeight: 0, children: [],
+    classList: {
+      set: new Set(),
+      add(name) { this.set.add(name); },
+      remove(name) { this.set.delete(name); },
+      toggle(name, force) {
+        const next = force === undefined ? !this.set.has(name) : !!force;
+        if (next) this.set.add(name); else this.set.delete(name);
+        return next;
+      },
+      contains(name) { return this.set.has(name); }
+    },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    fire(type, event) { for (const fn of listeners[type] || []) fn(event || {}); },
+    append(...nodes) { this.children.push(...nodes); },
+    // A DocumentFragment stub is flattened like the real DOM.
+    replaceChildren(...nodes) {
+      this.children = nodes.flatMap(node => (node && node.isFragment ? node.children : [node]));
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    closest() { return null; }, remove() {}, select() {}
+  };
+  return element;
+}
+
+function createViewer(options = {}) {
+  const elements = new Map();
+  const get = id => { if (!elements.has(id)) elements.set(id, stubElement()); return elements.get(id); };
+  const workers = [];
+  class FakeWorker {
+    constructor(url) {
+      if (options.failWorker) throw new Error("workers are blocked here");
+      this.url = url;
+      this.terminated = false;
+      this.messages = [];
+      this.listeners = {};
+      workers.push(this);
+    }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    terminate() { this.terminated = true; }
+    postMessage(message) { this.messages.push(message); }
+    fire(type, event) { for (const fn of this.listeners[type] || []) fn(event); }
+  }
+  const document = {
+    getElementById: get,
+    createElement: () => stubElement(),
+    createTextNode: text => ({ text }),
+    createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
+    querySelectorAll: () => [],
+    body: stubElement(),
+    documentElement: stubElement()
+  };
+  const sandbox = {
+    document,
+    Worker: FakeWorker,
+    navigator: { clipboard: { writeText: async () => {} } },
+    performance: { now: () => 0 },
+    console,
+    setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; },
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: () => 0,
+    window: { addEventListener() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} })
+  };
+  if (options.storage) sandbox.localStorage = options.storage;
+  if (options.folderApi) sandbox.DialogueGameFolder = options.folderApi;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "fatesr.js"), "utf8"), sandbox);
+  return { sandbox, workers, get };
+}
+
+// Option texts of a select, flattened through optgroups.
+function optionTexts(select) {
+  const texts = [];
+  for (const child of select.children) {
+    if (child.children && child.children.length) texts.push(...child.children.map(option => option.textContent));
+    else texts.push(child.textContent);
+  }
+  return texts;
+}
+
+const doneMessage = (lines, options = {}) => ({
+  data: {
+    type: "done",
+    ids: lines.map((_, i) => "id/" + i),
+    groupStarts: options.groupStarts || lines.map(() => 0),
+    lineNumbers: lines.map((_, i) => i),
+    eventIds: options.eventIds || lines.map(() => null),
+    texts: options.texts || [lines.map(line => line), lines.map(() => "en"), [], [], []],
+    keys: options.keys || lines.map(line => line),
+    languages: ["ja", "en", "ko", "zh-Hans", "zh-Hant"],
+    stats: { entries: 1, tables: 1, fiveMemberGroups: 1, lines: lines.length, eventLinesJaOrEn: 0, distinctEvents: 0, bytesRead: 1, reads: 1 },
+    timings: { totalMs: 1 }
+  }
+});
+
+test("viewer recreates the worker per load and ignores stale messages", () => {
+  const { workers, get } = createViewer();
+  const input = get("file-input");
+  input.fire("change", { target: { files: [{ name: "one.bin", size: 10 }] } });
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages.length, 1);
+  assert.equal(workers[0].messages[0].type, "load");
+  workers[0].fire("message", doneMessage(["x"]));
+  assert.equal(get("result-count").textContent, "1");
+  // Second load: the first worker is terminated.
+  input.fire("change", { target: { files: [{ name: "two.bin", size: 20 }] } });
+  assert.equal(workers.length, 2);
+  assert.equal(workers[0].terminated, true);
+  // A message from the terminated worker must not overwrite the new state.
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  assert.equal(get("result-count").textContent, "1");
+  // The current worker still applies.
+  workers[1].fire("message", doneMessage(["p", "q"]));
+  assert.equal(get("result-count").textContent, "2");
+});
+
+test("viewer reports container and worker errors", () => {
+  const { workers, get } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "bad.bin", size: 4 }] } });
+  workers[0].fire("message", { data: { type: "error", message: "boom" } });
+  assert.equal(get("toast").textContent, "Could not read the container: boom");
+  workers[0].fire("error", { message: "worker failed" });
+  assert.equal(get("toast").textContent, "Worker error: worker failed");
+});
+
+test("viewer reports a worker that cannot start", () => {
+  const { get } = createViewer({ failWorker: true });
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 2 }] } });
+  assert.match(get("toast").textContent, /Worker could not start/);
+  assert.equal(get("progress").hidden, true);
+});
+
+test("normalization maps highlights back onto the original string", () => {
+  const { sandbox } = createViewer();
+  const { normalizeWithMap, highlight } = sandbox.DialogueFatesr;
+  const text = "ＡＢＣ　台詞";
+  const { normalized, spans } = normalizeWithMap(text);
+  assert.equal(normalized, "abc 台詞");
+  for (const [start, end] of spans) assert.ok(start >= 0 && end <= text.length && start < end);
+  // Combining marks stay with their base, matching whole-string NFKC.
+  const half = normalizeWithMap("ﾊﾞｲ");
+  assert.equal(half.normalized, "バイ");
+  assert.deepEqual(Array.from(half.spans[0]), [0, 2]);
+  // A full-width query still marks the original full-width characters.
+  const parent = stubElement();
+  highlight(parent, text, "abc");
+  assert.equal(parent.children.length, 2);
+  assert.equal(parent.children[0].textContent, "ＡＢＣ");
+  assert.equal(parent.children[1].text, "　台詞");
+});
+
+test("variable-height metrics track measured rows through a Fenwick index", () => {
+  const { sandbox } = createViewer();
+  const viewer = sandbox.DialogueFatesr;
+  viewer.metricReset(5);
+  assert.equal(viewer.metricPrefix(5), 750);
+  assert.equal(viewer.metricIndexAt(0), 0);
+  assert.equal(viewer.metricIndexAt(149), 0);
+  assert.equal(viewer.metricIndexAt(150), 1);
+  assert.equal(viewer.metricIndexAt(100000), 4);
+  viewer.metricSet(0, 300);
+  assert.equal(viewer.metricPrefix(1), 300);
+  assert.equal(viewer.metricPrefix(5), 900);
+  assert.equal(viewer.metricIndexAt(299), 0);
+  assert.equal(viewer.metricIndexAt(300), 1);
+});
+
+test("virtual window renders a bounded slice and sizes the spacer", () => {
+  const { workers, get } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const lines = Array.from({ length: 60 }, (_, i) => "line " + i);
+  workers[0].fire("message", doneMessage(lines));
+  assert.equal(get("virtual-spacer").style.height, 60 * 150 + "px");
+  const rows = get("virtual-window").children;
+  assert.ok(rows.length > 0);
+  assert.ok(rows.length < 60);
+});
+
+test("all five languages render together and identifiers stay in the details panel", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.enabled = [true, true, true, true, true];
+  viewer.applyFilters();
+  let row = get("virtual-window").children[0];
+  assert.equal(row.children[1].children.length, 5);
+  assert.equal(row.children[0].children.length, 3); // position, group, expand - no raw identifiers
+  viewer.state.tech = true;
+  viewer.renderWindow();
+  row = get("virtual-window").children[0];
+  assert.equal(row.children[0].children.length, 5);
+  assert.equal(row.children[0].children[3].textContent, "id/0");
+});
+
+test("long dialogue is kept whole in the row", () => {
+  const { workers, get } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const long = "長".repeat(4000);
+  workers[0].fire("message", doneMessage([long]));
+  const row = get("virtual-window").children[0];
+  const cell = row.children[1].children[0];
+  assert.equal(cell.children[1].textContent, long);
+});
+
+function storage(initial = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    getItem: key => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: key => data.delete(key)
+  };
+}
+
+test("appearance and language preferences are restored", () => {
+  const { sandbox } = createViewer({
+    storage: storage({
+      "eigetsu-dialogue-languages": JSON.stringify([true, true, true, true, true]),
+      "eigetsu-dialogue-theme": "dark"
+    })
+  });
+  assert.deepEqual(Array.from(sandbox.DialogueFatesr.state.enabled), [true, true, true, true, true]);
+  assert.equal(sandbox.document.documentElement.attributes["data-theme"], "dark");
+  assert.equal(sandbox.document.documentElement.attributes["data-theme-preference"], "dark");
+});
+
+test("invalid saved preferences fall back to the defaults", () => {
+  const { sandbox } = createViewer({ storage: storage({ "eigetsu-dialogue-languages": "nonsense" }) });
+  assert.deepEqual(Array.from(sandbox.DialogueFatesr.state.enabled), [true, true, false, false, false]);
+  assert.equal(sandbox.document.documentElement.attributes["data-theme"], "light");
+});
+
+test("association mappings must match the container and stay in range", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  const viewer = sandbox.DialogueFatesr;
+  const valid = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [{ kind: "chapter", id: "c1", label: "Chapter One", rows: [0, 1], status: "verified" }]
+  };
+  assert.equal(viewer.readAssociations({ ...valid, schemaVersion: 2 }, 1), null);
+  assert.equal(viewer.readAssociations(valid, 2), null); // a stale container fingerprint is rejected
+  assert.notEqual(viewer.readAssociations(valid, 1, "FateSamuraiRemnant/ebc8c781/170b1e1e.bin"), null);
+  // A mapping without a declared container identity is rejected.
+  assert.equal(viewer.readAssociations({ ...valid, source: { dialogueGroup: [0], containerBytes: 1 } }, 1), null);
+  const outOfRange = { ...valid, associations: [{ ...valid.associations[0], rows: [5, 9] }] };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(outOfRange, 1)), false);
+  // Ranges reaching past filtered-out rows are clamped, not discarded.
+  const clamped = { ...valid, associations: [{ ...valid.associations[0], rows: [0, 9] }] };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(clamped, 1)), true);
+  viewer.applyAssociations(null);
+});
+
+test("verified chapters drive navigation; everything else is Unclassified", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [
+      { kind: "chapter", id: "c1", label: "Chapter One", rows: [0, 1], status: "verified" },
+      { kind: "scene", id: "S1", rows: [2, 2], status: "hypothesis" }
+    ]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
+  assert.equal(get("result-count").textContent, "3");
+  // The hypothesis-only line stays reachable under Unclassified.
+  viewer.state.chapter = "unclassified";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  // Selecting the verified chapter narrows to its rows.
+  viewer.state.chapter = "chapter:c1";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "2");
+  const options = optionTexts(get("chapter-filter"));
+  assert.ok(options.includes("Chapter One"));
+  assert.ok(!options.includes("S1"));
+  viewer.state.chapter = "";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "3");
+});
+
+test("event ID search matches full or partial prefixes", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["ADV006_001", "TEV00_01_000", "ADV006_002", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.query = "ADV006";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "2");
+  viewer.state.query = "adv006_00";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "2"); // ADV006_001 and ADV006_002 share this prefix
+  viewer.state.query = "adv006_002";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.query = "TEV00";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.query = "";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "4");
+});
+
+test("group, language and untranslated filters combine", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["一", "二", "三", "四"], {
+    groupStarts: [19436, 19436, 20077, 19436],
+    texts: [["一", "二", "三", "四"], ["en", "", "", ""], ["", "대사", "", ""], [], []]
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.groupFilter = "19436";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "3");
+  viewer.state.coverage = "untranslated";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "2");
+  viewer.state.coverage = "";
+  viewer.state.languageFilter = "ko";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.groupFilter = "bogus";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "0"); // invalid group input matches nothing
+});
+
+test("sorting by event ID is natural and keeps the original order for ties", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV10_01_000", "TEV2_01_000", null, "TEV2_01_000"] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.sort = "event";
+  viewer.applyFilters();
+  const order = Array.from(viewer.state.filtered).map(index => viewer.state.eventIds[index]);
+  assert.deepEqual(order, ["TEV2_01_000", "TEV2_01_000", "TEV10_01_000", null]);
+  viewer.state.sort = "resource";
+  viewer.applyFilters();
+  assert.deepEqual(Array.from(viewer.state.filtered), [0, 1, 2, 3]);
+});
+
+test("neighbors come from the original order even during a search", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d", "e"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.query = "c";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.openDetail(2);
+  const neighbors = get("detail-neighbors").children;
+  assert.equal(neighbors.length, 5);
+  assert.equal(neighbors[0].dataset.neighbor, "0");
+  assert.equal(neighbors[2].dataset.neighbor, "2");
+  assert.equal(neighbors[2].attributes["aria-current"], "true");
+});
+
+test("candidate associations are navigable but never labeled as chapters", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [{ kind: "chapter", id: "c2", rows: [2, 2], status: "strongly-supported" }]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
+  const options = optionTexts(get("chapter-filter"));
+  assert.ok(options.includes("c2 (candidate)"));
+  viewer.state.chapter = "chapter:c2";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  viewer.state.chapter = "unclassified";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "2"); // lines 0 and 1 have no association at all
+});
+
+test("association mappings are bound to the container name, not only its size", () => {
+  const { sandbox } = createViewer();
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: []
+  };
+  assert.notEqual(viewer.readAssociations(mapping, 1, "FateSamuraiRemnant/ebc8c781/170b1e1e.bin"), null);
+  assert.equal(viewer.readAssociations(mapping, 1, "FateSamuraiRemnant/ebc8c781/99999999.bin"), null);
+});
+
+test("a corrupt saved coverage preference falls back to all lines", () => {
+  const { sandbox } = createViewer({ storage: storage({ "eigetsu-dialogue-coverage": "bogus" }) });
+  assert.equal(sandbox.DialogueFatesr.state.coverage, "");
+  const good = createViewer({ storage: storage({ "eigetsu-dialogue-coverage": "translated" }) });
+  assert.equal(good.sandbox.DialogueFatesr.state.coverage, "translated");
+});
+
+test("every declared font face points at a bundled font file", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
+  const faces = [...css.matchAll(/@font-face\s*{[^}]*url\("([^"]+)"\)/g)].map(match => match[1]);
+  assert.equal(faces.length, 4);
+  for (const face of faces) {
+    assert.ok(fs.existsSync(path.resolve(__dirname, "..", face)), face + " is missing");
+  }
+});
+
+test("a remembered folder reconnects through the saved directory handle", async () => {
+  const file = { name: "170b1e1e.bin", size: 10, lastModified: 5 };
+  const dir = { name: "saved-dir" };
+  const calls = [];
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({
+        revision: 3, keep: true,
+        saved: {
+          index: { version: 1, folderName: "FateSamuraiRemnant", containerPath: "FateSamuraiRemnant/ebc8c781/170b1e1e.bin", size: 10, lastModified: 5 },
+          dir
+        }
+      })
+    }),
+    accessState: async handle => { calls.push(["permission", handle]); return "granted"; },
+    locateInFolder: async (handle, index) => { calls.push(["locate", handle, index.containerPath]); return { file }; }
+  };
+  const { workers } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const located = calls.filter(call => call[0] === "locate");
+  assert.equal(located.length, 1);
+  assert.equal(located[0][1], dir);
+  assert.equal(located[0][2], "FateSamuraiRemnant/ebc8c781/170b1e1e.bin");
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages[0].type, "load");
+});
+
+test("chapter groupings are derived from the loaded container", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"], { eventIds: ["TEV0_01_000", "TEV0_02_000", "ADV006_001"] }));
+  const viewer = sandbox.DialogueFatesr;
+  const options = optionTexts(get("chapter-filter"));
+  assert.ok(options.includes("TEV0 · 2 lines"));
+  assert.ok(options.includes("ADV006 · 1 line"));
+  // The provisional group is labelled separately from mapped chapters.
+  assert.equal(get("chapter-filter").children[1].label, "Provisional event groupings (event-ID prefixes)");
+  viewer.state.chapter = "provisional:TEV0";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "2");
+  // Rebuilding the options keeps the current selection.
+  viewer.rebuildProvisional();
+  assert.equal(viewer.state.chapter, "provisional:TEV0");
+  // Provisional groupings are navigation aids, not chapters.
+  viewer.state.chapter = "unclassified";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "3");
+});
+
+test("the upload area collapses once a container is loaded", () => {
+  const { workers, get } = createViewer();
+  assert.notEqual(get("drop-zone").hidden, true);
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"]));
+  assert.equal(get("drop-zone").hidden, true);
+});
+
+test("a file drop without directory support still loads the container", async () => {
+  const { workers, sandbox } = createViewer();
+  await sandbox.DialogueFatesr.droppedItem({ dataTransfer: { items: [], files: [{ name: "x.bin", size: 5 }] } });
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages[0].type, "load");
+});
+
+test("a dropped directory handle is walked and its container loaded", async () => {
+  const file = { name: "t.bin", size: 10, lastModified: 1 };
+  const handle = {
+    kind: "directory", name: "Game",
+    entries: async function* () { yield ["t.bin", { kind: "file", name: "t.bin", getFile: async () => file }]; }
+  };
+  const folderApi = {
+    openFolderStore: () => ({ state: async () => ({ revision: 0, keep: true, saved: null }) }),
+    discoverContainer: async () => ({ container: { path: "Game/t.bin", file } })
+  };
+  const { workers, get, sandbox } = createViewer({ folderApi });
+  await sandbox.DialogueFatesr.droppedItem({
+    dataTransfer: { items: [{ kind: "file", getAsFileSystemHandle: async () => handle }], files: [] }
+  });
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages[0].type, "load");
+  assert.match(get("folder-status").textContent, /Dialogue container loaded/);
+});
+
+test("a saved folder without a stored handle offers a clear restore action", async () => {
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({
+        revision: 2, keep: true,
+        saved: { index: { version: 1, folderName: "FateSamuraiRemnant", containerPath: "FateSamuraiRemnant/ebc8c781/170b1e1e.bin", size: 10, lastModified: 5 }, dir: null }
+      })
+    })
+  };
+  const { get } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(get("folder-status").textContent, /Choose the game folder again/);
+  assert.equal(get("restore-banner").hidden, false);
+  assert.match(get("restore-note").textContent, /Choose the folder again/);
+});
+
+test("a saved folder whose permission needs renewal shows reconnect actions", async () => {
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({
+        revision: 2, keep: true,
+        saved: { index: { version: 1, folderName: "FateSamuraiRemnant", containerPath: "FateSamuraiRemnant/ebc8c781/170b1e1e.bin", size: 10, lastModified: 5 }, dir: {} }
+      })
+    }),
+    accessState: async () => "prompt"
+  };
+  const { get } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(get("reconnect-folder").hidden, false);
+  assert.equal(get("restore-banner").hidden, false);
+  assert.match(get("restore-note").textContent, /permission again/);
+});
+
+test("a legacy directory drop is routed through the entry adapter", async () => {
+  const file = { name: "t.bin", size: 10 };
+  const seen = [];
+  const folderApi = {
+    openFolderStore: () => ({ state: async () => ({ revision: 0, keep: true, saved: null }) }),
+    legacyHandle: entry => { seen.push(entry.name); return { kind: "directory", name: entry.name }; },
+    discoverContainer: async handle => { seen.push("discover:" + handle.name); return { container: { path: handle.name + "/t.bin", file } }; }
+  };
+  const entry = { isDirectory: true, name: "Game" };
+  const { workers, sandbox } = createViewer({ folderApi });
+  await sandbox.DialogueFatesr.droppedItem({ dataTransfer: { items: [{ kind: "file", webkitGetAsEntry: () => entry }], files: [] } });
+  assert.deepEqual(Array.from(seen), ["Game", "discover:Game"]);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages[0].type, "load");
+});
+
+test("Forget clears the remember option and the restore banner", async () => {
+  const folderApi = {
+    openFolderStore: () => ({
+      state: async () => ({
+        revision: 2, keep: true,
+        saved: { index: { version: 1, folderName: "FateSamuraiRemnant", containerPath: "FateSamuraiRemnant/ebc8c781/170b1e1e.bin", size: 10, lastModified: 5 }, dir: {} }
+      }),
+      forget: async () => ({ ok: true, revision: 3 })
+    }),
+    accessState: async () => "prompt"
+  };
+  const { get, sandbox } = createViewer({ folderApi });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(get("restore-banner").hidden, false);
+  await sandbox.DialogueFatesr.forgetFolder();
+  assert.equal(get("folder-remember").checked, false);
+  assert.equal(get("restore-banner").hidden, true);
+});
+
+test("the mobile drawer toggle opens and closes the sidebar", () => {
+  const { get } = createViewer();
+  const toggle = get("mobile-filter-toggle"), sidebar = get("sidebar");
+  toggle.fire("click");
+  assert.equal(sidebar.classList.contains("is-open"), true);
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  toggle.fire("click");
+  assert.equal(sidebar.classList.contains("is-open"), false);
+  assert.equal(toggle.attributes["aria-expanded"], "false");
+});
+
+test("language controls are one aligned row per language", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
+  assert.equal((html.match(/class="language-row"/g) || []).length, 5);
+  assert.equal((html.match(/data-language=/g) || []).length, 5);
+  // Each row is a label wrapping its checkbox, so the label toggles it.
+  assert.equal((html.match(/<label class="language-row"><input type="checkbox"/g) || []).length, 5);
+});
+
+test("All lines keeps the empty option value", () => {
+  const { get, sandbox } = createViewer();
+  sandbox.DialogueFatesr.applyAssociations(null);
+  const option = get("chapter-filter").children[0];
+  assert.equal(option.value, "");
+  assert.equal(sandbox.DialogueFatesr.state.chapter, "");
+});
+
+test("bare-number rows are placeholders, not translations", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"], { texts: [["a", "b"], ["0", "text"], ["0", "대사"], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.coverage = "untranslated";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1"); // only "a" lacks an English translation
+  viewer.state.coverage = "";
+  viewer.state.languageFilter = "ko";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1"); // the "0" row is not Korean text
+});
+
+test("the Remember opt-out survives a reload", () => {
+  const { get } = createViewer({ storage: storage({ "eigetsu-dialogue-remember": "off" }) });
+  assert.equal(get("folder-remember").checked, false);
+  const fresh = createViewer();
+  assert.equal(fresh.get("folder-remember").checked, true);
+});

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Dialogue Archive · EIGETSU</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="core.js"></script>
+  <script defer src="demo.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 17l9 5 9-5"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true">
+        <path d="M5 8.5 19 12v23L5 31.5zM37 8.5 23 12v23l14-3.5z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="m9 15 7 1.8m-7 4 7 1.8m10-5.8 7-1.8m-7 7.6 7-1.8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      </svg>
+      <div><strong>EIGETSU</strong><span>Research tools</span></div>
+    </div>
+    <div class="top-actions">
+      <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
+      <button class="button button-primary" id="open-import"><svg class="icon"><use href="#i-import"/></svg>Import files</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar" aria-label="Library filters">
+      <button class="mobile-filter-toggle" id="mobile-filter-toggle" type="button" aria-expanded="false" aria-controls="sidebar-content">
+        <svg class="icon"><use href="#i-layers"/></svg>Browse filters
+      </button>
+      <div class="sidebar-inner" id="sidebar-content">
+        <div class="section-kicker">Workspace</div>
+        <h2 class="sidebar-title">Script library</h2>
+        <div class="collection-card">
+          <div class="collection-icon"><svg class="icon"><use href="#i-layers"/></svg></div>
+          <div class="collection-info">
+            <strong id="collection-name">Sample collection</strong>
+            <span id="collection-count">Fictional preview</span>
+          </div>
+        </div>
+
+        <div class="sidebar-rule"></div>
+        <div class="filter-heading"><span class="section-kicker">Browse</span><button class="text-button" id="reset-filters">Reset</button></div>
+        <label class="field-label" for="chapter-filter">Chapter</label>
+        <select id="chapter-filter"><option value="">All chapters</option></select>
+
+        <div class="scene-heading"><span class="field-label">Scenes</span><span id="scene-total" class="small-count">0</span></div>
+        <div id="scene-list" class="scene-list" aria-label="Scenes"></div>
+
+        <label class="field-label" for="speaker-filter">Speaker</label>
+        <select id="speaker-filter"><option value="">All speakers</option></select>
+        <label class="field-label" for="coverage-filter">Language coverage</label>
+        <select id="coverage-filter">
+          <option value="">All lines</option>
+          <option value="missing-ja">Missing Japanese</option>
+          <option value="missing-en">Missing English</option>
+          <option value="both">Both languages present</option>
+        </select>
+
+        <div class="sidebar-rule"></div>
+        <button class="side-action" id="export-data"><svg class="icon"><use href="#i-download"/></svg>Export collection</button>
+        <button class="side-action" id="restore-demo">Restore sample</button>
+        <p class="storage-note" id="storage-note">Sample data · No import yet</p>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div class="main-inner">
+        <section class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow"><span></span> Script reference</div>
+            <h1>Dialogue archive</h1>
+            <p>Read and search dialogue with the original Japanese alongside the English localization.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true"><span>台詞</span><i></i></div>
+        </section>
+
+        <div class="search-box">
+          <svg class="icon search-icon"><use href="#i-search"/></svg>
+          <label class="sr-only" for="search">Search dialogue, speakers, scenes or IDs</label>
+          <input id="search" type="search" placeholder="Search dialogue, Japanese, speakers or IDs…" autocomplete="off" maxlength="200">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+
+        <div class="sample-notice" id="sample-notice">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>Previewing fictional sample lines. <button class="inline-button" id="notice-import">Import your scripts</button> to view your own collection.</span>
+        </div>
+
+        <section class="results" aria-labelledby="results-heading">
+          <div class="results-header">
+            <div class="results-title"><h2 id="results-heading">Dialogue lines</h2><span id="result-count" class="count-badge" aria-live="polite">0</span></div>
+            <div class="view-switch" role="group" aria-label="Language view">
+              <button data-view="parallel" aria-pressed="true">Parallel</button>
+              <button data-view="en" aria-pressed="false">English</button>
+              <button data-view="ja" aria-pressed="false">Japanese</button>
+            </div>
+          </div>
+          <div id="result-list" class="result-list"></div>
+          <div class="pagination" id="pagination" hidden>
+            <button class="button button-outline" id="prev-page">Previous</button>
+            <span id="page-label"></span>
+            <button class="button button-outline" id="next-page">Next</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form id="import-form">
+      <div class="dialog-heading">
+        <div><div class="section-kicker">Local files</div><h2 id="import-title">Import scripts</h2></div>
+        <button type="button" class="close-button" id="close-import" aria-label="Close import">×</button>
+      </div>
+      <p class="dialog-intro">Choose JSON, CSV or TSV exports. Files are read in this browser and stay on this device.</p>
+      <button type="button" class="drop-zone" id="drop-zone">
+        <svg class="icon"><use href="#i-import"/></svg>
+        <strong>Choose files or drop them here</strong>
+        <span>JSON, CSV or TSV · Multiple files supported</span>
+      </button>
+      <input type="file" id="file-input" accept=".json,.csv,.tsv,application/json,text/csv,text/tab-separated-values" multiple hidden>
+      <div class="dialog-fields">
+        <div>
+          <label class="field-label" for="encoding">Text encoding</label>
+          <select id="encoding">
+            <option value="auto">Auto-detect</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="shift_jis">Shift JIS</option>
+            <option value="utf-16le">UTF-16 LE</option>
+            <option value="utf-16be">UTF-16 BE</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="import-mode">Import mode</label>
+          <select id="import-mode">
+            <option value="replace">Replace collection</option>
+            <option value="merge">Merge by line ID</option>
+          </select>
+        </div>
+      </div>
+      <div id="import-preview" class="import-preview" role="status">Select files to validate the records.</div>
+      <p class="format-hint">Expected fields include <code>id</code>, <code>ja</code>, <code>en</code>, <code>speaker</code>, <code>chapter</code> and <code>scene</code>. Each line needs an ID and at least one language.</p>
+      <div class="dialog-actions">
+        <button type="button" class="button button-outline" id="cancel-import">Cancel</button>
+        <button type="submit" class="button button-primary" id="confirm-import" disabled>Import collection</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

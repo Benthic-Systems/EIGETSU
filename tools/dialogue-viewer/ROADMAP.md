@@ -1,0 +1,92 @@
+# EIGETSU Dialogue Viewer - Roadmap
+
+Reopened 2026-12-22 after MASTER's manual acceptance test. The independently
+approved implementation (LANCER review 3: APPROVE) is preserved as the
+regression baseline in local-data/baseline-approved-2026-12-22/.
+
+## Workstream A - Folder loading and persistence (implemented; under independent review)
+Match the EIGETSU Asset Viewer's game-folder experience by reusing its
+mechanisms (directory picker, permission lifecycle, IndexedDB folder record):
+drag-and-drop of the whole installation, automatic ARCH container discovery,
+restore across refreshes where permissions permit, correct handling of
+revoked permissions, moved folders, changed files and Forget, and no
+persistence of extracted dialogue.
+
+## Workstream B - Interface improvements (implemented; under independent review)
+Light/dark/system appearance in EIGETSU's visual identity; persisted
+appearance and language preferences; overflow/clipping fixes for all five
+languages; complete dialogue shown by default; variable-height virtualization;
+raw identifiers moved into an optional details panel.
+
+## Workstream C - Chapter and event research (research ACCEPT by independent review; viewer integration approved)
+
+Follow-up research on ADV prefixes (speaker vs gameplay context; ADV001
+potentially Iori, ADV006 potentially Saber): reviewed ACCEPT WITH CORRECTIONS,
+corrections applied by SABER with errata and CONFIRMED by the reviewer (context
+verdict now HYPOTHESIS; summary-row wording corrected).
+Verified structural facts: 195 ADV IDs 1:1 with rows, 30 majors, no TEV
+co-occurrence. Both name hypotheses remain UNKNOWN and no character names are
+assigned from hypotheses.
+Verified chapter, scene and conversation associations; TEV identifiers, event
+scripts and cross-resource references; actual story ordering; main story vs
+optional events; chapter navigation from verified mappings only, everything
+else under Unclassified.
+
+## Workstream D - Speakers and voice recordings (research ACCEPT by independent review; implementation pending)
+Speaker identifiers and character database; comprehensive read-only voice
+resource inventory; message-to-voice references and SCV lists; feasibility of
+original voice playback from EIGETSU audio research; character filtering and
+per-entry playback only when verified; unvoiced vs unknown voice association.
+
+## Workstream E - Hidden, unused and alternate dialogue research (review ACCEPT WITH CORRECTIONS; corrections CONFIRMED; residual nits with SABER)
+Added 2026-12-22 by MASTER. Local research catalogue covering:
+- Japanese-only and partially untranslated dialogue.
+- Orphaned or unreferenced message identifiers.
+- Unusual TEV, BT, ADV and other identifier families.
+- Missing sequences and potentially unused event groups.
+- Duplicate or alternate versions of conversations.
+- Developer test strings and debugging remnants.
+- Potentially unused voice recordings.
+- Hidden events, easter eggs and references to other Fate works.
+
+Catalogue entries carry original text, available translations, source
+identifiers, metadata, supporting evidence and confidence classifications.
+Confirmed unused content is kept distinct from potentially unused content,
+untranslated text and legitimately hidden events: missing translations or
+unidentified references alone are never treated as proof that content was cut.
+The catalogue also assesses the feasibility of a dedicated Dialogue Research
+mode within EIGETSU. All extracted content stays local and git-ignored; no
+findings are published without MASTER's approval.
+
+Dispatch note: E shares the container and identifier families with C and D,
+so it runs after a researcher frees up (one task per servant).
+
+## Workstream F - Cutscene audio reconstruction (research ACCEPT WITH CORRECTIONS; corrections dispatched to ARCHER)
+Added 2026-12-22 by MASTER. Joint research assignment between the EIGETSU
+Asset Viewer and Dialogue Viewer teams:
+- Group 19712 and all BGM identifiers.
+- Relationships between BGM identifiers, KT hashes and audio resources.
+- Cutscene and event references to BGM, voice recordings and sound effects.
+- Audio timeline commands: playback, looping, stopping, volume and fades.
+- TEV dialogue references within cutscene resources.
+- Synchronization between camera motions, character animations, dialogue and audio.
+- Applicability of existing KTSR/KOVS audio format research to browser-native playback.
+
+Deliverable: a shared event and audio reference model usable by both viewers,
+plus one cutscene reconstructed as a proof of concept (original music, dialogue
+and voice playback alongside the existing visual playback). Every association
+must be independently verified; no guessed music and no fabricated timing may
+stand in for original event data. All game assets stay local and git-ignored;
+nothing is published or merged without MASTER's approval.
+
+Dispatch note: runs after D (same owner, ARCHER, serialized); it reuses D's
+audio findings.
+
+Outcome: the shared model erd-shared-event-audio/1 is documented in
+local-data/research/workstream-f/ with a JSON schema. Verified: every Ogg stream
+carries an embedded event-ID hash; BGM hashes resolve to streams (96 titles, no
+title-to-track assignment); movie IDs are two-part MV name hashes (54 scene
+names). Unknown: audio command semantics, cross-track synchronization, BGM
+assignment for the PoC cutscene MV00_03. The next implementation round may add
+per-line voice badges from verified hash links only - never a speaker - once
+this research is reviewed.
