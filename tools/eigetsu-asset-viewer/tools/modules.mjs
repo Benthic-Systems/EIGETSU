@@ -107,6 +107,7 @@ export const sharedTests = [
   "kidsobjdb-app.test.mjs",
   "modules.test.mjs",
   "catalog-focus.browser.mjs",
+  "session-restore-race.browser.mjs",
   "provoking.browser.mjs",
   "input-layout.browser.mjs",
   "dxbc-glsl.browser.mjs",

@@ -506,7 +506,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Material 1 points at the unsupported G1T entry, so it stays unresolved.
   assert.match(await evaluate('document.querySelectorAll("#stage-list li")[1].textContent'),/Unresolved/);
   // Stage rows are keyboard-focusable buttons that preview that material.
-  await evaluate('document.querySelector("#stage-list button").focus()');
+  await evaluate('document.querySelector("#inspector-tab-model").click();document.querySelector("#stage-list button").focus()');
   assert.equal(await evaluate('document.activeElement.className'),"stage-row");
   assert.match(await evaluate('document.activeElement.textContent'),/Normal map · verified/);
   await evaluate('document.activeElement.click()');
@@ -514,6 +514,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
   assert.equal(await evaluate('document.querySelector("#stage-list button").getAttribute("aria-current")'),"true");
   // The glTF export button shares the inspector's keyboard-reachable style.
+  await evaluate('document.querySelector("[data-group=export]").open=true');
   assert.equal(await evaluate('document.querySelector("#gltf-export").disabled'),false);
   await evaluate('document.querySelector("#gltf-export").focus()');
   assert.equal(await evaluate('document.activeElement.id'),"gltf-export");
@@ -763,7 +764,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(listing.panel,true);
     assert.ok(listing.rows.some(row=>row.includes("Triangle hull")));
     assert.equal(listing.controls,true);
-    assert.equal(listing.checked,true);
+    // Technical overlays are off by default; the collision view is one toggle away.
+    assert.equal(listing.checked,false);
     assert.equal(listing.canvas,true,"a hull gets a standalone 3D view");
     // The selected G1CO owns the overlay, so a model selected afterwards keeps it.
     await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("sample-model.g1m")).click()');
@@ -783,7 +785,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.equal(await evaluate('document.querySelector("#model-canvas").hidden'),true,"HVB_2 has no 3D view");
     assert.match(await evaluate('document.querySelector("#g1co-view-note").textContent'),/Unknown/);
     await evaluate('document.querySelector("#collision-overlay").click()');
-    assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),false);
+    assert.equal(await evaluate('document.querySelector("#collision-overlay").checked'),true);
   }
   // Loose folder entries must reach the same preview paths as individual files.
   // Large tables keep a fixed number of DOM rows while paging.
@@ -1046,8 +1048,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     grid:document.querySelector("#grid-button").textContent.trim(),
     reset:document.querySelector("#fit").textContent.trim()})`);
   assert.equal(mobilePreview.focus,"asset-title");
-  assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<40,"Preview heading should be in view");
-  assert.equal(mobilePreview.shortcut,"inline-flex");assert.equal(mobilePreview.back,"inline-flex");
+  // The topbar is fixed in the workspace shell (and wraps at phone width), so
+  // the heading parks below it but is still on screen.
+  assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<300,"Preview heading should be in view below the topbar: "+mobilePreview.titleTop);
+  assert.equal(mobilePreview.shortcut,"inline-flex");
+  // Inside the flex preview panel the back button is a flex item (blockified).
+  assert.notEqual(mobilePreview.back,"none");
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
   assert.equal(await evaluate('document.querySelector("#cull-button").getAttribute("aria-pressed")'),"false");
   await evaluate('document.querySelector("#cull-button").click()');
@@ -1679,6 +1685,214 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await send("Page.navigate",{url:origin+"/"});
   await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
   assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
+  // ---- Workspace shell: presets, splitters, timeline, overlays, diagnostics ----
+  const navigateShell=async query=>{
+    await send("Page.navigate",{url:viewerOrigin+"/"+query});
+    await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
+  };
+  await navigateShell("?shell=1");
+  // Start from a clean preference state to check the defaults.
+  await evaluate('localStorage.removeItem("eigetsu.overlays.v1");true');
+  await navigateShell("?shell=1b");
+  // Technical overlays are off by default.
+  assert.equal(await evaluate('document.querySelector("#grid-button").getAttribute("aria-pressed")'),"false");
+  for(const id of ["collision-overlay","coll-overlay","nuno-overlay","topology-overlay"])
+    assert.equal(await evaluate('document.querySelector("#'+id+'").checked'),false,id+" is off by default");
+  // The timeline is the single home of the transport controls.
+  for(const id of ["motion-select","motion-play","motion-time","motion-loop","motion-camera","motion-blend-select","motion-blend","motion-status"])
+    assert.equal(await evaluate('document.querySelector("#timeline").contains(document.querySelector("#'+id+'"))'),true,id+" is in the timeline");
+  assert.equal(await evaluate('document.querySelector("#model-controls").contains(document.querySelector("#motion-select"))'),false);
+  assert.equal(await evaluate('document.querySelector("#timeline").contains(document.querySelector("#motion-load"))'),false,
+    "File actions stay in the inspector");
+  // Splitter keyboard: arrows resize, Shift takes a bigger step, Enter collapses.
+  await evaluate('document.querySelector("#splitter-library").focus()');
+  const libraryWidth=()=>evaluate('parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--library-width"))');
+  const widthBefore=await libraryWidth();
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}))');
+  assert.equal(await libraryWidth(),widthBefore+8);
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true,bubbles:true}))');
+  assert.equal(await libraryWidth(),widthBefore+40,"Shift takes a bigger step");
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),true,"Enter collapses the panel");
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))');
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),false,"Enter expands it again");
+  // Pointer drag resizes, and a double-click restores the preset size.
+  const splitterPoint=await evaluate('(()=>{const r=document.querySelector("#splitter-library").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+60};})()');
+  const dragBefore=await libraryWidth();
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:splitterPoint.x,y:splitterPoint.y,button:"left",clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:splitterPoint.x+40,y:splitterPoint.y,button:"left"});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:splitterPoint.x+40,y:splitterPoint.y,button:"left",clickCount:1});
+  assert.equal(await libraryWidth(),dragBefore+40,"Pointer drag resizes the library");
+  await evaluate('document.querySelector("#splitter-library").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  assert.equal(await libraryWidth(),248,"Double-click restores the preset size");  // Panel collapse buttons.
+  await evaluate('document.querySelector("#collapse-inspector").click()');
+  assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),true);
+  await evaluate('document.querySelector("#expand-inspector").click()');
+  assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),false);
+  // Overlay preferences are remembered.
+  await evaluate('document.querySelector("#topology-overlay").click()');
+  assert.equal(await evaluate('document.querySelector("#topology-overlay").checked'),true);
+  // A layout preset only changes sizes and collapsed states; it is remembered.
+  await evaluate('const s=document.querySelector("#layout-preset");s.value="viewport";s.dispatchEvent(new Event("change"));true');
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),true);
+  assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),true);
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true);
+  await navigateShell("?shell=2");
+  assert.equal(await evaluate('document.querySelector("#layout-preset").value'),"viewport","The preset is remembered");
+  assert.equal(await evaluate('document.querySelector("#topology-overlay").checked'),true,"The overlay preference is remembered");
+  await evaluate('document.querySelector("#topology-overlay").click()');
+  // Reset layout restores the Balanced defaults.
+  await evaluate('document.querySelector("#layout-reset").click()');
+  assert.equal(await evaluate('document.querySelector("#layout-preset").value'),"balanced");
+  assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),false);
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),false);
+  // Fullscreen/distraction-free toggle and Escape.
+  await evaluate('document.querySelector("#fullscreen-toggle").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("distraction-free")'),true);
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+  if(await evaluate('!!document.fullscreenElement'))await evaluate('document.querySelector("#fullscreen-toggle").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("distraction-free")'),false);
+  // ---- Stage 2 revisions: viewport-first layout ----
+  assert.equal(await evaluate('document.querySelector("#preview-inspector").contains(document.querySelector("#summary-grid"))'),true,
+    "Overview statistics live in the inspector");
+  assert.equal(await evaluate('document.querySelector("#preview-panel").contains(document.querySelector("#summary-grid"))'),false,
+    "Nothing is stacked beneath the viewport");
+  assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector("#asset-title")).fontSize)<=24'),
+    "The asset header is compact");
+  assert.equal(await evaluate('!!document.querySelector("#timeline .timeline-row")'),true,"The timeline is one row");
+  // Inspector tabs are real tab panels with arrow-key navigation.
+  await evaluate('document.querySelector("#files-tab").click();document.querySelector(".asset-row").click();true');
+  assert.equal(await evaluate('document.querySelector("#inspector-tab-overview").getAttribute("aria-selected")'),"true");
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-model").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").contains(document.querySelector("#summary-grid"))'),true,
+    "Research tables live behind their tab");
+  await evaluate('document.querySelector("#inspector-tab-overview").focus();document.querySelector("#inspector-tab-overview").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}))');
+  assert.equal(await evaluate('document.activeElement.id'),"inspector-tab-model","Arrow keys move between tabs");
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-model").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#inspector-panel-overview").hidden'),true);
+  // The timeline collapses in folder and catalog views, not only per asset kind.
+  await evaluate('document.querySelector("#folder-tab").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the folder view");
+  await evaluate('document.querySelector("#catalog-tab").click();true');
+  assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the catalog view");
+  await evaluate('document.querySelector("#files-tab").click();true');
+  // One folder management surface: the topbar has the pill, not a second picker.
+  assert.equal(await evaluate('!!document.querySelector("#open-folder")'),false,"No duplicated picker in the topbar");
+  await evaluate('document.querySelector("#topbar-folder-button").click();true');
+  assert.equal(await evaluate('document.querySelector("#folder-panel").hidden'),false,"The pill opens the folder management surface");
+  await evaluate('document.querySelector("#files-tab").click();true');
+  // The timeline follows the asset kind and remembers each kind.
+  await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
+  await waitFor(()=>evaluate('document.body.classList.contains("timeline-collapsed")'),"timeline collapses for a texture");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Procedural gate")).click()');
+  await waitFor(()=>evaluate('!document.body.classList.contains("timeline-collapsed")'),"timeline expands for a model");
+  // Recheck: the inspector scrolls when its content overflows.
+  const inspectorScroll=await evaluate(`(()=>{const el=document.querySelector(".inspector");const style=getComputedStyle(el);
+    return {overflow:style.overflowY,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight};})()`);
+  assert.equal(inspectorScroll.overflow,"auto");
+  assert.ok(inspectorScroll.scrollHeight>inspectorScroll.clientHeight,
+    "The inspector content overflows and scrolls: "+JSON.stringify(inspectorScroll));
+  // Recheck: the canvas drawing buffer follows a viewport resize.
+  await send("Emulation.setDeviceMetricsOverride",{width:1600,height:900,deviceScaleFactor:1,mobile:false});
+  await delay(400);
+  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  const resized=await evaluate(`(()=>{const canvas=document.querySelector("#model-canvas"),
+    rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+    return {buffer:[canvas.width,canvas.height],expected:[Math.round(rect.width*dpr),Math.round(rect.height*dpr)]};})()`);
+  assert.deepEqual(resized.buffer,resized.expected,"The canvas drawing buffer follows the viewport size");
+  await send("Emulation.clearDeviceMetricsOverride");  // Diagnostics consolidate existing messages.
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const shellMetrics=await evaluate(`(()=>{const stage=document.querySelector(".stage").getBoundingClientRect(),
+    viewport=document.querySelector("#viewport").getBoundingClientRect();
+    return {stage:stage.height,viewport:viewport.height,
+      pageOverflow:document.documentElement.scrollHeight>document.documentElement.clientHeight};})()`);
+  assert.ok(shellMetrics.viewport>shellMetrics.stage*0.5,"The viewport dominates the stage: "+JSON.stringify(shellMetrics));
+  // The page itself cannot scroll: only the panels do.
+  assert.equal(await evaluate('getComputedStyle(document.body).overflow'),"hidden");
+  assert.equal(await evaluate('window.scrollTo(0,500);window.scrollY'),0,"No whole-page scrolling");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
+    files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#notice").textContent.includes("unsupported file type")'),"diagnostic notice");
+  await evaluate('document.querySelector("#diagnostics-button").click()');
+  assert.match(await evaluate('document.querySelector("#diagnostics-list").textContent'),/unsupported file type/);
+  assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"true");
+  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+  assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"false");
+  // ---- Texture assignment formatting across inspector widths ----
+  // The reported values and a long identifier exercise wrapping and clipping.
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const inspectorWidthBefore=await evaluate('document.documentElement.style.getPropertyValue("--inspector-width")');
+  await evaluate('document.querySelector("#inspector-tab-textures").click();document.querySelector("#linked-textures-disclosure").open=true;true');
+  const originalStats=await evaluate(`["assignment-required","assignment-linked","assignment-missing"].map(id=>document.getElementById(id).textContent)`);
+  await evaluate(`(()=>{
+    document.getElementById("assignment-required").textContent="120";
+    document.getElementById("assignment-linked").textContent="120";
+    document.getElementById("assignment-missing").textContent="0";
+    const row=document.createElement("li");
+    row.dataset.synthetic="1";row.title="synthetic row";
+    row.append(Object.assign(document.createElement("span"),{className:"mono texture-name",textContent:"0x12345678.g1t"}),
+      Object.assign(document.createElement("span"),{className:"field-note texture-id",textContent:"0x56554c9f"}));
+    document.getElementById("linked-textures-list").append(row);
+  })()`);
+  for(const width of [260,274,300,420]){
+    await evaluate('document.documentElement.style.setProperty("--inspector-width","'+width+'px");true');
+    await delay(120);
+    const box=await evaluate(`(()=>{const panel=document.querySelector("#texture-assignment");
+      const p=panel.getBoundingClientRect();
+      const stats=[...panel.querySelectorAll(".assignment-counts .stat")].map(stat=>{
+        const value=stat.querySelector(".stat-value"),v=value.getBoundingClientRect();
+        const label=stat.querySelector(".stat-label").getBoundingClientRect();
+        return {valueLines:value.getClientRects().length,valueTop:v.top,labelBottom:label.bottom,
+          valueOverflow:value.scrollWidth>value.clientWidth+1,cellOverflow:stat.scrollWidth>stat.clientWidth+1};});
+      const rows=[...panel.querySelectorAll(".linked-textures-list li")].map(row=>{
+        const id=row.querySelector(".texture-id").getBoundingClientRect();
+        return {rowOverflow:row.scrollWidth>row.clientWidth+1,idRight:id.right};});
+      return {panelOverflow:panel.scrollWidth>panel.clientWidth+1,panelRight:p.right,stats,rows};})()`);
+    assert.equal(box.panelOverflow,false,"No horizontal overflow at "+width);
+    assert.equal(box.stats.length,3);
+    for(const stat of box.stats){
+      assert.equal(stat.valueLines,1,"The value stays on one line at "+width);
+      assert.ok(stat.valueTop>=stat.labelBottom,"The label and value are separated at "+width);
+      assert.equal(stat.valueOverflow,false,"The value is not clipped at "+width);
+      assert.equal(stat.cellOverflow,false,"The statistic cell does not overflow at "+width);
+    }
+    assert.ok(box.rows.length>0,"A linked texture row exists at "+width);
+    for(const row of box.rows){
+      assert.equal(row.rowOverflow,false,"The linked row does not overflow at "+width);
+      assert.ok(row.idRight<=box.panelRight,"The identifier stays inside the panel at "+width);
+    }
+  }
+  await evaluate(`(()=>{
+    const values=${JSON.stringify(originalStats)};
+    ["assignment-required","assignment-linked","assignment-missing"].forEach((id,index)=>{document.getElementById(id).textContent=values[index];});
+    document.querySelector('[data-synthetic="1"]')?.remove();
+  })()`);
+  await evaluate('document.documentElement.style.setProperty("--inspector-width",'+JSON.stringify(inspectorWidthBefore)+");true");
+  await send("Emulation.clearDeviceMetricsOverride");
+
+  // ---- Diagnostic severity: a rendering limitation is a warning ----
+  await evaluate(`(()=>{const transfer=new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3}).toString("base64"))}),c=>c.charCodeAt(0))],"limitation.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="limitation.g1m"'),"limitation model opened");
+  await delay(200);
+  assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"A rendering limitation does not show the prominent strip");
+  const limitation=await evaluate(`(()=>{const row=[...document.querySelectorAll("#diagnostics-list li")]
+    .find(li=>li.textContent.includes("Cloth and material effects are not applied"));
+    return row?{severity:row.querySelector(".severity")?.dataset.severity,text:row.querySelector(".severity")?.textContent}:null;})()`);
+  assert.ok(limitation,"The limitation is recorded once");
+  assert.equal(limitation.severity,"warning","The limitation classifies as a warning");
+  // ---- Diagnostic severity: an induced failure stays an error ----
+  await evaluate(`(()=>{const full=Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0));
+    const transfer=new DataTransfer();transfer.items.add(new File([full.slice(0,24)],"broken.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#notice").textContent.includes("broken.g1m")'),"truncated file error");
+  assert.equal(await evaluate('document.querySelector("#notice").hidden'),false,"A genuine failure keeps the prominent strip");
+  assert.equal(await evaluate(`(()=>{const row=[...document.querySelectorAll("#diagnostics-list li")]
+    .find(li=>li.textContent.includes("broken.g1m"));return row?row.querySelector(".severity")?.dataset.severity:null;})()`),"error");
   if(graphics.supported){
     // Designate a ramp before opening any model. The hidden canvas must not
     // leave the active texture unit pointing at the ramp during a later upload.
@@ -2030,6 +2244,11 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="View open model"'),"catalog open ready");
   await evaluate('document.querySelector("#catalog-open").click();true');
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog selection saved");
+  // The catalog label is shown next to the filename with its evidence.
+  assert.match(await evaluate('document.querySelector("#identity-badge").textContent'),/Catalog test/,
+    "The catalog label appears next to the filename");
+  assert.match(await evaluate('document.querySelector("#identity-badge").textContent'),/SHA-256 match/,
+    "The identity evidence is preserved");
   // An inventory selection that opens an already loaded asset saves it too.
   const catalogSha=await evaluate('JSON.parse(localStorage.getItem("eigetsu.personal-labels.v1")).find(x=>x.name==="Catalog test").sha256');
   assert.match(catalogSha,/^[0-9a-f]{64}$/);
@@ -2402,9 +2621,34 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(folderSettled,"database folder indexed");
+  await evaluate(`{
+    window.__textureStates=[];
+    const el=document.querySelector("#texture-progress");
+    new MutationObserver(()=>{const s=el.dataset.state;
+      if(s&&window.__textureStates.at(-1)!==s)window.__textureStates.push(s);}).observe(el,{attributes:true,attributeFilter:["data-state"]});
+  }`);
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
   const surfaceNames=()=>evaluate('[...document.querySelectorAll("#surface option")].map(o=>o.textContent).join(",")');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the full index");
+  // The indicator follows real processing states and disappears after success.
+  const textureStates=await evaluate("window.__textureStates");
+  assert.ok(textureStates.includes("resolving"),"resolving state shown: "+textureStates.join(","));
+  assert.ok(textureStates.includes("loading"),"loading state shown: "+textureStates.join(","));
+  assert.ok(["complete","missing"].includes(textureStates.at(-1)),textureStates.join(","));
+  assert.equal(await evaluate('document.querySelector("#texture-progress-detail").textContent.length>0'),true);
+  await delay(1800);
+  assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),true,"The indicator disappears after success");
+  // The Textures tab reports the real assignment instead of being empty.
+  await evaluate('document.querySelector("#inspector-tab-textures").click()');
+  assert.ok(await evaluate('Number(document.querySelector("#assignment-required").textContent.replaceAll(",",""))>0'),
+    "Required count is shown");
+  assert.ok(await evaluate('Number(document.querySelector("#assignment-linked").textContent.replaceAll(",",""))>0'),
+    "Linked count is shown");
+  assert.match(await evaluate('document.querySelector("#texture-assignment-state").textContent'),/Complete|Missing/);
+  assert.ok(await evaluate('Number(document.querySelector("#linked-textures-count").textContent)>0'),
+    "Linked texture names are listed");
+  assert.equal(await evaluate('document.querySelector("#retry-autolink").disabled'),false,"Retry is available");
+  await evaluate('document.querySelector("#inspector-tab-overview").click()');
   assert.match(await surfaceNames(),/0x33333333\.g1t/,"The loose KTID wins in a fresh index");
   assert.doesNotMatch(await surfaceNames(),/0x44444444\.g1t/);
   await waitFor(async()=>{try{const s=await readSnapshot();return s?.version===3&&s.databases?.length===3;}catch{return false;}},"database snapshot saved");

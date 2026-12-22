@@ -9,7 +9,7 @@
     "build:website": "node build.mjs --website",
     "test": "node --test tests/*.test.mjs",
     "preview": "node preview.mjs",
-    "test:browser": "node --test --test-concurrency=1 tests/catalog-focus.browser.mjs tests/provoking.browser.mjs tests/input-layout.browser.mjs tests/dxbc-glsl.browser.mjs tests/dxbc-lowering.browser.mjs tests/dxbc-ps.browser.mjs tests/movie.browser.mjs tests/cloth-mesh.browser.mjs tests/wasm-service.browser.mjs tests/wasm-translated-render.browser.mjs",
+    "test:browser": "node --test --test-concurrency=1 tests/catalog-focus.browser.mjs tests/session-restore-race.browser.mjs tests/provoking.browser.mjs tests/input-layout.browser.mjs tests/dxbc-glsl.browser.mjs tests/dxbc-lowering.browser.mjs tests/dxbc-ps.browser.mjs tests/movie.browser.mjs tests/cloth-mesh.browser.mjs tests/wasm-service.browser.mjs tests/wasm-translated-render.browser.mjs",
     "test:website": "node --test tests/website.integration.mjs"
   },
   "engines": {

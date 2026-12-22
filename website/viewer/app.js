@@ -86,7 +86,7 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
-let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null;
+let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
 // Resolved render-parts chains per folder generation and G1M file id. A
 // resolution is metadata only (u32 ids and counts), never payload bytes.
@@ -98,6 +98,11 @@ let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnable
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
 let storageMessage="Save the folder and its index in this browser.";
 let folderChannel=null,initialRecord=null,lastLocalSave=null,savedPermission=null;
+// Workspace shell state: remembered layout, technical overlay preferences and a
+// bounded diagnostics log consolidated from the existing status sources.
+const LAYOUT_KEY="eigetsu.workspace-layout.v1", OVERLAY_KEY="eigetsu.overlays.v1", MAX_DIAGNOSTICS=40;
+const diagnostics=[];
+let overlayPreferences=null,workspaceLayout=null;
 // Session restore keeps the last asset, camera, motion and texture selection.
 // Its preference lives outside the record so Reset session keeps the choice.
 const SESSION_PREFERENCE_KEY="eigetsu.session-restore.v1";
@@ -173,6 +178,10 @@ function setLibraryTab(tab){
   $("clear").hidden=catalog||folderView;
   $("catalog-filters").hidden=!(catalog&&inventory);
   if(!folderView)$("folder-more").hidden=true;
+  // The timeline belongs to the asset workspace: folder and catalog views
+  // have no animatable asset, so it collapses there too.
+  if(!workspaceLayout){}else if(tab!=="files"){workspaceLayout.timelineCollapsed=true;applyWorkspaceLayout();}
+  else applyTimelineForAsset(selected()?.kind);
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s or .texinfo files. Your session clears when you close this page.";
@@ -355,15 +364,26 @@ function revealCurrent(){
   if(libraryTab==="files")$("type-filter").value=typeFilters.files;
   if(libraryTab==="files"&&!filterSessionAssets([item],$("search").value).length)$("search").value="";
 }
-function notice(message){
+// Only a failure is critical enough for the strip; other messages are
+// warnings collected by the compact diagnostics chip.
+function noticeSeverity(message){
+  return /unsupported|could not|failed|invalid|exceeds|truncated|error|limit|no selected file matched/i.test(String(message))?"error":"warning";
+}
+// severity may be given by the producer when it knows better than the text.
+function notice(message,severity=null){
+  const text=message||"",level=text?(severity??noticeSeverity(text)):"info";
+  if(text)recordDiagnostic(text,level);
   const inPreview=window.matchMedia("(max-width: 600px)").matches&&
     document.querySelector(".workspace").dataset.mobilePanel==="preview";
   for(const id of ["notice","preview-notice"]){
-    const show=!!message&&id===(inPreview?"preview-notice":"notice");
-    $(id).textContent=show?message:"";$(id).hidden=!show;
+    const show=level==="error"&&id===(inPreview?"preview-notice":"notice");
+    $(id).textContent=show?text:"";$(id).hidden=!show;
   }
 }
-function viewError(message){$("view-error").textContent=message||"";$("view-error").hidden=!message;}
+function viewError(message){
+  $("view-error").textContent=message||"";$("view-error").hidden=!message;
+  if(message)recordDiagnostic(message,"error");
+}
 function list(){
   if(libraryTab==="catalog"){listCatalog();return;}
   if(libraryTab==="folder"){listFolder();return;}
@@ -477,6 +497,8 @@ function folderStatus(){
   $("session-restore").checked=sessionRestoreEnabled;
   $("session-status").textContent=sessionNotice;
   updateMotionDiscoveryControls();
+  // Consolidated display of the same folder state; nothing is recomputed.
+  updateWorkspaceStatus();
 }
 function scheduleFolderList(){
   if(libraryTab!=="folder"||folderRenderTimer!==null)return;
@@ -492,9 +514,11 @@ function listFolder(){
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":entry.movie?"film":"image"));
     const text=node("span",undefined,"asset-text");
     const label=entry.catalogMatch??entry.reference,summary=movieSummary(entry.movie);
-    text.append(node("span",label?label.name+" · "+entry.name:entry.name,"asset-name"),
-      node("span",summary??(entry.catalogMatch?"SHA-256 match · "+entry.ext.toUpperCase():
-        entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path),"asset-kind"));
+    // Human-readable catalog name first; the filename and evidence stay secondary.
+    const evidence=entry.catalogMatch?"SHA-256 match":entry.reference?"ID hint":null;
+    const secondary=summary??[evidence?evidence+" · "+entry.ext.toUpperCase():entry.ext.toUpperCase(),entry.path].join(" · ");
+    text.append(node("span",label?label.name:entry.name,"asset-name"),
+      node("span",[label?entry.name:null,secondary].filter(Boolean).join(" · "),"asset-kind"));
     b.title=entry.path+" · "+entry.name;b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));root.append(b);
   }
@@ -700,6 +724,13 @@ async function restoreSurface(saved){
   if(direct)return direct;
   const entry=folderSurfaceEntry(saved);
   if(!entry)return null;
+  // Automatic linking may already hold this texture under the same name and
+  // file ID. Reuse that copy: pushing a second one shifts every stage index
+  // that follows it, because stages resolve positionally.
+  const linkedCopy=()=>entry.fileId?
+    linkedTextures.find(x=>x.name===entry.name&&x.fileId===entry.fileId)??null:null;
+  const known=linkedCopy();
+  if(known)return known;
   if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return null;
   // Capture the folder identity before the asynchronous read. A folder switch
   // or reset while it is pending must neither store nor apply this texture.
@@ -707,6 +738,9 @@ async function restoreSurface(saved){
   try{
     const bytes=await readFolderEntryBytes(entry);
     if(generation!==folderGeneration||authority!==sessionAuthority)return null;
+    // A link that finished during the read already owns this texture.
+    const raced=linkedCopy();
+    if(raced)return raced;
     if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
     const data=parseG1T(bytes);
     const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
@@ -807,6 +841,13 @@ async function restoreSession(){
     await openFolderEntry(entry,{save:false});
     if(!live()||generation!==folderGeneration)return;
     if(!library.some(x=>x.folderKey===entry.key))return;
+    // Opening the model started its automatic texture linking. Wait for that
+    // run so the saved surface is restored after the chain is complete and is
+    // not overwritten by the automatic assignment. A newer linking run or a
+    // different selection abandons this restore instead.
+    const linkToken=autoLinkToken,openedId=current;
+    await autoLinkRun?.catch(()=>{});
+    if(linkToken!==autoLinkToken||current!==openedId||!live()||generation!==folderGeneration)return;
     noteSessionAsset(entry);
     if(saved.camera&&viewport){
       viewport.yaw=saved.camera.yaw;
@@ -841,13 +882,13 @@ async function restoreSession(){
       }else if(saved.texture.surface)missingSurface=true;
     }
     if(saved.motion){
-      $("motion-loop").checked=saved.motion.loop;
-      cameraMotionEnabled=saved.motion.camera;
-      // Keep the identities until clips are actually loaded, so the re-save at
-      // the end of this restore does not erase the motion settings.
-      pendingMotion=saved.motion;
-      pendingBlend=saved.motion.blend?{...saved.motion.blend,weight:saved.motion.blendWeight}:null;
-      syncMotionControls();
+      // Loading a saved clip awaits folder reads. A selection change during
+      // one owns the motion UI, so nothing from this restore is applied after
+      // it: the saved settings would otherwise land on the other model and be
+      // re-saved under it.
+      const motionOwner=current,motionGeneration=folderGeneration;
+      const motionLive=()=>current===motionOwner&&linkToken===autoLinkToken&&
+        live()&&motionGeneration===folderGeneration;
       // Reload every folder clip the record refers to: the primary clip and
       // the blend target. File-input clips cannot be reloaded: their contents
       // were never stored.
@@ -858,9 +899,16 @@ async function restoreSession(){
           (e.ext==="g1a"||e.ext==="g2a"));
         if(motionEntry){
           await loadDiscoveredMotion(motionEntry);
-          if(!live()||generation!==folderGeneration)return;
+          if(!motionLive())return;
         }
       }
+      $("motion-loop").checked=saved.motion.loop;
+      cameraMotionEnabled=saved.motion.camera;
+      // Keep the identities when a clip could not be reloaded, so the re-save
+      // at the end of this restore does not erase the motion settings.
+      pendingMotion=saved.motion;
+      pendingBlend=saved.motion.blend?{...saved.motion.blend,weight:saved.motion.blendWeight}:null;
+      syncMotionControls();
       const index=motions.findIndex(m=>m.name===saved.motion.clip);
       const blendIndex=saved.motion.blend?motions.findIndex(m=>m.name===saved.motion.blend.clip):-1;
       if(index>=0){
@@ -973,7 +1021,23 @@ async function enableRemembering(){
 async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=storageVersion}={}){
   if(!files.length){folder.status="No supported files were selected.";folderStatus();return;}
   ++persistenceRevision;
+  // A re-selection of the same folder relinks the open model (see the reuse
+  // branch); keep the selected surface identity to reapply it afterwards.
+  const keptSurface=surface?textureItem(surface):null;
+  const keptSurfaceIndex=surfaceIndex,keptSurfaceMode=surfaceMode;
   resetFolder();const generation=folderGeneration;
+  // The .file header check and the .bin movie classification read every such
+  // file on each selection. Count them so the pass is visible instead of
+  // leaving a stale status behind; both totals are known up front.
+  const looseReadTotal=files.filter(f=>/\.(file|bin)$/i.test(f.name)).length;
+  let looseRead=0;
+  const noteLooseRead=()=>{
+    if(!looseReadTotal||generation!==folderGeneration)return;
+    looseRead++;
+    folder.status="Reading loose files… "+fmt(looseRead)+" / "+fmt(looseReadTotal);
+    $("folder-status").textContent=folder.status;
+  };
+  if(looseReadTotal){folder.status="Reading loose files… 0 / "+fmt(looseReadTotal);folderStatus();}
   folder.storageRevision=storageRevision;
   currentHandle=handle;
   for(let i=0;i<files.length;i++)if(paths[i])folderPaths.set(files[i],paths[i]);
@@ -983,7 +1047,11 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   const relevant=[];
   for(const file of files){
     if(generation!==folderGeneration)return;
-    if(/\.file$/i.test(file.name)&&!await isKTSRFile(file))continue;
+    if(/\.file$/i.test(file.name)){
+      const kept=await isKTSRFile(file);
+      noteLooseRead();
+      if(!kept)continue;
+    }
     if(generation!==folderGeneration)return;
     if(/\.(fdata|g1m|g1t|g1s|ktid|kidsobjdb|g1a|g2a|g1e|efpl|g1mx|g1p|g1cox|grp|133d2c3b|swg|g1em|rigbin|kidsrender|kidstask|5b2970fc|texinfo|mtl|g1co|kts|ktsr|srsa|sgcbin|file|kscl|bin|2a7f3f74|g1n|1a6300fd|sclshape|6dbd6ea6)$/i.test(file.name))relevant.push(file);
   }
@@ -1016,6 +1084,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     // .bin is a shared extension: keep a loose one only when its header is a
     // movie (WebM or ASF/WMV). ARCH containers and other .bin data stay out.
     const movie=ext==="bin"?await classifyMovieFile(f):null;
+    if(ext==="bin")noteLooseRead();
     if(generation!==folderGeneration)return;
     if(ext==="bin"&&!movie)return;
     const entry={key:"folder-"+generation+"-loose-"+(looseCounter++),file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f),size:f.size,lastModified:f.lastModified};
@@ -1073,6 +1142,18 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folderStatus();scheduleFolderList();
     if(folder.finished)await saveCurrentFolder();
     retryAutoLink();
+    // The retry rebuilds the linked textures with new ids and its final
+    // automatic assignment would replace the surface the user or the session
+    // restore selected. Reapply a manual surface by its stable identity; an
+    // automatic one is regenerated by the retry itself.
+    if(keptSurface&&keptSurfaceMode==="manual"&&autoLinkRun){
+      const token=autoLinkToken;
+      autoLinkRun.then(()=>{
+        if(token!==autoLinkToken)return;
+        const match=textureItem(keptSurface.id)??linkedTextures.find(x=>x.name===keptSurface.name&&x.fileId===keptSurface.fileId);
+        if(match)setSurface(match.id,keptSurfaceIndex);
+      }).catch(()=>{});
+    }
     if(folder.finished)void restoreSession();
     return;
   }
@@ -1212,7 +1293,13 @@ function getTexture(item,index,slice=0){
   return img;
 }
 function ensureViewport(){
-  if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
+  if(!viewport){
+    viewport=new ModelViewport($("model-canvas"));
+    // Technical overlays follow the remembered preference (off by default).
+    viewport.grid=overlayPreference("grid");
+    viewport.wire=false;
+    $("grid-button").setAttribute("aria-pressed",String(viewport.grid));
+  }
   return viewport;
 }
 function allTextureItems(){return [...linkedTextures,...library.filter(x=>x.kind==="texture")];}
@@ -1440,6 +1527,7 @@ function autoAssignTextures(){
 function autolinkStatus(message,state=""){
   const el=$("autolink-status");if(!el)return;
   el.textContent=message;el.dataset.state=state;
+  if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning");
 }
 function clearLinkedTextures(){
   if(!linkedTextures.length&&!linkedBytes)return;
@@ -1467,6 +1555,14 @@ function looseDatabaseIdentity(){
     path:entry.path,name:entry.name,size:entry.size??null,lastModified:entry.lastModified??null
   }));
 }
+// The object index only reads kidsobjdb payloads, so only the archives that
+// hold one can change it. Comparing these lists exactly still invalidates the
+// index when a database archive changes, gains or loses its database entries.
+function objectIndexArchiveFingerprints(){
+  const paths=new Set(folder.databases.filter(entry=>entry.ext==="kidsobjdb"&&entry.descriptor)
+    .map(entry=>entry.path));
+  return (folder.archiveFingerprints??[]).filter(entry=>paths.has(entry.path));
+}
 // Duplicate object hashes resolve by first match, so the database scan ORDER
 // is part of the cache identity, not just the set of files.
 function databaseOrderIdentity(){
@@ -1486,7 +1582,7 @@ async function restorePersistedObjectIndex(token){
   let matches=false;
   try{
     matches=!!record&&record.version===OBJECT_INDEX_VERSION&&record.folderName===folder.name&&
-      sameArchiveFingerprints(record.archives,folder.archiveFingerprints)&&
+      sameArchiveFingerprints(record.archives,objectIndexArchiveFingerprints())&&
       sameLooseDatabases(record.looseDatabases,looseDatabaseIdentity())&&
       sameDatabaseOrder(record.databaseOrder,databaseOrderIdentity());
   }catch{return null;}
@@ -1504,7 +1600,7 @@ async function persistObjectIndex(index){
   if(!serialized)return;
   // Captured synchronously so a later folder change cannot relabel the record.
   const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
-    archives:folder.archiveFingerprints,looseDatabases:looseDatabaseIdentity(),
+    archives:objectIndexArchiveFingerprints(),looseDatabases:looseDatabaseIdentity(),
     databaseOrder:databaseOrderIdentity(),index:serialized,savedAt:Date.now()};
   const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority;
   try{
@@ -1526,7 +1622,12 @@ async function persistObjectIndex(index){
 // One shared build: automatic texture linking and the model-state resolver
 // must not each walk every database when they start together.
 let objectIndexTask=null;
-async function objectIndex(token){
+// The latest caller's progress handler. The shared build reports through it as
+// it runs; the handler itself owns the token check, so a stale run never
+// updates the indicator (requirement 6: status ownership stays token-guarded).
+let objectIndexProgress=null;
+async function objectIndex(token,onProgress=null){
+  if(onProgress)objectIndexProgress=onProgress;
   if(autoLinkIndex)return autoLinkIndex;
   if(objectIndexTask)return objectIndexTask;
   const task=buildObjectIndex(token);
@@ -1534,8 +1635,9 @@ async function objectIndex(token){
   try{return await task;}finally{if(objectIndexTask===task)objectIndexTask=null;}
 }
 async function buildObjectIndex(token){
+  const report=progress=>{try{objectIndexProgress?.(progress);}catch{}};
   const restored=await restorePersistedObjectIndex(token);
-  if(restored){autoLinkIndex=restored;return autoLinkIndex;}
+  if(restored){autoLinkIndex=restored;report({restored:true});return autoLinkIndex;}
   if(token!==autoLinkToken)return null;
   const cap=AUTOLINK_LIMITS,builder=createObjectIndex(cap);
   const entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
@@ -1543,6 +1645,7 @@ async function buildObjectIndex(token){
   const generation=folderGeneration;
   const live=()=>token===autoLinkToken&&generation===folderGeneration;
   autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
+  report({done:0,total:entries.length});
   let files=0,bytes=0,stopped=false,failed=false;
   for(const entry of entries){
     if(!live())return null;
@@ -1570,8 +1673,10 @@ async function buildObjectIndex(token){
     }
     if(stopped)break;
     if(files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
+    if(files%25===0||files===entries.length)report({done:files,total:entries.length});
   }
   if(!live())return null;
+  report({done:files,total:entries.length});
   autoLinkIndex=builder.finish();
   const status=$("autolink-status");if(status)status.dataset.objectIndex="indexed";
   // Keep the in-memory partial for this session, but never persist it: a later
@@ -1598,11 +1703,96 @@ async function loadLinkedTexture(fileId,assets,token){
   }catch{return false;}
 }
 function retryAutoLink(){
-  if(autoLinkEnabled&&selected()?.kind==="model")void autoLinkModel(selected());
+  if(autoLinkEnabled&&selected()?.kind==="model")autoLinkRun=autoLinkModel(selected());
+}
+// ---- Texture assignment progress ----
+// Every state below is derived from the running autolink (token, resolution
+// result, loaded textures, failures). No timer invents progress; the only
+// timer hides the indicator shortly after a successful completion.
+let textureRun=0,textureHideTimer=null,textureAssignment=null;
+function textureProgress(state,{done=0,total=null,missing=0,message=""}={}){
+  const panel=$("texture-progress");
+  if(!panel)return;
+  panel.hidden=false;
+  panel.dataset.state=state;
+  $("texture-progress-title").textContent={"object-index":"Indexing the object database…",
+    "object-restored":"Object database index restored",
+    resolving:"Resolving texture dependencies…",
+    loading:"Loading and applying textures…",applying:"Applying textures to materials…",
+    complete:"Textures applied",missing:"Textures applied with missing entries",
+    error:"Texture linking failed"}[state]??"Texture linking";
+  const known=Number.isSafeInteger(total)&&total>=0;
+  const percent=known&&total>0?Math.min(100,Math.round(done/total*100)):null;
+  $("texture-progress-percent").hidden=percent===null;
+  $("texture-progress-percent").textContent=percent===null?"":percent+"%";
+  $("texture-progress-fill").style.width=percent===null?"":percent+"%";
+  $("texture-progress-track").classList.toggle("indeterminate",percent===null);
+  $("texture-progress-spinner").hidden=state==="complete"||state==="missing"||state==="error";
+  $("texture-progress-close").hidden=!(state==="missing"||state==="error");
+  $("texture-progress-detail").textContent=message||
+    (known?fmt(done)+" of "+fmt(total)+" textures applied"+(missing?" · "+fmt(missing)+" missing":""):"Working…");
+  if(textureHideTimer){clearTimeout(textureHideTimer);textureHideTimer=null;}
+  if(state==="complete")textureHideTimer=setTimeout(()=>{
+    if(panel.dataset.state==="complete")panel.hidden=true;
+  },1600);
+}
+// A superseded run or a non-model selection must not leave another run's
+// progress on screen. Every run writes only while it owns the token, so hiding
+// here can never erase the current run's state.
+function hideTextureProgress(){
+  if(textureHideTimer){clearTimeout(textureHideTimer);textureHideTimer=null;}
+  const panel=$("texture-progress");
+  if(!panel)return;
+  panel.hidden=true;delete panel.dataset.state;
+}
+function renderTextureAssignment(){
+  const info=textureAssignment;
+  if(!$("texture-assignment"))return;
+  const stateElement=$("texture-assignment-state");
+  stateElement.textContent=info?.state??"Not run";
+  stateElement.dataset.status=(info?.state??"Not run").toLowerCase();
+  $("assignment-required").textContent=Number.isSafeInteger(info?.required)?fmt(info.required):"-";
+  $("assignment-linked").textContent=info?fmt(info.linked):"-";
+  $("assignment-missing").textContent=info?fmt(info.missing):"-";
+  $("texture-assignment-note").textContent=info?.note??"Open a model in the game folder to resolve its textures.";
+  const list=$("linked-textures-list");
+  list.replaceChildren();
+  for(const entry of info?.textures??[]){
+    const row=node("li");
+    // The identifier wraps or ellipsizes inside the panel, with the full text
+    // in the tooltip, instead of touching the edge.
+    row.title=entry.name+(entry.fileId?" · 0x"+entry.fileId:"");
+    row.append(node("span",entry.name,"mono texture-name"),
+      node("span",entry.fileId?"0x"+entry.fileId:"","field-note texture-id"));
+    list.append(row);
+  }
+  $("linked-textures-count").textContent=String(info?.textures?.length??0);
+  $("retry-autolink").disabled=!(selected()?.kind==="model"&&folder.connected);
+}
+function assignmentRecord(state,{required=null,linked=0,missing=0,note=""}={}){
+  textureAssignment={state,required,linked,missing,note,
+    textures:linkedTextures.map(entry=>({name:entry.name,fileId:entry.fileId??null}))};
+  renderTextureAssignment();
+}
+// Human-readable catalog identity next to the filename, with its evidence.
+function updateIdentityBadge(item){
+  const badge=$("identity-badge");
+  if(!badge)return;
+  const matches=item?.sha256?matchCatalog(catalogEntries(),item.sha256):[];
+  const reference=item?.fileId?referencesById.get(item.fileId)?.[0]??null:null;
+  const label=matches.find(entry=>entry.status==="personal")??matches[0]??reference;
+  if(!label){badge.hidden=true;badge.textContent="";return;}
+  const evidence=matches.length?"SHA-256 match":reference?"file ID hint":"";
+  badge.hidden=false;
+  badge.textContent=label.name+(evidence?" · "+evidence:"");
+  badge.dataset.status=label.status??"candidate";
 }
 async function autoLinkModel(item){
   if(!autoLinkEnabled||item.demo)return;
   const token=++autoLinkToken;
+  // An early return below (no folder, no database, bad ID) must not leave the
+  // previous run's indicator behind.
+  hideTextureProgress();
   if(!folder.connected){autolinkStatus("Open a game folder to link textures automatically.");return;}
   if(folder.indexing){
     autolinkStatus("Waiting for the folder index before linking textures.","busy");
@@ -1615,20 +1805,48 @@ async function autoLinkModel(item){
   const g1m=item.fileId?parseInt(item.fileId,16):null;
   if(!Number.isSafeInteger(g1m)){autolinkStatus("Automatic linking needs a G1M file ID in the file name.");return;}
   const generation=folderGeneration,assets=folderAssetMap();
+  const run=++textureRun;
   clearLinkedTextures();
   autolinkStatus("Resolving textures from the game folder…","busy");
+  assignmentRecord("Resolving",{note:"Resolving the model's texture chain."});
+  // The panel is not opened for the chain walk yet: the object database phase
+  // reports first (with its own state), then the resolution below.
   try{
-    const objects=await objectIndex(token);
-    if(!objects||token!==autoLinkToken)return;
+    const objects=await objectIndex(token,progress=>{
+      // Requirement 6: only the run that owns the token may update its status.
+      if(token!==autoLinkToken||run!==textureRun)return;
+      if(progress.restored){
+        textureProgress("object-restored",{message:"Object database index restored from this device."});
+        return;
+      }
+      const known=Number.isSafeInteger(progress.total)&&progress.total>=0;
+      textureProgress("object-index",{done:progress.done,total:known?progress.total:null,
+        message:known?"Object database "+fmt(progress.done)+" / "+fmt(progress.total):"Indexing the object database…"});
+    });
+    if(!objects||token!==autoLinkToken||run!==textureRun)return;
+    assignmentRecord("Resolving",{note:"Reading the bind tables and object records."});
+    // The scan is over: the chain walk has no known total, so it stays
+    // indeterminate under its own title.
+    textureProgress("resolving",{message:"Resolving the model's texture chain."});
     const result=await resolveModelTextures({
       g1mFileId:g1m,objects,
       ktid:fileId=>readKtidTable(fileId,assets,generation),
       g1t:fileId=>assets.get(fileId)?.ext==="g1t"
     });
-    if(token!==autoLinkToken||selected()?.id!==item.id)return;
-    let failed=0;
-    for(const fileId of result.g1tIds)if(!await loadLinkedTexture(fileId,assets,token))failed++;
-    if(token!==autoLinkToken)return;
+    if(token!==autoLinkToken||selected()?.id!==item.id||run!==textureRun)return;
+    // The total is genuinely known only from the resolution result.
+    const required=result.g1tIds.length;
+    let failed=0,applied=0;
+    assignmentRecord("Loading",{required,linked:0,missing:result.missing.length,
+      note:required?"Loading the resolved textures.":"The chain resolved no textures."});
+    textureProgress("loading",{done:0,total:required,missing:result.missing.length});
+    for(const fileId of result.g1tIds){
+      if(await loadLinkedTexture(fileId,assets,token))applied++;else failed++;
+      if(token!==autoLinkToken||run!==textureRun)return;
+      textureProgress("loading",{done:applied,total:required,missing:failed});
+    }
+    if(token!==autoLinkToken||run!==textureRun)return;
+    textureProgress("applying",{done:applied,total:required,missing:failed});
     surfaceOptions();refreshStagePanel();
     if(stageRows.length)autoAssignTextures();
     const missing=result.missing.length+failed;
@@ -1636,9 +1854,16 @@ async function autoLinkModel(item){
     if(missing)message+=" Stage indices after a missing slot are shifted.";
     if(result.truncated&&result.reason)message+=" "+result.reason;
     autolinkStatus(message,missing?"warn":"ok");
+    assignmentRecord(missing?"Missing":"Complete",{required,linked:applied,missing,
+      note:missing?"Some texture entries are missing; stage indices after a missing slot are shifted.":"Every required texture was applied."});
+    textureProgress(missing?"missing":"complete",{done:applied,total:required,missing,
+      message:missing?message:undefined});
   }catch(error){
-    if(token!==autoLinkToken)return;
-    autolinkStatus("Automatic linking failed: "+String(error?.message||error),"error");
+    if(token!==autoLinkToken||run!==textureRun)return;
+    const text="Automatic linking failed: "+String(error?.message||error);
+    autolinkStatus(text,"error");
+    assignmentRecord("Failed",{note:text});
+    textureProgress("error",{message:text});
   }
 }
 // Joint panel: bind skeleton rows in parent-first order. The list is the one
@@ -2409,7 +2634,7 @@ function updateModelMeshes(item,vp,keepCamera){
       fmt(model.clothSubmeshes.length)+" cloth solver submesh"+(model.clothSubmeshes.length===1?" is":"es are")+" listed but not drawn: the NUN attachment is unresolved. "):"";
     notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+clothNote+
       (meshes.length?(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. "):"")+
-      "Cloth and material effects are not applied."+labels);
+      "Cloth and material effects are not applied."+labels,"warning");
   }
 }
 function showModel(item){
@@ -2426,6 +2651,12 @@ function showModel(item){
   $("kind-label").textContent="Model";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" 3D VIEW"));
   $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
   $("grid-button").hidden=false;$("cull-button").hidden=false;$("fit").hidden=false;
+  {
+    // Consolidated counts for the workspace status bar.
+    const vertices=meshes.reduce((n,m)=>n+m.positions.length/3,0);
+    const triangles=meshes.reduce((n,m)=>n+m.indices.length/3,0);
+    $("status-counts").textContent="V "+fmt(vertices)+" · T "+fmt(triangles);
+  }
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
       ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"],
@@ -2437,7 +2668,7 @@ function showModel(item){
   details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
   $("wire").checked=false;surfaceOptions();buildMeshGroups(item);
   try{
-    const vp=ensureViewport();vp.wire=false;vp.grid=true;$("grid-button").setAttribute("aria-pressed","true");
+    const vp=ensureViewport();vp.wire=false;vp.grid=overlayPreference("grid");$("grid-button").setAttribute("aria-pressed",String(vp.grid));
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
@@ -4307,6 +4538,8 @@ function showMovie(item){
 function show(){
   wasmHost.cancel();
   const item=selected();if(!item)return;
+  // The timeline follows the asset kind (remembered per kind).
+  applyTimelineForAsset(item.kind);
   $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
   if(item.kind!=="movie")releaseMovieUrl();
   stopKtsrAudio();ktsrCache=null;
@@ -4327,9 +4560,12 @@ function show(){
     }
     autoLinkToken++;clearLinkedTextures();
     resetMotion();
+    hideTextureProgress();
   }
+  if(item.kind!=="model")hideTextureProgress();
   notice("");viewError("");list();
   $("asset-title").textContent=item.name;
+  updateIdentityBadge(item);
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="efpl"?"EFPL parameter payload listing":item.kind==="grp"?"Group descriptor listing":item.kind==="sid"?"Shader bind table listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="rig-table"?"Rig metadata listing":item.kind==="kids-records"?"Object database listing":item.kind==="ktf2"?"KTF2 container summary":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":item.kind==="kscl"?"Node tree listing":item.kind==="oneoff"?"One-off family listing":"Texture preview");
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("sid-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("rigbin-wrap").hidden=true;$("kidsdb-wrap").hidden=true;$("ktf2-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;$("kscl-wrap").hidden=true;$("efpl-wrap").hidden=true;$("oneoff-wrap").hidden=true;
   $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
@@ -4348,7 +4584,8 @@ function show(){
   }
   if(item.kind==="model"){
     showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
-    if(changed)void autoLinkModel(item);
+    // Kept so a session restore can wait for the linking it races.
+    if(changed)autoLinkRun=autoLinkModel(item);
   }
   else if(item.kind==="ktid")showKTID(item);
   else if(item.kind==="kidsobjdb")showKidsobjdb(item);
@@ -4426,7 +4663,7 @@ async function openFiles(files,folderKey=null){
       if(inventory&&libraryTab==="catalog"&&assetSelection)$("asset-message").textContent=message;
       else if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
     }
-    if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""));
+    if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""),"error");
   }
   } finally {if(generation===loadGeneration){loading=false;list();}}
 }
@@ -4571,7 +4808,6 @@ async function restoreRememberedFolder(){
   }catch{ /* Storage is optional and may be disabled. */ }
   folderStatus();
 }
-$("open-folder").addEventListener("click",()=>void pickFolder());
 $("folder-choose").addEventListener("click",()=>void pickFolder());
 $("folder-standard").addEventListener("click",()=>{++connectAttempt;standardFolderPicker();});
 $("folder-reconnect").addEventListener("click",()=>void reconnectFolder());
@@ -5538,6 +5774,10 @@ function syncMotionControls(){
   $("motion-time").max=String(length);
   $("motion-time").value=String(motionFrame>=motion?.motion.length?length:Math.min(Math.floor(motionFrame),length));
   $("motion-time").disabled=!canPlay;
+  // Readout derived from the existing frame state; no new behavior.
+  const readout=$("motion-frame-readout");
+  if(readout)readout.textContent=Math.floor(motionFrame)+" / "+length+
+    (motion&&motion.motion.fps?" · "+(motionFrame/motion.motion.fps).toFixed(2)+" s":"");
   $("motion-load").disabled=motionLoading;
   $("motion-clear").disabled=!motions.length&&!motionLoading;
   const canBlend=!!motion&&motionBlendSelection>=0&&motionBlendSelection!==motionSelection&&!!motions[motionBlendSelection];
@@ -5892,6 +6132,344 @@ window.addEventListener("drop",async e=>{
   }
   await openFiles([...(e.dataTransfer?.files||[])]);
 });
+// ---- Workspace shell: layout presets, splitters, overlays and diagnostics ----
+// Presets only set panel sizes and collapsed states; they never change what the
+// viewer can do. Standard/Research mode (Phase 4) stays independent of them.
+const LAYOUT_PRESETS={
+  balanced:{library:248,inspector:274,timeline:150,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false},
+  viewport:{library:248,inspector:274,timeline:150,libraryCollapsed:true,inspectorCollapsed:true,timelineCollapsed:true},
+  research:{library:300,inspector:420,timeline:170,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false}
+};
+function readWorkspaceLayout(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(LAYOUT_KEY)||"null");
+    if(saved&&typeof saved==="object")
+      return {...LAYOUT_PRESETS.balanced,...saved,preset:LAYOUT_PRESETS[saved.preset]?saved.preset:"balanced"};
+  }catch{}
+  return {...LAYOUT_PRESETS.balanced,preset:"balanced"};
+}
+function saveWorkspaceLayout(){
+  try{localStorage.setItem(LAYOUT_KEY,JSON.stringify(workspaceLayout));}catch{}
+}
+function applyWorkspaceLayout(){
+  const layout=workspaceLayout;
+  document.documentElement.style.setProperty("--library-width",(layout.libraryCollapsed?34:layout.library)+"px");
+  document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
+  document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
+  document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
+  document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
+  document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
+  $("layout-preset").value=layout.preset;
+  for(const [id,key] of [["splitter-library","library"],["splitter-inspector","inspector"],["splitter-timeline","timeline"]])
+    $(id).setAttribute("aria-valuenow",String(layout[key]));
+  $("timeline-collapse").setAttribute("aria-pressed",String(layout.timelineCollapsed));
+  $("timeline-collapse").textContent=layout.timelineCollapsed?"▸":"▾";
+  $("timeline-collapse").setAttribute("aria-label",layout.timelineCollapsed?"Expand timeline":"Collapse timeline");
+}
+function applyPreset(name){
+  const preset=LAYOUT_PRESETS[name]??LAYOUT_PRESETS.balanced;
+  workspaceLayout={...LAYOUT_PRESETS.balanced,...preset,preset:LAYOUT_PRESETS[name]?name:"balanced"};
+  applyWorkspaceLayout();saveWorkspaceLayout();
+}
+function setupSplitters(){
+  const setup=(element,{key,min,max,axis,pointer,collapse})=>{
+    let drag=null;
+    element.addEventListener("pointerdown",event=>{
+      if(event.button!==0)return;
+      drag={start:axis==="x"?event.clientX:event.clientY,value:workspaceLayout[key]};
+      element.setPointerCapture(event.pointerId);element.dataset.active="true";event.preventDefault();
+    });
+    element.addEventListener("pointermove",event=>{
+      if(!drag)return;
+      const delta=(axis==="x"?event.clientX:event.clientY)-drag.start;
+      workspaceLayout[key]=Math.max(min,Math.min(max,drag.value+delta*pointer));
+      workspaceLayout[collapse]=false;
+      applyWorkspaceLayout();
+    });
+    const end=()=>{if(!drag)return;drag=null;delete element.dataset.active;saveWorkspaceLayout();};
+    element.addEventListener("pointerup",end);
+    element.addEventListener("pointercancel",end);
+    element.addEventListener("dblclick",()=>{
+      const preset=LAYOUT_PRESETS[workspaceLayout.preset]??LAYOUT_PRESETS.balanced;
+      workspaceLayout[key]=preset[key];workspaceLayout[collapse]=false;
+      applyWorkspaceLayout();saveWorkspaceLayout();
+    });
+    element.addEventListener("keydown",event=>{
+      const step=event.shiftKey?32:8;
+      let delta=0;
+      if(axis==="x"&&event.key==="ArrowRight")delta=step*pointer;
+      else if(axis==="x"&&event.key==="ArrowLeft")delta=-step*pointer;
+      else if(axis==="y"&&event.key==="ArrowUp")delta=step;
+      else if(axis==="y"&&event.key==="ArrowDown")delta=-step;
+      else if(event.key==="Enter"||event.key===" "){
+        workspaceLayout[collapse]=!workspaceLayout[collapse];
+        applyWorkspaceLayout();saveWorkspaceLayout();event.preventDefault();return;
+      }else return;
+      event.preventDefault();
+      workspaceLayout[key]=Math.max(min,Math.min(max,workspaceLayout[key]+delta));
+      workspaceLayout[collapse]=false;applyWorkspaceLayout();saveWorkspaceLayout();
+    });
+  };
+  setup($("splitter-library"),{key:"library",min:180,max:420,axis:"x",pointer:1,collapse:"libraryCollapsed"});
+  setup($("splitter-inspector"),{key:"inspector",min:220,max:480,axis:"x",pointer:-1,collapse:"inspectorCollapsed"});
+  setup($("splitter-timeline"),{key:"timeline",min:80,max:260,axis:"y",pointer:-1,collapse:"timelineCollapsed"});
+  $("collapse-library").addEventListener("click",()=>{workspaceLayout.libraryCollapsed=true;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("expand-library").addEventListener("click",()=>{workspaceLayout.libraryCollapsed=false;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("collapse-inspector").addEventListener("click",()=>{workspaceLayout.inspectorCollapsed=!workspaceLayout.inspectorCollapsed;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("expand-inspector").addEventListener("click",()=>{workspaceLayout.inspectorCollapsed=false;applyWorkspaceLayout();saveWorkspaceLayout();});
+  $("layout-preset").addEventListener("change",()=>applyPreset($("layout-preset").value));
+  $("layout-reset").addEventListener("click",()=>applyPreset("balanced"));
+}
+function overlayPreference(name){
+  if(!overlayPreferences){
+    try{overlayPreferences=JSON.parse(localStorage.getItem(OVERLAY_KEY)||"{}")||{};}catch{overlayPreferences={};}
+  }
+  return overlayPreferences[name]===true;
+}
+function setOverlayPreference(name,value){
+  overlayPreference(name);
+  overlayPreferences={...overlayPreferences,[name]:value===true};
+  try{localStorage.setItem(OVERLAY_KEY,JSON.stringify(overlayPreferences));}catch{}
+}
+function setupOverlays(){
+  for(const [id,name] of [["collision-overlay","collision"],["coll-overlay","coll"],["nuno-overlay","nuno"],
+    ["topology-overlay","topology"],["cloth-mesh-overlay","clothStreams"],["cloth-reconstruct-overlay","clothSurface"]]){
+    const element=$(id);if(!element)continue;
+    element.checked=overlayPreference(name);
+    element.addEventListener("change",()=>setOverlayPreference(name,element.checked));
+  }
+  $("grid-button").setAttribute("aria-pressed",String(overlayPreference("grid")));
+  $("grid-button").addEventListener("click",()=>setOverlayPreference("grid",viewport?.grid===true));
+}
+function recordDiagnostic(message,severity="info"){
+  const text=String(message??"").trim();
+  if(!text)return;
+  // Deduplicate by identity but keep how often each message occurred. An error
+  // never downgrades to a warning for the same text.
+  const existing=diagnostics.find(entry=>entry.text===text);
+  if(existing){
+    existing.count=(existing.count??1)+1;
+    if(severity==="error")existing.severity="error";
+    diagnostics.splice(diagnostics.indexOf(existing),1);
+    diagnostics.unshift(existing);
+  }else{
+    diagnostics.unshift({text,severity,count:1});
+    if(diagnostics.length>MAX_DIAGNOSTICS)diagnostics.length=MAX_DIAGNOSTICS;
+  }
+  renderDiagnostics();
+}
+function renderDiagnostics(){
+  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning")
+    .reduce((total,entry)=>total+(entry.count??1),0);
+  for(const id of ["diagnostics-count","diagnostics-count-2"]){
+    const element=$(id);if(!element)continue;
+    element.textContent=String(count);element.hidden=count===0;
+  }
+  // Compact indicator in the stage header instead of persistent banners.
+  const chip=$("stage-warnings");
+  if(chip){
+    chip.hidden=count===0;
+    $("stage-warnings-count").textContent=String(count);
+  }
+  const list=$("diagnostics-list");
+  if(!list)return;
+  list.replaceChildren();
+  for(const entry of diagnostics){
+    const row=node("li"),severity=node("span",entry.severity+(entry.count>1?" ×"+entry.count:""),"severity");
+    severity.dataset.severity=entry.severity;
+    row.append(severity,node("span",entry.text));
+    list.append(row);
+  }
+  $("diagnostics-empty").hidden=diagnostics.length>0;
+}
+function setupDiagnostics(){
+  const popover=$("diagnostics-popover");
+  const setOpen=open=>{
+    popover.hidden=!open;
+    for(const id of ["diagnostics-button","diagnostics-button-2","stage-warnings"])$(id).setAttribute("aria-expanded",String(open));
+  };
+  for(const id of ["diagnostics-button","diagnostics-button-2","stage-warnings"])$(id).addEventListener("click",()=>setOpen(popover.hidden));
+  $("diagnostics-close").addEventListener("click",()=>setOpen(false));
+  $("diagnostics-clear").addEventListener("click",()=>{diagnostics.length=0;renderDiagnostics();});
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!popover.hidden)setOpen(false);});
+  document.addEventListener("pointerdown",event=>{
+    if(popover.hidden)return;
+    if(popover.contains(event.target)||event.target.closest("#diagnostics-button,#diagnostics-button-2"))return;
+    setOpen(false);
+  });
+  renderDiagnostics();
+}
+function setDistractionFree(on){
+  document.body.classList.toggle("distraction-free",on);
+  $("fullscreen-toggle").setAttribute("aria-pressed",String(on));
+  $("fullscreen-toggle").setAttribute("aria-label",on?"Exit fullscreen workspace":"Fullscreen workspace");
+}
+async function toggleFullscreen(){
+  const on=!document.body.classList.contains("distraction-free");
+  setDistractionFree(on);
+  try{
+    if(on&&!document.fullscreenElement&&document.documentElement.requestFullscreen)
+      await document.documentElement.requestFullscreen();
+    else if(!on&&document.fullscreenElement)await document.exitFullscreen();
+  }catch{}
+}
+function setupFullscreen(){
+  $("fullscreen-toggle").addEventListener("click",()=>void toggleFullscreen());
+  document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setDistractionFree(false);});
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&document.body.classList.contains("distraction-free")&&!document.fullscreenElement)
+      setDistractionFree(false);
+  });
+}
+function folderProgress(){
+  // Both "Indexed N of M archives" and "Reading loose files… N / M".
+  const match=/(\d[\d,]*)\s*(?:of|\/)\s*(\d[\d,]*)/.exec(folder.status||"");
+  if(!match)return null;
+  const done=Number(match[1].replaceAll(",","")),total=Number(match[2].replaceAll(",",""));
+  if(!Number.isFinite(done)||!Number.isFinite(total)||total<=0)return null;
+  return {done,total,percent:Math.min(100,Math.round(done/total*100))};
+}
+function updateWorkspaceStatus(){
+  const saved=savedRecord?.snapshot??null,name=folder.name||saved?.name||"No folder";
+  const dotClass="status-dot"+(folder.connected?" connected":saved?" saved":"");
+  $("topbar-folder-name").textContent=name;
+  $("topbar-folder-dot").className=dotClass;
+  $("status-folder-dot").className=dotClass;
+  $("status-folder").textContent=folder.connected?"Folder connected: "+name:saved?"Saved index: "+name:"No folder";
+  const progress=folderProgress();
+  $("topbar-progress").hidden=!progress;
+  if(progress){
+    $("topbar-progress-fill").style.width=progress.percent+"%";
+    $("topbar-progress-text").textContent=progress.percent+"%";
+  }
+  // The loose-file pass is index preparation, not a worker pass: it never
+  // sets folder.indexing, but it is not "idle" either.
+  const preparing=/^Reading loose files/.test(folder.status||"");
+  $("status-indexing").textContent=folder.indexing?
+    "Indexing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
+    preparing?"Preparing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
+    folder.connected?"Indexing: idle":"Indexing: -";
+  $("status-cache").textContent=saved?"Index saved · "+fmt(saved.entries.length)+" entries":"Index not saved";
+}
+// Inspector tabs: the existing sections are grouped into four real tab
+// panels. Nothing is rewritten, only re-parented, so every control and its
+// hidden-state logic keep working.
+// Group the model controls into collapsible disclosures inside their tab.
+function organizeModelControls(){
+  const controls=$("model-controls");
+  if(!controls||controls.dataset.organized)return;
+  controls.dataset.organized="1";
+  const groupOfId={};
+  for(const id of ["g1mx-entry-label","g1mx-entry-note","submesh","submesh-note","mesh-groups","wire"])groupOfId[id]="meshes";
+  for(const id of ["surface","surface-entry-label","surface-warning","toon-toggle","toon-note","toon-status","sampler-panel"])groupOfId[id]="materials";
+  for(const id of ["motion-load","motion-clear","motion-input","motion-camera-panel","motion-unknown","motion-discover","motion-discovery-status","motion-discovery-list"])groupOfId[id]="animation";
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export","label-model"])groupOfId[id]="export";
+  const groups={meshes:"Meshes",materials:"Materials & stages",animation:"Animation & discovery",export:"Exports & labels"};
+  const runs=new Map(Object.keys(groups).map(key=>[key,[]]));
+  let current=null;
+  for(const child of [...controls.children]){
+    if(child.id&&groupOfId[child.id])current=groupOfId[child.id];
+    if(current)runs.get(current).push(child);
+  }
+  for(const [key,label] of Object.entries(groups)){
+    const nodes=runs.get(key);
+    if(!nodes.length)continue;
+    const details=document.createElement("details");
+    details.className="inspector-disclosure";details.dataset.group=key;
+    details.open=key==="meshes"||key==="materials";
+    const summary=document.createElement("summary");
+    summary.textContent=label;
+    details.append(summary);
+    nodes[0].before(details);
+    for(const node of nodes)details.append(node);
+  }
+}
+function setupInspectorTabs(){
+  const host=$("preview-inspector");
+  if(!host)return;
+  organizeModelControls();
+  for(const [name,ids] of Object.entries({overview:["inspector-overview","file-info-section"],
+    model:["model-controls"],textures:["texture-controls"],more:["collision-controls","cloth-coll-controls"]}))
+    for(const id of ids){
+      const element=$(id),panel=$("inspector-panel-"+name);
+      if(element&&panel)panel.append(element);
+    }
+  const tabs=[...host.querySelectorAll('[role="tab"]')];
+  const select=(name,focus=false)=>{
+    for(const tab of tabs){
+      const active=tab.dataset.inspectorTab===name;
+      tab.setAttribute("aria-selected",String(active));
+      tab.tabIndex=active?0:-1;
+      $("inspector-panel-"+tab.dataset.inspectorTab).hidden=!active;
+      if(active&&focus)tab.focus();
+    }
+  };
+  for(const tab of tabs){
+    tab.addEventListener("click",()=>select(tab.dataset.inspectorTab));
+    tab.addEventListener("keydown",event=>{
+      const index=tabs.indexOf(tab);
+      const next=event.key==="ArrowRight"?(index+1)%tabs.length:event.key==="ArrowLeft"?(index-1+tabs.length)%tabs.length:
+        event.key==="Home"?0:event.key==="End"?tabs.length-1:null;
+      if(next===null)return;
+      event.preventDefault();
+      select(tabs[next].dataset.inspectorTab,true);
+    });
+  }
+  select("overview");
+}
+// The viewport canvas follows panel and window resizes (the renderer re-reads
+// its client size on the next draw).
+function setupViewportResize(){
+  if(typeof ResizeObserver!=="function")return;
+  const observer=new ResizeObserver(()=>viewport?.request());
+  observer.observe($("viewport"));
+}
+// Timeline visibility per asset kind is remembered separately from the preset.
+const TIMELINE_KINDS_KEY="eigetsu.timeline-kinds.v1";
+function readTimelineKinds(){
+  try{return JSON.parse(localStorage.getItem(TIMELINE_KINDS_KEY)||"{}")||{};}catch{return {};}
+}
+let timelineKinds=readTimelineKinds();
+const animatableKind=kind=>kind==="model"||kind==="model-pack";
+function applyTimelineForAsset(kind){
+  if(!workspaceLayout||!kind)return;
+  const remembered=timelineKinds[kind];
+  workspaceLayout.timelineCollapsed=typeof remembered==="boolean"?remembered:!animatableKind(kind);
+  applyWorkspaceLayout();
+}
+function rememberTimelineState(){
+  const kind=selected()?.kind;
+  if(!kind)return;
+  timelineKinds={...timelineKinds,[kind]:workspaceLayout.timelineCollapsed};
+  try{localStorage.setItem(TIMELINE_KINDS_KEY,JSON.stringify(timelineKinds));}catch{}
+}
+function initWorkspaceShell(){
+  workspaceLayout=readWorkspaceLayout();
+  applyWorkspaceLayout();
+  setupSplitters();
+  setupOverlays();
+  setupDiagnostics();
+  setupFullscreen();
+  setupViewportResize();
+  setupInspectorTabs();
+  $("topbar-folder-button").addEventListener("click",()=>{
+    // One management surface: the folder panel. The pill only navigates to it.
+    setLibraryTab("folder");
+    $("folder-choose").focus({preventScroll:true});
+  });
+  $("retry-autolink").addEventListener("click",()=>{
+    const item=selected();
+    if(item?.kind==="model")void autoLinkModel(item);
+  });
+  $("texture-progress-close").addEventListener("click",()=>{$("texture-progress").hidden=true;});
+  $("timeline-collapse").addEventListener("click",()=>{
+    workspaceLayout.timelineCollapsed=!workspaceLayout.timelineCollapsed;
+    rememberTimelineState();
+    applyWorkspaceLayout();saveWorkspaceLayout();
+  },{capture:true});
+  updateWorkspaceStatus();
+}
+initWorkspaceShell();
 setLibraryTab("folder");
 folderStatus();
 void initialFolderState.then(()=>folderStatus());
