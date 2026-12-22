@@ -8,7 +8,7 @@ import {ExploreCamera,boxesFromShapes,boundsFromPositions} from "./explore-camer
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
-import {textureCache,textureCacheKey} from "./texture-cache.js";
+import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
@@ -747,7 +747,8 @@ async function restoreSurface(saved){
     if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
     const data=parseG1T(bytes);
     const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
-      kind:"texture",data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,linked:true};
+      kind:"texture",data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,
+      sourceKey:folderEntryIdentity(entry),linked:true};
     linkedTextures.push(item);linkedBytes+=bytes.byteLength;
     return item;
   }catch{return null;}
@@ -1284,10 +1285,22 @@ function folderAssetMap(){
   return indexFolderAssets([...folder.entries,...folder.databases]);
 }
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
+// Folder entries by key, rebuilt only when the folder or its entry count
+// changes: a texture lookup never scans the whole index.
+let folderEntryByKey=null,folderEntryByKeyGeneration=-1,folderEntryByKeyCount=-1;
+function folderEntryForKey(key){
+  const count=folder.entries.length+folder.databases.length;
+  if(folderEntryByKeyGeneration!==folderGeneration||folderEntryByKeyCount!==count){
+    folderEntryByKey=new Map();
+    for(const entry of folder.entries)folderEntryByKey.set(entry.key,entry);
+    for(const entry of folder.databases)if(!folderEntryByKey.has(entry.key))folderEntryByKey.set(entry.key,entry);
+    folderEntryByKeyGeneration=folderGeneration;folderEntryByKeyCount=count;
+  }
+  return folderEntryByKey.get(key)??null;
+}
 function getTexture(item,index,slice=0){
   if(item.demo)return item.data.image;
-  const entry=item.folderKey?
-    folder.entries.find(e=>e.key===item.folderKey)??folder.databases.find(e=>e.key===item.folderKey):null;
+  const entry=item.folderKey?folderEntryForKey(item.folderKey):null;
   const key=textureCacheKey({folderName:folder.name,entry,item,index,slice});
   const cached=textureCache.get(key);
   if(cached)return cached;
@@ -1700,7 +1713,8 @@ async function loadLinkedTexture(fileId,assets,token){
     const data=parseG1T(bytes);
     linkedTextures.push({id:"linked-"+(nextId++),name:"0x"+fileId.toString(16).padStart(8,"0")+".g1t",
       size:bytes.byteLength,cost:bytes.byteLength,kind:"texture",data,sha256:null,
-      fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,linked:true});
+      fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,
+      sourceKey:folderEntryIdentity(entry),linked:true});
     linkedBytes+=bytes.byteLength;
     return true;
   }catch{return false;}
