@@ -120,9 +120,9 @@ Measured baseline (Node 24, same shared code as the worker, verified install): o
 
 The page groups its tools into three modes that share one loaded container and one result list; the choice is remembered across reloads.
 
-- **Story** navigates the derived groupings: verified chapters and strongly supported candidates from a loaded association mapping, the provisional event-ID prefix groups and the unclassified remainder. Selecting a grouping filters the lines, and the heading always states that grouping's evidence level - a provisional group is never presented as a chapter.
-- **Reader** is the reading and search experience: the multilingual search box, the five language columns, the coverage, resource-group, language and chapter filters, and the resource/event sort.
-- **Research** shows the container statistics and the mapping status, and hosts the local association-mapping import and the single-container source option. Technical identifiers stay hidden unless Show technical identifiers is enabled.
+- **Story** navigates the derived groupings: verified chapters and strongly supported candidates from a loaded association mapping, the provisional event-ID prefix groups and the unclassified remainder. Selecting a grouping filters the lines, and the heading always states that grouping's evidence level - a provisional group is never presented as a chapter. This is a preliminary foundation; the immersive visual-novel-style interface is a separate design brief.
+- **Reader** is a preliminary continuous reading layout: one primary language at a time (English by default), with a line's translation revealed on hover of its control or by tapping it. The final AO3/ebook-style layout is a separate design brief.
+- **Research** keeps the complete multilingual viewer: the search box, five parallel language columns, language toggles, coverage, resource-group, language and chapter filters, the resource/event sort, technical identifiers, container statistics and the mapping status, plus the association-mapping import and the single-container source option.
 
 ### Hosted dialogue
 

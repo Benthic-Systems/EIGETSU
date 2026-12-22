@@ -17,8 +17,8 @@
         document.documentElement.setAttribute("data-theme-preference", preference);
       } catch (error) { /* storage may be blocked; the default light theme applies */ }
       try {
-        var mode = localStorage.getItem("eigetsu-dialogue-mode") || "reader";
-        if (["story", "reader", "research"].indexOf(mode) < 0) mode = "reader";
+        var mode = localStorage.getItem("eigetsu-dialogue-mode") || "research";
+        if (["story", "reader", "research"].indexOf(mode) < 0) mode = "research";
         document.documentElement.setAttribute("data-mode", mode);
       } catch (error) { document.documentElement.setAttribute("data-mode", "reader"); }
     })();
@@ -92,7 +92,7 @@
           <div id="story-outline" class="story-outline" aria-label="Story groupings"></div>
         </div>
 
-        <div class="mode-panel" data-mode="reader">
+        <div class="mode-panel" data-mode="research">
         <div class="sidebar-rule"></div>
         <div class="section-kicker">Hosted dialogue</div>
         <p class="field-note">Browse a public dialogue dataset without game files. Text only - no audio or assets. Requests are anonymous and read-only; nothing is uploaded.</p>
@@ -156,6 +156,7 @@
         <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
 
         <div class="mode-panel" data-mode="research">
+          <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
           <details class="advanced" id="advanced-source">
             <summary>Open a single container</summary>
             <p class="field-note">For a lone .bin file. A single file is not remembered after a refresh - open the game folder to restore automatically.</p>
@@ -210,15 +211,26 @@
         </div>
 
         <div class="mode-panel" data-mode="reader" id="mode-reader">
+          <div class="reader-bar">
+            <label class="field-label" for="reader-language">Reading language</label>
+            <select id="reader-language" class="compact">
+              <option value="0">Japanese · 原文</option>
+              <option value="1">English</option>
+              <option value="2">Korean</option>
+              <option value="3">Chinese · Simplified</option>
+              <option value="4">Chinese · Traditional</option>
+            </select>
+            <span class="field-note">Translations reveal on hover or tap.</span>
+          </div>
+        </div>
+
+        <div class="mode-panel" data-mode="research" id="mode-research">
           <div class="search-box">
             <svg class="icon search-icon"><use href="#i-search"/></svg>
             <label class="sr-only" for="search">Search all languages</label>
             <input id="search" type="search" placeholder="Search text or event ID…" autocomplete="off" maxlength="200">
             <kbd aria-hidden="true">/</kbd>
           </div>
-        </div>
-
-        <div class="mode-panel" data-mode="research" id="mode-research">
           <section class="research-card" aria-labelledby="research-title">
             <div class="section-kicker">Research mode</div>
             <h2 id="research-title">Container and evidence</h2>

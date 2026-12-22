@@ -64,14 +64,15 @@
   const MODES = ["story", "reader", "research"];
   const MODE_NOTES = {
     story: "Navigate the derived groupings - provisional unless a verified mapping is loaded.",
-    reader: "Read, search and compare every language side by side.",
-    research: "Container statistics, evidence grades and local association mappings."
+    reader: "One language at a time; reveal a line's translation on hover or tap.",
+    research: "The complete multilingual viewer: search, filters, statistics and identifiers."
   };
   let storyEntries = null;
   const outlineButtons = new Map();
 
   function setMode(mode, options) {
-    if (!MODES.includes(mode)) mode = "reader";
+    if (!MODES.includes(mode)) mode = "research";
+    const previous = state.mode;
     state.mode = mode;
     document.documentElement.dataset.mode = mode;
     for (const name of MODES) {
@@ -85,6 +86,8 @@
     if (note) note.textContent = MODE_NOTES[mode];
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
     if (mode === "story") syncStorySelection();
+    // Reader rows and research rows have different heights: re-measure.
+    if (previous !== mode) { metricReset(state.filtered.length); renderWindow(); }
   }
 
   // One pass over the loaded lines gives every navigable association and the
@@ -203,6 +206,64 @@
     addSection("Provisional event groupings", "Derived from event-ID prefixes - not verified chapters.", storyEntries.provisional);
     addSection("Unclassified", "Lines without a verified or candidate association.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
     updateStoryHeading(state.chapter);
+  }
+
+  // ---- Reader mode (preliminary) -----------------------------------------
+  // One primary language at a time; a line's translation is revealed on
+  // hover of its control or by tapping it. The final reading layout is a
+  // separate design brief.
+  const LANGUAGE_ORDER = ["ja", "en", "ko", "zh-Hans", "zh-Hant"];
+  const LANGUAGE_SHORT = { ja: "日本語", en: "English", ko: "한국어", "zh-Hans": "简体中文", "zh-Hant": "繁體中文" };
+  const revealedTranslations = new Set();
+
+  function readerPrimary() {
+    const value = state.readerLanguage;
+    return Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+  }
+
+  function translationFor(index, primary) {
+    // English first, then Japanese, then any other language - never the primary.
+    const order = [1, 0, 2, 3, 4].filter(language => language !== primary);
+    for (const language of order) {
+      const text = (state.texts[language] && state.texts[language][index]) || "";
+      if (!isPlaceholderText(text)) return { language, text };
+    }
+    return null;
+  }
+
+  function renderReaderRow(index) {
+    const primary = readerPrimary();
+    const card = element("article", "reader-line virtual-row");
+    const text = (state.texts[primary] && state.texts[primary][index]) || "";
+    const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
+    highlight(line, text || "(no text in this language)", searchQuery());
+    card.append(line);
+    const translation = translationFor(index, primary);
+    if (!translation) return card;
+    const open = revealedTranslations.has(index);
+    if (open) card.classList.add("revealed");
+    const control = element("button", "reader-reveal");
+    control.type = "button";
+    let expanded = open;
+    control.setAttribute("aria-expanded", String(expanded));
+    const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[translation.language]];
+    control.textContent = label();
+    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""), translation.text);
+    control.addEventListener("click", () => {
+      const next = !expanded;
+      expanded = next;
+      control.setAttribute("aria-expanded", String(next));
+      control.textContent = label();
+      card.classList.toggle("revealed", next);
+      if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
+      // The row height changed: keep the virtual index accurate.
+      const height = card.offsetHeight || 0;
+      if (height > 0) metricSet(index, height);
+      const spacer = $("virtual-spacer");
+      if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
+    });
+    card.append(control, secondary);
+    return card;
   }
 
   // ---- Worker ------------------------------------------------------------
@@ -795,6 +856,7 @@
     const languageIndex = ["ja", "en", "ko", "zh-Hans", "zh-Hant"].indexOf(state.languageFilter);
     // A programmatic value the select cannot produce must match nothing.
     const languageUnknown = !!state.languageFilter && languageIndex < 0;
+    revealedTranslations.clear();
     const started = performance.now();
     const filtered = [];
     const ja = state.texts[0], en = state.texts[1];
@@ -960,6 +1022,7 @@
   }
 
   function renderRow(index, position) {
+    if (state.mode === "reader") return renderReaderRow(index);
     const card = element("article", "line-card virtual-row");
     const header = element("div", "line-header");
     header.append(
@@ -1418,6 +1481,16 @@
         if (target && typeof target.focus === "function") target.focus();
       });
     }
+    if ($("reader-language")) {
+      $("reader-language").value = String(state.readerLanguage);
+      $("reader-language").addEventListener("change", event => {
+        const value = Number(event.target.value);
+        state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+        writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
+        metricReset(state.filtered.length);
+        renderWindow();
+      });
+    }
     if ($("group-filter")) $("group-filter").addEventListener("input", event => {
       state.groupFilter = event.target.value;
       applyFilters();
@@ -1501,11 +1574,13 @@
   const storedCoverage = readPreference(PREFERENCES.coverage);
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
+  const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
+  if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
   applyTheme(savedTheme());
   prefillHostedBase();
   metricReset(0);
   bindEvents();
-  setMode(readPreference(PREFERENCES.mode) || "reader", { persist: false });
+  setMode(readPreference(PREFERENCES.mode) || "research", { persist: false });
   renderStoryOutline(chapterEntries());
   renderWindow();
   void initFolder();

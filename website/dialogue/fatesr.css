@@ -227,6 +227,38 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .story-heading h2 { margin: 2px 0 4px; font-size: 24px; }
 .story-heading .field-note { margin: 0; }
 
+/* ---- Reader: one language with a revealable translation ---------------- */
+.reader-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+  margin-bottom: 14px; padding: 12px 16px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel);
+}
+.reader-bar .field-label { margin: 0; }
+.reader-bar select.compact { width: auto; min-width: 180px; margin: 0; }
+.reader-bar .field-note { margin: 0; }
+.reader-line {
+  position: relative; padding: 14px 18px; border: 1px solid var(--line-soft);
+  border-radius: 12px; background: var(--panel);
+}
+.reader-primary { margin: 0; font-size: 16px; line-height: 1.7; }
+.reader-primary.ja, .reader-secondary.ja { font-family: var(--jp); }
+.reader-reveal {
+  margin-top: 8px; padding: 2px 0; border: 0; background: none; color: var(--accent);
+  font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px;
+}
+.reader-reveal:hover { color: var(--accent-dark); }
+.reader-secondary { display: none; margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.reader-line.revealed .reader-secondary { display: block; }
+/* Desktop hover previews the translation as an overlay, so hovering never
+   changes the measured row height. */
+@media (hover: hover) {
+  .reader-line:not(.revealed) .reader-reveal:hover ~ .reader-secondary {
+    display: block; position: absolute; z-index: 2; left: 16px; right: 16px; top: calc(100% - 4px);
+    margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel); box-shadow: 0 12px 32px #0006;
+  }
+}
+
 /* ---- Research ---------------------------------------------------------- */
 .research-card {
   margin-bottom: 14px; padding: 16px 18px; border: 1px solid var(--line);

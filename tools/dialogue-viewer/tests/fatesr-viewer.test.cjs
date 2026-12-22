@@ -642,7 +642,33 @@ test("mode tabs switch the active mode and persist the choice", () => {
   viewer.setMode("research");
   assert.equal(store.getItem("eigetsu-dialogue-mode"), "research");
   viewer.setMode("nonsense");
-  assert.equal(sandbox.document.documentElement.dataset.mode, "reader");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "research");
+});
+
+test("reader mode shows one language and reveals its translation on demand", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["原文"], ["translation"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.applyFilters();
+  const row = get("virtual-window").children[0];
+  assert.ok(row.className.includes("reader-line"));
+  assert.equal(row.children[0].textContent, "translation"); // English is the default reading language
+  const control = row.children[1];
+  assert.equal(control.attributes["aria-expanded"], "false");
+  assert.equal(control.textContent, "Show 日本語");
+  assert.equal(row.children[2].textContent, "原文");
+  control.fire("click");
+  assert.equal(control.attributes["aria-expanded"], "true");
+  assert.equal(control.textContent, "Hide 日本語");
+  assert.equal(row.classList.contains("revealed"), true);
+  // A primary Japanese reader gets the English translation offered instead.
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  const japaneseRow = get("virtual-window").children[0];
+  assert.equal(japaneseRow.children[0].textContent, "原文");
+  assert.equal(japaneseRow.children[1].textContent, "Show English");
 });
 
 test("story entries keep provisional groups separate from mapped chapters", () => {

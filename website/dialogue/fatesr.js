@@ -653,6 +653,7 @@
     const languageIndex = ["ja", "en", "ko", "zh-Hans", "zh-Hant"].indexOf(state.languageFilter);
     // A programmatic value the select cannot produce must match nothing.
     const languageUnknown = !!state.languageFilter && languageIndex < 0;
+    revealedTranslations.clear();
     const started = performance.now();
     const filtered = [];
     const ja = state.texts[0], en = state.texts[1];
@@ -818,6 +819,7 @@
   }
 
   function renderRow(index, position) {
+    if (state.mode === "reader") return renderReaderRow(index);
     const card = element("article", "line-card virtual-row");
     const header = element("div", "line-header");
     header.append(
@@ -1340,6 +1342,8 @@
   const storedCoverage = readPreference(PREFERENCES.coverage);
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
+  const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
+  if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
   applyTheme(savedTheme());
   prefillHostedBase();
   metricReset(0);
