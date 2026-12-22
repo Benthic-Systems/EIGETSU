@@ -3,7 +3,7 @@ import {mkdir, readdir, lstat, copyFile, readFile, writeFile} from "node:fs/prom
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {makeSourceZip} from "./source-archive.mjs";
-import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, generatedOutputs} from "./tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, sharedTheme, generatedOutputs} from "./tools/modules.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
 const outputs=[...files,...generatedOutputs.map(output=>output.file)];
@@ -56,6 +56,10 @@ for(const name of fonts){
   const file=await safeFile(path.join(fontRoot,name));
   archiveEntries.push(["fonts/"+name,await readFile(file)]);
   await copyFile(file,path.join(distFonts,name));
+}
+for(const name of sharedTheme){
+  const file=await safeFile(path.resolve(root,"../../website/shared/theme",name));
+  archiveEntries.push(["shared/theme/"+name,await readFile(file)]);
 }
 
 // The website shares ../fonts; a standalone dist keeps its fonts alongside it.

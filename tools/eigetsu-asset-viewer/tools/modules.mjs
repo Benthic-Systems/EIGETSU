@@ -137,6 +137,19 @@ export const sharedTests = [
 // fails otherwise so a forgotten module is a test failure, not a runtime 404.
 export const excluded = [];
 
+// Shared website theme files linked by the viewer page. They live outside
+// src/ but are part of the viewer's complete source, so the GPL archive
+// includes them under shared/theme/.
+export const sharedTheme = [
+  "tokens.css",
+  "themes.css",
+  "components.css",
+  "theme-boot.js",
+  "theme.js",
+  "moon.svg",
+  "favicon.svg"
+];
+
 // Fonts are shared with the website and live outside src/.
 export const fonts = [
   {file: "CormorantGaramond-Regular.ttf", mime: "font/ttf", browser: true},

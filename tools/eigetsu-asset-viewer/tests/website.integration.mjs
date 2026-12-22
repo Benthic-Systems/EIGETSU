@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
-import {sourceRoots, viewerFiles as files, fontFiles as fonts, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
 
 const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
@@ -20,6 +20,10 @@ test("landing page links to the viewer and the viewer links home", async () => {
   for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
     if (href.startsWith("#") || href === "../" || href === "../archive/" || href === "../dialogue/") continue;
     if (href.startsWith("../fonts/")) {
+      await readFile(new URL(href.slice(3), site));
+      continue;
+    }
+    if (href.startsWith("../shared/theme/")) {
       await readFile(new URL(href.slice(3), site));
       continue;
     }
@@ -49,10 +53,10 @@ test("published files match the viewer source and include matching GPL source", 
   }
   assert.equal(zip.readUInt32LE(offset), 0x02014b50);
   const expected = [...sourceRoots, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
-    ...fonts.map(n => "fonts/" + n)];
+    ...fonts.map(n => "fonts/" + n), ...sharedTheme.map(n => "shared/theme/" + n)];
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
   for (const name of expected) {
-    const url = name.startsWith("fonts/") ? new URL(name, site) : new URL("../" + name, import.meta.url);
+    const url = name.startsWith("fonts/") || name.startsWith("shared/theme/") ? new URL(name, site) : new URL("../" + name, import.meta.url);
     assert.deepEqual(entries.get(name), await readFile(url), "Source ZIP: " + name);
   }
   const css = await readFile(new URL("style.css", viewer), "utf8");
