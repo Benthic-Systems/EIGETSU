@@ -185,6 +185,15 @@ test("a manually previewed texture keeps its selected stage's role", () => {
   assert.equal(roleForTextureSelection({usage: 3, rows, itemId: "a", index: 0}).role, ROLES.NORMAL_MAP);
   assert.equal(roleForTextureSelection({rows, itemId: "a", index: 1}).role, ROLES.UNKNOWN);
   assert.equal(roleForTextureSelection({}).role, ROLES.UNKNOWN);
+  // The same texture entry can be referenced by a diffuse and a ramp stage.
+  const shared = [
+    {status: "assigned", entry: {itemId: "b", index: 0}, stage: {type: 16}},
+    {status: "assigned", entry: {itemId: "b", index: 0}, stage: {type: 1}}
+  ];
+  assert.equal(roleForTextureSelection({rows: shared, itemId: "b", index: 0}).role, ROLES.UNKNOWN);
+  assert.equal(roleForTextureSelection({rows: [...shared].reverse(), itemId: "b", index: 0}).role, ROLES.UNKNOWN,
+    "stage order never decides an ambiguous selection");
+  assert.equal(roleForTextureSelection({rows: [shared[0], shared[0]], itemId: "b", index: 0}).role, ROLES.TOON_RAMP);
 });
 
 test("independently classified groups merge without re-reading names", () => {
@@ -192,8 +201,24 @@ test("independently classified groups merge without re-reading names", () => {
   assert.equal(mergeRoleClassifications([group, group]).role, ROLES.BASE_COLOUR);
   const normal = classifyMaterialRole({parameterNames: ["normalMap"]});
   assert.equal(mergeRoleClassifications([group, normal]).role, ROLES.UNKNOWN);
+  // A group that conflicts internally must stay Unknown even next to a
+  // definite group; normalMap + albedo is not "definitely albedo".
+  const conflict = classifyMaterialRole({parameterNames: ["normalMap", "albedo"]});
+  assert.equal(conflict.role, ROLES.UNKNOWN);
+  assert.equal(conflict.conflict, true);
+  assert.equal(mergeRoleClassifications([conflict, group]).role, ROLES.UNKNOWN);
   assert.equal(mergeRoleClassifications([]).role, ROLES.UNKNOWN);
   assert.equal(mergeRoleClassifications([null, undefined]).role, ROLES.UNKNOWN);
+});
+
+test("group descriptions stay bounded when many names share a group", () => {
+  const names = Array.from({length: 1024}, (_, i) => "albedoMap" + i);
+  const group = classifyMaterialRole({parameterNames: names});
+  assert.equal(group.role, ROLES.BASE_COLOUR);
+  assert.ok(group.detail.length <= 240, "one group summary is bounded: " + group.detail.length);
+  assert.match(group.detail, /\(\+1021 more\)/);
+  const merged = mergeRoleClassifications([group, group]);
+  assert.ok(merged.detail.length <= 240, "merged summary is bounded: " + merged.detail.length);
 });
 
 test("the inspector keeps Decoded, Attributed and Reconstructed as separate rows", () => {

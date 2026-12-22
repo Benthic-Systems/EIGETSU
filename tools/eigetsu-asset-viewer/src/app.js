@@ -1267,6 +1267,9 @@ function refreshToonStatus(){
 // Role of the manually previewed texture, from the selected stage's decoded
 // usage (or the matching stage row) - never a guess.
 let surfaceRole=ROLES.UNKNOWN;
+// The role of the texture currently previewed by hand, or null when the
+// per-material automatic assignment is in effect.
+function currentSurfaceRole(){return surface?surfaceRole:null;}
 // Manual and automatic assignment share this path, so the renderer always
 // receives the same texture state.
 function setSurface(itemId,index,usage=null){
@@ -1276,6 +1279,7 @@ function setSurface(itemId,index,usage=null){
   viewport?.setMaterialTextures(new Map());
   surface=itemId;surfaceIndex=index;
   surfaceRole=roleForTextureSelection({usage,rows:stageRows,itemId,index}).role;
+  renderSamplerRows();
   // Rebuild the dropdown: the item may have just been reopened for a restore
   // and is not listed yet, in which case setting a value would show None.
   surfaceOptions();$("surface-entry").value=String(surfaceIndex);
@@ -1758,12 +1762,17 @@ function renderSamplerEvidence(){
 function renderSamplerRows(){
   const host=$("sampler-list");if(!host)return;
   host.replaceChildren();
+  const previewRole=currentSurfaceRole();
   for(let material=0;material<Math.min(samplerMaterialCount,SAMPLER_MATERIAL_LIMIT);material++){
     const info=samplerRoles.get(material)??{role:ROLES.UNKNOWN,evidence:"Unknown"};
     const override=samplerOverrides.get(material)??{};
-    const state=resolveSamplerPolicy(info.role,override,{mipmaps:false});
+    // A manual preview replaces the material texture for every mesh, so its
+    // role is what the renderer actually applies - show that, not the model's
+    // default role.
+    const role=previewRole??info.role;
+    const state=resolveSamplerPolicy(role,override,{mipmaps:false});
     const row=node("div",undefined,"sampler-row");
-    row.append(node("span","Material "+material+" · "+roleLabel(info.role)+" ("+info.evidence+")","sampler-material"));
+    row.append(node("span","Material "+material+" · "+roleLabel(role)+" ("+(previewRole?"manual preview":info.evidence)+")","sampler-material"));
     const filter=node("select");filter.setAttribute("aria-label","Material "+material+" filter");
     for(const [value,label] of [["","Viewer default"],["linear","Linear"],["linear-mipmapped","Linear mipmapped"],["nearest","Nearest"]])filter.append(option(value,label));
     filter.value=override.filter??"";

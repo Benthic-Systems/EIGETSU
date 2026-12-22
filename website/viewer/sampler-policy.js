@@ -179,20 +179,35 @@ export function classifyParameterName(name) {
   return {role: ROLES.UNKNOWN, evidence: "Unknown", detail: 'parameter name "' + name + '" suggests no known role'};
 }
 
+// Detail strings are shown in the inspector and can be merged once per
+// material; keep them bounded so a group with thousands of parameter names
+// cannot multiply into megabytes of text.
+const MAX_DETAIL_ITEMS = 3;
+const MAX_DETAIL_LENGTH = 240;
+function boundedText(text) {
+  return text.length > MAX_DETAIL_LENGTH ? text.slice(0, MAX_DETAIL_LENGTH - 3) + "..." : text;
+}
+function summarizeDetails(candidates) {
+  const details = candidates.map(candidate => candidate.detail).filter(Boolean);
+  const shown = details.slice(0, MAX_DETAIL_ITEMS).map(boundedText);
+  if (details.length > MAX_DETAIL_ITEMS) shown.push("(+" + (details.length - MAX_DETAIL_ITEMS) + " more)");
+  return boundedText(shown.join("; "));
+}
 function classifyCandidates(candidates, source) {
   const known = candidates.filter(candidate => candidate.role !== ROLES.UNKNOWN);
   if (!known.length) {
-    return {role: ROLES.UNKNOWN, evidence: "Unknown", source, detail: candidates[0]?.detail ?? "no decoded evidence"};
+    return {role: ROLES.UNKNOWN, evidence: "Unknown", source, conflict: false,
+      detail: boundedText(candidates[0]?.detail ?? "no decoded evidence")};
   }
   const roles = [...new Set(known.map(candidate => candidate.role))];
   if (roles.length > 1) {
-    return {role: ROLES.UNKNOWN, evidence: "Unknown", source,
+    return {role: ROLES.UNKNOWN, evidence: "Unknown", source, conflict: true,
       detail: "conflicting evidence: " + roles.map(roleLabel).join(", ")};
   }
   let evidence = "Unknown";
   for (const candidate of known) evidence = strongest(evidence, candidate.evidence);
-  return {role: roles[0], evidence, source,
-    detail: known.map(candidate => candidate.detail).join("; ")};
+  return {role: roles[0], evidence, source, conflict: false,
+    detail: summarizeDetails(known)};
 }
 
 // Aggregate every decoded hint for one material. Usage evidence wins over
@@ -230,9 +245,16 @@ export function classifyTextureRole({usage = null, parameterName = null} = {}) {
 // the viewer's stage assignments (status "assigned" with an entry).
 export function roleForTextureSelection({usage = null, rows = [], itemId = null, index = null} = {}) {
   if (Number.isSafeInteger(usage)) return classifyTextureRole({usage});
-  const row = (rows ?? []).find(candidate => candidate?.status === "assigned" &&
+  const matches = (rows ?? []).filter(candidate => candidate?.status === "assigned" &&
     candidate.entry?.itemId === itemId && candidate.entry?.index === index);
-  return classifyTextureRole({usage: row?.stage?.type});
+  const roles = new Set(matches.map(row => classifyTextureRole({usage: row?.stage?.type}).role));
+  // Several stages can share one texture entry. If they disagree, stage order
+  // must not decide the default: keep the selection Unknown.
+  if (roles.size > 1) {
+    return {role: ROLES.UNKNOWN, evidence: "Unknown", source: "usage",
+      detail: "ambiguous stage selection: " + [...roles].map(roleLabel).join(", ")};
+  }
+  return classifyTextureRole({usage: matches[0]?.stage?.type});
 }
 
 // Combine role evidence that was classified independently (for example one
@@ -240,6 +262,11 @@ export function roleForTextureSelection({usage = null, rows = [], itemId = null,
 // names for every material that shares a group.
 export function mergeRoleClassifications(classifications, source = "parameter-name") {
   const list = (classifications ?? []).filter(item => item && typeof item === "object");
+  // A group that conflicted internally must not lose that Unknown result just
+  // because another group produced a definite role.
+  const conflict = list.find(item => item.conflict);
+  if (conflict) return {role: ROLES.UNKNOWN, evidence: "Unknown", source, conflict: true,
+    detail: boundedText(conflict.detail ?? "conflicting evidence")};
   return classifyCandidates(list.map(item => ({role: item.role, evidence: item.evidence, detail: item.detail})), source);
 }
 

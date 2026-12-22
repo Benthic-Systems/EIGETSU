@@ -33,7 +33,7 @@ function element(){
     append(...items){this.children.push(...items);},
     setAttribute(){},remove(){}};
 }
-function harness(){
+function harness({previewRole = null} = {}){
   const elements=new Map(),viewportCalls=[];
   let groupCalls=0;
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
@@ -44,7 +44,7 @@ function harness(){
     setMaterialRoles(roles){viewportCalls.push(["roles",[...roles]]);}
   };
   const countedGroupMap=(...args)=>{groupCalls++;return materialGroupMap(...args);};
-  const context={$,node,option,fmt:String,viewport,materialGroupMap:countedGroupMap,
+  const context={$,node,option,fmt:String,viewport,materialGroupMap:countedGroupMap,currentSurfaceRole:()=>previewRole,
     ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,
     SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
@@ -182,7 +182,7 @@ function surfaceHarness(){
     surfaceOptions(){},applySurface(){},markStageActive(){}
   };
   const ui=runInNewContext(app.slice(surfaceStart,surfaceEnd)+app.slice(setStart,setEnd)+
-    ";({applySurfaceTexture,setSurface,role:()=>surfaceRole})",context);
+    ";let refreshCount=0;function renderSamplerRows(){refreshCount++;};({applySurfaceTexture,setSurface,role:()=>surfaceRole,refresh:()=>refreshCount})",context);
   return {ui,uploads};
 }
 
@@ -195,6 +195,16 @@ test("a manual preview uploads the selected stage's sampler role",()=>{
     "the renderer receives the toon-ramp role (Clamp), not Unknown (Repeat)");
   ui.setSurface("a",0);
   assert.equal(ui.role(),ROLES.TOON_RAMP,"without an explicit usage the matching stage row supplies the role");
+  assert.ok(ui.refresh() >= 2,"selecting a stage refreshes the inspector rows");
+});
+
+test("the inspector reports the manual preview role, not the material default",()=>{
+  const {ui,$}=harness({previewRole:ROLES.TOON_RAMP});
+  ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1}]});
+  const label=$("sampler-list").children[0].children[0].textContent;
+  const effective=$("sampler-list").children[0].children[3].textContent;
+  assert.match(label,/Toon ramp \(manual preview\)/);
+  assert.match(effective,/Effective: Linear · Clamp/);
 });
 
 test("shared parameter groups are classified once",()=>{
