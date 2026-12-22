@@ -481,6 +481,40 @@ test("a module-loader failure settles queued work instead of hanging", async () 
   await service.shutdown();
 });
 
+test("an init fault settles queued work instead of respawning forever", {timeout: 5000}, async () => {
+  let workers = 0;
+  const factory = () => {
+    workers++;
+    return fakeWorker({
+      init: (w, message) => w.emit({type: SERVICE_MESSAGE.FAULT, id: message.id, message: "glue import failed"})
+    });
+  };
+  const service = new WasmTranslationService({createWorker: factory, modules: MODULES, requestTimeoutMs: 0});
+  const result = await service.request(dxbc(1));
+  assert.equal(result.status, "error");
+  assert.equal(result.stage, "module-loader");
+  assert.match(result.msg, /glue import failed/);
+  assert.equal(workers, 1, "a failed init is not retried in a loop");
+  await service.shutdown();
+});
+
+test("a worker that dies before READY settles queued work", {timeout: 5000}, async () => {
+  let workers = 0;
+  const factory = () => {
+    workers++;
+    const worker = fakeWorker();
+    queueMicrotask(() => worker.onerror?.(new Error("worker script failed")));
+    return worker;
+  };
+  const service = new WasmTranslationService({createWorker: factory, modules: MODULES, requestTimeoutMs: 0});
+  const result = await service.request(dxbc(1));
+  assert.equal(result.status, "error");
+  assert.equal(result.stage, "worker");
+  assert.match(result.msg, /worker script failed/);
+  assert.equal(workers, 1, "a worker that never started is not respawned");
+  await service.shutdown();
+});
+
 test("a worker fault is reported as FAULT and the next request gets a fresh worker", async () => {
   let translateCalls = 0;
   const workers = [];

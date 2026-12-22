@@ -36,7 +36,9 @@ test("G1S listing pages through every shader blob", () => {
   const node = (tag, text) => new Element(tag, text);
   const show = runInNewContext(app.slice(start, end) + "\nshowG1S", {
     $, node, document: {createTextNode: text => node("#text", text)},
-    fmt: String, size: String, details() {}, metrics() {}
+    fmt: String, size: String, details() {}, metrics() {},
+    wasmHost: {available: false, reason: "WASM shader translation is unavailable.", generation: 0,
+      cancel() { return ++this.generation; }, service() { return null; }}
   });
   const blobs = Array.from({length: 250}, (_, index) => ({index, offset: index, size: 32, chunks: []}));
   show({size: 1, data: {blobs, version: "3000", name: "test", metadataSize: 0, metadataStrings: []}});
@@ -395,7 +397,9 @@ test("G1S inspector lists index entries and shows the selected entry's programs"
   const node = (tag, text) => new Element(tag, text);
   const showG1S = runInNewContext(app.slice(start, end) + "\nshowG1S", {
     $, node, document: {createTextNode: text => node("#text", text)},
-    fmt: String, size: String, details() {}, metrics() {}
+    fmt: String, size: String, details() {}, metrics() {},
+    wasmHost: {available: false, reason: "WASM shader translation is unavailable.", generation: 0,
+      cancel() { return ++this.generation; }, service() { return null; }}
   });
   const textOf = element => (element.text ?? "") + element.children.map(textOf).join(" ");
   const blob = (index, stage, stageIndex) => ({
@@ -431,6 +435,7 @@ test("G1S inspector lists index entries and shows the selected entry's programs"
   // Entry 0 is selected on open: its sampler and both programs are decoded.
   let detail = textOf($("g1s-detail"));
   assert.match(detail, /Entry 0/);
+  assert.match(detail, /WASM shader translation is unavailable/, "the unavailable state is stated, not a broken control");
   assert.match(detail, /NORMALMAP \(3\)/);
   assert.match(detail, /sDiffuse/);
   assert.match(detail, /Instructions 12/);

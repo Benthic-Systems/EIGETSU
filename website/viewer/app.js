@@ -59,6 +59,7 @@ import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothM
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
 import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
 import * as meshGroupStore from "./mesh-group-store.js";
+import {createWasmTranslationHost} from "./wasm-host.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling applications. The hosted viewer does.
@@ -2932,6 +2933,10 @@ function showOID(item){
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
 }
+// Optional WASM shader translation (wasm-host.js). The modules are
+// configuration; without them the shader inspector keeps its metadata-only
+// behaviour and reports translation as unavailable.
+const wasmHost=createWasmTranslationHost();
 const G1S_BLOB_PAGE=100;
 // Semantic signature text: name+index, register and component masks. The
 // chunk header word and component-type numbers stay raw (meaning Unknown).
@@ -3007,10 +3012,41 @@ function showG1S(item){
     add("Outputs",signatureText(blob.outputs));
     if(blob.programErrors.length)add("Errors",blob.programErrors.join(" · "));
     table.append(body);card.append(table);
+    if((stage==="vs"||stage==="ps")&&wasmHost.available)card.append(translationBlock(stage,blob));
     return card;
   }
+  // Optional WASM translation of one program. The service is created on the
+  // first click; requests carry the current generation so a new selection
+  // cancels queued work and discards stale results.
+  function translationBlock(stage,blob){
+    const wrap=node("div",undefined,"g1s-translation");
+    const button=node("button","Translate "+stage.toUpperCase()+" program to GLSL");button.type="button";
+    const status=node("p","","field-note");status.setAttribute("role","status");
+    const output=node("pre");output.className="shader-glsl";output.hidden=true;
+    button.addEventListener("click",async()=>{
+      const service=wasmHost.service();
+      if(!service||!item.dxbcSource){status.textContent="The DXBC source of this shader set is not retained.";return;}
+      button.disabled=true;status.textContent="Translating…";
+      const result=await service.request(new Uint8Array(item.dxbcSource,blob.offset,blob.size),{generation:wasmHost.generation});
+      button.disabled=false;
+      if(result.status==="ok"){
+        const glsl=new TextDecoder().decode(result.glsl);
+        output.hidden=false;output.textContent=glsl.length>200000?glsl.slice(0,200000)+"\n…":glsl;
+        status.textContent="Translated "+stage.toUpperCase()+" program "+fmt(blob.index)+" · "+fmt(glsl.length)+" bytes of GLSL ES 300.";
+      }else if(result.status==="cancelled"){
+        status.textContent="Translation cancelled because the selection changed.";
+      }else{
+        status.textContent="Translation failed ("+(result.errorClass??"unknown")+(result.stage?" in "+result.stage:"")+"): "+
+          (result.msg??"unknown error")+(result.retryable?" Retry is safe.":"");
+      }
+    });
+    wrap.append(button,status,output);
+    return wrap;
+  }
   function renderEntry(entry){
+    wasmHost.cancel();
     const host=$("g1s-detail");host.replaceChildren();
+    if(!wasmHost.available)host.append(node("p",wasmHost.reason,"field-note"));
     host.append(node("p","Entry "+fmt(entry.ordinal)+" · sampler table "+
       (entry.samplerTableOffset?"0x"+entry.samplerTableOffset.toString(16):"none")+
       " · "+fmt(entry.samplers.length)+" sampler"+(entry.samplers.length===1?"":"s"),"bind-summary"));
@@ -3046,6 +3082,7 @@ function showG1S(item){
   }else{
     indexRows.replaceChildren();
     $("g1s-detail").replaceChildren();
+    if(!wasmHost.available)$("g1s-detail").append(node("p",wasmHost.reason,"field-note"));
   }
   const rows=$("g1s-rows");rows.replaceChildren();
   function appendBlob(blob){
@@ -4152,6 +4189,7 @@ function showMovie(item){
   }
 }
 function show(){
+  wasmHost.cancel();
   const item=selected();if(!item)return;
   $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
   if(item.kind!=="movie")releaseMovieUrl();
@@ -4249,8 +4287,13 @@ async function openFiles(files,folderKey=null){
       const sha256=["ktid","kidsobjdb","oid","g1s","g1e","efpl","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration||!folderLive())return;
       const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="efpl"?estimateEFPLBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="133d2c3b"?estimateSIDBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="rigbin"?estimateRigbinBytes(data):(ext==="kidsrender"||ext==="kidstask")?estimateKidsdbBytes(data):ext==="5b2970fc"?estimateKTF2Bytes(data):ext==="kscl"?estimateKSCLBytes(data):["2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)?estimateOneoffBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
-      if(sessionUsage()+cost>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
-      const item={id:"file-"+nextId++,name:file.name,size:file.size,cost,kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
+      // With the WASM translation modules configured, a shader set keeps its
+      // source bytes so the inspector can translate a program on demand; the
+      // retained bytes are charged to the session budget.
+      const retainShaderSource=wasmHost.available&&ext==="g1s";
+      if(sessionUsage()+cost+(retainShaderSource?file.size:0)>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
+      const item={id:"file-"+nextId++,name:file.name,size:file.size,cost:cost+(retainShaderSource?file.size:0),kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
+      if(retainShaderSource)item.dxbcSource=bytes;
       library.push(item);openedItem=item;opened=true;
     }catch(e){errors.push(file.name+": "+e.message);}
   }

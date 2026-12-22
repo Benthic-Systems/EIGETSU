@@ -747,6 +747,7 @@ export class WasmTranslationService {
 
   _onFault(message) {
     const entry = this.pending;
+    const ready = this.workerReady;
     if (entry && entry.id === message.id) {
       this.pending = null;
       this.busy = false;
@@ -757,11 +758,19 @@ export class WasmTranslationService {
         msg: message.message ?? "worker fault", retryable: true, generation: entry.generation});
     }
     this._recycleWorker("worker-fault");
+    // A fault before the worker ever became ready is an init or module
+    // failure: a restart would repeat it, so settle the queue instead of
+    // respawning forever.
+    if (!ready) {
+      this._failQueue({status: "error", errorClass: ERROR_CLASS.FAULT, stage: "module-loader",
+        msg: message.message ?? "worker failed to initialize", retryable: false});
+    }
     this._pump();
   }
 
   _onWorkerGone(reason) {
     if (this.closed) return;
+    const ready = this.workerReady;
     const entry = this.pending;
     if (entry) {
       this.pending = null;
@@ -773,6 +782,12 @@ export class WasmTranslationService {
         msg: reason, retryable: true, generation: entry.generation});
     }
     this._recycleWorker("worker-gone", {restart: true});
+    // A worker that dies before READY (for example a missing worker script)
+    // cannot recover by respawning: settle the queue with the reason instead.
+    if (!ready) {
+      this._failQueue({status: "error", errorClass: ERROR_CLASS.FAULT, stage: "worker",
+        msg: "worker failed to start: " + reason, retryable: false});
+    }
     this._pump();
   }
 
