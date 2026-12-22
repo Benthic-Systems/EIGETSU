@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
+import {MODEL_STATE_CHAIN} from "../src/model-state.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
 
 test("G1T rejects unknown texture systems even with whole-slice payloads",()=>{
@@ -943,14 +944,14 @@ test("oversized mesh group sections fall back to geometry",()=>{
 // The mesh group block of app.js is UI code, so it runs in a minimal DOM.
 // Pure visibility logic lives in mesh-groups.js and is injected into the
 // sandbox; IndexedDB is stubbed because Node has no browser database.
-async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false}={}) {
+async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false,extra={}}={}) {
   const {readFile}=await import("node:fs/promises");const {runInNewContext}=await import("node:vm");
   const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
   const start=app.indexOf("let meshGroupState=[];"),end=app.indexOf('$("wire").addEventListener',start);
   assert.ok(start>=0&&end>start,"the mesh group block is present in app.js");
   const elements=new Map();
   const make=()=>{
-    const element={children:[],attrs:{},handlers:{},classList:{toggle(){}},
+    const element={children:[],attrs:{},handlers:{},classList:{toggle(){}},isConnected:true,
       append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},
       addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(k,v){this.attrs[k]=String(v);}};
     // The real DOM resolves ids; the fake one registers assigned ids so tests
@@ -979,7 +980,8 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false}
     writeMeshGroupPref:async(key,value)=>{written.push([key,value]);}
   };
   const ctx={$,viewport,selected:()=>item,node,fmt:String,
-    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState};
+    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState,
+    modelStateResolutions:new Map(),folderGeneration:1,autoLinkToken:0,folder:{connected:false},...extra};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
   const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
   return {ui,$,hidden,selections,calls,written,sets:()=>sets,last:()=>hidden.at(-1),flush};
@@ -1208,6 +1210,125 @@ test("visibility changes only update the renderer mask",async()=>{
   $("mesh-group-content").children[0].children[0].children[0].handlers.change();
   assert.deepEqual([...new Set(calls)],["setHidden"],"no decode, relink, shader or upload call runs");
   assert.equal(JSON.stringify(item.data),before,"decoded metadata is never written");
+});
+
+// ---- Model-state presets: the app wiring around the pure state machine ----
+const PARTS_IDS={G1M:0x11111111,GRP:0x22222222,MODEL:0x33333333,CONTAINER:0x44444444,PARTS:0x55555555,PART_A:0xA1000001,PART_B:0xA1000002};
+function modelStateObjects(partHashes=[PARTS_IDS.PART_A]){
+  const {G1M,GRP,MODEL,CONTAINER,PARTS}=PARTS_IDS;
+  return new Map([
+    [MODEL,[{object:MODEL,type:MODEL_STATE_CHAIN.modelType,props:new Map([
+      [MODEL_STATE_CHAIN.modelG1M,[G1M]],
+      [MODEL_STATE_CHAIN.modelPartsContainer,[CONTAINER]],
+      [MODEL_STATE_CHAIN.modelGrpTable,[GRP]]])}]],
+    [CONTAINER,[{object:CONTAINER,type:MODEL_STATE_CHAIN.containerType,props:new Map([
+      [MODEL_STATE_CHAIN.containerHiParts,[PARTS]]])}]],
+    [PARTS,[{object:PARTS,type:MODEL_STATE_CHAIN.partsSetType,props:new Map([
+      [MODEL_STATE_CHAIN.partsSetArray,partHashes]])}]]
+  ]);
+}
+function modelStateExtra({objectsByHash=modelStateObjects(),objectIndex}={}){
+  const {GRP,PART_A,PART_B}=PARTS_IDS;
+  return {
+    folder:{connected:true},
+    objectIndex:objectIndex??(async()=>({records:3,truncated:false,objectsByHash})),
+    folderAssetMap:()=>new Map([[GRP,{ext:"grp"}]]),
+    readFolderEntryBytes:async()=>new Uint8Array([0]),
+    parseGRP:()=>({records:[{index:0,hash:PART_A,m:1,n:1},{index:1,hash:PART_B,m:1,n:1}]})
+  };
+}
+function presetItem(){
+  return {kind:"model",fileId:PARTS_IDS.G1M.toString(16),data:{
+    submeshes:[{index:0,sourceIndex:0,material:0},{index:1,sourceIndex:1,material:0}],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},
+      {name:"B",kind:0,list:1,ordinal:1,indices:[1]}]}};
+}
+const groupBox=(content,index)=>content.children[index].children[0].children[0];
+
+test("a manual edit during a pending Default resolution is not overwritten",async()=>{
+  const item=presetItem();
+  let release;const gate=new Promise(resolve=>{release=resolve;});
+  const {ui,$,last,flush}=await meshGroupHarness(item,{extra:modelStateExtra({objectIndex:async()=>gate})});
+  ui.buildMeshGroups(item);
+  $("mesh-state-default").handlers.click();
+  assert.match($("mesh-state-status").textContent,/Resolving/);
+  const aBox=groupBox($("mesh-group-content"),0);
+  aBox.checked=false;aBox.handlers.change();
+  assert.deepEqual(last(),[0],"the manual edit hides A");
+  release({records:3,truncated:false,objectsByHash:modelStateObjects()});
+  await flush();
+  assert.deepEqual(last(),[0],"the late Default resolution is discarded");
+  assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true");
+  assert.equal($("mesh-state-default").attrs["aria-pressed"],"false");
+  assert.doesNotMatch($("mesh-state-status").textContent,/Resolving/);
+});
+
+test("Custom restores the last custom selection after All or Default",async()=>{
+  const item=presetItem();
+  const {ui,$,last,flush}=await meshGroupHarness(item,{extra:modelStateExtra()});
+  ui.buildMeshGroups(item);await flush();
+  const aBox=groupBox($("mesh-group-content"),0);
+  aBox.checked=false;aBox.handlers.change();
+  assert.deepEqual(last(),[0]);
+  $("mesh-group-actions").children[0].handlers.click();
+  assert.deepEqual(last(),[],"All groups shows everything");
+  $("mesh-state-custom").handlers.click();
+  assert.deepEqual(last(),[0],"Custom restores the manual mask after All");
+  $("mesh-state-default").handlers.click();await flush();
+  assert.deepEqual(last(),[1],"Default shows only the resolved list-1 group A");
+  $("mesh-state-custom").handlers.click();
+  assert.deepEqual(last(),[0],"Custom restores the manual mask after Default");
+  assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true");
+});
+
+test("Custom keeps the current selection when nothing was edited",async()=>{
+  const item=presetItem();
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  $("mesh-state-custom").handlers.click();
+  assert.deepEqual(last(),[]);
+  assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true");
+});
+
+test("Default and All do not overwrite the last-selection preference",async()=>{
+  const item=presetItem();
+  const {ui,$,written,flush}=await meshGroupHarness(item,{remember:true,extra:modelStateExtra()});
+  ui.buildMeshGroups(item);await flush();
+  $("mesh-group-actions").children[0].handlers.click();
+  $("mesh-state-default").handlers.click();await flush();
+  assert.deepEqual(written.filter(([key])=>key.startsWith("last:")),[],"presets never write the last selection");
+  const aBox=groupBox($("mesh-group-content"),0);
+  aBox.checked=false;aBox.handlers.change();
+  const writes=written.filter(([key])=>key.startsWith("last:"));
+  assert.equal(writes.length,1,"a manual edit updates the last selection");
+  assert.equal(writes[0][1].name,"Last selection");
+});
+
+test("Default hides the list-2 submeshes of a merged tag",async()=>{
+  const item={kind:"model",fileId:PARTS_IDS.G1M.toString(16),data:{
+    submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1},{index:2,sourceIndex:2}],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},
+      {name:"A",kind:0,list:2,ordinal:0,indices:[1]},
+      {name:"B",kind:0,list:1,ordinal:1,indices:[2]}]}};
+  const {ui,$,last,flush}=await meshGroupHarness(item,{extra:modelStateExtra()});
+  ui.buildMeshGroups(item);await flush();
+  $("mesh-state-default").handlers.click();await flush();
+  assert.deepEqual(last(),[1,2],"the merged list-2 submesh and the uncovered list-1 group stay hidden");
+});
+
+test("a list filter scopes a merged tag's submesh list",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1}],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},{name:"A",kind:0,list:2,ordinal:0,indices:[1]}]}};
+  const {ui,$}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  $("mesh-group-list-filter").value="1";$("mesh-group-list-filter").handlers.change();
+  let rows=openMeshTree($("mesh-group-content").children[0]);
+  assert.equal(rows.children.length,1);
+  assert.match(rows.children[0].children[0].children[1].text,/Submesh 0/);
+  $("mesh-group-list-filter").value="2";$("mesh-group-list-filter").handlers.change();
+  rows=openMeshTree($("mesh-group-content").children[0]);
+  assert.equal(rows.children.length,1);
+  assert.match(rows.children[0].children[0].children[1].text,/Submesh 1/);
 });
 
 

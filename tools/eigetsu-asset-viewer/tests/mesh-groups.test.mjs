@@ -3,7 +3,7 @@
 // group tables only; no game data is embedded.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {MAIN_GROUP_KIND,MESH_GROUP_SET_SCHEMA,groupIdentity,identityKey,meshGroupRows,presetVisibleKeys,
+import {MAIN_GROUP_KIND,MESH_GROUP_SET_SCHEMA,groupIdentity,identityKey,meshGroupRows,rowIndicesForList,presetVisibleKeys,
   hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,validateSavedSet,resolveSavedSet,
   geometryFingerprint,meshModelKey,triangleCount} from "../src/mesh-groups.js";
 
@@ -40,7 +40,12 @@ test("rows merge records sharing a tag and keep every identity, list and kind",(
   assert.deepEqual([...a.lists],[1,2]);
   assert.deepEqual([...a.kinds].sort(),[0x20000,0x20001]);
   assert.deepEqual([...a.indices],[0,1,2]);
+  assert.deepEqual([...a.indicesByList.get(1)],[0,1],"the list-1 submeshes of a merged tag stay addressable");
+  assert.deepEqual([...a.indicesByList.get(2)],[2],"and its list-2 submeshes separately");
+  assert.deepEqual([...rowIndicesForList(a,1)],[0,1]);
+  assert.deepEqual([...rowIndicesForList(a,2)],[2]);
   assert.deepEqual([...b.indices],[1]);
+  assert.deepEqual([...rowIndicesForList(b,1)],[1]);
   assert.deepEqual(meshGroupRows(null),[]);
 });
 
