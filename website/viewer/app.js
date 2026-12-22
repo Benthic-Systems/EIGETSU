@@ -55,8 +55,8 @@ import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
-import {meshGroupRows,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
-import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
+import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
+import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 
 const $=id=>document.getElementById(id);
@@ -4518,6 +4518,7 @@ const meshGroupViews=new WeakMap();
 // "Remember last selection" is a user preference, never an engine claim.
 const meshGroupRemember={enabled:false};
 const MESH_GROUP_PAGE_SIZE=50,MESH_SUBMESH_PAGE_SIZE=50;
+const RESOLVING_NOTICE="Resolving the model's render-parts data…";
 const UNGROUPED_MESH_KEY=Symbol("Ungrouped");
 const meshSource=mesh=>mesh.sourceIndex??mesh.index;
 
@@ -4525,7 +4526,7 @@ function meshGroupView(item){
   let view=item?meshGroupViews.get(item):null;
   if(!view){
     view={list:"all",query:"",collapsed:new Set(),sets:[],generation:0,lastApplied:false,
-      modelState:"all",modelStateNotice:""};
+      modelState:"all",modelStateNotice:"",stateRequest:0,customSelection:null};
     if(item)meshGroupViews.set(item,view);
   }
   return view;
@@ -4662,21 +4663,19 @@ function buildMeshGroups(item){
     const button=document.createElement("button");button.type="button";button.textContent=label;
     if(title)button.title=title;button.addEventListener("click",handler);toolbar.append(button);return button;
   };
-  action("All groups","Display every mesh group.",()=>{
-    setAllGroups();setModelState("all");
-  });
+  action("All groups","Display every mesh group.",()=>void chooseModelState("all"));
   action("Main groups (heuristic)","Selects mesh groups classified as 0x20000. This is a viewer-generated selection, not a recovered in-game visibility preset.",()=>{
     meshGroupIsolates.delete(item);
     const keys=presetVisibleKeys(meshGroupState,"main"),main=hasMainGroups(meshGroupState);
     for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
-    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    renderGroups();syncListControls();applyMeshVisibilityAction();
     markModelStateCustom();
     if(!main)reportStatus("No 0x20000 groups in this model; the heuristic shows all groups instead of blanking the preview.");
   });
   action("Hide all","Hide every mesh group.",()=>{
     meshGroupIsolates.delete(item);
     for(const row of meshGroupState){row.checked=false;checks.set(row.key,false);}
-    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    renderGroups();syncListControls();applyMeshVisibilityAction();
     markModelStateCustom();
   });
   const counter=node("span",undefined,"mesh-group-counter");counter.id="mesh-group-visible";toolbar.append(counter);
@@ -4692,7 +4691,7 @@ function buildMeshGroups(item){
   for(const [action,label,title] of [
     ["default","Default","Show the groups named by the model's render-parts Hi set. This is an Inferred default (render-parts Hi set), not the game default."],
     ["all","All","Show every mesh group."],
-    ["custom","Custom","Keep the current manual group and submesh selection."],
+    ["custom","Custom","Restore the last manual group and submesh selection, or keep the current one when none was made."],
     ["reset","Reset","Re-apply the inferred Default after manual changes."]]){
     const button=document.createElement("button");button.type="button";
     button.id="mesh-state-"+action;button.textContent=label;button.title=title;
@@ -4710,8 +4709,24 @@ function buildMeshGroups(item){
       button.setAttribute("aria-pressed",String(action===state));
     stateStatus.textContent=notice||defaultStateHint();
   }
-  function markModelStateCustom(){
-    if(view.modelState!=="custom")setModelState("custom");
+  // Any manual edit is a new request: it invalidates a pending Default
+  // resolution so its late result cannot replace the edit, records the
+  // selection Custom restores, and is the only kind of change that updates
+  // the "Remember last selection" preference.
+  function markModelStateCustom({remember=true}={}){
+    view.stateRequest++;
+    if(remember)rememberMeshSelection(item);
+    view.customSelection={groups:new Set(meshGroupState.filter(row=>row.checked).map(row=>row.key)),
+      submeshHidden:new Set(submeshHidden)};
+    const state=nextModelState(view.modelState,"manual-edit");
+    if(view.modelState!==state)setModelState(state);
+  }
+  function restoreCustomSelection(){
+    const snapshot=view.customSelection;
+    if(!snapshot)return;
+    for(const row of meshGroupState){row.checked=snapshot.groups.has(row.key);checks.set(row.key,row.checked);}
+    submeshHidden.clear();for(const source of snapshot.submeshHidden)submeshHidden.add(source);
+    renderGroups();syncListControls();applyMeshVisibilityAction();
   }
   function setStateBusy(busy){
     stateButtons.default.disabled=busy;
@@ -4720,30 +4735,44 @@ function buildMeshGroups(item){
   function setAllGroups(){
     meshGroupIsolates.delete(item);submeshHidden.clear();
     for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
-    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    renderGroups();syncListControls();applyMeshVisibilityAction();
   }
   async function chooseModelState(action){
-    // Any later explicit choice invalidates a pending resolution.
-    const request=(view.stateRequest??0)+1;view.stateRequest=request;
-    if(action==="all"){setAllGroups();setModelState("all");return;}
-    if(action==="custom"){setModelState("custom");return;}
+    if(!MODEL_STATE_ACTIONS.includes(action))return;
+    // Any later choice or manual edit invalidates a pending resolution.
+    const request=++view.stateRequest;
+    const previous={state:view.modelState,notice:view.modelStateNotice};
+    const target=nextModelState(view.modelState,action);
+    if(target==="all"){setAllGroups();setModelState("all");return;}
+    if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
     // Default and Reset both resolve the chain; Reset ignores the cache.
-    setModelState("default","Resolving the model's render-parts data…");
+    setModelState("default",RESOLVING_NOTICE);
     setStateBusy(true);
     const result=await resolveModelState(item,{fresh:action==="reset"});
     setStateBusy(false);
     // The preview may have moved on while the GRP and database bytes were read;
     // a rebuilt inspector has a new status element, so the old one is detached.
-    if(request!==view.stateRequest||!stateStatus.isConnected||(previewModelItem??selected())!==item)return;
+    if(request!==view.stateRequest||!stateStatus.isConnected||(previewModelItem??selected())!==item){
+      // An abandoned resolution must not leave "Resolving…" behind. A manual
+      // edit or newer choice already replaced the state, so this only restores
+      // a view nothing else has touched.
+      if(request===view.stateRequest&&view.modelState==="default"&&view.modelStateNotice===RESOLVING_NOTICE)
+        setModelState(previous.state,previous.notice);
+      return;
+    }
     const outcome=modelStateOutcome(action,result);
     if(outcome.state==="default"){
       meshGroupIsolates.delete(item);submeshHidden.clear();
       for(const row of meshGroupState){row.checked=row.synthetic?true:result.visible.keys.has(row.key);checks.set(row.key,row.checked);}
-      renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
-      setModelState("default",defaultStateSummary(result.chain,result.visible,result.totalGroups));
+      // The chain is list 1 only: a merged tag that also has list-2 records
+      // keeps the row but its list-2 submeshes stay hidden.
+      for(const source of result.visible.hiddenSources??[])submeshHidden.add(source);
+      renderGroups();syncListControls();applyMeshVisibilityAction();
+      setModelState(nextModelState(view.modelState,"default"),
+        defaultStateSummary(result.chain,result.visible,result.totalGroups));
     }else{
       setAllGroups();
-      setModelState("all",outcome.notice);
+      setModelState(nextModelState(view.modelState,"all"),outcome.notice);
     }
   }
   setModelState(view.modelState,view.modelStateNotice);
@@ -4771,7 +4800,7 @@ function buildMeshGroups(item){
   filters.append(listField,search,showFiltered,hideFiltered);
   function setFilteredVisibility(visible){
     for(const row of filteredRows()){row.checked=visible;checks.set(row.key,visible);}
-    renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+    renderGroups();syncListControls();applyMeshVisibilityAction();
     markModelStateCustom();
   }
 
@@ -4801,7 +4830,7 @@ function buildMeshGroups(item){
       };
       box.addEventListener("change",()=>{
         for(const row of rows){row.checked=box.checked;checks.set(row.key,row.checked);}
-        renderGroups();syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+        renderGroups();syncListControls();applyMeshVisibilityAction();
         markModelStateCustom();
       });
       const toggle=document.createElement("button");toggle.id="mesh-group-list"+(listNumber||"ungrouped")+"-collapse";toggle.type="button";toggle.textContent=label;
@@ -4829,7 +4858,7 @@ function buildMeshGroups(item){
       const box=document.createElement("input");box.type="checkbox";box.checked=group.checked;
       box.addEventListener("change",()=>{
         group.checked=box.checked;checks.set(group.key,group.checked);
-        syncListControls();applyMeshVisibilityAction();rememberMeshSelection(item);
+        syncListControls();applyMeshVisibilityAction();
         markModelStateCustom();
       });
       const kind=group.synthetic?"":meshGroupKindLabel(group);
@@ -4876,7 +4905,11 @@ function buildMeshGroups(item){
         return nav;
       }
       tree.addEventListener("toggle",()=>{if(tree.open&&!loaded){
-        loaded=true;sources=[...group.indices].sort((a,b)=>a-b);renderRows();
+        loaded=true;
+        // A tag merged across lists shows only the submeshes of the list the
+        // inspector is filtered to; "All lists" keeps the whole row.
+        const scoped=view.list==="all"?group.indices:rowIndicesForList(group,Number(view.list));
+        sources=[...scoped].sort((a,b)=>a-b);renderRows();
       }});
       tree.append(submeshList);host.append(tree);content.append(host);
     }
@@ -4935,10 +4968,10 @@ function buildMeshGroups(item){
       row.append(restore,remove);setRows.append(row);
     }
   }
-  function applyMask(visible){
+  function applyMask(visible,{remember=true}={}){
     for(const row of meshGroupState){row.checked=row.synthetic?true:visible.has(row.key);checks.set(row.key,row.checked);}
     submeshHidden.clear();meshGroupIsolates.delete(item);
-    renderGroups();syncListControls();applyMeshVisibilityAction();markModelStateCustom();
+    renderGroups();syncListControls();applyMeshVisibilityAction();markModelStateCustom({remember});
   }
   async function saveSet(){
     const name=nameInput.value.trim();
@@ -4993,7 +5026,7 @@ function buildMeshGroups(item){
       if(remember===true&&last&&!view.lastApplied){
         view.lastApplied=true;
         const restored=resolveSavedSet(last,meshGroupState,geometryFingerprint(item?.data));
-        if(restored.ok){applyMask(restored.visible);reportStatus("Restored your last selection for this model.");}
+        if(restored.ok){applyMask(restored.visible,{remember:false});reportStatus("Restored your last selection for this model.");}
         else reportStatus("A remembered selection was made for a different version of this model and was not applied.");
       }
     }catch(error){if(generation===view.generation)reportStatus(error.message);}

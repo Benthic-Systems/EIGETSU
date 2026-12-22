@@ -35,15 +35,29 @@ export function meshGroupRows(meshGroups = []) {
     const identity = groupIdentity(group);
     let row = byTag.get(identity.tag);
     if (!row) {
-      row = {key: identity.tag, tag: identity.tag, members: [], lists: new Set(), kinds: new Set(), indices: new Set()};
+      row = {key: identity.tag, tag: identity.tag, members: [], lists: new Set(), kinds: new Set(),
+        indices: new Set(), indicesByList: new Map()};
       byTag.set(identity.tag, row);
     }
     row.members.push(identity);
     row.lists.add(identity.list);
     row.kinds.add((group.kind ?? 0) >>> 0);
-    for (const index of group.indices ?? []) row.indices.add(index);
+    const listIndices = row.indicesByList.get(identity.list) ?? new Set();
+    for (const index of group.indices ?? []) {
+      row.indices.add(index);
+      listIndices.add(index);
+    }
+    row.indicesByList.set(identity.list, listIndices);
   }
   return [...byTag.values()];
+}
+
+// Submeshes of one row belonging to one list. A tag merged across lists has
+// separate sets, so a list filter - or the list-1-only Default chain - can
+// address exactly the records of that list instead of the whole row.
+export function rowIndicesForList(row, list) {
+  const indices = row?.indicesByList?.get?.(list);
+  return indices ? new Set(indices) : new Set(row?.indices ?? []);
 }
 
 // Rows a preset would show. "main" keeps rows with any 0x20000 record; when

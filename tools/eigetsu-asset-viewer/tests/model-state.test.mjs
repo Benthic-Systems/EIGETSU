@@ -148,6 +148,15 @@ test("Default keeps covered list-1 rows, merged tags and the synthetic row", () 
   assert.equal(result.matchedParts, 1);
   assert.equal(result.unmatchedParts, 1);
   assert.deepEqual([...result.covered].sort(), [0, 1]);
+  assert.deepEqual([...result.hiddenSources], [2],
+    "the merged row keeps its list-2 submesh hidden: the chain is list 1 only");
+  const shared = meshGroupRows([
+    {name: "A", list: 1, ordinal: 0, indices: [0]},
+    {name: "A", list: 2, ordinal: 0, indices: [0]}
+  ]);
+  const sharedResult = defaultVisibleKeys(shared, [PART_A], grpPartRanges([{hash: PART_A, m: 1, n: 1}]).ranges);
+  assert.deepEqual([...sharedResult.hiddenSources], [],
+    "a submesh also claimed by a covered list-1 record is never hidden");
 });
 
 test("the selector has exactly Default, All, Custom and Reset", () => {

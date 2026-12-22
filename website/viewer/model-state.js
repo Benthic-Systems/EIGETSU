@@ -38,17 +38,6 @@ export const MODEL_STATE_CHAIN = Object.freeze({
   partsSetArray: 0x59207B00
 });
 
-// Every u32 property the object index must retain for this chain. app.js
-// feeds these to autolink.js's object index; the chain resolver below reads
-// them back as Map<property, u32[]>.
-export const MODEL_STATE_CHAIN_PROPERTIES = Object.freeze([
-  MODEL_STATE_CHAIN.modelG1M,
-  MODEL_STATE_CHAIN.modelPartsContainer,
-  MODEL_STATE_CHAIN.modelGrpTable,
-  MODEL_STATE_CHAIN.containerHiParts,
-  MODEL_STATE_CHAIN.partsSetArray
-]);
-
 // The one label the UI is allowed to use for the resolved set. It says
 // "inferred" because no initialization evidence exists.
 export const DEFAULT_STATE_LABEL = "Inferred default (render-parts Hi set)";
@@ -189,6 +178,11 @@ export function validateGrpPartition(records, list1Groups) {
 // when any of its records is a covered list-1 group. Synthetic rows (the
 // viewer's Ungrouped controls) are not 0x10009 groups and stay visible, the
 // same rule saved visibility sets use.
+//
+// The render-parts chain is list 1 only, so a merged tag that also has list-2
+// records keeps its row but the list-2 submeshes stay hidden: hiddenSources is
+// every submesh of a selected row that no covered list-1 record claims. A
+// submesh shared with a covered list-1 group is never hidden this way.
 export function defaultVisibleKeys(rows, partHashes, ranges) {
   const covered = new Set();
   let matchedParts = 0, unmatchedParts = 0;
@@ -199,12 +193,24 @@ export function defaultVisibleKeys(rows, partHashes, ranges) {
     for (const range of list)
       for (let i = 0; i < range.count; i++) covered.add(range.start + i);
   }
-  const keys = new Set();
+  const keys = new Set(), claimed = new Set(), listed = new Set();
   for (const row of rows ?? []) {
-    if (row?.synthetic) keys.add(row.key);
-    else if ((row?.members ?? []).some(member => member.list === 1 && covered.has(member.ordinal))) keys.add(row.key);
+    const indices = row?.indices ?? [];
+    if (row?.synthetic) {
+      keys.add(row.key);
+      for (const index of indices) claimed.add(index);
+      continue;
+    }
+    if (!(row?.members ?? []).some(member => member.list === 1 && covered.has(member.ordinal))) continue;
+    keys.add(row.key);
+    // Rows without per-list index sets (hand-built in tests) are treated as
+    // list 1, the pre-existing behaviour.
+    for (const index of row.indicesByList?.get?.(1) ?? indices) claimed.add(index);
+    for (const index of indices) listed.add(index);
   }
-  return {keys, covered, matchedParts, unmatchedParts};
+  const hiddenSources = new Set();
+  for (const index of listed) if (!claimed.has(index)) hiddenSources.add(index);
+  return {keys, covered, hiddenSources, matchedParts, unmatchedParts};
 }
 
 // One-line summary of an applied Default. The unmatched parts are expected:
