@@ -85,6 +85,26 @@ function cameraMotionFixture(){
   return file;
 }
 
+// Minimal FData archive with uncompressed entries: [{payload,id,type}].
+const fdataArchive=entries=>{
+  const parts=[];let offset=16;
+  for(const {payload,id,type} of entries){
+    const header=Buffer.alloc(48);
+    header.write("IDRK",0);header.write("0000",4);
+    header.writeBigUInt64LE(BigInt(48+payload.length),8);
+    header.writeBigUInt64LE(BigInt(payload.length),16);
+    header.writeBigUInt64LE(BigInt(payload.length),24);
+    header.writeUInt32LE(1,32);header.writeUInt32LE(id,36);
+    header.writeUInt32LE(type,40);header.writeUInt32LE(0,44);
+    parts.push(header,payload);
+    offset+=48+payload.length;
+    const pad=(16-offset%16)%16;
+    if(pad)parts.push(Buffer.alloc(pad));
+    offset+=pad;
+  }
+  return Buffer.concat([Buffer.alloc(16),...parts]);
+};
+
 const MODEL_A=0x11111111,MODEL_B=0x66666666,KTID=0x22222222;
 const G1T_A=0x33333333,G1T_B=0x44444444,G1T_C=0x55555555;
 const H_MODEL=0xA0000001,H_TEXTURES=0xB0000002,H_TEX_A=0xC0000003,H_TEX_B=0xC0000004,H_TEX_C=0xC0000005;
@@ -113,6 +133,11 @@ const textures={
   "0x44444444.g1t":g1t({format:0,blocks:solid(0,255,0)}),
   "0x55555555.g1t":g1t({format:0,blocks:solid(0,0,255)})
 };
+// The object database lives in an archive, like a real installation; the
+// second archive holds no database so a change there must not invalidate the
+// object index.
+const databaseArchive=fdataArchive([{payload:chainDatabase,id:0x44444444,type:0x20a6a0bb}]);
+const extraArchive=fdataArchive([{payload:g1t({format:0,blocks:solid(255,255,0)}),id:0x88888888,type:0xafbec60c}]);
 
 test("A session restore never races the automatic texture link", {timeout:900000}, async t => {
   const executable=await findChromium();
@@ -162,14 +187,43 @@ test("A session restore never races the automatic texture link", {timeout:900000
   // Hold reads by file name until released. The names come from the page URL
   // so the hold is active before the viewer's own scripts run.
   await send("Page.addScriptToEvaluateOnNewDocument",{source:`
-    const nativeArrayBuffer=Blob.prototype.arrayBuffer;
+    const nativeArrayBuffer=Blob.prototype.arrayBuffer,nativeSlice=Blob.prototype.slice;
+    // Archive payloads are read from sliced blobs, which have no name: keep
+    // the source file name so a hold can target the archive.
+    Blob.prototype.slice=function(...args){
+      const result=nativeSlice.apply(this,args);
+      try{result.__sourceName=this.name??this.__sourceName;}catch{}
+      return result;
+    };
     const heldNames=(new URLSearchParams(location.search).get("hold")||"").split(",").filter(Boolean);
     window.heldReads=[];
     window.releaseHeldReads=()=>{heldNames.length=0;for(const resolve of window.heldReads.splice(0))resolve();};
     Blob.prototype.arrayBuffer=async function(...args){
-      if(heldNames.includes(this.name))await new Promise(resolve=>window.heldReads.push(resolve));
+      if(heldNames.includes(this.name??this.__sourceName))await new Promise(resolve=>window.heldReads.push(resolve));
       return nativeArrayBuffer.apply(this,args);
     };
+  `});
+  // Records every distinct texture indicator state with its title, detail and
+  // percent visibility, so the test can prove which phase claimed the panel.
+  await send("Page.addScriptToEvaluateOnNewDocument",{source:`
+    window.__panelStates=[];
+    const snap=()=>{
+      const panel=document.querySelector("#texture-progress");
+      if(!panel||panel.hidden)return;
+      const entry={state:panel.dataset.state??"",
+        title:document.querySelector("#texture-progress-title")?.textContent??"",
+        detail:document.querySelector("#texture-progress-detail")?.textContent??"",
+        percentHidden:document.querySelector("#texture-progress-percent")?.hidden??true,
+        percent:document.querySelector("#texture-progress-percent")?.textContent??""};
+      const last=window.__panelStates[window.__panelStates.length-1];
+      if(!last||JSON.stringify(last)!==JSON.stringify(entry))window.__panelStates.push(entry);
+    };
+    document.addEventListener("DOMContentLoaded",()=>{
+      const panel=document.querySelector("#texture-progress");
+      if(!panel)return;
+      snap();
+      new MutationObserver(snap).observe(panel,{subtree:true,childList:true,characterData:true,attributes:true});
+    });
   `});
 
   const navigate=async query=>{
@@ -198,6 +252,21 @@ test("A session restore never races the automatic texture link", {timeout:900000
     camera:document.querySelector("#motion-camera").checked
   })`);
   const readSession=()=>evaluate('(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().loadSession();})()');
+  const readObjectIndex=()=>evaluate('(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().loadObjectIndex();})()');
+  const panelStates=()=>evaluate("window.__panelStates");
+  // Rewrite one file of the race folder in place, keeping its content.
+  const rewriteRaceFile=(name,base64)=>evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle(${JSON.stringify(folderName)});
+    const file=await dir.getFileHandle(${JSON.stringify(name)});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(base64)}),c=>c.charCodeAt(0)));
+    await writer.close();return true;})()`);
+  const reconnectFolder=async()=>evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle(${JSON.stringify(folderName)});
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;})()`);
   const savedSurface={path:folderName+"/"+NAME_SAVED,name:NAME_SAVED,fileId:"44444444",index:0,slice:0};
   const savedMotion={clip:"clip.g1a",source:"folder",path:folderName+"/clip.g1a",
     blend:{clip:"blend.g1a",source:"folder",path:folderName+"/blend.g1a"},
@@ -241,7 +310,10 @@ test("A session restore never races the automatic texture link", {timeout:900000
     };
     await put(${JSON.stringify(NAME_A)},Uint8Array.from(atob(${JSON.stringify(modelA.toString("base64"))}),c=>c.charCodeAt(0)));
     await put(${JSON.stringify(NAME_B)},Uint8Array.from(atob(${JSON.stringify(modelB.toString("base64"))}),c=>c.charCodeAt(0)));
-    await put("data.kidsobjdb",Uint8Array.from(atob(${JSON.stringify(chainDatabase.toString("base64"))}),c=>c.charCodeAt(0)));
+    await put("data.fdata",Uint8Array.from(atob(${JSON.stringify(databaseArchive.toString("base64"))}),c=>c.charCodeAt(0)));
+    await put("extra.fdata",Uint8Array.from(atob(${JSON.stringify(extraArchive.toString("base64"))}),c=>c.charCodeAt(0)));
+    // A .bin payload is movie-classified on every selection.
+    await put("trailer.bin",Uint8Array.from({length:64},(_,i)=>i));
     await put("0x22222222.ktid",Uint8Array.from(atob(${JSON.stringify(bindTable.toString("base64"))}),c=>c.charCodeAt(0)));
     for(const name of ["clip.g1a","blend.g1a"])
       await put(name,Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0)));
@@ -364,5 +436,109 @@ test("A session restore never races the automatic texture link", {timeout:900000
     assert.equal(motion?.frame,0,"The saved frame does not leak into model B");
     assert.equal(motion?.loop,true,"The saved loop setting does not leak into model B");
     assert.equal(motion?.camera,true,"The saved camera setting does not leak into model B");
+  });
+
+  // 7. The object-database scan is the long phase: it must name itself and show
+  //    the real file count, never "Resolving texture dependencies".
+  await t.test("the object database phase has its own title and real counts",async()=>{
+    const objectRecordBefore=(await readObjectIndex())?.savedAt??0;
+    // A rewritten database archive invalidates the saved object index, so the
+    // next open really scans the database.
+    await rewriteRaceFile("data.fdata",databaseArchive.toString("base64"));
+    await startRace("object-scan","data.fdata");
+    await waitFor(()=>evaluate("window.heldReads.length>0"),"held object database read");
+    const held=await evaluate(`({
+      state:document.querySelector("#texture-progress").dataset.state,
+      title:document.querySelector("#texture-progress-title").textContent,
+      detail:document.querySelector("#texture-progress-detail").textContent,
+      percentHidden:document.querySelector("#texture-progress-percent").hidden,
+      percent:document.querySelector("#texture-progress-percent").textContent
+    })`);
+    assert.equal(held.state,"object-index","The scan has its own state");
+    assert.equal(held.title,"Indexing the object database…","The scan is not labelled as texture resolution");
+    assert.equal(held.detail,"Object database 0 / 1","The real count is shown");
+    assert.equal(held.percentHidden,false,"A known total shows a real percent");
+    assert.equal(held.percent,"0%");
+    await release();
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"chain finished after the scan");
+    const states=await panelStates();
+    const firstScan=states.findIndex(s=>s.state==="object-index");
+    const firstResolve=states.findIndex(s=>s.state==="resolving");
+    assert.ok(firstScan>=0&&firstResolve>firstScan,"The scan is reported before dependency resolution: "+states.map(s=>s.state).join(","));
+    const resolving=states.find(s=>s.state==="resolving");
+    assert.equal(resolving.title,"Resolving texture dependencies…");
+    assert.equal(resolving.percentHidden,true,"The unknown chain total stays indeterminate");
+    const last=states.at(-1);
+    assert.equal(last.state,"complete","The run ends in the completion state");
+    assert.equal(last.title,"Textures applied");
+    await waitFor(async()=>{try{return ((await readObjectIndex())?.savedAt??0)!==objectRecordBefore;}catch{return false;}},"object index saved after the scan");
+  });
+
+  // 8. Re-selecting the same unchanged folder relinks the open model; the
+  //    surface the session restored must survive that retry and stay saved.
+  await t.test("an unchanged folder re-selection keeps the chosen surface",async()=>{
+    await startRace("reuse-surface");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"session restored before re-selection");
+    assert.equal((await capture()).selected,NAME_SAVED,"The saved surface is restored first");
+    await evaluate('document.querySelector("#autolink-status").textContent="";true');
+    await reconnectFolder();
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("no archives changed")'),"folder reused");
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"relink finished");
+    await delay(250);
+    const after=await capture();
+    assert.equal(after.selected,NAME_SAVED,"The re-selection does not replace the chosen surface");
+    assert.deepEqual(after.stages,baselineA.stages,"Stage rows stay correct after the re-selection");
+    const savedAt=(await readSession())?.savedAt??0;
+    await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+    await waitFor(async()=>{try{const s=await readSession();return s&&s.savedAt!==savedAt;}catch{return false;}},"session saved after re-selection");
+    assert.equal((await readSession()).texture.surface.name,NAME_SAVED,"The saved session keeps the chosen surface");
+    const states=await panelStates();
+    const restored=states.find(s=>s.state==="object-restored");
+    assert.ok(restored,"The cached object database is reported as restored");
+    assert.equal(restored.title,"Object database index restored");
+    assert.equal(restored.percentHidden,true,"A restored index has no fabricated percent");
+    assert.equal(states.find(s=>s.state==="resolving").percentHidden,true);
+    assert.ok(states.some(s=>s.state==="loading"&&!s.percentHidden&&/^\d+%$/.test(s.percent)),
+      "Texture loading shows a real percent");
+  });
+
+  // 9. The loose-file header pass is counted while it runs, not left invisible.
+  await t.test("the loose-file pass reports real counts",async()=>{
+    await startRace("loose-files","trailer.bin");
+    await waitFor(()=>evaluate("window.heldReads.length>0"),"held loose-file read");
+    const held=await evaluate(`({status:document.querySelector("#folder-status").textContent,
+      indexing:document.querySelector("#status-indexing").textContent})`);
+    assert.match(held.status,/^Reading loose files… 0 \/ 1$/);
+    assert.match(held.indexing,/^Preparing 0% \(0 \/ 1\)$/);
+    await release();
+    await waitFor(folderSettled,"folder settled after the loose pass");
+  });
+
+  // 10. The object index only depends on database archives: changing another
+  //    archive must keep it instead of forcing a full database rescan.
+  await t.test("a changed archive outside the database keeps the object index",async()=>{
+    const objectRecordBefore=(await readObjectIndex())?.savedAt??0;
+    await rewriteRaceFile("extra.fdata",extraArchive.toString("base64"));
+    // A fresh page reconnects the folder, indexes the one changed archive and
+    // restores the session, which opens the model and needs the object index.
+    await navigate("?race=object-key");
+    await waitFor(folderSettled,"folder settled after the extra archive change");
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex!==undefined'),"object index outcome");
+    assert.equal(await evaluate('document.querySelector("#autolink-status").dataset.objectIndex'),"restored",
+      "A changed archive without a database entry does not force a rescan");
+    assert.equal((await readObjectIndex())?.savedAt??0,objectRecordBefore,"The restored index is not rewritten");
+  });
+
+  // 11. A run that no longer owns the token must not update the indicator,
+  //     and a non-model selection hides it.
+  await t.test("a superseded run or non-model selection hides the indicator",async()=>{
+    await startRace("superseded","0x44444444.g1t");
+    await waitFor(()=>evaluate("window.heldReads.length>0"),"held texture read");
+    assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),false,"The running link is visible");
+    await openRow("0x33333333.g1t");
+    assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),true,"A non-model selection hides the indicator");
+    await release();
+    await delay(500);
+    assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),true,"The superseded run does not update it again");
   });
 });

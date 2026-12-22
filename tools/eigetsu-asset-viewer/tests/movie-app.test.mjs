@@ -44,6 +44,9 @@ test("a stale movie probe cannot add entries to a newer folder",async()=>{
   const probe=new Promise(resolve=>{finishProbe=resolve;});
   const added=[];
   const context={folder:{},folderGeneration:0,persistenceRevision:0,storageVersion:0,folderPaths:new WeakMap(),savedRecord:null,
+    // The surface identity is captured before the folder reset.
+    surface:"",surfaceIndex:-1,surfaceMode:null,textureItem:()=>null,fmt:String,
+    $:()=>({textContent:""}),folderStatus(){},
     resetFolder(){context.folderGeneration++;context.folder={};},pendingFolderMessage(){},
     localPath:f=>f.name,looseId:()=>null,classifyMovieFile(){entered();return probe;},
     addFolderEntry:e=>added.push(e)};
