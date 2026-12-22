@@ -181,6 +181,57 @@ export function matchesFolderSnapshot(snapshot, name, entries, complete, archive
   return sameIndexEntries(snapshot.entries, entries);
 }
 
+// Cache-key comparisons shared with the viewer. A malformed record is simply
+// not a match (the caller rebuilds); these never throw.
+export function sameArchiveFingerprints(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const byPath = new Map();
+  for (const archive of b) {
+    if (!archive || typeof archive !== "object" || typeof archive.path !== "string") return false;
+    // Duplicate paths would collapse into one map entry and hide a mismatch.
+    if (byPath.has(archive.path)) return false;
+    byPath.set(archive.path, archive);
+  }
+  const seen = new Set();
+  for (const archive of a) {
+    if (!archive || typeof archive !== "object" || typeof archive.path !== "string") return false;
+    if (seen.has(archive.path)) return false;
+    seen.add(archive.path);
+    const other = byPath.get(archive.path);
+    if (!other || other.size !== archive.size || other.lastModified !== archive.lastModified) return false;
+  }
+  return true;
+}
+export function sameDatabaseOrder(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  // A sparse array has holes that .every() would silently skip.
+  if (Object.keys(a).length !== a.length || Object.keys(b).length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (typeof a[i] !== "string" || a[i] !== b[i]) return false;
+  return true;
+}
+export function sameLooseDatabases(a, b) {
+  const left = a ?? [], right = b ?? [];
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+  const key = x => x && typeof x === "object" ? JSON.stringify([x.path, x.name, x.size, x.lastModified]) : null;
+  // A folder has one entry per path; duplicates are malformed records.
+  if (new Set(left.map(x => x?.path)).size !== left.length) return false;
+  if (new Set(right.map(x => x?.path)).size !== right.length) return false;
+  const counts = new Map();
+  for (const x of left) {
+    const k = key(x);
+    if (k === null) return false;
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  for (const x of right) {
+    const k = key(x);
+    if (k === null) return false;
+    const n = counts.get(k) ?? 0;
+    if (!n) return false;
+    counts.set(k, n - 1);
+  }
+  return true;
+}
+
 // Plan incremental reuse between a saved version 2 snapshot and a newly
 // selected folder listing. Listing files are the relevant files in traversal
 // order, and paths align with them. Archives are matched by relative path,
@@ -507,10 +558,13 @@ export function createFolderStore(factory) {
               savedHandle = savedSnapshot ? previous?.handle ?? null : null;
             } else if (operation === "clear") {
               remember = false; savedSnapshot = null; savedHandle = null;
-              // Forget removes the saved session atomically with the index so a
-              // later reload cannot restore an asset from a forgotten folder.
-              const sessionDelete = store.delete("session");
-              sessionDelete.onerror = () => { failure = sessionDelete.error; };
+              // Forget removes the saved session and object index atomically with
+              // the folder index so a later reload cannot restore data from a
+              // forgotten folder.
+              for (const key of ["session", "object-index"]) {
+                const deleted = store.delete(key);
+                deleted.onerror = () => { failure = deleted.error; };
+              }
             } else if (operation === "enable") {
               remember = true; savedSnapshot = remembers(previous) ? readFolderSnapshot(previous?.snapshot) : null;
               savedHandle = savedSnapshot ? previous?.handle ?? null : null;
@@ -615,6 +669,77 @@ export function createFolderStore(factory) {
       }
     });
   }
+  // The object index is a metadata-only cache beside the folder record. It is
+  // keyed and validated by the app; the store only persists it atomically.
+  async function objectIndexRead() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, value, failure;
+      try {
+        tx = db.transaction("folder", "readonly");
+        const request = tx.objectStore("folder").get("object-index");
+        request.onsuccess = () => { value = request.result; };
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(value ?? null); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage read failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  // The object index follows the folder record like the session: it is refused
+  // after a Forget tombstone and when the folder revision changed since the
+  // index was captured, so a late save cannot recreate forgotten data.
+  async function objectIndexWrite(value, expectedRevision = null) {
+    const expected = Number.isSafeInteger(expectedRevision) && expectedRevision >= 0 ? expectedRevision : null;
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, failure, result;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const store = tx.objectStore("folder"), folderRead = store.get("remembered");
+        folderRead.onerror = () => { failure = folderRead.error; };
+        folderRead.onsuccess = () => {
+          try {
+            const previous = folderRead.result, revision = revisionOf(previous);
+            if (!remembers(previous)) {
+              result = {saved:false, reason:"forgotten", revision};
+              return;
+            }
+            if (expected !== null && expected !== revision) {
+              result = {saved:false, reason:"stale", revision};
+              return;
+            }
+            const request = store.put(value, "object-index");
+            request.onerror = () => { failure = request.error; };
+            result = {saved:true};
+          } catch (error) { failure = error; try { tx.abort(); } catch {} }
+        };
+        tx.oncomplete = () => { db.close(); resolve(result); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
+  async function objectIndexDelete() {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, failure;
+      try {
+        tx = db.transaction("folder", "readwrite");
+        const request = tx.objectStore("folder").delete("object-index");
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(true); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Storage write failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
   async function sessionDelete() {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -638,6 +763,9 @@ export function createFolderStore(factory) {
     async loadSession() { return sessionRead(); },
     async saveSession(record, expectedRevision = null) { return sessionWrite(record, expectedRevision); },
     async clearSession() { return sessionDelete(); },
+    async loadObjectIndex() { return objectIndexRead(); },
+    async saveObjectIndex(value, expectedRevision = null) { return objectIndexWrite(value, expectedRevision); },
+    async clearObjectIndex() { return objectIndexDelete(); },
     async initialize(legacyPreference = null) {
       return change("initialize", null, null, null, ["on", "off", "unavailable"].includes(legacyPreference) ? legacyPreference : null);
     },

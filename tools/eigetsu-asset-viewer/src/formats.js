@@ -123,40 +123,68 @@ export function parseG1T(input) {
   return {kind:"texture", version, platform, textures, view:v};
 }
 
-function rgb565(n) {
-  const r = (n >> 11) & 31, g = (n >> 5) & 63, b = n & 31;
-  return [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)];
+// Direct block writers. One palette per block is kept in scalars and every
+// texel is written straight into the RGBA output, with no per-block or
+// per-texel arrays. The arithmetic is exactly the former array decoders'.
+const expand5 = x => (x << 3) | (x >> 2);
+const expand6 = x => (x << 2) | (x >> 4);
+// BC4/BC5-style 3-bit alpha palette; identical to the former alphaPalette.
+function alphaValue(a, b, i) {
+  if (i === 0) return a;
+  if (i === 1) return b;
+  return a > b ? Math.floor(((8 - i) * a + (i - 1) * b) / 7)
+    : i <= 5 ? Math.floor(((6 - i) * a + (i - 1) * b) / 5) : i === 6 ? 0 : 255;
 }
-function alphaPalette(a, b) {
-  const p = [a,b];
-  if (a > b) for (let i=1;i<=6;i++) p.push(Math.floor(((7-i)*a+i*b)/7));
-  else {
-    for (let i=1;i<=4;i++) p.push(Math.floor(((5-i)*a+i*b)/5));
-    p.push(0,255);
+function writeColorBlock(v, at, rgba, w, h, x0, y0, forceFour) {
+  const a = v.getUint16(at, true), b = v.getUint16(at + 2, true), bits = v.getUint32(at + 4, true);
+  const r0 = expand5((a >> 11) & 31), g0 = expand6((a >> 5) & 63), b0 = expand5(a & 31);
+  const r1 = expand5((b >> 11) & 31), g1 = expand6((b >> 5) & 63), b1 = expand5(b & 31);
+  const four = a > b || forceFour;
+  const r2 = four ? Math.floor((2 * r0 + r1) / 3) : Math.floor((r0 + r1) / 2);
+  const g2 = four ? Math.floor((2 * g0 + g1) / 3) : Math.floor((g0 + g1) / 2);
+  const b2 = four ? Math.floor((2 * b0 + b1) / 3) : Math.floor((b0 + b1) / 2);
+  const r3 = four ? Math.floor((r0 + 2 * r1) / 3) : 0;
+  const g3 = four ? Math.floor((g0 + 2 * g1) / 3) : 0;
+  const b3 = four ? Math.floor((b0 + 2 * b1) / 3) : 0;
+  const transparent = !forceFour && a <= b;
+  for (let j = 0; j < 16; j++) {
+    const px = x0 + (j & 3), py = y0 + (j >> 2);
+    if (px >= w || py >= h) continue;
+    const q = (py * w + px) * 4, i = (bits >>> (2 * j)) & 3;
+    rgba[q] = i === 0 ? r0 : i === 1 ? r1 : i === 2 ? r2 : r3;
+    rgba[q + 1] = i === 0 ? g0 : i === 1 ? g1 : i === 2 ? g2 : g3;
+    rgba[q + 2] = i === 0 ? b0 : i === 1 ? b1 : i === 2 ? b2 : b3;
+    rgba[q + 3] = transparent && i === 3 ? 0 : 255;
   }
-  return p;
 }
-function alphaBlock(v, at) {
-  const p = alphaPalette(v.getUint8(at),v.getUint8(at+1)), out = [];
-  for (let k=0;k<16;k++) {
-    const bit = k*3, pos = at+2+(bit >> 3), shift = bit & 7;
-    const bits = v.getUint8(pos) | (pos+1 < at+8 ? v.getUint8(pos+1) << 8 : 0);
-    out.push(p[(bits >> shift) & 7]);
+// mode "alpha" writes only alpha (BC2/BC3), "red" replicates grey (BC4) and
+// "rg" writes two channels with B=0 (BC5).
+function writeAlphaBlock(v, at, rgba, w, h, x0, y0, mode) {
+  const a = v.getUint8(at), b = v.getUint8(at + 1);
+  const a2 = mode === "rg" ? v.getUint8(at + 8) : 0, b2 = mode === "rg" ? v.getUint8(at + 9) : 0;
+  for (let k = 0; k < 16; k++) {
+    const px = x0 + (k & 3), py = y0 + (k >> 2);
+    if (px >= w || py >= h) continue;
+    const bit = k * 3, pos = at + 2 + (bit >> 3), shift = bit & 7;
+    const bits = v.getUint8(pos) | (pos + 1 < at + 8 ? v.getUint8(pos + 1) << 8 : 0);
+    const q = (py * w + px) * 4, value = alphaValue(a, b, (bits >> shift) & 7);
+    if (mode === "alpha") { rgba[q + 3] = value; continue; }
+    rgba[q] = value;
+    if (mode === "rg") {
+      const bit2 = k * 3, pos2 = at + 10 + (bit2 >> 3), shift2 = bit2 & 7;
+      const bits2 = v.getUint8(pos2) | (pos2 + 1 < at + 16 ? v.getUint8(pos2 + 1) << 8 : 0);
+      rgba[q + 1] = alphaValue(a2, b2, (bits2 >> shift2) & 7);
+      rgba[q + 2] = 0;
+    } else rgba[q + 1] = rgba[q + 2] = value;
+    rgba[q + 3] = 255;
   }
-  return out;
 }
-function colorBlock(v, at, forceFour) {
-  const a=v.getUint16(at,true), b=v.getUint16(at+2,true), p=[rgb565(a),rgb565(b)];
-  if (a>b || forceFour) {
-    p.push(p[0].map((x,i)=>Math.floor((2*x+p[1][i])/3)),
-           p[0].map((x,i)=>Math.floor((x+2*p[1][i])/3)));
-  } else p.push(p[0].map((x,i)=>Math.floor((x+p[1][i])/2)),[0,0,0]);
-  const bits=v.getUint32(at+4,true), result=[];
-  for (let i=0;i<16;i++) {
-    const j=(bits >>> (2*i)) & 3;
-    result.push([...p[j], (!forceFour && a<=b && j===3) ? 0 : 255]);
+function writeBinaryAlpha(v, at, rgba, w, h, x0, y0) {
+  for (let k = 0; k < 16; k++) {
+    const px = x0 + (k & 3), py = y0 + (k >> 2);
+    if (px >= w || py >= h) continue;
+    rgba[(py * w + px) * 4 + 3] = ((v.getUint8(at + (k >> 1)) >> ((k & 1) * 4)) & 15) * 17;
   }
-  return result;
 }
 
 // BC6H is the HDR half-float block format (16 B per 4x4 block, 14 modes).
@@ -713,23 +741,15 @@ export function decodeTexture(parsed, index = 0, slice = 0) {
     const blockBytes=(formatName==="BC1" || formatName==="BC4")?8:16;
     const bx=Math.ceil(w/4), by=Math.ceil(h/4);
     for (let y=0;y<by;y++) for (let x=0;x<bx;x++) {
-      const p=at+(y*bx+x)*blockBytes;
-      let colors, alpha;
+      const p=at+(y*bx+x)*blockBytes, x0=x*4, y0=y*4;
       if (formatName==="BC4" || formatName==="BC5") {
-        const red=alphaBlock(v,p), green=formatName==="BC5"?alphaBlock(v,p+8):null;
-        colors=red.map((r,i)=>[r,green?green[i]:r,green?0:r,255]);
-      } else {
-        colors=colorBlock(v,p+(formatName==="BC1"?0:8),formatName!=="BC1");
-        if (formatName==="BC3") alpha=alphaBlock(v,p);
-        if (formatName==="BC2") {
-          alpha=Array.from({length:16},(_,i)=>((v.getUint8(p+(i>>1)) >> ((i&1)*4))&15)*17);
-        }
+        writeAlphaBlock(v,p,rgba,w,h,x0,y0,formatName==="BC5"?"rg":"red");
+        continue;
       }
-      for (let j=0;j<16;j++) {
-        const px=x*4+(j&3), py=y*4+(j>>2);
-        if (px>=w || py>=h) continue;
-        const q=(py*w+px)*4; rgba.set(colors[j],q); if(alpha) rgba[q+3]=alpha[j];
-      }
+      writeColorBlock(v,p+(formatName==="BC1"?0:8),rgba,w,h,x0,y0,formatName!=="BC1");
+      // Alpha is applied after the color, exactly as the former decoder did.
+      if (formatName==="BC2") writeBinaryAlpha(v,p,rgba,w,h,x0,y0);
+      else if (formatName==="BC3") writeAlphaBlock(v,p,rgba,w,h,x0,y0,"alpha");
     }
   }
   return {width:w,height:h,format:formatName,slices,slice,rgba};

@@ -11,6 +11,7 @@ import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, waitFor} from "../tools/browser-harness.mjs";
 import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
 import {CHAIN} from "../src/autolink.js";
+import bc7Oracle from "./bc7-decode-oracle.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 // Synthetic G1A camera clip: dataType 1, one opcode-102 block with nine
@@ -400,6 +401,29 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     assert.ok(graphics.normalCheck.difference<2,"Nonuniform skinning should match inverse-transpose reference: "+JSON.stringify(graphics.normalCheck));
     assert.equal(graphics.normalCheck.error,0,"Nonuniform WebGL draw error");
     assert.equal(graphics.selected,true);assert.equal(graphics.restored,true);
+    // BC7 decoding is byte-identical to the pre-change per-texture path (the
+    // oracle) and every decode shares one WebGL context.
+    const bc7=await evaluate(`(async()=>{
+      const {decodeBC7}=await import("./renderer.js");
+      const original=HTMLCanvasElement.prototype.getContext;
+      let contexts=0;
+      HTMLCanvasElement.prototype.getContext=function(...args){
+        const result=original.apply(this,args);
+        if(args[0]==="webgl2"&&result)contexts++;
+        return result;
+      };
+      try{
+        const output=${JSON.stringify(bc7Oracle.cases)}.map(c=>{
+          const compressed=Uint8Array.from(atob(c.compressed),x=>x.charCodeAt(0));
+          const decoded=decodeBC7({width:c.width,height:c.height,compressed});
+          return btoa(String.fromCharCode(...decoded.rgba));
+        });
+        return {output,contexts};
+      }finally{HTMLCanvasElement.prototype.getContext=original;}
+    })()`);
+    assert.equal(bc7.contexts,1,"Every BC7 decode shares one WebGL context");
+    for(const [i,c] of bc7Oracle.cases.entries())
+      assert.equal(bc7.output[i],c.rgba,"BC7 decode differs from the pre-change path for "+c.name);
   }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
 
   // Type filters are independent between the session and folder views.
@@ -2204,6 +2228,55 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.notEqual((await readSession())?.asset?.name,"held.g1m","B's session never records the stale asset");
   await evaluate('window.restoreArrayBuffer();true');
 
+  // A folder change invalidates loaded motion clips: they belong to the old
+  // folder and must not stay selectable or reach the new folder's session.
+  await navigateQuery("?motionfolder=1");
+  await ensureRemembering();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    for(const folderName of ["Motion A","Motion B"]){
+      const dir=await root.getDirectoryHandle(folderName,{create:true});
+      const file=await dir.getFileHandle("model.g1m",{create:true});
+      const writer=await file.createWritable();
+      await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+      await writer.close();
+    }
+    const dir=await root.getDirectoryHandle("Motion A");
+    window.motionFolderA=dir;
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"motion folder A indexed");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("model.g1m")).click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="model.g1m"'),"motion model opened");
+  const loadMotion=name=>evaluate(`(()=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0))],${JSON.stringify(name)}));
+    const input=document.querySelector("#motion-input");input.files=transfer.files;
+    input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await loadMotion("clip.g1a");
+  await waitFor(()=>evaluate('document.querySelector("#motion-select").options.length===2'),"motion loaded in folder A");
+  // Switch folders.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Motion B");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"motion folder B indexed");
+  assert.equal(await evaluate('document.querySelector("#motion-select").options.length'),1,"The motion list is cleared on a folder change");
+  assert.equal(await evaluate('document.querySelector("#motion-select").value'),"");
+  assert.equal(await evaluate('document.querySelector("#motion-blend-select").options.length'),1);
+  assert.match(await evaluate('document.querySelector("#motion-status").textContent'),/No motion loaded/);
+  assert.equal(await evaluate('document.querySelector("#motion-play").disabled'),true,"The stale clip cannot be played");
+  // The new folder's session records no motion.
+  await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+  await waitFor(async()=>{try{return (await readSession())?.folderName==="Motion B";}catch{return false;}},"session saved for motion folder B");
+  assert.equal((await readSession()).motion,null,"No foreign motion is saved into the new folder's session");
+  // A motion loaded in the new folder still works.
+  await loadMotion("clip-b.g1a");
+  await waitFor(()=>evaluate('document.querySelector("#motion-select").options.length===2'),"motion loaded in folder B");
   // Saved-index reuse: unchanged archives keep their saved descriptors and are
   // not sent through the worker again.
   const reuseModel=g1m(), archiveA=fdataFixture(reuseModel,0x11111111), archiveB=fdataFixture(reuseModel,0x22222222);
@@ -2326,6 +2399,277 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>{try{return (await readSnapshot())?.version===3&&(await readSnapshot())?.databases?.length===3;}catch{return false;}},"migrated snapshot saved");
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the migration");
+  // The object index is persisted, restored on reload, invalidated by the
+  // archive fingerprints and removed with the folder data.
+  const readObjectIndex=()=>evaluate(`(async()=>{
+    const db=await new Promise((res,rej)=>{const r=indexedDB.open("eigetsu-folder-v1",3);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+    const value=await new Promise((res,rej)=>{const tx=db.transaction("folder","readonly");const q=tx.objectStore("folder").get("object-index");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});
+    db.close();
+    return value?{version:value.version,folderName:value.folderName,archives:value.archives,objects:value.index?.objects??null,bytes:JSON.stringify(value).length,savedAt:value.savedAt??null}:null;
+  })()`);
+  const objectSource=()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex??null');
+  const objectRecord=await readObjectIndex();
+  assert.ok(objectRecord,"The object index is persisted");
+  assert.equal(objectRecord.folderName,"Database game");
+  assert.equal(objectRecord.version,1);
+  assert.ok(objectRecord.objects>0&&objectRecord.bytes>0);
+  const revisionWithObjectIndex=await readRevision();
+  await navigateQuery("?databases=3");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111111.g1m"'),"object index asset restored");
+  await waitFor(async()=>{try{return await objectSource()==="restored";}catch{return false;}},"object index restored from storage");
+  assert.equal(await readRevision(),revisionWithObjectIndex,"A restore does not rewrite the folder record");
+  // A saved index is rejected when its recorded database order differs: the
+  // object index resolves duplicate hashes by first match.
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const record=await store.loadObjectIndex();
+    const state=await store.state();
+    const result=await store.saveObjectIndex({...record,databaseOrder:[...record.databaseOrder].reverse()},state.revision);
+    if(!result.saved)throw Error("reverse seed failed");
+    return true;
+  })()`);
+  await navigateQuery("?databases=7");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"reversed database order forces a rebuild");
+  // Editing a loose database file invalidates the saved object index.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("0x22222222.ktid");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject},{slot:1,object:databaseTextureObjectB}).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder reselected after a loose database edit");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"loose database edit forces a rebuild");
+
+  // A temporary database read failure is never persisted as a partial index.
+  // The record is invalidated by a loose-database edit (not deleted) so the
+  // page must rebuild, and a race with a pending save cannot mask the result.
+  const recordBeforeFailure=await readObjectIndex();
+  // Target the exact FData byte range of the kidsobjdb payload, so only that
+  // read is affected no matter what else reads from the archive.
+  const databaseDescriptor=((await readSnapshot()).databases.find(entry=>entry.ext==="kidsobjdb")).descriptor;
+  const failRead=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const slice = Blob.prototype.slice, arrayBuffer = Blob.prototype.arrayBuffer;
+    Blob.prototype.slice = function(start,end,...rest){
+      const result = slice.call(this,start,end,...rest);
+      try { result.__range = [start,end]; } catch {}
+      return result;
+    };
+    Blob.prototype.arrayBuffer = async function(...args){
+      const target = window.__databaseRange;
+      if(window.__databaseHook && target && this.__range &&
+          this.__range[0] === target[0] && this.__range[1] === target[1]){
+        window.__databaseHook = false;
+        throw new Error("forced database read failure");
+      }
+      return arrayBuffer.apply(this,args);
+    };
+    window.__databaseHook = true;
+    window.__databaseRange = [${databaseDescriptor.payload},${databaseDescriptor.payload + databaseDescriptor.raw}];
+  }`});
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("0x22222222.ktid");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject},{slot:1,object:databaseTextureObjectB},{slot:2,object:databaseTextureObject}).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await navigateQuery("?databases=4");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index built with a failed read");
+  await delay(400);
+
+  assert.equal((await readObjectIndex())?.savedAt,recordBeforeFailure.savedAt,"A failed read is not persisted");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:failRead.identifier});
+  await navigateQuery("?databases=5");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index rebuilt after the failure");
+  await waitFor(async()=>{try{const r=await readObjectIndex();return r&&r.savedAt!==recordBeforeFailure.savedAt;}catch{return false;}},"a later successful build persists");
+  // A rejected database read after a folder switch persists nothing under the
+  // new folder's identity. The record is invalidated (not deleted) so a build
+  // must run while the read is held.
+  const recordBeforeSwitch=await readObjectIndex();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("0x22222222.ktid");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject},{slot:1,object:databaseTextureObjectB},{slot:2,object:databaseTextureObject},{slot:3,object:databaseTextureObjectB}).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  const switchDescriptor=((await readSnapshot()).databases.find(entry=>entry.ext==="kidsobjdb")).descriptor;
+  const holdDatabase=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const slice = Blob.prototype.slice, arrayBuffer = Blob.prototype.arrayBuffer;
+    Blob.prototype.slice = function(start,end,...rest){
+      const result = slice.call(this,start,end,...rest);
+      try { result.__range = [start,end]; } catch {}
+      return result;
+    };
+    Blob.prototype.arrayBuffer = async function(...args){
+      const target = window.__databaseRange;
+      if(window.__databaseHook && target && this.__range &&
+          this.__range[0] === target[0] && this.__range[1] === target[1]){
+        window.__databaseHook = false;
+        const mode = await new Promise(resolve => { window.releaseDatabaseRead = resolve; });
+        if(mode === "fail") throw new Error("held database read failed");
+      }
+      return arrayBuffer.apply(this,args);
+    };
+    window.__databaseHook = true;
+    window.__databaseRange = [${switchDescriptor.payload},${switchDescriptor.payload + switchDescriptor.raw}];
+  }`});
+  await navigateQuery("?databases=6");
+  await waitFor(async()=>{try{return await evaluate('typeof window.releaseDatabaseRead==="function"');}catch{return false;}},"held database read");
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Index switch",{create:true});
+    const file=await dir.getFileHandle("switch.g1m",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.switchIndexDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"index switch folder indexed");
+  await evaluate('window.releaseDatabaseRead("fail");true');
+  await delay(700);
+  const afterSwitch=await readObjectIndex();
+  assert.ok(afterSwitch===null||afterSwitch.folderName===recordBeforeSwitch?.folderName,
+    "A rejected read after a folder switch persists nothing for the new folder");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:holdDatabase.identifier});
+  // Reconnect the database folder for the sections that follow.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder reconnected after the switch test");
+
+  // A changed archive invalidates the stored index and it is rebuilt.
+  const kidsobjdbPayload2=Buffer.concat([kidsobjdbPayload,
+    dokRecord("IDOK",{object:0xD0000005,typeInfo:CHAIN.typeModel,props:[{type:4,name:CHAIN.modelData,values:[0xDEADBEEF]}]})]);
+  const databaseArchive2=fdataArchive([
+    {payload:kidsobjdbPayload2,id:0x44444444,type:0x20a6a0bb},
+    {payload:ktidTable({slot:0,object:databaseTextureObjectB}),id:databaseKtid,type:0x8e39aa37}
+  ]);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("data.fdata");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(databaseArchive2.toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await evaluate('window.showDirectoryPicker=async()=>window.databaseDir;document.querySelector("#folder-reconnect").click();true');
+  await waitFor(folderSettled,"changed database archive indexed");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index rebuilt after an archive change");
+  await waitFor(async()=>{try{const r=await readObjectIndex();return r&&r.archives[0].size!==objectRecord.archives[0].size;}catch{return false;}},"object index record follows the new archive");
+  // A partial folder index never persists an object index.
+  await evaluate('delete document.querySelector("#autolink-status").dataset.objectIndex;true');
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Partial game",{create:true});
+    const put=async(name,bytes)=>{
+      const file=await dir.getFileHandle(name,{create:true});
+      const writer=await file.createWritable();
+      await writer.write(bytes);await writer.close();
+    };
+    await put("data.fdata",Uint8Array.from(atob(${JSON.stringify(databaseArchive.toString("base64"))}),c=>c.charCodeAt(0)));
+    await put("bad.fdata",Uint8Array.from([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]));
+    await put("partial.g1m",Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    window.partialDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("models and textures")'),"partial folder indexed");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("partial.g1m")).click()');
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index built for the partial folder");
+  await delay(400);
+  assert.notEqual((await readObjectIndex())?.folderName,"Partial game","A partial folder index is never persisted");
+  // Reconnect the database folder for the sections that follow.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder reconnected after the partial test");
+
+  // Forget removes it with the folder data.
+  await evaluate('document.querySelector("#folder-forget").click()');
+  await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
+
+
+  assert.equal(await readObjectIndex(),null,"Forget removes the object index");
+  // A save started before Forget cannot recreate the object index: it is held
+  // at its IDB open while Forget runs, then released.
+  const lateSave=await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const record={version:1,folderName:"Race game",archives:[],
+      index:{version:1,records:0,objects:0,files:0,bytes:0,skipped:0,truncated:false,reason:null,data:[]},
+      savedAt:Date.now()};
+    const state=await store.state();
+    await store.enable(state.revision);
+    const enabled=await store.state();
+    const open=IDBFactory.prototype.open,success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,"onsuccess");
+    let release,heldOnce=false;
+    const held=new Promise(resolve=>{release=resolve;});
+    IDBFactory.prototype.open=function(...args){
+      const request=open.apply(this,args);
+      if(!heldOnce){heldOnce=true;
+        Object.defineProperty(request,"onsuccess",{set(handler){success.set.call(request,event=>{release(()=>handler.call(request,event));});}});
+      }
+      return request;
+    };
+    try{
+      const saving=store.saveObjectIndex(record,enabled.revision);
+      await new Promise(resolve=>setTimeout(resolve,50));
+      const cleared=await store.clear(enabled.revision);
+      (await held)();
+      const saved=await saving;
+      return {cleared,saved,after:!!(await store.loadObjectIndex())};
+    }finally{IDBFactory.prototype.open=open;}
+  })()`);
+  assert.equal(lateSave.cleared.saved,true);
+  assert.equal(lateSave.saved.saved,false,"A save started before Forget is refused");
+  assert.equal(lateSave.saved.reason,"forgotten");
+  assert.equal(lateSave.after,false,"A late save cannot recreate the object index");
+  // Decoded textures are cached by stable identity, and a folder change clears
+  // the memory-only cache.
+  const cacheStats=()=>evaluate(`(async()=>{const {textureCache}=await import("./texture-cache.js");return textureCache.stats();})()`);
+  const openTextureRow=async name=>{
+    await evaluate(`document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
+    await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),"texture "+name+" opened");
+  };
+  const cacheBefore=await cacheStats();
+  await openTextureRow("0x33333333.g1t");
+  await openTextureRow("0x44444444.g1t");
+  const cacheMiddle=await cacheStats();
+  assert.ok(cacheMiddle.misses>cacheBefore.misses,"Textures decode on first use");
+  await openTextureRow("0x33333333.g1t");
+  const cacheAfter=await cacheStats();
+  assert.equal(cacheAfter.misses,cacheMiddle.misses,"Re-opening a texture decodes nothing new");
+  assert.ok(cacheAfter.hits>cacheMiddle.hits,"Re-opening a texture hits the cache");
+  assert.equal(cacheAfter.entries,2);
+  assert.ok(cacheAfter.bytes>0&&cacheAfter.bytes<=cacheAfter.maxBytes);
+  // A folder change clears the cache instead of serving the previous folder.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"folder reselected for the cache clear");
+  const cacheCleared=await cacheStats();
+  assert.equal(cacheCleared.entries,0,"A folder change clears the decoded texture cache");
+  assert.equal(cacheCleared.bytes,0);
+  assert.equal(cacheCleared.hits,cacheAfter.hits,"No cached texture is served after the folder change");
 
   // No-picker branch (Brave by default): labels say re-selection, the
   // explanation names the limitation, and one viewer click opens the dialog.

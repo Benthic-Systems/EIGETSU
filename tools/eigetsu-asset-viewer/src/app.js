@@ -2,7 +2,8 @@
 import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
-import {ModelViewport,decodeBC7} from "./renderer.js";
+import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
+import {textureCache,textureCacheKey} from "./texture-cache.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
@@ -36,14 +37,16 @@ import {parseG1P,estimateG1PBytes} from "./g1p.js";
 import {parseG1COX,entryCollisionShapes,estimateG1COXBytes} from "./g1cox.js";
 import {parseKSCL,estimateKSCLBytes} from "./kscl.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
-import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse} from "./folder-store.js";
+import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
+  sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
-import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS} from "./autolink.js";
+import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS,
+  serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "./autolink.js";
 import {collOverlayShapes,collColliderShapes,collRows} from "./coll.js";
 import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
@@ -57,7 +60,7 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, imageCache=null, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
+let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1, rampSlice=0;
@@ -490,8 +493,11 @@ function stopFolderWorker(){
 function resetFolder(){
   folderGeneration++;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
-  // Pending session identities belong to the previous folder.
-  pendingMotion=null;pendingBlend=null;
+  // Decoded textures and the BC7 decoder belong to the previous folder. The
+  // cache is memory-only and is never persisted.
+  textureCache.clear();disposeBC7Context();
+  // Loaded and pending motion identities belong to the previous folder.
+  clearMotions();
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();
@@ -1180,9 +1186,14 @@ function folderAssetMap(){
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
 function getTexture(item,index,slice=0){
   if(item.demo)return item.data.image;
-  const key=item.id+":"+index+":"+slice;if(imageCache?.key===key)return imageCache.value;
+  const entry=item.folderKey?
+    folder.entries.find(e=>e.key===item.folderKey)??folder.databases.find(e=>e.key===item.folderKey):null;
+  const key=textureCacheKey({folderName:folder.name,entry,item,index,slice});
+  const cached=textureCache.get(key);
+  if(cached)return cached;
   let img=decodeTexture(item.data,index,slice);if(img.compressed)img=decodeBC7(img);
-  imageCache={key,value:img};return img;
+  textureCache.set(key,img);
+  return img;
 }
 function ensureViewport(){
   if(!viewport){viewport=new ModelViewport($("model-canvas"));viewport.grid=true;viewport.wire=false;}
@@ -1358,13 +1369,86 @@ async function readKtidTable(fileId,assets,generation){
   autoLinkKtidCache.set(fileId,table);
   return table;
 }
+// One persisted object index: metadata only, bounded, keyed by the folder
+// name, the archive fingerprints and the index version.
+const OBJECT_INDEX_MAX_BYTES=32*1024*1024;
+// Loose database files are not in the archive fingerprints, so their own
+// identity is part of the object-index cache key.
+function looseDatabaseIdentity(){
+  return folder.databases.filter(entry=>!entry.descriptor).map(entry=>({
+    path:entry.path,name:entry.name,size:entry.size??null,lastModified:entry.lastModified??null
+  }));
+}
+// Duplicate object hashes resolve by first match, so the database scan ORDER
+// is part of the cache identity, not just the set of files.
+function databaseOrderIdentity(){
+  return folder.databases.map(entry=>entry.descriptor
+    ?[entry.path,entry.name,entry.descriptor.id,entry.descriptor.offset].join("|")
+    :[entry.path,entry.name,entry.size??"",entry.lastModified??""].join("|"));
+}
+
+async function restorePersistedObjectIndex(token){
+  if(!folder.connected||!folder.archiveFingerprints)return null;
+  let record=null;
+  try{record=await folderStore.loadObjectIndex();}catch{return null;}
+  if(token!==autoLinkToken)return null;
+  // Stale data is never served: the version, folder identity and archive
+  // fingerprints must all match the current selection.
+  // A malformed record is not a match: rebuild instead of throwing.
+  let matches=false;
+  try{
+    matches=!!record&&record.version===OBJECT_INDEX_VERSION&&record.folderName===folder.name&&
+      sameArchiveFingerprints(record.archives,folder.archiveFingerprints)&&
+      sameLooseDatabases(record.looseDatabases,looseDatabaseIdentity())&&
+      sameDatabaseOrder(record.databaseOrder,databaseOrderIdentity());
+  }catch{return null;}
+  if(!matches)return null;
+  const index=restoreObjectIndex(record.index);
+  if(!index)return null;
+  autolinkStatus("Restored the object database index from this device.","ok");
+  // Kept on the element so the outcome stays visible after later status text.
+  const status=$("autolink-status");if(status)status.dataset.objectIndex="restored";
+  return index;
+}
+async function persistObjectIndex(index){
+  if(!folder.connected||!folder.archiveFingerprints||!rememberEnabled)return;
+  const serialized=serializeObjectIndex(index);
+  if(!serialized)return;
+  // Captured synchronously so a later folder change cannot relabel the record.
+  const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
+    archives:folder.archiveFingerprints,looseDatabases:looseDatabaseIdentity(),
+    databaseOrder:databaseOrderIdentity(),index:serialized,savedAt:Date.now()};
+  const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority;
+  try{
+    if(JSON.stringify(record).length>OBJECT_INDEX_MAX_BYTES)return;
+    // Serialized with the folder writes: a Forget queued after this save still
+    // deletes the record, and the store refuses a save invalidated meanwhile.
+    await queueStorage(async()=>{
+      if(authority!==storageAuthority)return;
+      let result=await folderStore.saveObjectIndex(record,expected);
+      // This tab's own folder save may have advanced the revision while this
+      // write waited in the queue; rebase only onto that save.
+      if(result?.saved===false&&result.reason==="stale"&&
+          lastLocalSave?.from===expected&&lastLocalSave.to===result.revision){
+        await folderStore.saveObjectIndex(record,lastLocalSave.to);
+      }
+    });
+  }catch{}
+}
 async function objectIndex(token){
   if(autoLinkIndex)return autoLinkIndex;
+  const restored=await restorePersistedObjectIndex(token);
+  if(restored){autoLinkIndex=restored;return autoLinkIndex;}
+  if(token!==autoLinkToken)return null;
   const cap=AUTOLINK_LIMITS,builder=createObjectIndex(cap);
   const entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
-  let files=0,bytes=0,stopped=false;
+  // Folder identity for the whole build: a switch during any read aborts it.
+  const generation=folderGeneration;
+  const live=()=>token===autoLinkToken&&generation===folderGeneration;
+  autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
+  let files=0,bytes=0,stopped=false,failed=false;
   for(const entry of entries){
-    if(token!==autoLinkToken)return null;
+    if(!live())return null;
     if(files>=cap.maxDatabaseFiles){builder.truncate("Object database file cap reached.");break;}
     const expected=entry.descriptor?.raw??entry.file?.size??0;
     if(bytes+expected>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
@@ -1372,7 +1456,8 @@ async function objectIndex(token){
     bytes+=expected;
     try{
       const data=await readFolderEntryBytes(entry);
-      if(token!==autoLinkToken)return null;
+      // Rechecked after the await on success and failure alike.
+      if(!live())return null;
       bytes+=Math.max(0,data.byteLength-expected);
       if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
       const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
@@ -1381,13 +1466,22 @@ async function objectIndex(token){
       }});
       files++;
     }catch(error){
-      // An unreadable payload is skipped; the rest of the database can still resolve.
-      if(error!==AUTOLINK_STOP)files++;
+      if(!live())return null;
+      // An unreadable payload is skipped; the rest of the database can still
+      // resolve, but a temporary failure is never persisted as a partial index.
+      if(error!==AUTOLINK_STOP){files++;failed=true;}
     }
     if(stopped)break;
     if(files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
   }
+  if(!live())return null;
   autoLinkIndex=builder.finish();
+  const status=$("autolink-status");if(status)status.dataset.objectIndex="indexed";
+  // Keep the in-memory partial for this session, but never persist it: a later
+  // successful build saves the complete index.
+  // A partial folder index can omit database entries: never persist it.
+  if(!failed&&folder.complete===true&&folder.finished===true&&!folder.indexing)
+    void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
 async function loadLinkedTexture(fileId,assets,token){
@@ -3893,7 +3987,7 @@ $("clear").addEventListener("click",()=>{
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
-  current=library[0].id;surface="";textureIndex=0;imageCache=null;show();
+  current=library[0].id;surface="";textureIndex=0;textureCache.clear();show();
 });
 $("submesh").addEventListener("change",()=>{viewport?.selectSubmesh(Number($("submesh").value));});
 $("g1mx-entry").addEventListener("change",()=>{
@@ -4545,11 +4639,20 @@ function refreshMotionDiscoveryForSelection(){
 $("motion-discover").addEventListener("click",()=>void discoverMotions());
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
-$("motion-clear").addEventListener("click",()=>{
-  ++motionLoadGeneration;motionLoading=false;resetMotion();motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
+// Drop every loaded clip and its selection. A folder change invalidates them:
+// a clip's identity belongs to the folder it was loaded from.
+function clearMotions(status="No motion loaded."){
+  ++motionLoadGeneration;motionLoading=false;
+  resetMotion();
+  motions=[];motionSelection=-1;motionBlendSelection=-1;motionBlendWeight=0;
   pendingMotion=null;pendingBlend=null;
-  $("motion-select").replaceChildren(option("","None"));refreshBlendSelect();motionStatus("No motion loaded.");syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();
-});
+  $("motion-select").replaceChildren(option("","None"));
+  refreshBlendSelect();
+  motionStatus(status);
+  syncMotionControls();
+  renderUnknownMotionTracks();renderCameraMotionTracks();
+}
+$("motion-clear").addEventListener("click",()=>clearMotions());
 $("motion-select").addEventListener("change",()=>{
   const value=$("motion-select").value;pendingMotion=null;resetMotion();motionSelection=value===""?-1:Number(value);
   refreshBlendSelect();applyMotionFrame();syncMotionControls();renderUnknownMotionTracks();renderCameraMotionTracks();

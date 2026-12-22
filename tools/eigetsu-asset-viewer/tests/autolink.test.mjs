@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parseKidsobjdb,parseKTID} from "../src/formats.js";
-import {CHAIN,AUTOLINK_LIMITS,normalizeFileId,indexFolderAssets,createObjectIndex,buildKidsobjdbIndex,resolveModelTextures} from "../src/autolink.js";
+import {CHAIN,AUTOLINK_LIMITS,normalizeFileId,indexFolderAssets,createObjectIndex,buildKidsobjdbIndex,resolveModelTextures,
+  decodeRecordProperties,serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "../src/autolink.js";
 
 // Synthetic fixtures only: no game payloads or resolution data are bundled.
 const G1M=0x11111111,KTID=0x22222222,G1T_A=0x33333333,G1T_B=0x44444444;
@@ -198,4 +199,80 @@ test("the incremental index keeps only chain-relevant properties",()=>{
   assert.equal(result.objects,1);
   const entry=result.objectsByHash.get(H_MODEL)[0];
   assert.deepEqual([...entry.props.keys()],[CHAIN.modelData]);
+});
+
+test("chain-filtered decode returns exactly the unfiltered chain properties",()=>{
+  const db=parseKidsobjdb(database(record("IDOK",{object:H_MODEL,typeInfo:CHAIN.typeModel,props:[
+    {type:4,name:CHAIN.modelData,values:[G1M]},
+    {type:2,name:0xDEADBEEF,values:[1,2,3]},
+    {type:4,name:CHAIN.texturesState,values:[H_TEXTURES]},
+    {type:0,name:0x12345678,values:[7]}]})));
+  const rec=db.records[0],chain=new Set([CHAIN.modelData,CHAIN.texturesState,CHAIN.bindTable,CHAIN.texContext]);
+  const full=decodeRecordProperties(rec,db.view), filtered=decodeRecordProperties(rec,db.view,chain);
+  assert.deepEqual([...filtered.keys()].sort(),[CHAIN.modelData,CHAIN.texturesState].sort());
+  for(const [name,values] of filtered) assert.deepEqual(values,full.get(name));
+  // Validation is not skipped: a bad span or unknown type still fails.
+  assert.equal(decodeRecordProperties({...rec,values:{offset:rec.values.offset,length:rec.values.length-1}},db.view,chain),null);
+  assert.equal(decodeRecordProperties({...rec,properties:[{name:CHAIN.modelData,type:99,count:1}]},db.view,chain),null);
+});
+
+test("a finished object index round-trips from its metadata form",async()=>{
+  const index=buildKidsobjdbIndex([modelDatabase()]);
+  const serialized=JSON.parse(JSON.stringify(serializeObjectIndex(index)));
+  const restored=restoreObjectIndex(serialized);
+  assert.ok(restored);
+  assert.equal(restored.objects,index.objects);
+  assert.equal(restored.objectsByHash.size,index.objectsByHash.size);
+  assert.equal(restored.truncated,index.truncated);
+  const folder=fakeFolder({[G1M]:{ext:"g1m"},[KTID]:{ext:"ktid",ktid:bindTable()},
+    [G1T_A]:{ext:"g1t"},[G1T_B]:{ext:"g1t"}});
+  const args={g1mFileId:G1M,ktid:folder.ktid,g1t:folder.g1t};
+  const before=await resolveModelTextures({...args,objects:index});
+  const after=await resolveModelTextures({...args,objects:restored});
+  assert.deepEqual(after,before);
+  assert.deepEqual(after.g1tIds,[G1T_A,G1T_B]);
+});
+
+test("a saved object index is rejected on a version bump or invalid data",()=>{
+  const serialized=serializeObjectIndex(buildKidsobjdbIndex([modelDatabase()]));
+  assert.equal(OBJECT_INDEX_VERSION,serialized.version);
+  assert.ok(restoreObjectIndex(serialized));
+  for(const bad of [
+    {...serialized,version:OBJECT_INDEX_VERSION+1},
+    {...serialized,objects:serialized.objects+1},
+    {...serialized,data:[[1,2,[CHAIN.modelData,1,0x100000000]]]},
+    {...serialized,data:[[1,2,[0x99999999,1,1]]]},
+    {...serialized,data:[[1,2,[CHAIN.modelData,2,1]]]},
+    {...serialized,data:[[1,2,[CHAIN.modelData,0]]]},
+    {...serialized,data:[[1,2,[]]]},
+    {...serialized,data:[]}
+  ]) assert.equal(restoreObjectIndex(bad),null);
+  assert.equal(restoreObjectIndex(null),null);
+});
+
+test("serialization preserves duplicate-hash resolution order",()=>{
+  const first=parseKidsobjdb(database(record("IDOK",{object:H_TEX_A,typeInfo:CHAIN.typeTextureStatic,props:[
+    {type:4,name:CHAIN.texContext,values:[G1T_A]}]})));
+  const second=parseKidsobjdb(database(record("IDOK",{object:H_TEX_A,typeInfo:CHAIN.typeTextureStatic,props:[
+    {type:4,name:CHAIN.texContext,values:[G1T_B]}]})));
+  const build=payloads=>{const index=createObjectIndex(AUTOLINK_LIMITS);for(const payload of payloads)index.addPayload(payload);return index.finish();};
+  const order=index=>[...index.objectsByHash.get(H_TEX_A)].map(entry=>entry.props.get(CHAIN.texContext)[0]);
+  const fresh=build([first,second]);
+  assert.deepEqual(order(fresh),[G1T_A,G1T_B]);
+  assert.deepEqual(order(restoreObjectIndex(JSON.parse(JSON.stringify(serializeObjectIndex(fresh))))),
+    [G1T_A,G1T_B],"Restore keeps the scan order");
+  // The same set in the other order resolves the duplicate hash differently,
+  // so the order - not just the set - is what the cache must validate.
+  assert.deepEqual(order(build([second,first])),[G1T_B,G1T_A]);
+});
+test("the saved object index is bounded metadata only",()=>{
+  const serialized=serializeObjectIndex(buildKidsobjdbIndex([modelDatabase()]));
+  const plain=value=>value===null||["number","boolean","string"].includes(typeof value)||
+    (Array.isArray(value)?value.every(plain):Object.getPrototypeOf(value)===Object.prototype&&Object.values(value).every(plain));
+  assert.equal(plain(serialized),true);
+  assert.deepEqual(Object.keys(serialized).sort(),["bytes","data","files","objects","reason","records","skipped","truncated","version"]);
+  for(const row of serialized.data){
+    assert.equal(row.length,3);
+    assert.ok(Number.isInteger(row[0])&&Number.isInteger(row[1]));
+  }
 });

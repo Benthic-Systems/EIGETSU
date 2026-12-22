@@ -27,6 +27,7 @@ export const CHAIN = Object.freeze({
   typeTextureStatic: 0xFF7DBFD4
 });
 const CHAIN_NAMES = Object.freeze([CHAIN.modelData, CHAIN.texturesState, CHAIN.bindTable, CHAIN.texContext]);
+const CHAIN_NAME_SET = new Set(CHAIN_NAMES);
 
 // Bounds for one object-database scan and one chain resolution. The defaults
 // are sized for a full PC game install and still cap pathological input.
@@ -93,7 +94,10 @@ function unique(values) {
 // Decode one kidsobjdb record's packed property values. Returns a Map of
 // name hash -> numeric values, or null when a descriptor cannot be decoded
 // exactly (unknown type or a value region that does not match its descriptors).
-export function decodeRecordProperties(record, view) {
+// With an "only" set, values are decoded only for those property names, but
+// every descriptor is still validated and advanced over: the returned map has
+// the same entries those names would have had without the filter.
+export function decodeRecordProperties(record, view, only = null) {
   const start = record?.values?.offset, length = record?.values?.length;
   if (!view || !Number.isSafeInteger(start) || !Number.isSafeInteger(length) ||
       start < 0 || length < 0 || start + length > view.byteLength) return null;
@@ -103,17 +107,20 @@ export function decodeRecordProperties(record, view) {
   for (const descriptor of record.properties ?? []) {
     const size = VALUE_SIZES.get(descriptor.type);
     if (!size) return null;
-    const values = [], keep = Math.min(descriptor.count, MAX_PROPERTY_VALUES);
-    for (let i = 0; i < descriptor.count; i++) {
-      if (at + size > end) return null;
-      if (i < keep && descriptor.type <= 5) {
-        values.push(descriptor.type === 0 || descriptor.type === 1 ? view.getUint8(at)
-          : descriptor.type === 2 || descriptor.type === 3 ? view.getUint16(at, true)
-          : view.getUint32(at, true));
+    const count = descriptor.count;
+    // Checking the whole span once is equivalent to the former per-value check.
+    if (!Number.isSafeInteger(count) || count < 0 || at + size * count > end) return null;
+    if ((!only || only.has(descriptor.name)) && descriptor.type <= 5) {
+      const values = [], keep = Math.min(count, MAX_PROPERTY_VALUES);
+      for (let i = 0; i < keep; i++) {
+        const p = at + i * size;
+        values.push(descriptor.type === 0 || descriptor.type === 1 ? view.getUint8(p)
+          : descriptor.type === 2 || descriptor.type === 3 ? view.getUint16(p, true)
+          : view.getUint32(p, true));
       }
-      at += size;
+      if (values.length) properties.set(descriptor.name, values);
     }
-    if (values.length) properties.set(descriptor.name, values);
+    at += size * count;
   }
   return at === end ? properties : null;
 }
@@ -137,7 +144,7 @@ export function createObjectIndex(limits = {}) {
     }
     if (records >= cap.maxRecords) return stop("Object database record cap reached.");
     records++;
-    const properties = decodeRecordProperties(record, view);
+    const properties = decodeRecordProperties(record, view, CHAIN_NAME_SET);
     if (!properties) { skipped++; return true; }
     const kept = new Map();
     for (const name of CHAIN_NAMES) {
@@ -175,6 +182,68 @@ export function buildKidsobjdbIndex(payloads, limits = {}) {
   const index = createObjectIndex(limits);
   for (const payload of payloads ?? []) if (!index.addPayload(payload)) break;
   return index.finish();
+}
+
+// A finished object index is pure metadata: u32 object/type/property hashes and
+// their numeric values plus scan counters - no strings from the game data and
+// no payload bytes. This version is part of the saved cache key: bump it when
+// decodeRecordProperties or the retained chain changes.
+export const OBJECT_INDEX_VERSION = 1;
+const isU32 = value => Number.isInteger(value) && value >= 0 && value <= 0xFFFFFFFF;
+
+// Compact metadata form: [object hash, object type, flat [name, count, ...values]].
+export function serializeObjectIndex(index) {
+  if (!index || !(index.objectsByHash instanceof Map)) return null;
+  const data = [];
+  for (const [hash, list] of index.objectsByHash) {
+    for (const entry of list) {
+      const flat = [];
+      for (const [name, values] of entry.props) flat.push(name, values.length, ...values);
+      data.push([hash >>> 0, entry.type >>> 0, flat]);
+    }
+  }
+  return {version: OBJECT_INDEX_VERSION, records: index.records, objects: index.objects,
+    files: index.files, bytes: index.bytes, skipped: index.skipped,
+    truncated: index.truncated === true, reason: index.reason ?? null, data};
+}
+
+// Rebuild a finished index from serializeObjectIndex output. Every field is
+// validated and bounded; a malformed or foreign record returns null so the
+// caller rebuilds instead of serving bad data.
+export function restoreObjectIndex(serialized) {
+  if (!serialized || serialized.version !== OBJECT_INDEX_VERSION ||
+      !Array.isArray(serialized.data) || serialized.data.length > AUTOLINK_LIMITS.maxObjects ||
+      !Number.isSafeInteger(serialized.objects) || serialized.objects !== serialized.data.length) return null;
+  for (const key of ["records", "files", "bytes", "skipped"])
+    if (!Number.isSafeInteger(serialized[key]) || serialized[key] < 0) return null;
+  if (typeof serialized.truncated !== "boolean" ||
+      !(serialized.reason === null || (typeof serialized.reason === "string" && serialized.reason.length <= 256))) return null;
+  const objectsByHash = new Map();
+  for (const row of serialized.data) {
+    if (!Array.isArray(row) || row.length !== 3) return null;
+    const [hash, type, flat] = row;
+    if (!isU32(hash) || !isU32(type) || !Array.isArray(flat)) return null;
+    const props = new Map();
+    for (let i = 0; i < flat.length;) {
+      const name = flat[i++], count = flat[i++];
+      if (!CHAIN_NAME_SET.has(name) || !Number.isSafeInteger(count) || count <= 0 ||
+          count > MAX_PROPERTY_VALUES || i + count > flat.length) return null;
+      const values = [];
+      for (let k = 0; k < count; k++) {
+        const value = flat[i++];
+        if (!isU32(value)) return null;
+        values.push(value);
+      }
+      props.set(name, values);
+    }
+    if (!props.size) return null;
+    const entry = {object: hash, type, props};
+    const list = objectsByHash.get(hash);
+    if (list) list.push(entry); else objectsByHash.set(hash, [entry]);
+  }
+  return {objectsByHash, records: serialized.records, objects: serialized.objects,
+    files: serialized.files, bytes: serialized.bytes, skipped: serialized.skipped,
+    truncated: serialized.truncated, reason: serialized.reason};
 }
 
 function asLookup(source) {

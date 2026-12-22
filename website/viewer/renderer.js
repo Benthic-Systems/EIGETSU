@@ -708,35 +708,46 @@ export class ModelViewport {
   }
 }
 
-// Decode a BC7 mip via the optional WebGL BPTC extension into ordinary RGBA.
-export function decodeBC7(image) {
+// One lazily created WebGL context decodes every BC7 mip. Creating a context
+// and compiling the shader per texture dominated small decodes; the context is
+// released with the folder's decoded textures.
+let bc7Context=null;
+function bc7() {
+  if (bc7Context) return bc7Context;
   const canvas=document.createElement("canvas"),gl=canvas.getContext("webgl2",{antialias:false});
   if(!gl)throw new Error("BC7 requires WebGL 2.");
-  let p=null,src=null,dst=null,fb=null;
-  try {
   const ext=gl.getExtension("EXT_texture_compression_bptc");
   if(!ext)throw new Error("BC7 requires the WebGL BPTC extension on this device.");
-  if(image.width>gl.getParameter(gl.MAX_TEXTURE_SIZE)||image.height>gl.getParameter(gl.MAX_TEXTURE_SIZE))
-    throw new Error("Texture exceeds the GPU limit.");
-  p=program(gl,[
+  const p=program(gl,[
     "#version 300 es","out vec2 uv; void main(){",
     "vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));uv=p;gl_Position=vec4(p*2.0-1.0,0,1);}"].join("\n"),
     ["#version 300 es","precision highp float; in vec2 uv; uniform sampler2D tex; out vec4 color; void main(){color=texture(tex,uv);}"].join("\n"));
-  src=gl.createTexture();dst=gl.createTexture();fb=gl.createFramebuffer();
-    gl.bindTexture(gl.TEXTURE_2D,dst);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,dst,0);
-    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error("BC7 framebuffer unavailable.");
-    gl.bindTexture(gl.TEXTURE_2D,src);
-    gl.compressedTexImage2D(gl.TEXTURE_2D,0,ext.COMPRESSED_RGBA_BPTC_UNORM_EXT,image.width,image.height,0,image.compressed);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-    if(gl.getError()!==gl.NO_ERROR)throw new Error("GPU rejected this BC7 texture.");
-    gl.viewport(0,0,image.width,image.height);gl.useProgram(p);gl.uniform1i(gl.getUniformLocation(p,"tex"),0);
-    gl.drawArrays(gl.TRIANGLES,0,3);const rgba=new Uint8ClampedArray(image.width*image.height*4);
-    gl.readPixels(0,0,image.width,image.height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
-    if(gl.getError()!==gl.NO_ERROR)throw new Error("BC7 readback failed.");
-    return {...image,rgba};
-  } finally {
-    gl.deleteTexture(src);gl.deleteTexture(dst);gl.deleteFramebuffer(fb);gl.deleteProgram(p);
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-  }
+  bc7Context={gl,ext,p,src:gl.createTexture(),dst:gl.createTexture(),fb:gl.createFramebuffer(),
+    tex:gl.getUniformLocation(p,"tex"),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE)};
+  return bc7Context;
+}
+export function disposeBC7Context() {
+  if (!bc7Context) return;
+  const {gl,p,src,dst,fb}=bc7Context;
+  gl.deleteTexture(src);gl.deleteTexture(dst);gl.deleteFramebuffer(fb);gl.deleteProgram(p);
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  bc7Context=null;
+}
+// Decode a BC7 mip via the optional WebGL BPTC extension into ordinary RGBA.
+export function decodeBC7(image) {
+  const {gl,ext,p,src,dst,fb,tex,maxTextureSize}=bc7();
+  if(image.width>maxTextureSize||image.height>maxTextureSize)
+    throw new Error("Texture exceeds the GPU limit.");
+  gl.bindTexture(gl.TEXTURE_2D,dst);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,dst,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error("BC7 framebuffer unavailable.");
+  gl.bindTexture(gl.TEXTURE_2D,src);
+  gl.compressedTexImage2D(gl.TEXTURE_2D,0,ext.COMPRESSED_RGBA_BPTC_UNORM_EXT,image.width,image.height,0,image.compressed);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  if(gl.getError()!==gl.NO_ERROR)throw new Error("GPU rejected this BC7 texture.");
+  gl.viewport(0,0,image.width,image.height);gl.useProgram(p);gl.uniform1i(tex,0);
+  gl.drawArrays(gl.TRIANGLES,0,3);const rgba=new Uint8ClampedArray(image.width*image.height*4);
+  gl.readPixels(0,0,image.width,image.height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+  if(gl.getError()!==gl.NO_ERROR)throw new Error("BC7 readback failed.");
+  return {...image,rgba};
 }

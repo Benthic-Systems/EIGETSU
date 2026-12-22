@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {runInNewContext} from "node:vm";
 import {sliceSelector,texturePngName,MAX_SLICE_OPTIONS} from "../src/texture-slices.js";
+import {TextureCache,textureCacheKey} from "../src/texture-cache.js";
 
 test("sliceSelector hides single-face textures and clamps selections", () => {
   const single = sliceSelector({slices: 1}, 3);
@@ -63,12 +64,14 @@ test("the texture preview selector shows every face/slice and resets safely", as
 test("the texture cache key includes the face/slice", async () => {
   const decoded = [];
   const context = {
-    imageCache: null,
+    folder: {name: "Game", entries: [], databases: []},
+    textureCache: new TextureCache(64),
+    textureCacheKey,
     decodeTexture: (data, index, slice) => { decoded.push([index, slice]); return {rgba: new Uint8ClampedArray(4)}; },
     decodeBC7: image => image
   };
   const getTexture = await appFunction("function getTexture(item,index,slice=0){", "\nfunction ensureViewport", context, "getTexture");
-  const item = {id: "tex", data: {}};
+  const item = {name: "tex.g1t", data: {}};
   getTexture(item, 0, 0);
   getTexture(item, 0, 1);
   getTexture(item, 0, 1);
