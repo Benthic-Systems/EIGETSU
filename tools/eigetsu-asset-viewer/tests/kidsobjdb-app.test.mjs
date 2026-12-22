@@ -12,9 +12,7 @@ import {
 } from "../src/kidsobjdb.js";
 import {parseKTID} from "../src/formats.js";
 import {parseSID} from "../src/sid.js";
-import {
-  groupObjectsByStage, stageObjectRows, stageEvidenceText, stageModelFileId, stageDecodeProperties
-} from "../src/stage-tree.js";
+import * as stageTree from "../src/stage-tree.js";
 import {
   STAGE_PLACEMENT_PROPERTIES, collectDatabasePlacement, mergePlacementScans, findParentInstances,
   findObjectBounds, buildStagePlacement, stagePlacementSummary, stagePlacementEvidenceText, modelGeometryBounds
@@ -22,6 +20,16 @@ import {
 
 const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
 const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
+// The sandbox binds exactly the names app.js imports from stage-tree.js, so a
+// helper the stage detail path uses but app.js forgets to import is a
+// ReferenceError here instead of a shim that hides it.
+const stageTreeImport = /import \{([^}]+)\} from "\.\/stage-tree\.js";/.exec(app);
+assert.ok(stageTreeImport, "app.js imports stage-tree.js");
+const stageTreeBindings = Object.fromEntries(stageTreeImport[1].split(",").map(name => name.trim()).filter(Boolean)
+  .map(name => {
+    assert.ok(name in stageTree, "app.js imports " + name + " from stage-tree.js but the module does not export it");
+    return [name, stageTree[name]];
+  }));
 const start = app.indexOf("const OBJDB_PAGE_LIMIT=100;");
 const end = app.indexOf("const OID_LIST_LIMIT=2000;");
 assert.ok(start >= 0 && end > start, "the kidsobjdb inspector block is present in app.js");
@@ -114,7 +122,7 @@ function harness(options = {}) {
     readKidsobjdbRecord, buildNameTable, resolveParentChain, referenceHops, readG1SSetName,
     compactRecord, compactCount, findCompactRecord, byteArrayText,
     KIDSOBJDB_PROPERTY_NAMES, MAX_KIDSOBJDB_COMPACT_RECORDS,
-    groupObjectsByStage, stageObjectRows, stageEvidenceText, stageModelFileId, stageDecodeProperties,
+    ...stageTreeBindings,
     parseKidsobjdb: (bytes, options) => parseKidsobjdb(bytes, options),
     parseKTID, parseSID, hexId: n => n.toString(16).padStart(8, "0"),
     readFolderEntryBytes: options.readFolderEntryBytes ?? (async () => { throw new Error("no folder in this test"); }),
@@ -253,6 +261,16 @@ test("the stage scene tree groups named objects and resolves their references", 
   assert.match(text, /G1E effect \| 0x96d20025 · KTGLEffectDataResourceHash \| · \| No established link from stage objects to Effect records/);
   assert.match(text, /G1EM effect mesh \| 0x8d69c872 · KTGLEffectMeshDataResourceHash \| · \| No established link/);
   assert.match($("stage-detail-summary").textContent, /instance placement inferred below/);
+});
+
+test("the stage detail path resolves its stage-tree helpers from the app import", async () => {
+  const item = syntheticItem();
+  const {ui, $} = harness();
+  ui.showKidsobjdb(item);
+  await assert.doesNotReject(() => ui.objdbStageDetail(item, {name: "record 0", object: 0x42}));
+  assert.match($("stage-detail-summary").textContent, /record 0/);
+  assert.match($("stage-detail-summary").textContent, /object 0x00000042/);
+  assert.match($("stage-detail-summary").textContent, /reference row/);
 });
 
 test("selecting a stage object draws its RDOK instances as inferred boxes", async () => {

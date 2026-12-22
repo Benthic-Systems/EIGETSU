@@ -1325,6 +1325,31 @@ test("Default and All do not overwrite the last-selection preference",async()=>{
   assert.equal(writes[0][1].name,"Last selection");
 });
 
+test("a loose GRP file resolves the model state Default and Reset",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const {runInNewContext}=await import("node:vm");
+  const {indexFolderAssets}=await import("../src/autolink.js");
+  const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
+  // Run the app's own loose-file id expression so this test follows app.js
+  // instead of keeping a second copy of its extension list.
+  const line=/const looseId=.*$/m.exec(app);
+  assert.ok(line,"app.js defines looseId");
+  const looseId=runInNewContext(line[0]+";looseId",{});
+  assert.equal(looseId("0x22222222.grp"),"22222222","a loose GRP file keeps its file id");
+  assert.equal(looseId("0x33333333.133d2c3b"),"33333333","a loose SID file keeps its file id");
+  const entry={name:"0x22222222.grp",ext:"grp",path:"0x22222222.grp",fileId:looseId("0x22222222.grp")};
+  const item=presetItem();
+  const {ui,$,last,flush}=await meshGroupHarness(item,{extra:{...modelStateExtra(),
+    folderAssetMap:()=>indexFolderAssets([entry])}});
+  ui.buildMeshGroups(item);await flush();
+  $("mesh-state-default").handlers.click();await flush();
+  assert.deepEqual(last(),[1],"Default selects the list-1 group named by the Hi set");
+  assert.match($("mesh-state-status").textContent,/1 of 2 list-1 group/);
+  $("mesh-state-reset").handlers.click();await flush();
+  assert.deepEqual(last(),[1],"Reset re-applies Default");
+  assert.match($("mesh-state-status").textContent,/1 of 2 list-1 group/);
+});
+
 test("Default hides the list-2 submeshes of a merged tag",async()=>{
   const item={kind:"model",fileId:PARTS_IDS.G1M.toString(16),data:{
     submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1},{index:2,sourceIndex:2}],
