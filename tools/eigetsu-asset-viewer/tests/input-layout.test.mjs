@@ -9,13 +9,15 @@ const attribute = (name, index = 0, {register = 0, mask = "xyzw", usedMask = mas
 });
 const mesh = (overrides = {}) => ({
   positions: new Float32Array(12), normals: new Float32Array(12),
-  uvs: new Float32Array(8), hasUV: true, skin: null, ...overrides
+  uvs: new Float32Array(8), hasUV: true,
+  tangents: new Float32Array(16), hasTangent: true,
+  uvs1: new Float32Array(8), hasUV1: true, skin: null, ...overrides
 });
 const skinned = mesh({skin: {weights: new Float32Array(16), joints: new Uint8Array(16)}});
 
 test("the stream table is the verified G1M attribute set", () => {
   assert.deepEqual(Object.keys(INPUT_STREAM_MAP).sort(),
-    ["BLENDINDICES0", "BLENDWEIGHT0", "NORMAL0", "POSITION0", "TEXCOORD0"]);
+    ["BLENDINDICES0", "BLENDWEIGHT0", "NORMAL0", "POSITION0", "TANGENT0", "TEXCOORD0", "TEXCOORD1"]);
 });
 
 test("POSITION0 binds the 3-float position stream and w takes the documented default", () => {
@@ -34,6 +36,27 @@ test("NORMAL0 and TEXCOORD0 bind the normal and UV streams", () => {
   assert.deepEqual(plan.unmapped, []);
   assert.deepEqual(plan.bindings.map(b => [b.stream, b.size]), [["normals", 3], ["uvs", 2]]);
   assert.equal(plan.bindings[1].defaults, "zw", "a 2-component UV leaves z = 0 and w = 1");
+});
+
+test("TANGENT0 binds the 4-component tangent frame and TEXCOORD1 the second UV", () => {
+  const plan = planInputLayout([
+    attribute("TANGENT"),
+    attribute("TEXCOORD", 1)
+  ], mesh());
+  assert.deepEqual(plan.unmapped, []);
+  assert.deepEqual(plan.bindings.map(b => [b.stream, b.size, b.glType]),
+    [["tangents", 4, "FLOAT"], ["uvs1", 2, "FLOAT"]]);
+  assert.equal(plan.bindings[0].defaults, "", "a vec4 tangent reads all four frame components");
+  assert.equal(plan.bindings[1].defaults, "zw", "a 2-component UV leaves z = 0 and w = 1");
+});
+
+test("TANGENT0/TEXCOORD1 over a submesh without those streams are unmapped", () => {
+  const plan = planInputLayout([attribute("TANGENT"), attribute("TEXCOORD", 1)],
+    mesh({hasTangent: false, hasUV1: false}));
+  assert.equal(plan.bindings.length, 0);
+  assert.deepEqual(plan.unmapped.map(u => u.semantic + u.index), ["TANGENT0", "TEXCOORD1"]);
+  assert.match(plan.unmapped[0].reason, /no tangents stream/);
+  assert.match(plan.unmapped[1].reason, /no uvs1 stream/);
 });
 
 test("BLENDWEIGHT0/BLENDINDICES0 bind the skin streams", () => {
@@ -63,15 +86,16 @@ test("skin inputs over an unskinned mesh are unmapped", () => {
   assert.match(plan.unmapped[0].reason, /no blend streams/);
 });
 
-test("COLOR, extra TEXCOORD sets and system values have no G1M stream", () => {
+test("COLOR, TEXCOORD2+ and system values have no G1M stream", () => {
   const plan = planInputLayout([
-    attribute("COLOR", 0), attribute("COLOR", 1), attribute("TEXCOORD", 1),
+    attribute("COLOR", 0), attribute("COLOR", 1), attribute("COLOR", 2), attribute("COLOR", 3),
+    attribute("TEXCOORD", 2), attribute("TEXCOORD", 3),
     attribute("SV_VERTEXID", 0, {componentType: 1})
   ], mesh());
   assert.equal(plan.bindings.length, 0);
   assert.deepEqual(plan.unmapped.map(u => u.semantic + u.index),
-    ["COLOR0", "COLOR1", "TEXCOORD1", "SV_VERTEXID0"]);
-  assert.match(plan.unmapped[3].reason, /system value/);
+    ["COLOR0", "COLOR1", "COLOR2", "COLOR3", "TEXCOORD2", "TEXCOORD3", "SV_VERTEXID0"]);
+  assert.match(plan.unmapped[6].reason, /system value/);
 });
 
 test("an integer input cannot read the float weight stream", () => {

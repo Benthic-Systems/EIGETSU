@@ -320,6 +320,7 @@ export class ModelViewport {
         if(streams[name])return streams[name];
         const data=name==="positions"?m.positions:name==="normals"?m.normals:
           name==="uvs"?(m.uvs||new Float32Array(m.positions.length/3*2)):
+          name==="uvs1"?m.uvs1:name==="tangents"?m.tangents:
           name==="weights"?m.skin.weights:m.skin.joints;
         streams[name]=make(gl.ARRAY_BUFFER,data);
         return streams[name];
