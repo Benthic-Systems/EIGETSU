@@ -1605,6 +1605,7 @@
       // Every control code per language, unnamed ones included, so nothing is
       // only visible through its rendering.
       const format = textFormatApi();
+      const rubyFields = [];
       if (format) {
         for (let l = 0; l < state.languages.length; l++) {
           if (!state.enabled[l]) continue;
@@ -1613,15 +1614,30 @@
           if (summary.ruby) parts.push("ruby ×" + summary.ruby);
           if (!parts.length) continue;
           fields.push(["Controls · " + LABELS[state.languages[l]], parts.join(", ")]);
-          if (summary.ruby) {
-            const pairs = format.parseText(state.texts[l][index] || "").ruby.slice(0, 6).map(span => span.base + " → " + span.reading);
-            fields.push(["Ruby · " + LABELS[state.languages[l]], pairs.join("; ") + (summary.ruby > 6 ? "; …" : "")]);
-          }
+          if (summary.ruby) rubyFields.push({ language: l, spans: format.parseText(state.texts[l][index] || "").ruby });
         }
       }
       const major = majorOf(state.eventIds[index]);
       if (major) fields.push(["Provisional grouping", major + " · event-ID prefix, not a verified chapter"]);
       for (const [label, value] of fields) tech.append(element("dt", null, label), element("dd", null, value));
+      // Every ruby association is inspectable: the first pairs inline and all
+      // of them in an expandable list. An empty reading is named, and the
+      // stored text is never altered to display it.
+      for (const { language, spans } of rubyFields) {
+        const pairLabel = span => (span.reading ? span.base + " → " + span.reading : span.base + " → (empty reading)");
+        const dd = element("dd");
+        if (spans.length <= 2) dd.textContent = spans.map(pairLabel).join("; ");
+        else {
+          dd.textContent = pairLabel(spans[0]) + "; ";
+          const details = element("details", "ruby-pairs");
+          details.append(element("summary", null, "All " + spans.length + " pairs"));
+          const list = element("ol", "ruby-pair-list");
+          for (const span of spans) list.append(element("li", null, pairLabel(span)));
+          details.append(list);
+          dd.append(details);
+        }
+        tech.append(element("dt", null, "Ruby · " + LABELS[state.languages[language]]), dd);
+      }
     }
     // Neighbors come from the original resource order, so a line is always
     // shown with its surroundings even when a search hides them.

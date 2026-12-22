@@ -136,8 +136,11 @@ is left unstated. Research shows raw text by default with an optional rendered
 preview, the detail panel lists each language's control codes, and copying
 offers raw or readable text. Search matches both the raw text and the
 interpreted base text (so a query can span a control), while ruby readings stay
-searchable through the raw text. The layer is mode-independent and is the
-intended input for Story when that work resumes.
+searchable through the raw text. The line detail lists every control code per
+language and each ruby base with its reading (an empty reading is shown as
+`(empty reading)`); more than two pairs expand into the complete list. The
+layer is mode-independent and is the intended input for Story when that work
+resumes.
 
 Native ruby keeps each reading: when a reading is longer than its base, the
 browser widens that inline box instead of overlapping the neighbours (measured

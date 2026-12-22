@@ -1215,6 +1215,27 @@ test("copy offers raw and readable text", () => {
   assert.doesNotMatch(readable, /\^/);
 });
 
+test("every ruby pair is inspectable and an empty reading is named", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raw = "^8D漢^8E~かん~^8D字^8E~じ~^8D語^8E~ご~^8D文^8E~~";
+  workers[0].fire("message", doneMessage(["a"], { texts: [[raw], ["en"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.openDetail(0);
+  const tech = get("tech-list").children;
+  const at = tech.findIndex((child, i) => i % 2 === 0 && child.textContent.startsWith("Ruby ·"));
+  assert.ok(at >= 0);
+  const dd = tech[at + 1];
+  // Displaying a reading never alters the stored text.
+  assert.equal(viewer.state.texts[0][0], raw);
+  assert.match(dd.textContent, /漢 → かん/);
+  const details = byTag(dd, "details");
+  assert.ok(details, "a long list expands instead of truncating");
+  assert.equal(details.children[0].textContent, "All 4 pairs");
+  const list = byTag(details, "ol");
+  assert.equal(list.children.length, 4);
+  assert.equal(list.children[3].textContent, "文 → (empty reading)");
+});
 test("toggling the rendered preview preserves the reading line", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
