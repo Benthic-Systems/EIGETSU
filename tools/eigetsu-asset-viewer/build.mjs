@@ -3,7 +3,7 @@ import {mkdir, readdir, lstat, copyFile, readFile, writeFile} from "node:fs/prom
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {makeSourceZip} from "./source-archive.mjs";
-import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, generatedOutputs} from "./tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, sharedTheme, generatedOutputs} from "./tools/modules.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
 const outputs=[...files,...generatedOutputs.map(output=>output.file)];
@@ -36,7 +36,7 @@ catch(e){
 await mkdir(dist,{recursive:true});
 await safeDirectory(dist);
 for(const entry of await readdir(dist,{withFileTypes:true})){
-  if(entry.name==="fonts"&&entry.isDirectory())continue;
+  if((entry.name==="fonts"||entry.name==="shared")&&entry.isDirectory())continue;
   if(!entry.isFile()||!outputs.includes(entry.name))throw new Error("Unexpected deploy file: "+entry.name);
 }
 const distFonts=path.join(dist,"fonts");
@@ -47,6 +47,13 @@ for(const entry of await readdir(distFonts,{withFileTypes:true})){
 }
 for(const name of outputs)await checkOutput(dist,name);
 for(const name of fonts)await checkOutput(distFonts,name);
+const distShared=path.join(dist,"shared","theme");
+await mkdir(distShared,{recursive:true});
+await safeDirectory(path.join(dist,"shared"));
+await safeDirectory(distShared);
+for(const entry of await readdir(distShared,{withFileTypes:true})){
+  if(!entry.isFile()||!sharedTheme.includes(entry.name))throw new Error("Unexpected shared theme file: "+entry.name);
+}
 
 const sourceFiles=[...sourceRoots,
   ...files.map(n=>"src/"+n),...tests.map(n=>"tests/"+n)];
@@ -57,12 +64,17 @@ for(const name of fonts){
   archiveEntries.push(["fonts/"+name,await readFile(file)]);
   await copyFile(file,path.join(distFonts,name));
 }
+for(const name of sharedTheme){
+  const file=await safeFile(path.resolve(root,"../../website/shared/theme",name));
+  archiveEntries.push(["shared/theme/"+name,await readFile(file)]);
+  await copyFile(file,path.join(distShared,name));
+}
 
 // The website shares ../fonts; a standalone dist keeps its fonts alongside it.
 for(const name of files){
   const input=await safeFile(path.join(root,"src",name)),output=path.join(dist,name);
   if(name==="style.css"||name==="index.html"){
-    const content=(await readFile(input,"utf8")).replaceAll("../fonts/","./fonts/");
+    const content=(await readFile(input,"utf8")).replaceAll("../fonts/","./fonts/").replaceAll("../shared/theme/","./shared/theme/");
     await writeFile(output,content);
   }else await copyFile(input,output);
 }

@@ -19,12 +19,26 @@ const check = process.argv.includes("--check");
 const read = name => fs.readFileSync(path.join(sourceDir, name), "utf8");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
+const sharedHead = `  <script src="../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../shared/theme/themes.css">
+  <link rel="stylesheet" href="../shared/theme/components.css">`;
+
+const themeControl = `<div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>`;
+
 const siteBrand = `<div class="bar-left">
       <a class="brand" href="../" aria-label="EIGETSU home">
-        <svg class="site-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-          <defs><mask id="dialogue-moon-cutout"><rect width="32" height="32" fill="white"/><circle cx="20" cy="10" r="10" fill="black"/></mask></defs>
-          <circle cx="14" cy="16" r="11" fill="currentColor" mask="url(#dialogue-moon-cutout)"/>
-        </svg>
+        <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
         <div class="brand-title">Dialogue Viewer</div>
       </a>
       <nav class="site-nav" aria-label="Main navigation">
@@ -39,24 +53,38 @@ function page() {
   let html = read("fatesr.html");
   html = html.replace(/<title>[^<]*<\/title>/, "<title>Dialogue viewer · EIGETSU</title>");
   // The marker keeps the runtime from re-applying a saved or system theme.
-  html = html.replace(/<html lang="en">/, '<html lang="en" data-theme-fixed="dark">');
+  html = html.replace(/<html lang="en">/, '<html lang="en" data-theme-fixed="shared">');
   // The site page keeps the landing page's dark identity instead of the
   // viewer's saved system/light/dark preference.
   html = html.replace(/<script>\s*\/\/ Resolve the saved appearance[\s\S]*?<\/script>/, `<script>
-    document.documentElement.setAttribute("data-theme", "dark");
-    document.documentElement.setAttribute("data-theme-preference", "dark");
     try {
       var mode = localStorage.getItem("eigetsu-dialogue-mode") || "research";
       if (["story", "reader", "research"].indexOf(mode) < 0) mode = "research";
       document.documentElement.setAttribute("data-mode", mode);
     } catch (error) { document.documentElement.setAttribute("data-mode", "research"); }
   <\/script>`);
+  html = html.replace('<link rel="stylesheet" href="styles.css">', sharedHead + '\n  <link rel="stylesheet" href="styles.css">');
   html = html.replace(/<div class="brand">[\s\S]*?<\/div>\s*(?=<div class="top-actions">)/, siteBrand);
+  html = html.replace('<div class="top-actions">', '<div class="top-actions">\n      ' + themeControl);
   html = html.replace(/<link rel="stylesheet" href="fatesr.css">/, '<link rel="stylesheet" href="fatesr.css">\n  <link rel="stylesheet" href="site.css">');
   // The public preview points at its synthetic demo API by default.
   const anchor = '  <script src="hosted-client.js"></script>';
   if (html.split(anchor).length - 1 !== 1) throw new Error("hosted-client.js script tag not found exactly once.");
   html = html.replace(anchor, '  <script>window.EIGETSU_HOSTED_BASE = "./demo-api";</script>\n' + anchor);
+  html = html.replace("</body>", '<script type="module" src="../shared/theme/theme.js"></script>\n<script src="reading-theme.js"></script>\n</body>');
+  return html;
+}
+
+function archivePage() {
+  let html = read("index.html");
+  html = html.replace('<meta name="color-scheme" content="light">', '<meta name="color-scheme" content="light dark">');
+  html = html.replace("<head>", "<head>\n" + sharedHead);
+  html = html.replace('<link rel="stylesheet" href="styles.css">',
+    '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="site.css">');
+  html = html.replace(/<svg class="brand-mark"[\s\S]*?<\/svg>/,
+    '<img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">');
+  html = html.replace('<div class="top-actions">', '<div class="top-actions">\n      ' + themeControl);
+  html = html.replace("</body>", '<script type="module" src="../shared/theme/theme.js"></script>\n</body>');
   return html;
 }
 
@@ -138,7 +166,8 @@ function outputs() {
     "hosted-client.js": read("hosted-client.js"),
     "reading-state.js": read("reading-state.js"),
     // The import-based archive shell and its dependencies.
-    "archive.html": read("index.html"),
+    "archive.html": archivePage(),
+    "reading-theme.js": read("reading-theme.js"),
     "app.js": read("app.js"),
     "core.js": read("core.js"),
     "demo.js": read("demo.js")

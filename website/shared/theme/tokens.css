@@ -1,0 +1,200 @@
+/* =========================================================================
+   EIGETSU design system - semantic tokens
+   Canonical source of truth. See website/shared/DESIGN-SYSTEM.md.
+
+   Rules:
+   - Components consume --eigetsu-* semantic tokens, never raw colours.
+   - Raw hex values are allowed only in this file (and documented
+     content-neutral constants in application CSS).
+   - Theme is resolved by theme-boot.js onto <html data-eigetsu-theme>.
+   ========================================================================= */
+
+/* ---- Primitive anchors (artistic references; not used by components) ---- */
+:root {
+  /* First Light */
+  --eigetsu-anchor-first-blue: #74818B;
+  --eigetsu-anchor-first-mist: #929B9F;
+  --eigetsu-anchor-first-ash: #B5B0A8;
+  --eigetsu-anchor-first-ivory: #D5C8B6;
+  --eigetsu-anchor-first-slate: #35424B;
+
+  /* Last Light */
+  --eigetsu-anchor-last-night: #1D252E;
+  --eigetsu-anchor-last-charcoal: #34383E;
+  --eigetsu-anchor-last-copper: #62453D;
+  --eigetsu-anchor-last-amber: #AD7954;
+  --eigetsu-anchor-last-moon: #DDD2C3;
+}
+
+/* ---- First Light: the quiet morning after ------------------------------ */
+:root,
+:root[data-eigetsu-theme="first-light"] {
+  --eigetsu-surface-canvas: #EDE6DA;
+  --eigetsu-surface-panel: #F3EEE5;
+  --eigetsu-surface-raised: #E2D8C8;
+  --eigetsu-surface-sunken: #E8E0D3;
+  --eigetsu-surface-chrome: #35424B;
+  --eigetsu-surface-inverse: #35424B;
+  --eigetsu-surface-overlay: #F3EEE5;
+
+  --eigetsu-text-primary: #2E3941;
+  --eigetsu-text-secondary: #4A545B;
+  --eigetsu-text-tertiary: #60696E;
+  --eigetsu-text-on-inverse: #EDE6DA;
+  --eigetsu-text-on-chrome: #EDE6DA;
+  --eigetsu-text-link: #455761;
+  --eigetsu-text-disabled: #9A948A;
+
+  --eigetsu-border-subtle: #DDD3C4;
+  --eigetsu-border-default: #C9BEAD;
+  --eigetsu-border-strong: #A79B89;
+  --eigetsu-border-control: #857A6B;
+
+  --eigetsu-accent: #455761;
+  --eigetsu-accent-hover: #45565F;
+  --eigetsu-accent-soft: #DCE2E3;
+  --eigetsu-accent-warm: #8F7358;
+
+  --eigetsu-action-fill: #35424B;
+  --eigetsu-action-fill-hover: #2A353C;
+  --eigetsu-action-text: #EDE6DA;
+  --eigetsu-action-border: #35424B;
+
+  --eigetsu-focus: #556771;
+  --eigetsu-selected-fill: #D5C8B6;
+  --eigetsu-selected-text: #2E3941;
+  --eigetsu-selected-border: #A79B89;
+  --eigetsu-highlight: #E8D3B8;
+
+  --eigetsu-chrome-muted: #C9C2B4;
+  --eigetsu-chrome-action-fill: #D5C8B6;
+  --eigetsu-chrome-action-text: #2E3941;
+
+  --eigetsu-status-success-text: #47604C;
+  --eigetsu-status-success-surface: #E3EADF;
+  --eigetsu-status-success-border: #A9BBA4;
+  --eigetsu-status-warning-text: #74573C;
+  --eigetsu-status-warning-surface: #F0E4D2;
+  --eigetsu-status-warning-border: #CDAF88;
+  --eigetsu-status-danger-text: #744741;
+  --eigetsu-status-danger-surface: #EFDFDB;
+  --eigetsu-status-danger-border: #C39A93;
+  --eigetsu-status-info-text: #4E606A;
+  --eigetsu-status-info-surface: #DFE7E8;
+  --eigetsu-status-info-border: #A6B8BD;
+
+  --eigetsu-atmosphere-horizon: linear-gradient(180deg,
+    #35424B 0%, #44545E 26%, #5A6D78 48%, #74818B 64%,
+    #929B9F 78%, #B5B0A8 88%, #D5C8B6 93%, #D9C3AE 97%, #DDBDA5 100%);
+  --eigetsu-atmosphere-hero-text: #EDE6DA;
+  --eigetsu-atmosphere-scroll-cue: #35424B;
+
+  --eigetsu-overlay-backdrop: #1D252E66;
+  --eigetsu-shadow-1: 0 1px 2px #35424B14;
+  --eigetsu-shadow-2: 0 10px 30px #35424B1F;
+  --eigetsu-shadow-overlay: 0 24px 80px #35424B33;
+}
+
+/* ---- Last Light: the last warmth of a sunset ---------------------------- */
+:root[data-eigetsu-theme="last-light"] {
+  --eigetsu-surface-canvas: #1D252E;
+  --eigetsu-surface-panel: #232B33;
+  --eigetsu-surface-raised: #34383E;
+  --eigetsu-surface-sunken: #171D24;
+  --eigetsu-surface-chrome: #171D24;
+  --eigetsu-surface-inverse: #DDD2C3;
+  --eigetsu-surface-overlay: #232B33;
+
+  --eigetsu-text-primary: #DDD2C3;
+  --eigetsu-text-secondary: #ABA39A;
+  --eigetsu-text-tertiary: #908D87;
+  --eigetsu-text-on-inverse: #1D252E;
+  --eigetsu-text-on-chrome: #DDD2C3;
+  --eigetsu-text-link: #CFA078;
+  --eigetsu-text-disabled: #6E6B66;
+
+  --eigetsu-border-subtle: #333C45;
+  --eigetsu-border-default: #454E57;
+  --eigetsu-border-strong: #5E676F;
+  --eigetsu-border-control: #707980;
+
+  --eigetsu-accent: #CFA078;
+  --eigetsu-accent-hover: #DDB48F;
+  --eigetsu-accent-soft: #3A302B;
+  --eigetsu-accent-warm: #AD7954;
+
+  --eigetsu-action-fill: #62453D;
+  --eigetsu-action-fill-hover: #735349;
+  --eigetsu-action-text: #DDD2C3;
+  --eigetsu-action-border: #ABA39A;
+
+  --eigetsu-focus: #C99A72;
+  --eigetsu-selected-fill: #3D3A37;
+  --eigetsu-selected-text: #DDD2C3;
+  --eigetsu-selected-border: #AD7954;
+  --eigetsu-highlight: #6A4E3B;
+
+  --eigetsu-chrome-muted: #ABA39A;
+  --eigetsu-chrome-action-fill: #62453D;
+  --eigetsu-chrome-action-text: #DDD2C3;
+
+  --eigetsu-status-success-text: #B4C6AC;
+  --eigetsu-status-success-surface: #29332B;
+  --eigetsu-status-success-border: #4C5F4A;
+  --eigetsu-status-warning-text: #DFC09A;
+  --eigetsu-status-warning-surface: #332A1F;
+  --eigetsu-status-warning-border: #6B5638;
+  --eigetsu-status-danger-text: #DFAFA7;
+  --eigetsu-status-danger-surface: #332423;
+  --eigetsu-status-danger-border: #6B4440;
+  --eigetsu-status-info-text: #B4C3C9;
+  --eigetsu-status-info-surface: #243138;
+  --eigetsu-status-info-border: #465C66;
+
+  --eigetsu-atmosphere-horizon: linear-gradient(180deg,
+    #1D252E 0%, #252B32 24%, #34383E 44%, #513F39 58%,
+    #62453D 68%, #8A5B42 80%, #AD7954 91%, #DDD2C3 100%);
+  --eigetsu-atmosphere-hero-text: #DDD2C3;
+  --eigetsu-atmosphere-scroll-cue: #1D252E;
+
+  --eigetsu-overlay-backdrop: #0B1015AA;
+  --eigetsu-shadow-1: 0 1px 2px #00000033;
+  --eigetsu-shadow-2: 0 10px 30px #00000055;
+  --eigetsu-shadow-overlay: 0 24px 80px #00000088;
+}
+
+/* ---- Content-neutral inspection surfaces (identical in both themes) ---- */
+:root {
+  --eigetsu-studio-canvas: #262A2C;
+  --eigetsu-studio-canvas-mid: #6E7275;
+  --eigetsu-studio-canvas-light: #C9CBC9;
+  --eigetsu-studio-checker-a: #2E3235;
+  --eigetsu-studio-checker-b: #383D40;
+  --eigetsu-studio-line: #4A5054;
+  --eigetsu-studio-text: #D8D8D4;
+}
+
+/* ---- Typography, spacing and shape (theme-independent) ---------------- */
+:root {
+  --eigetsu-font-display: "Cormorant Garamond", Georgia, "Yu Mincho", serif;
+  --eigetsu-font-body: Inter, "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  --eigetsu-font-mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
+  --eigetsu-font-jp: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "MS PMincho", serif;
+
+  --eigetsu-space-1: 0.25rem;
+  --eigetsu-space-2: 0.5rem;
+  --eigetsu-space-3: 0.75rem;
+  --eigetsu-space-4: 1rem;
+  --eigetsu-space-6: 1.5rem;
+  --eigetsu-space-8: 2rem;
+  --eigetsu-space-12: 3rem;
+  --eigetsu-space-16: 4rem;
+
+  --eigetsu-radius-sm: 6px;
+  --eigetsu-radius-md: 10px;
+  --eigetsu-radius-lg: 16px;
+  --eigetsu-radius-pill: 999px;
+
+  --eigetsu-duration-fast: 120ms;
+  --eigetsu-ease: cubic-bezier(.2, 0, 0, 1);
+}

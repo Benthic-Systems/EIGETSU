@@ -1,0 +1,43 @@
+name: Design system
+
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'tools/design-system/**'
+      - 'tools/eigetsu-asset-viewer/**'
+      - 'tools/dialogue-viewer/**'
+      - 'tools/website-visual.test.mjs'
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'tools/design-system/**'
+      - 'tools/eigetsu-asset-viewer/**'
+      - 'tools/dialogue-viewer/**'
+      - 'tools/website-visual.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Design-system tests
+        run: node --test tools/design-system/*.test.mjs
+      - name: Cross-page visual contract
+        run: node --test tools/website-visual.test.mjs
+      - name: Dialogue website copy is current
+        run: node tools/dialogue-viewer/build-website.cjs --check
+      - name: Viewer website integration
+        run: cd tools/eigetsu-asset-viewer && node --test tests/website.integration.mjs

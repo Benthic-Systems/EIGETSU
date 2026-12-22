@@ -1,100 +1,66 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// Cross-page contract: every deployed EIGETSU page consumes the shared theme.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
 const read = name => readFile(new URL("../" + name, import.meta.url), "utf8");
-const [landing, viewer, archive] = await Promise.all([
-  read("website/index.html"),
-  read("tools/eigetsu-asset-viewer/src/style.css"),
-  read("website/archive/archive.css")
-]);
 
-function tokens(css) {
-  const root = css.match(/:root\s*\{([^}]+)\}/)?.[1];
-  assert.ok(root, "Missing root palette");
-  const values = Object.fromEntries([...root.matchAll(/--([\w-]+)\s*:\s*(#[\da-f]{6}|var\(--[\w-]+\))/gi)]
-    .map(([, name, value]) => [name, value]));
-  const resolve = (name, depth = 0) => {
-    assert.ok(depth < 8 && values[name], "Missing or circular token " + name);
-    const reference = values[name].match(/^var\(--([\w-]+)\)$/);
-    return reference ? resolve(reference[1], depth + 1) : values[name];
-  };
-  return resolve;
-}
-function luminance(hex) {
-  assert.match(hex, /^#[\da-f]{6}$/i);
-  const [r, g, b] = hex.slice(1).match(/../g).map(channel => {
-    const v = parseInt(channel, 16) / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function contrast(a, b) {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (light + 0.05) / (dark + 0.05);
-}
-function check(a, b, minimum, label) {
-  const ratio = contrast(a, b);
-  assert.ok(ratio >= minimum, label + ": " + ratio.toFixed(2) + " < " + minimum);
-}
+const pages = [
+  ["landing", "website/index.html", "./shared/theme/"],
+  ["viewer", "website/viewer/index.html", "../shared/theme/"],
+  ["dialogue", "website/dialogue/index.html", "../shared/theme/"],
+  ["dialogue archive", "website/dialogue/archive.html", "../shared/theme/"],
+  ["image archive", "website/archive/index.html", "../shared/theme/"],
+];
 
-test("viewer and archive share the landing page ink and text palette", () => {
-  const home = tokens(landing), view = tokens(viewer), gallery = tokens(archive);
-  assert.equal(view("ink"), home("ink"));
-  assert.equal(gallery("ink"), home("ink"));
-  assert.equal(view("paper"), home("paper"));
-  assert.equal(gallery("paper"), home("paper"));
-  assert.equal(view("muted"), gallery("muted"));
-  for (const [a, b] of [["panel", "panel"], ["panel-raised", "raised"],
-    ["selected", "selected"], ["control-line", "control-line"], ["focus", "focus"]]) {
-    assert.equal(view(a), gallery(b), a);
+test("every deployed page loads the shared theme before its own styles", async () => {
+  for (const [name, file, prefix] of pages) {
+    const html = await read(file);
+    const tokens = html.indexOf('href="' + prefix + 'tokens.css"');
+    const appCss = name === "landing"
+      ? html.indexOf("<style>")
+      : html.search(/<link rel="stylesheet" href="(?:\.\/|..\/)?(?:style|archive|styles)\.css"/);
+    assert.ok(tokens >= 0, name + ": missing shared tokens");
+    assert.ok(html.includes('src="' + prefix + 'theme-boot.js"'), name + ": missing no-flash boot");
+    assert.ok(html.includes('href="' + prefix + 'favicon.svg"'), name + ": missing shared favicon");
+    assert.ok(appCss > tokens, name + ": shared tokens must load before app styles");
   }
 });
 
-test("text, controls and focus meet contrast targets on the intended surfaces", () => {
-  const view = tokens(viewer), gallery = tokens(archive);
-  for (const [name, palette, surfaces] of [
-    ["viewer", view, ["ink", "panel", "panel-raised", "selected"]],
-    ["archive", gallery, ["ink", "panel", "raised", "selected"]]
-  ]) {
-    for (const surface of surfaces) {
-      for (const foreground of ["paper", "muted"]) {
-        check(palette(foreground), palette(surface), 4.5, name + " " + foreground + "/" + surface);
-      }
-      check(palette("focus"), palette(surface), 3, name + " focus/" + surface);
+test("every deployed page offers exactly one accessible theme control", async () => {
+  for (const [name, file] of pages) {
+    const html = await read(file);
+    const groups = [...html.matchAll(/class="eigetsu-theme-control"/g)].length;
+    const selects = [...html.matchAll(/data-eigetsu-theme-select/g)].length;
+    assert.equal(groups, 1, name + ": three-way theme group");
+    assert.equal(selects, 1, name + ": narrow-screen theme select");
+    for (const value of ["light", "dark", "system"]) {
+      assert.ok(html.includes('data-eigetsu-theme-value="' + value + '"'), name + ": missing " + value);
     }
-    check(palette("control-line"), palette(surfaces[2]), 3, name + " control boundary");
+    assert.match(html, /aria-label="Colour theme"/);
   }
-  check(view("accent"), view("selected"), 4.5, "viewer small accent text");
-  check(view("accent"), view("panel-raised"), 4.5, "viewer stage eyebrow");
-  check(view("dim"), view("selected"), 4.5, "viewer secondary text");
-  check("#ffffff", view("action"), 4.5, "primary button");
-  check("#ffffff", view("action-hover"), 4.5, "primary hover");
-  check("#ffffff", gallery("accent"), 4.5, "archive badge");
-  check(view("focus"), view("action-hover"), 3, "focus on primary hover");
 });
 
-test("secondary page headers reuse the landing crescent and use flat surfaces", async () => {
-  const [viewHtml, galleryHtml] = await Promise.all([
-    read("tools/eigetsu-asset-viewer/src/index.html"),
-    read("website/archive/index.html")
-  ]);
-  const mask = (html, id) => {
-    const start = html.indexOf('<mask id="' + id + '">');
-    assert.ok(start >= 0, "Missing crescent mask " + id);
-    const end = html.indexOf("</mask>", start);
-    assert.ok(end > start);
-    return html.slice(html.indexOf(">", start) + 1, end).replace(/\s+/g, "");
-  };
-  const original = mask(landing, "moon-cutout");
-  for (const [html, id] of [[viewHtml, "viewer-moon-cutout"], [galleryHtml, "archive-moon-cutout"]]) {
-    assert.equal(mask(html, id), original);
-    assert.ok(html.includes('<a class="brand" href="../"'));
-    assert.ok(html.includes('EIGETSU home">'));
-    assert.ok(html.includes('cx="14" cy="16" r="11" fill="currentColor" mask="url(#' + id + ')"'));
+test("every deployed page uses the shared full-moon mark", async () => {
+  for (const [name, file, prefix] of pages) {
+    const html = await read(file);
+    assert.match(html, new RegExp('class="eigetsu-moon"[^>]*src="' + prefix.replaceAll("/", "\\/") + 'moon\\.svg"'), name + ": moon mark");
+    assert.doesNotMatch(html, /moon-cutout/, name + ": crescent mask must be gone");
   }
-  for (const css of [viewer, archive]) {
-    assert.doesNotMatch(css, /(?:linear|radial|conic)-gradient/i);
+});
+
+test("the retired purple palette is not reintroduced outside the token file", async () => {
+  const retired = ["#14182b", "#1b2134", "#252e43", "#293958", "#353a60", "#555b8c", "#8278a8", "#bba0ba", "#9fb4e4", "#b6d0ff"];
+  const files = [
+    "website/index.html", "website/archive/archive.css",
+    "tools/eigetsu-asset-viewer/src/style.css",
+    "tools/dialogue-viewer/styles.css", "tools/dialogue-viewer/fatesr.css", "tools/dialogue-viewer/site.css"
+  ];
+  for (const file of files) {
+    const text = (await read(file)).toLowerCase();
+    for (const hex of retired) {
+      assert.ok(!text.includes(hex), file + " still contains the retired " + hex);
+    }
   }
 });

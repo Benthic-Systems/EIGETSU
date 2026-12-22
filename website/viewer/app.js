@@ -6474,3 +6474,23 @@ setLibraryTab("folder");
 folderStatus();
 void initialFolderState.then(()=>folderStatus());
 void restoreRememberedFolder();
+
+/* Viewport background: a viewer preference, independent of the site theme.
+   Equal-channel greys only - the palette must never tint an inspected asset. */
+{
+  const viewport = document.getElementById("viewport");
+  const select = document.getElementById("viewport-background");
+  const KEY = "eigetsu-viewport-background";
+  const apply = value => { if (viewport) viewport.dataset.background = value; };
+  if (select) {
+    try {
+      const saved = localStorage.getItem(KEY);
+      if (["dark", "mid", "light"].includes(saved)) select.value = saved;
+    } catch (error) { /* storage unavailable: use the default */ }
+    apply(select.value);
+    select.addEventListener("change", () => {
+      apply(select.value);
+      try { localStorage.setItem(KEY, select.value); } catch (error) { /* session only */ }
+    });
+  }
+}

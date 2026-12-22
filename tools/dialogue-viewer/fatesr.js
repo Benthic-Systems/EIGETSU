@@ -8,7 +8,6 @@
   const OVERSCAN = 3;
   const ESTIMATED_ROW = 150;
   const PREFERENCES = {
-    theme: "eigetsu-dialogue-theme",
     languages: "eigetsu-dialogue-languages",
     coverage: "eigetsu-dialogue-coverage",
     technical: "eigetsu-dialogue-technical",
@@ -43,25 +42,6 @@
       return Array.isArray(parsed) && parsed.length === 5 && parsed.every(value => typeof value === "boolean") && parsed.some(Boolean) ? parsed : null;
     } catch { return null; }
   }
-  function savedTheme() {
-    const value = readPreference(PREFERENCES.theme);
-    return ["system", "light", "dark"].includes(value) ? value : "system";
-  }
-  function applyTheme(preference) {
-    const root = document.documentElement;
-    // A page can pin its identity (the EIGETSU website is always dark), so a
-    // saved preference or a light system theme never overrides it.
-    if (root && root.dataset && root.dataset.themeFixed) return;
-    const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
-    const dark = preference === "dark" || (preference === "system" && !!media && media.matches);
-    if (root) {
-      root.setAttribute("data-theme", dark ? "dark" : "light");
-      root.setAttribute("data-theme-preference", preference);
-    }
-    const select = $("theme-select");
-    if (select) select.value = preference;
-  }
-
   // ---- Story / Reader / Research modes ----------------------------------
   // The modes share one loaded container and one result list: Story navigates
   // the derived groupings, Reader reads one language at a time, Research
@@ -1459,16 +1439,6 @@
     }
     if ($("restore-connect")) $("restore-connect").addEventListener("click", () => void reconnectFolder(false));
     if ($("restore-forget")) $("restore-forget").addEventListener("click", () => void forgetFolder());
-    if ($("theme-select")) $("theme-select").addEventListener("change", event => {
-      applyTheme(event.target.value);
-      writePreference(PREFERENCES.theme, event.target.value);
-    });
-    if (typeof matchMedia === "function") {
-      const media = matchMedia("(prefers-color-scheme: dark)");
-      if (media && typeof media.addEventListener === "function") {
-        media.addEventListener("change", () => { if (savedTheme() === "system") applyTheme("system"); });
-      }
-    }
     if ($("tech-toggle")) {
       $("tech-toggle").checked = state.tech;
       $("tech-toggle").addEventListener("change", event => {
@@ -1590,7 +1560,6 @@
   state.tech = readPreference(PREFERENCES.technical) === "on";
   const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
   if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
-  applyTheme(savedTheme());
   prefillHostedBase();
   metricReset(0);
   bindEvents();
@@ -1600,7 +1569,7 @@
   void initFolder();
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
-    normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
+    normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
     readerPrimary, translationFor,

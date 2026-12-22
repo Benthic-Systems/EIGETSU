@@ -3,7 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#14182b">
+  <meta name="theme-color" content="#EDE6DA">
+  <script src="./shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="./shared/theme/favicon.svg">
+  <link rel="stylesheet" href="./shared/theme/tokens.css">
+  <link rel="stylesheet" href="./shared/theme/themes.css">
+  <link rel="stylesheet" href="./shared/theme/components.css">
   <meta name="description" content="A community-driven collection of research, tools, enhancements, and creative projects for Fate/Samurai Remnant.">
   <title>EIGETSU — Fate/Samurai Remnant Ecosystem</title>
   <style>
@@ -12,17 +17,12 @@
     @font-face { font-family: Inter; src: url("./fonts/Inter-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
     @font-face { font-family: Inter; src: url("./fonts/Inter-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
     :root {
-      color-scheme: dark;
-      --ink: #14182b;
-      --indigo: #353a60;
-      --blue: #555b8c;
-      --violet: #8278a8;
-      --rose: #bba0ba;
-      --paper: #f2edf5;
-      --muted: #c4bfd1;
-      --line: #454a70;
+      --ink: var(--eigetsu-surface-canvas);
+      --paper: var(--eigetsu-text-primary);
+      --muted: var(--eigetsu-text-secondary);
+      --line: var(--eigetsu-border-default);
       --content: 72rem;
-      font-family: Inter, system-ui, sans-serif;
+      font-family: var(--eigetsu-font-body);
       font-synthesis: none;
       text-rendering: optimizeLegibility;
     }
@@ -55,7 +55,8 @@
       display: flex;
       flex-direction: column;
       padding: 1.5rem clamp(1.25rem, 6vw, 5.5rem) 2.4rem;
-      background: linear-gradient(180deg, var(--indigo) 0%, var(--blue) 39%, var(--violet) 76%, var(--rose) 100%);
+      background: var(--eigetsu-atmosphere-horizon);
+      color: var(--eigetsu-atmosphere-hero-text);
     }
     .header, .hero-inner, .scroll-cue, .section-inner, .footer-inner {
       width: min(100%, var(--content));
@@ -118,18 +119,26 @@
       display: inline-block;
       margin-top: 2.2rem;
       padding: 0.25rem 0.8rem 0.45rem;
-      background: var(--indigo);
-      border-bottom: 1px solid rgb(242 237 245 / 75%);
-      color: var(--paper);
-      font-size: 0.95rem;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0.35rem 0.25rem;
+      background: transparent;
+      border-bottom: 1px solid color-mix(in srgb, var(--eigetsu-atmosphere-hero-text) 60%, transparent);
+      color: var(--eigetsu-atmosphere-hero-text);
+      font-size: 1.25rem;
+      font-weight: 700;
       text-decoration: none;
     }
-    .hero-link:hover { border-color: var(--paper); }
+    .hero-link:hover {
+      background: color-mix(in srgb, var(--eigetsu-surface-chrome) 30%, transparent);
+      border-bottom-color: var(--eigetsu-atmosphere-hero-text);
+    }
     .scroll-cue {
       display: flex;
       justify-content: center;
       min-height: 1.8rem;
-      color: var(--indigo);
+      color: var(--eigetsu-atmosphere-scroll-cue);
       text-decoration: none;
       font-size: 1.25rem;
       line-height: 1;
@@ -138,7 +147,7 @@
       padding: clamp(4.5rem, 9vw, 7.5rem) clamp(1.25rem, 6vw, 5.5rem);
     }
     .section-inner { max-width: 68rem; }
-    .section + .section { border-top: 1px solid rgb(69 74 112 / 45%); }
+    .section + .section { border-top: 1px solid var(--eigetsu-border-subtle); }
     h2 {
       max-width: 52rem;
       margin: 0;
@@ -178,7 +187,7 @@
       color: var(--muted);
     }
     .priority {
-      background: #1b2039;
+      background: var(--eigetsu-surface-raised);
     }
     .priority .section-inner {
       display: grid;
@@ -189,7 +198,7 @@
     .priority h2 { font-size: clamp(2.4rem, 5vw, 3.7rem); }
     .priority-name {
       margin: 0;
-      color: #d0bfd5;
+      color: var(--eigetsu-accent-warm);
       font-size: 0.85rem;
       font-weight: 700;
       letter-spacing: 0.12em;
@@ -248,25 +257,71 @@
     @media (max-width: 360px) {
       h1 { font-size: clamp(2rem, 15vw, 3.4rem); }
     }
+
+    /* ---- First Light / Last Light migration ------------------------- */
+    .header .eigetsu-home { order: 1; }
+    .header .nav { order: 2; }
+    .header-compact { order: 3; display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      min-height: 38px;
+      padding: 6px 11px;
+      border: 1px solid var(--eigetsu-border-control);
+      border-radius: var(--eigetsu-radius-sm);
+      background: var(--eigetsu-surface-panel);
+      color: var(--eigetsu-text-primary);
+      font: 650 12px/1 var(--eigetsu-font-body);
+      cursor: pointer;
+    }
+    .nav-toggle:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 2px; }
+    .header .nav a,
+    .header .hero-inner h1 { color: var(--eigetsu-atmosphere-hero-text); }
+    @media (max-width: 640px) {
+      .header {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem;
+      }
+      .header .nav {
+        order: 3;
+        flex-basis: 100%;
+        display: none;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.15rem;
+      }
+      .header .nav.is-open { display: flex; }
+      .header .nav a { min-height: 40px; }
+      .header-compact { order: 2; }
+      .nav-toggle { display: inline-flex; }
+    }
   </style>
 </head>
 <body>
   <a class="skip-link" href="#page-title">Skip to content</a>
   <main id="main">
     <section class="hero" id="home" aria-labelledby="page-title">
-      <header class="header">
-        <a class="site-mark" href="#home" aria-label="EIGETSU home">
-          <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-            <defs>
-              <mask id="moon-cutout">
-                <rect width="32" height="32" fill="white" />
-                <circle cx="20" cy="10" r="10" fill="black" />
-              </mask>
-            </defs>
-            <circle cx="14" cy="16" r="11" fill="currentColor" mask="url(#moon-cutout)" />
-          </svg>
+      <header class="header eigetsu-on-chrome">
+        <a class="eigetsu-home" href="#home" aria-label="EIGETSU home">
+          <img class="eigetsu-moon" src="./shared/theme/moon.svg" alt="" width="34" height="34">
         </a>
-        <nav class="nav" aria-label="Main navigation">
+        <div class="header-compact">
+          <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+            <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+            <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+            <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+          </div>
+          <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+            <option value="light">First Light</option>
+            <option value="dark">Last Light</option>
+            <option value="system">System theme</option>
+          </select>
+          <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        </div>
+        <nav class="nav" id="site-nav" aria-label="Main navigation">
           <a href="#project">Project</a>
           <a href="#focus">Focus areas</a>
           <a href="./viewer/">Asset viewer</a>
@@ -377,5 +432,18 @@
       <p class="disclaimer">This is an independent fan project and is not affiliated with, endorsed by, or sponsored by TYPE-MOON, Koei Tecmo, or any other rights holder. All trademarks and game-related intellectual property remain the property of their respective owners.</p>
     </div>
   </footer>
+<script type="module" src="./shared/theme/theme.js"></script>
+<script>
+(() => {
+  const button = document.querySelector(".nav-toggle");
+  const nav = document.getElementById("site-nav");
+  if (!button || !nav) return;
+  button.addEventListener("click", () => {
+    const open = button.getAttribute("aria-expanded") === "true";
+    button.setAttribute("aria-expanded", String(!open));
+    nav.classList.toggle("is-open", !open);
+  });
+})();
+</script>
 </body>
 </html>
