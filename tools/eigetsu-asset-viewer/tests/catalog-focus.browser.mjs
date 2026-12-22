@@ -1822,24 +1822,54 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
   assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"false");
   // ---- Texture assignment formatting across inspector widths ----
+  // The reported values and a long identifier exercise wrapping and clipping.
   await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const inspectorWidthBefore=await evaluate('document.documentElement.style.getPropertyValue("--inspector-width")');
-  await evaluate('document.querySelector("#inspector-tab-textures").click();true');
-  for(const width of [274,300,420,260]){
+  await evaluate('document.querySelector("#inspector-tab-textures").click();document.querySelector("#linked-textures-disclosure").open=true;true');
+  const originalStats=await evaluate(`["assignment-required","assignment-linked","assignment-missing"].map(id=>document.getElementById(id).textContent)`);
+  await evaluate(`(()=>{
+    document.getElementById("assignment-required").textContent="120";
+    document.getElementById("assignment-linked").textContent="120";
+    document.getElementById("assignment-missing").textContent="0";
+    const row=document.createElement("li");
+    row.dataset.synthetic="1";row.title="synthetic row";
+    row.append(Object.assign(document.createElement("span"),{className:"mono texture-name",textContent:"0x12345678.g1t"}),
+      Object.assign(document.createElement("span"),{className:"field-note texture-id",textContent:"0x56554c9f"}));
+    document.getElementById("linked-textures-list").append(row);
+  })()`);
+  for(const width of [260,274,300,420]){
     await evaluate('document.documentElement.style.setProperty("--inspector-width","'+width+'px");true');
     await delay(120);
     const box=await evaluate(`(()=>{const panel=document.querySelector("#texture-assignment");
-      const p=panel.getBoundingClientRect(),stats=[...panel.querySelectorAll(".assignment-counts .stat")];
-      const chip=document.querySelector("#texture-assignment-state").getBoundingClientRect();
-      const heading=panel.querySelector("h3").getBoundingClientRect();
-      return {overflow:panel.scrollWidth>panel.clientWidth+1,left:p.left,right:p.right,
-        stats:stats.map(s=>{const r=s.getBoundingClientRect();return [r.left,r.right,r.top,r.bottom];}),
-        chipTop:chip.top,headingBottom:heading.bottom};})()`);
-    assert.equal(box.overflow,false,"No horizontal overflow at "+width);
+      const p=panel.getBoundingClientRect();
+      const stats=[...panel.querySelectorAll(".assignment-counts .stat")].map(stat=>{
+        const value=stat.querySelector(".stat-value"),v=value.getBoundingClientRect();
+        const label=stat.querySelector(".stat-label").getBoundingClientRect();
+        return {valueLines:value.getClientRects().length,valueTop:v.top,labelBottom:label.bottom,
+          valueOverflow:value.scrollWidth>value.clientWidth+1,cellOverflow:stat.scrollWidth>stat.clientWidth+1};});
+      const rows=[...panel.querySelectorAll(".linked-textures-list li")].map(row=>{
+        const id=row.querySelector(".texture-id").getBoundingClientRect();
+        return {rowOverflow:row.scrollWidth>row.clientWidth+1,idRight:id.right};});
+      return {panelOverflow:panel.scrollWidth>panel.clientWidth+1,panelRight:p.right,stats,rows};})()`);
+    assert.equal(box.panelOverflow,false,"No horizontal overflow at "+width);
     assert.equal(box.stats.length,3);
-    for(const [left,right] of box.stats) assert.ok(left>=box.left-1&&right<=box.right+1,"A statistic stays inside at "+width);
-    assert.ok(box.chipTop>=box.headingBottom-1,"The state badge sits on its own line at "+width);
+    for(const stat of box.stats){
+      assert.equal(stat.valueLines,1,"The value stays on one line at "+width);
+      assert.ok(stat.valueTop>=stat.labelBottom,"The label and value are separated at "+width);
+      assert.equal(stat.valueOverflow,false,"The value is not clipped at "+width);
+      assert.equal(stat.cellOverflow,false,"The statistic cell does not overflow at "+width);
+    }
+    assert.ok(box.rows.length>0,"A linked texture row exists at "+width);
+    for(const row of box.rows){
+      assert.equal(row.rowOverflow,false,"The linked row does not overflow at "+width);
+      assert.ok(row.idRight<=box.panelRight,"The identifier stays inside the panel at "+width);
+    }
   }
+  await evaluate(`(()=>{
+    const values=${JSON.stringify(originalStats)};
+    ["assignment-required","assignment-linked","assignment-missing"].forEach((id,index)=>{document.getElementById(id).textContent=values[index];});
+    document.querySelector('[data-synthetic="1"]')?.remove();
+  })()`);
   await evaluate('document.documentElement.style.setProperty("--inspector-width",'+JSON.stringify(inspectorWidthBefore)+");true");
   await send("Emulation.clearDeviceMetricsOverride");
 

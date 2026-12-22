@@ -1674,7 +1674,11 @@ function renderTextureAssignment(){
   list.replaceChildren();
   for(const entry of info?.textures??[]){
     const row=node("li");
-    row.append(node("span",entry.name,"mono"),node("span",entry.fileId?"0x"+entry.fileId:"", "field-note"));
+    // The identifier wraps or ellipsizes inside the panel, with the full text
+    // in the tooltip, instead of touching the edge.
+    row.title=entry.name+(entry.fileId?" · 0x"+entry.fileId:"");
+    row.append(node("span",entry.name,"mono texture-name"),
+      node("span",entry.fileId?"0x"+entry.fileId:"","field-note texture-id"));
     list.append(row);
   }
   $("linked-textures-count").textContent=String(info?.textures?.length??0);

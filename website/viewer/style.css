@@ -625,7 +625,10 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
 .assignment-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
 .assignment-counts .stat strong{font-size:18px}
 .linked-textures-list{margin:6px 0;padding-left:18px;display:grid;gap:2px;font-size:11.5px}
-.linked-textures-list li{display:flex;justify-content:space-between;gap:8px}
+.linked-textures-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.linked-textures-list .texture-name{flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.linked-textures-list .texture-id{flex:0 1 auto;min-width:0;max-width:100%;margin-left:auto;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
 #retry-autolink{width:100%;margin-top:4px}
 
 /* Texture assignment summary: separated statistics that wrap gracefully. */
@@ -635,9 +638,12 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
 #texture-assignment-state[data-status="missing"]{border-color:var(--warn);color:var(--warn)}
 #texture-assignment-state[data-status="failed"]{border-color:#d98a8a;color:#f0a3a3}
 #texture-assignment-state[data-status="loading"],#texture-assignment-state[data-status="resolving"]{border-color:var(--accent);color:var(--accent)}
-.assignment-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin:0 0 8px}
-.assignment-counts .stat{min-width:0;padding:6px 8px}
-.assignment-counts .stat-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assignment-counts .stat-value{font-size:20px;overflow-wrap:anywhere}
+.assignment-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(72px,100%),1fr));gap:8px;margin:0 0 8px}
+/* Label above value, never inline: a number must never split mid-digits. */
+.assignment-counts .stat{min-width:0;padding:6px 8px;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.assignment-counts .stat-label{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
+.assignment-counts .stat-value{max-width:100%;font-size:20px;line-height:1.1;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;overflow-wrap:normal;word-break:keep-all;font-variant-numeric:tabular-nums}
 #linked-textures-disclosure{margin:6px 0}
 #linked-textures-disclosure>summary{cursor:pointer;font-size:12px;color:var(--muted)}
