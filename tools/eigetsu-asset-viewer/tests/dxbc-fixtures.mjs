@@ -348,6 +348,28 @@ export function dxbcP2Pair() {
   return {vs, ps};
 }
 
+// P2-flat - the P2 vertex-colour pair with CONSTANT interpolation on the PS
+// COLOR input, so dxbc-glsl.js emits flat in/out for that varying. Used by the
+// provoking-vertex test: WebGL flattens to the last vertex, so the corrected
+// index order must end on the vertex D3D would have used as leading.
+export function dxbcP2FlatPair() {
+  const pair = dxbcP2Pair();
+  return {vs: pair.vs, ps: dxbcShader({
+    stage: "ps",
+    inputs: [{name: "COLOR", register: 1, mask: 0x0f, usedMask: 0x0f}],
+    outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}],
+    code: [
+      dxbcInstruction(OPCODE.dclGlobalFlags),
+      dxbcInputPs({register: 1, interpolation: 1}),
+      dxbcInstruction(OPCODE.dclOutput, dxbcRegister(REGISTER.output, 0)),
+      dxbcInstruction(OPCODE.dclTemps, 1),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.temp, 0), dxbcRegister(REGISTER.input, 1, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.mov, dxbcRegister(REGISTER.output, 0), dxbcRegister(REGISTER.temp, 0, 0xe4, {swizzle: true})),
+      dxbcInstruction(OPCODE.ret)
+    ]
+  })};
+}
+
 // P3 - single textured material: the VS forwards TEXCOORD to o1, the PS
 // samples t0 through s0 and writes the texel.
 export function dxbcP3Pair({discard = false, componentType = 3} = {}) {

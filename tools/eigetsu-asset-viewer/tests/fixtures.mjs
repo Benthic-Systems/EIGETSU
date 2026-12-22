@@ -39,7 +39,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   }
   return chunk;
 }
-export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,
+export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
   skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,coll=null,nuno=null,clothStreams=false}={}) {
   if(clothStreams){
     positionType=3;
@@ -104,9 +104,10 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
     });
     extra.push(section(0x10009,cat(u32(1),u32(0),u32(0),u32(0),u32(meshGroups.length),u32(0),u32(0),u32(0),u32(0xFFFFFFFF),u32(0),records)));
   }
-  const idx=b(indices.length*2);indices.forEach((v,i)=>idx.writeUInt16LE(v,i*2));
+  const idx=b(indices.length*indexBits/8);
+  indices.forEach((v,i)=>indexBits===8?idx.writeUInt8(v,i):indexBits===16?idx.writeUInt16LE(v,i*2):idx.writeUInt32LE(v,i*4));
   const padded=cat(idx,b((4-idx.length%4)%4));
-  const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(16),u32(0),padded));
+  const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(indexBits),u32(0),padded));
   const subRecords=submeshes??[{paletteIndex,materialIndex,primitives:[{primitive,vertexStart:start,vertexCount:4,indexStart:0,indexCount:indices.length}]}];
   const subs=section(0x10008,cat(u32(subRecords.length),subRecords.map(s=>cat(
     u32(s.flags??submeshFlags),u32(0),u32(s.paletteIndex??paletteIndex),u32(0),u32(0),u32(s.groupIndex??groupIndex),u32(s.materialIndex??materialIndex),u32(0),u32(s.primitives.length),
