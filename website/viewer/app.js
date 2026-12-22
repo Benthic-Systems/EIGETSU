@@ -882,13 +882,13 @@ async function restoreSession(){
       }else if(saved.texture.surface)missingSurface=true;
     }
     if(saved.motion){
-      $("motion-loop").checked=saved.motion.loop;
-      cameraMotionEnabled=saved.motion.camera;
-      // Keep the identities until clips are actually loaded, so the re-save at
-      // the end of this restore does not erase the motion settings.
-      pendingMotion=saved.motion;
-      pendingBlend=saved.motion.blend?{...saved.motion.blend,weight:saved.motion.blendWeight}:null;
-      syncMotionControls();
+      // Loading a saved clip awaits folder reads. A selection change during
+      // one owns the motion UI, so nothing from this restore is applied after
+      // it: the saved settings would otherwise land on the other model and be
+      // re-saved under it.
+      const motionOwner=current,motionGeneration=folderGeneration;
+      const motionLive=()=>current===motionOwner&&linkToken===autoLinkToken&&
+        live()&&motionGeneration===folderGeneration;
       // Reload every folder clip the record refers to: the primary clip and
       // the blend target. File-input clips cannot be reloaded: their contents
       // were never stored.
@@ -899,9 +899,16 @@ async function restoreSession(){
           (e.ext==="g1a"||e.ext==="g2a"));
         if(motionEntry){
           await loadDiscoveredMotion(motionEntry);
-          if(!live()||generation!==folderGeneration)return;
+          if(!motionLive())return;
         }
       }
+      $("motion-loop").checked=saved.motion.loop;
+      cameraMotionEnabled=saved.motion.camera;
+      // Keep the identities when a clip could not be reloaded, so the re-save
+      // at the end of this restore does not erase the motion settings.
+      pendingMotion=saved.motion;
+      pendingBlend=saved.motion.blend?{...saved.motion.blend,weight:saved.motion.blendWeight}:null;
+      syncMotionControls();
       const index=motions.findIndex(m=>m.name===saved.motion.clip);
       const blendIndex=saved.motion.blend?motions.findIndex(m=>m.name===saved.motion.blend.clip):-1;
       if(index>=0){
