@@ -1,11 +1,17 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script src="../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../shared/theme/themes.css">
+  <link rel="stylesheet" href="../shared/theme/components.css">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>Dialogue Archive · EIGETSU</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="site.css">
   <script defer src="core.js"></script>
   <script defer src="demo.js"></script>
   <script defer src="app.js"></script>
@@ -21,15 +27,22 @@
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 17l9 5 9-5"/></symbol>
   </svg>
 
-  <header class="topbar">
+  <header class="topbar eigetsu-on-chrome">
     <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true">
-        <path d="M5 8.5 19 12v23L5 31.5zM37 8.5 23 12v23l14-3.5z" fill="none" stroke="currentColor" stroke-width="2"/>
-        <path d="m9 15 7 1.8m-7 4 7 1.8m10-5.8 7-1.8m-7 7.6 7-1.8" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      </svg>
+      <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
       <div><strong>EIGETSU</strong><span>Research tools</span></div>
     </div>
     <div class="top-actions">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
       <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
       <button class="button button-primary" id="open-import"><svg class="icon"><use href="#i-import"/></svg>Import files</button>
     </div>
@@ -160,5 +173,6 @@
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="../shared/theme/theme.js"></script>
 </body>
 </html>
