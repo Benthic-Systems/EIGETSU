@@ -61,6 +61,55 @@ export const INPUT_STREAM_MAP = Object.freeze({
 function fail(message) {
   throw new Error("INPUT-LAYOUT: " + message);
 }
+
+// SPIRV-Cross reflection reports each active stage input with its SPIR-V
+// location and the flags=1 interface name (a_<location>), but vkd3d does not
+// preserve the DXBC semantic as an OpName, so the reflection alone cannot say
+// whether a_0 is POSITION0 or TEXCOORD0. The DXBC ISGN chunk still carries that
+// declaration. Pairing is by location order, following the observed vkd3d
+// assignment (ISGN order, checked on the validated G1S pair - not proven for
+// the whole corpus); the count check below refuses to guess when the lists
+// disagree. This merges the two lists into the attribute metadata
+// planInputLayout consumes.
+//
+// componentType follows the REFLECTED GLSL base type (uint -> 1, int -> 2,
+// float -> 3), not the ISGN declaration: the linked program's type decides
+// whether the attribute needs vertexAttribIPointer. mask/usedMask stay from
+// ISGN because they describe which memory-to-stage components are real.
+export function wasmInputAttributes(inputs, elements) {
+  if (!Array.isArray(inputs)) fail("expected SPIRV-Cross reflection inputs.");
+  if (!Array.isArray(elements)) fail("expected the DXBC input signature elements.");
+  const active = inputs
+    .filter(entry => entry && entry.builtin == null && Number.isInteger(entry.location) && entry.location >= 0)
+    .sort((a, b) => a.location - b.location);
+  if (active.length !== elements.length) {
+    fail("the linked program has " + active.length + " active vertex input" +
+      (active.length === 1 ? "" : "s") + " but the DXBC signature declares " + elements.length +
+      "; cannot pair them by location order.");
+  }
+  return elements.map((element, index) => {
+    const reflected = active[index];
+    const type = String(reflected.type ?? "");
+    const componentType = type.startsWith("uvec") || type.startsWith("uint") ? 1
+      : type.startsWith("ivec") || type.startsWith("int") ? 2
+      : type.startsWith("vec") || type.startsWith("float") ? 3
+      : type.startsWith("bvec") || type.startsWith("bool") ? 0
+      : null;
+    if (componentType === null) fail("unsupported reflected input type " + JSON.stringify(type) + " for a_" + reflected.location + ".");
+    if (!element.name) fail("DXBC input element " + index + " has no semantic name.");
+    return {
+      name: reflected.glslName,
+      location: reflected.location,
+      semantic: element.name,
+      index: element.index ?? 0,
+      register: element.register,
+      mask: element.mask,
+      usedMask: element.usedMask ?? element.mask,
+      componentType,
+      type
+    };
+  });
+}
 function semanticKey(attribute) {
   return String(attribute.semantic ?? "").toUpperCase() + (attribute.index ?? 0);
 }

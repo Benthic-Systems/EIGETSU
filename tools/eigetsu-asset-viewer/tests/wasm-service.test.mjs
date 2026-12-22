@@ -20,14 +20,18 @@ const dxbc = (tag = 0, length = 4) => {
 };
 
 // Minimal Worker-like double: postMessage delivers to the behavior on a
-// microtask, emit() delivers a worker message, terminate() is recorded.
-function fakeWorker(behavior = {}) {
+// microtask (or the caller's scheduler), emit() delivers a worker message,
+// terminate() is recorded. The livelock regressions pass a macrotask
+// scheduler: a recursive microtask respawn starves timers, so only a
+// macrotask delivery lets the test's own timeout fail the run cleanly instead
+// of hanging it.
+function fakeWorker(behavior = {}, {defer = queueMicrotask} = {}) {
   const worker = {
     posted: [], transfers: [], terminated: false, onmessage: null, onerror: null,
     postMessage(message, transfer = []) {
       worker.posted.push(message);
       worker.transfers.push(transfer);
-      queueMicrotask(() => {
+      defer(() => {
         try {
           if (message.type === SERVICE_MESSAGE.INIT) behavior.init?.(worker, message);
           else if (message.type === SERVICE_MESSAGE.TRANSLATE) behavior.translate?.(worker, message);
@@ -36,7 +40,7 @@ function fakeWorker(behavior = {}) {
         }
       });
     },
-    emit(data) { queueMicrotask(() => worker.onmessage?.({data})); },
+    emit(data) { defer(() => worker.onmessage?.({data})); },
     terminate() { worker.terminated = true; behavior.terminate?.(worker); }
   };
   return worker;
@@ -482,12 +486,16 @@ test("a module-loader failure settles queued work instead of hanging", async () 
 });
 
 test("an init fault settles queued work instead of respawning forever", {timeout: 5000}, async () => {
-  let workers = 0;
+  let workers = 0, faults = 0;
+  const defer = task => setTimeout(task, 0);
   const factory = () => {
     workers++;
     return fakeWorker({
-      init: (w, message) => w.emit({type: SERVICE_MESSAGE.FAULT, id: message.id, message: "glue import failed"})
-    });
+      // Bounded: a regressed service would respawn forever, so stop
+      // answering after a few faults and let the test timeout fail the run
+      // cleanly instead of keeping the process alive.
+      init: (w, message) => { if (faults++ < 4) w.emit({type: SERVICE_MESSAGE.FAULT, id: message.id, message: "glue import failed"}); }
+    }, {defer});
   };
   const service = new WasmTranslationService({createWorker: factory, modules: MODULES, requestTimeoutMs: 0});
   const result = await service.request(dxbc(1));
@@ -500,10 +508,13 @@ test("an init fault settles queued work instead of respawning forever", {timeout
 
 test("a worker that dies before READY settles queued work", {timeout: 5000}, async () => {
   let workers = 0;
+  const defer = task => setTimeout(task, 0);
   const factory = () => {
     workers++;
-    const worker = fakeWorker();
-    queueMicrotask(() => worker.onerror?.(new Error("worker script failed")));
+    const worker = fakeWorker({}, {defer});
+    // Bounded like the init-fault case: only the first few deaths are
+    // delivered, so a regressed respawn loop goes quiet and the timeout wins.
+    if (workers <= 4) defer(() => worker.onerror?.(new Error("worker script failed")));
     return worker;
   };
   const service = new WasmTranslationService({createWorker: factory, modules: MODULES, requestTimeoutMs: 0});
