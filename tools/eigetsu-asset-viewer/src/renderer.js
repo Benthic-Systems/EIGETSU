@@ -461,22 +461,30 @@ export class ModelViewport {
     for(const texture of this.materialTextures?.values()??[])gl.deleteTexture(texture);
     this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();
     const entries=images instanceof Map?images:new Map(Object.entries(images??{}));
-    for(const [material,image] of entries) {
-      const index=Number(material);
-      if(!Number.isSafeInteger(index)||index<0||!image?.rgba)continue;
-      const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if(image.width>max||image.height>max)throw new Error("Texture exceeds this GPU's size limit.");
-      const texture=gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
-      if(!texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("The GPU could not upload a material texture.");}
-      this.materialTextures.set(index,texture);
-      this.materialAlpha.set(index,alphaClass(image));
+    try {
+      for(const [material,image] of entries) {
+        const index=Number(material);
+        if(!Number.isSafeInteger(index)||index<0||!image?.rgba)continue;
+        const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if(image.width>max||image.height>max)throw new Error("Texture exceeds this GPU's size limit.");
+        const texture=gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        if(!texture||gl.getError()!==gl.NO_ERROR){gl.deleteTexture(texture);throw new Error("The GPU could not upload a material texture.");}
+        this.materialTextures.set(index,texture);
+        this.materialAlpha.set(index,alphaClass(image));
+      }
+    } catch(error) {
+      // A later failure must not leave earlier uploads bound: release every
+      // texture this call created and keep the maps empty.
+      for(const texture of this.materialTextures.values())gl.deleteTexture(texture);
+      this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();
+      throw error;
     }
     this.request();
   }

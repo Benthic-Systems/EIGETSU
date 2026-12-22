@@ -860,3 +860,22 @@ test("a manual preview texture keeps the mesh material's sampler override",()=>{
   assert.deepEqual(params.slice(0,4),[[1,11],[2,11],[3,20],[4,20]],
     "the override's nearest filter is applied to the manual preview");
 });
+
+test("a failed material upload releases earlier uploads from the same call",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const deleted=[];let created=0,uploads=0;
+  view.gl={TEXTURE_2D:1,RGBA:2,UNSIGNED_BYTE:3,LINEAR:4,REPEAT:5,UNPACK_ALIGNMENT:6,NO_ERROR:0,
+    activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    getParameter:()=>4096,getError:()=>0,
+    createTexture:()=>({id:++created}),
+    deleteTexture:texture=>deleted.push(texture),
+    texImage2D:()=>{if(++uploads===2)throw new Error("upload failed");}
+  };
+  view.request=()=>{};
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  assert.throws(()=>view.setMaterialTextures(new Map([[0,image],[1,image]])),/upload failed/);
+  assert.equal(view.materialTextures.size,0);
+  assert.equal(view.materialAlpha.size,0);
+  assert.equal(deleted.length,1,"the first uploaded texture is released");
+  assert.equal(deleted[0].id,1);
+});

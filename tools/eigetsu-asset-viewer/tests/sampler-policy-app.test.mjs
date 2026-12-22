@@ -52,7 +52,7 @@ function harness({previewRole = null, assignedRoles = new Map(), surface = "", s
     ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,
     SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
-    ";({renderSamplerPolicy,renderSamplerRows,restoreSamplerDefaults,setSamplerOverride,setAssigned:roles=>{autoMaterialRoles=roles;},assigned:()=>autoMaterialRoles,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
+    ";function recordMaterialAssignment(item,roles){autoMaterialRoles=roles instanceof Map?roles:new Map();};({renderSamplerPolicy,renderSamplerRows,restoreSamplerDefaults,setSamplerOverride,setAssigned:roles=>{autoMaterialRoles=roles;},assigned:()=>autoMaterialRoles,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
   return {ui,$,viewportCalls,groupCalls:()=>groupCalls};
 }
 const model={materialCount:2,
@@ -186,7 +186,7 @@ function surfaceHarness(){
     surfaceOptions(){},applySurface(){},markStageActive(){}
   };
   const ui=runInNewContext(app.slice(surfaceStart,surfaceEnd)+app.slice(setStart,setEnd)+
-    ";let refreshCount=0;function renderSamplerRows(){refreshCount++;};({applySurfaceTexture,setSurface,clearSurfaceSelection,role:()=>surfaceRole,current:()=>currentSurfaceRole(),refresh:()=>refreshCount})",context);
+    ";let refreshCount=0;function renderSamplerRows(){refreshCount++;};({applySurfaceTexture,setSurface,clearSurfaceSelection,recordMaterialAssignment,materialAssignmentFor,role:()=>surfaceRole,current:()=>currentSurfaceRole(),refresh:()=>refreshCount})",context);
   return {ui,uploads,materialUploads};
 }
 
@@ -244,6 +244,18 @@ test("an unassigned toon-only material reports the fallback texture's role",()=>
   assert.match(assigned.$("sampler-list").children[0].children[3].textContent,/Effective: Linear · Clamp/);
 });
 
+test("material assignments survive a re-render of the same model",()=>{
+  const {ui}=surfaceHarness();
+  const model={id:"m"};
+  ui.recordMaterialAssignment(model,new Map([[0,ROLES.TOON_RAMP]]));
+  const kept=ui.materialAssignmentFor(model);
+  assert.equal(kept.keep,true);
+  assert.equal(kept.roles.get(0),ROLES.TOON_RAMP);
+  const other=ui.materialAssignmentFor({id:"other"});
+  assert.equal(other.keep,false);
+  assert.equal(other.roles.size,0);
+});
+
 test("the inspector reports the manual preview role, not the material default",()=>{
   const {ui,$}=harness({previewRole:ROLES.TOON_RAMP,surface:"tex",surfaceMode:"manual"});
   ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1}]});
@@ -276,14 +288,18 @@ test("the policy line keeps reporting overrides after a re-render",()=>{
   assert.match($("sampler-policy-line").textContent,/viewer defaults/);
 });
 
-function autoHarness({fail = false} = {}) {
+function autoHarness({fail = false, failDecode = false} = {}) {
   const refreshCalls = [], roleUploads = [];
   const context = {
     stageRows: [{status: "assigned", material: 0, stage: {type: 1},
       entry: {itemId: "a", index: 0, itemName: "a.g1t"}}],
     assignableTargets, stageAssignmentIndex, classifyTextureRole, ROLES,
     textureItem: () => ({id: "a", data: {textures: [{supported: true}]}}),
-    getTexture: () => ({rgba: new Uint8Array(4), width: 1, height: 1}),
+    getTexture: () => {
+      if (failDecode) throw new Error("decode failed");
+      return {rgba: new Uint8Array(4), width: 1, height: 1};
+    },
+    previewModelItem: null, selected: () => ({}),
     viewport: {
       setMaterialTextures() { if (fail) throw new Error("upload failed"); },
       setMaterialRoles(map) { roleUploads.push(map.size); }
@@ -293,7 +309,7 @@ function autoHarness({fail = false} = {}) {
     renderSamplerRows() { refreshCalls.push(1); }
   };
   const ui = runInNewContext(app.slice(autoStart, autoEnd) +
-    ";({autoAssignTextures,assigned:()=>autoMaterialRoles})", context);
+    ";function recordMaterialAssignment(item,roles){autoMaterialRoles=roles instanceof Map?roles:new Map();};({autoAssignTextures,assigned:()=>autoMaterialRoles})", context);
   return {ui, refreshCalls, roleUploads};
 }
 
@@ -303,6 +319,13 @@ test("auto-assignment refreshes the inspector rows",()=>{
   assert.equal(roleUploads.length,1);
   assert.ok(refreshCalls.length>=1,"rows refresh after the upload");
   assert.equal(ui.assigned().get(0),ROLES.BASE_COLOUR);
+});
+
+test("a decode failure is not recorded as an assignment",()=>{
+  const {ui,roleUploads}=autoHarness({failDecode:true});
+  ui.autoAssignTextures();
+  assert.equal(ui.assigned().size,0);
+  assert.equal(roleUploads.at(-1),0,"no role is uploaded for an undecoded texture");
 });
 
 test("a failed upload is not recorded as an assignment",()=>{

@@ -1275,6 +1275,20 @@ let surfaceMode=null;
 // Roles of the per-material textures Auto-assign actually uploaded. Empty
 // whenever the single-texture preview is in effect.
 let autoMaterialRoles=new Map();
+// Model whose material textures are still on the GPU, so a re-render of the
+// same model keeps them instead of falling back to the single preview texture.
+let materialTexturesModel=null;
+function recordMaterialAssignment(item, roles){
+  materialTexturesModel=item??null;
+  // Duck-typed so a Map from another realm (tests, workers) is accepted.
+  autoMaterialRoles=roles&&typeof roles.get==="function"?roles:new Map();
+}
+// A re-render of the same model can reuse its GPU textures and roles. Any
+// other model starts clean.
+function materialAssignmentFor(item){
+  const keep=!!item&&item===materialTexturesModel;
+  return {keep, roles:keep?autoMaterialRoles:new Map()};
+}
 // The role of the texture currently previewed by hand, or null when the
 // per-material automatic assignment (or no selection) is in effect.
 function currentSurfaceRole(){return surfaceMode==="manual"&&surface?surfaceRole:null;}
@@ -1283,7 +1297,7 @@ function currentSurfaceRole(){return surfaceMode==="manual"&&surface?surfaceRole
 // from a previous Auto-assign.
 function clearSurfaceSelection(nextSurface=""){
   surface=nextSurface;surfaceIndex=-1;surfaceMode=null;surfaceRole=ROLES.UNKNOWN;
-  autoMaterialRoles=new Map();
+  recordMaterialAssignment(null,new Map());
   viewport?.setMaterialTextures(new Map());
   renderSamplerRows();
 }
@@ -1295,8 +1309,8 @@ function setSurface(itemId,index,usage=null,mode="manual"){
   // A single-texture selection replaces the per-material automatic assignment;
   // Auto-assign calls back with mode "auto" before uploading its own textures.
   viewport?.setMaterialTextures(new Map());
+  recordMaterialAssignment(null,new Map());
   surface=itemId;surfaceIndex=index;surfaceMode=mode;
-  if(mode!=="auto")autoMaterialRoles=new Map();
   surfaceRole=roleForTextureSelection({usage,rows:stageRows,itemId,index}).role;
   renderSamplerRows();
   // Rebuild the dropdown: the item may have just been reopened for a restore
@@ -1365,7 +1379,9 @@ function autoAssignTextures(){
   for(const target of targets){
     const item=textureItem(target.itemId);
     if(!item)continue;
-    try{images.set(target.material,getTexture(item,target.index));}catch{ /* unsupported entries were filtered out */ }
+    let decoded=false;
+    try{images.set(target.material,getTexture(item,target.index));decoded=true;}catch{ /* unsupported entries were filtered out */ }
+    if(!decoded)continue;
     // The role comes from the bound stage's decoded usage field only; an
     // unmapped usage stays Unknown instead of being guessed.
     const row=rowIndex.get(target.material+":"+target.itemId+":"+target.index);
@@ -1377,9 +1393,12 @@ function autoAssignTextures(){
     viewport?.setMaterialTextures(images);
     viewport?.setMaterialRoles(roles);
     // Only a completed upload counts as an assignment.
-    autoMaterialRoles=roles;
+    recordMaterialAssignment(previewModelItem??selected(),roles);
   }catch(error){
-    autoMaterialRoles=new Map();
+    // Keep the app-side roles in step with the GPU: a failed upload leaves no
+    // assignment behind.
+    recordMaterialAssignment(null,new Map());
+    try{viewport?.setMaterialTextures(new Map());}catch{}
     uploadError=" "+error.message;
   }
   renderSamplerRows();
@@ -1827,7 +1846,7 @@ function renderSamplerRows(){
 function renderSamplerPolicy(model){
   // Keep manual overrides while the same model is shown again (tab switches,
   // re-renders); a different model starts from the viewer defaults.
-  if(model!==samplerPolicyModel){samplerPolicyModel=model;samplerOverrides=new Map();autoMaterialRoles=new Map();}
+  if(model!==samplerPolicyModel){samplerPolicyModel=model;samplerOverrides=new Map();recordMaterialAssignment(null,new Map());}
   samplerRoles=samplerRoleMap(model);
   samplerMaterialCount=Number.isSafeInteger(model?.materialCount)?model.materialCount:0;
   const panel=$("sampler-panel");
@@ -2386,7 +2405,13 @@ function showModel(item){
     const hasSkeleton=!item.demo && !!model.skeleton;
     vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
     updateModelMeshes(item,vp,false);
-    vp.setTexture(null);vp.setMaterialTextures(new Map());applySurface();
+    // Re-rendering the same model keeps its uploaded material textures (and
+    // restores their roles); any other model starts clean.
+    const assignment=materialAssignmentFor(item);
+    vp.setTexture(null);
+    if(assignment.keep)vp.setMaterialRoles(assignment.roles);
+    else{vp.setMaterialTextures(new Map());recordMaterialAssignment(null,new Map());}
+    applySurface();
     vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
     $("collision-controls").hidden=!collisionShapes;
     const collisionOwner=collisionShapes&&collisionItemId!==null?library.find(x=>x.id===collisionItemId):null;
