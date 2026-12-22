@@ -300,6 +300,18 @@ test("G1M reads positions, normals, UVs and triangle indices",()=>{
   assert.deepEqual([...s.positions.slice(3,6)],[1,0,0]);assert.equal(s.normals[2],1);
   assert.deepEqual([...s.uvs.slice(4,6)],[1,1]);
 });
+test("G1M exposes the tangent frame and second UV when the layout carries them",()=>{
+  const s=parseG1M(g1m({tangentOffset:32,uv1Offset:48})).submeshes[0];
+  assert.equal(s.hasTangent,true);assert.equal(s.hasUV1,true);
+  assert.deepEqual([...s.tangents.slice(0,4)],[1,0,0,1]);
+  assert.deepEqual([...s.tangents.slice(12,16)],[0,-1,0,-1]);
+  assert.deepEqual([...s.uvs1.slice(0,2)],[0.25,0.75]);
+  assert.deepEqual([...s.uvs.slice(0,2)],[0,0],"UV layer 0 is unchanged");
+  // Absent streams stay null and are flagged false.
+  const plain=parseG1M(g1m()).submeshes[0];
+  assert.equal(plain.hasTangent,false);assert.equal(plain.hasUV1,false);
+  assert.equal(plain.tangents,null);assert.equal(plain.uvs1,null);
+});
 test("G1M handles absolute and relative vertex indexing",()=>{
   const a=parseG1M(g1m({start:4,indices:[4,5,6,4,6,7]}));
   const b=parseG1M(g1m({start:4,indices:[0,1,2,0,2,3]}));

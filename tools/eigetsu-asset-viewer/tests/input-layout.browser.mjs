@@ -44,17 +44,17 @@ const page = [
 // One DXBC pair: v0 POSITION drives SV_Position, v1 carries the named
 // semantic to the pixel shader, which forwards it. All inputs are float, so
 // the translator's signature validation accepts them.
-function singleInputPair(semantic) {
+function singleInputPair(semantic, index = 0) {
   const inputs = [
     {name: "POSITION", register: 0, mask: 0x0f, usedMask: 0x0f},
-    {name: semantic, register: 1, mask: 0x0f, usedMask: 0x0f}
+    {name: semantic, index, register: 1, mask: 0x0f, usedMask: 0x0f}
   ];
   const vs = dxbcShader({
     stage: "vs",
     inputs,
     outputs: [
       {name: "SV_Position", systemValue: 1, register: 0, mask: 0x0f, usedMask: 0},
-      {name: semantic, register: 1, mask: 0x0f, usedMask: 0x0f}
+      {name: semantic, index, register: 1, mask: 0x0f, usedMask: 0x0f}
     ],
     code: [
       dxbcInstruction(OPCODE.dclGlobalFlags),
@@ -69,7 +69,7 @@ function singleInputPair(semantic) {
   });
   const ps = dxbcShader({
     stage: "ps",
-    inputs: [{name: semantic, register: 1, mask: 0x0f, usedMask: 0x0f}],
+    inputs: [{name: semantic, index, register: 1, mask: 0x0f, usedMask: 0x0f}],
     outputs: [{name: "SV_Target", register: 0, mask: 0x0f, usedMask: 0}],
     code: [
       dxbcInstruction(OPCODE.dclGlobalFlags),
@@ -88,7 +88,12 @@ function singleInputPair(semantic) {
 // draw, read one pixel and the exact buffer bound at every attribute location.
 function layoutScene(payload) {
   const decode = text => Uint8Array.from(atob(text), character => character.charCodeAt(0));
-  const model = window.formats.parseG1M(decode(payload.g1m));
+  const models = new Map();
+  const modelFor = text => {
+    if (!models.has(text)) models.set(text, window.formats.parseG1M(decode(text)));
+    return models.get(text);
+  };
+  const model = modelFor(payload.g1m);
   const results = {};
   const newCanvas = () => {
     const canvas = document.createElement("canvas");
@@ -103,7 +108,7 @@ function layoutScene(payload) {
       vs: translated.vertexShader, fs: translated.fragmentShader, attributes: translated.attributes
     });
     view.grid = false;
-    view.setModel(model.submeshes);
+    view.setModel(modelFor(pair.g1m ?? payload.g1m).submeshes);
     view.draw();
     const gl = view.gl, pixel = new Uint8Array(4);
     gl.readPixels(payload.px, payload.py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -203,14 +208,24 @@ const unorm = value => Math.max(0, Math.min(1, value)) * 255;
 const bytesOf = array => Array.from(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
 
 test("translated pairs bind G1M streams to their own attribute locations", {timeout: 120000}, async t => {
-  const plain = parseG1M(g1m());
-  const skinned = parseG1M(g1m({blend: true, skeleton: 4, palettes: [[0, 1, 2, 3]], jointValue: 3}));
+  const plainFile = g1m();
+  // A layout carrying both the verified tangent frame (sem 6 L0) and the
+  // second UV (sem 5 L1).
+  const streamsFile = g1m({tangentOffset: 32, uv1Offset: 48});
+  const skinnedFile = g1m({blend: true, skeleton: 4, palettes: [[0, 1, 2, 3]], jointValue: 3});
+  const plain = parseG1M(plainFile);
+  const streams = parseG1M(streamsFile);
+  const skinned = parseG1M(skinnedFile);
   assert.ok(skinned.submeshes[0].skin, "the blend fixture decodes a skin");
+  assert.ok(streams.submeshes[0].hasTangent && streams.submeshes[0].hasUV1,
+    "the stream fixture decodes a tangent frame and a second UV");
   const variants = [
-    {name: "normal", pair: singleInputPair("NORMAL"), mesh: plain.submeshes[0], values: plain.submeshes[0].normals, stride: 3},
-    {name: "texcoord", pair: singleInputPair("TEXCOORD"), mesh: plain.submeshes[0], values: plain.submeshes[0].uvs, stride: 2},
-    {name: "blendweight", pair: singleInputPair("BLENDWEIGHT"), mesh: skinned.submeshes[0], values: skinned.submeshes[0].skin.weights, stride: 4},
-    {name: "blendindices", pair: singleInputPair("BLENDINDICES"), mesh: skinned.submeshes[0], values: skinned.submeshes[0].skin.joints, stride: 4}
+    {name: "normal", pair: singleInputPair("NORMAL"), file: plainFile, mesh: plain.submeshes[0], values: plain.submeshes[0].normals, stride: 3},
+    {name: "texcoord", pair: singleInputPair("TEXCOORD"), file: plainFile, mesh: plain.submeshes[0], values: plain.submeshes[0].uvs, stride: 2},
+    {name: "tangent", pair: singleInputPair("TANGENT"), file: streamsFile, mesh: streams.submeshes[0], values: streams.submeshes[0].tangents, stride: 4},
+    {name: "texcoord1", pair: singleInputPair("TEXCOORD", 1), file: streamsFile, mesh: streams.submeshes[0], values: streams.submeshes[0].uvs1, stride: 2},
+    {name: "blendweight", pair: singleInputPair("BLENDWEIGHT"), file: skinnedFile, mesh: skinned.submeshes[0], values: skinned.submeshes[0].skin.weights, stride: 4},
+    {name: "blendindices", pair: singleInputPair("BLENDINDICES"), file: skinnedFile, mesh: skinned.submeshes[0], values: skinned.submeshes[0].skin.joints, stride: 4}
   ];
   const colorPair = singleInputPair("COLOR");
   // Optional real pair: the P0 VS/PS from the shader corpus, read in place.
@@ -246,9 +261,9 @@ test("translated pairs bind G1M streams to their own attribute locations", {time
       register: 0, mask: "xyzw", usedMask: "xyzw", componentType: 1}]
   };
   const payload = {
-    g1m: base64(g1m({blend: true, skeleton: 4, palettes: [[0, 1, 2, 3]], jointValue: 3})),
+    g1m: base64(skinnedFile),
     size: SIZE, px: PX, py: PY,
-    variants: variants.map(variant => ({name: variant.name, vs: base64(variant.pair.vs), ps: base64(variant.pair.ps)})),
+    variants: variants.map(variant => ({name: variant.name, g1m: base64(variant.file), vs: base64(variant.pair.vs), ps: base64(variant.pair.ps)})),
     color: {vs: base64(colorPair.vs), ps: base64(colorPair.ps)},
     integer: integerPair,
     real: real ? {vs: base64(real.vs), ps: base64(real.ps)} : null

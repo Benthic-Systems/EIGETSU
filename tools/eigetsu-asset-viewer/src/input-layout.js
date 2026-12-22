@@ -15,11 +15,13 @@
 // | POSITION0             | positions (sem 0, layer 0)     | Verified - formats.js decodes semantic 0 as the vertex position and its layout as 3-4 components |
 // | NORMAL0               | normals (sem 3, layer 0)       | Verified - formats.js decodes semantic 3 as the vertex normal (computed when absent) |
 // | TEXCOORD0             | uvs (sem 5, layer 0)           | Verified - formats.js decodes semantic 5 layer 0 as the 2-component UV |
+// | TEXCOORD1             | uvs1 (sem 5, layer 1)          | Verified second UV - f32x2 values in [0,1], distinct from layer 0, in the 7 files that carry it (verification/g1m-color-semantics-2026-12-22.md 3.5). Unmapped when the submesh has no layer 1 |
+// | TANGENT0              | tangents (sem 6, layer 0)      | Strongly supported tangent frame - xyz unit and orthogonal to the normal, w = +/-1 (verification/g1m-color-semantics-2026-12-22.md 3.6). Unmapped when the submesh has no sem 6 |
 // | BLENDWEIGHT0          | skin.weights (sem 1 layers)    | Verified - formats.js merges semantic 1 layers into 4 float weights |
 // | BLENDINDICES0         | skin.joints (sem 2 layers)     | Verified - formats.js merges semantic 2 layers into 4 ubyte palette slots |
-// | COLOR0..3             | none                          | Verified absence in the mesh record. G1M layouts do carry colour-like attributes (sem 4, and sem 10 whose meaning is Unknown - the cloth path reads sem 10 as weights), but the parser decodes neither for ordinary submeshes, and no G1M colour semantic is verified |
-// | TEXCOORD1..N          | none (only UV layer 0)         | Verified absence in the mesh record. G1M layouts contain sem 5 layers 1 and 5, but only layer 0 is decoded |
-// | TANGENT0, BINORMAL0   | none                          | Verified absence. G1M layouts contain sem 4/6/7/11, but their meanings are not verified and the parser does not expose them as tangent/binormal |
+// | COLOR0..3             | none                          | Contract error. sem 4 is Disproven as COLOR0 (cloth index layer / tangent-plane offsets) and sem 10 layer 0 is Unknown (4-byte packed type 13), so no G1M colour semantic is safe (verification/g1m-color-semantics-2026-12-22.md 3.3-3.4) |
+// | TEXCOORD2..N          | none                          | Contract error - no sem 5 layer 2 or above exists in the corpus (verification/g1m-color-semantics-2026-12-22.md 3.5) |
+// | BINORMAL0             | none                          | sem 7 occupies the BINORMAL0 slot but on cloth carries zero-sum weights, not a binormal (verification/g1m-color-semantics-2026-12-22.md 3.6) |
 // | BLENDWEIGHT1/2, BLENDINDICES1/2 | none                | Verified absence - the parser merges at most two blend layers into one 4-influence set |
 // | PSIZE0, FOG0, DEPTH0, SAMPLE0  | none                  | Verified absence - no counterpart in the mesh record |
 // | SV_*                  | none (system value)           | Verified - system values are not mesh streams |
@@ -41,13 +43,16 @@
 // unmapped but active stream is a contract error here, not a silent default.
 //
 // The G1M streams are the decoded JS arrays of one submesh record from
-// formats.js: {positions, normals, uvs, hasUV, skin: {weights, joints}|null}.
+// formats.js: {positions, normals, uvs, hasUV, tangents, hasTangent, uvs1,
+// hasUV1, skin: {weights, joints}|null}.
 
 // DXBC semantic key (upper-case name + index) -> G1M mesh stream.
 export const INPUT_STREAM_MAP = Object.freeze({
   POSITION0: Object.freeze({stream: "positions", components: 3, dataType: "float"}),
   NORMAL0: Object.freeze({stream: "normals", components: 3, dataType: "float"}),
   TEXCOORD0: Object.freeze({stream: "uvs", components: 2, dataType: "float"}),
+  TEXCOORD1: Object.freeze({stream: "uvs1", components: 2, dataType: "float", requires: "hasUV1"}),
+  TANGENT0: Object.freeze({stream: "tangents", components: 4, dataType: "float", requires: "hasTangent"}),
   BLENDWEIGHT0: Object.freeze({stream: "weights", components: 4, dataType: "float", skin: true}),
   BLENDINDICES0: Object.freeze({stream: "joints", components: 4, dataType: "ubyte", skin: true})
 });
@@ -110,6 +115,13 @@ export function planInputLayout(attributes, mesh, {active = null} = {}) {
     }
     if (rule.skin && !mesh.skin) {
       unmapped.push({...entry, reason: "the mesh carries no blend streams"});
+      continue;
+    }
+    // Optional streams (second UV, tangent frame) exist only in some layouts;
+    // when the submesh lacks one, D3D11 has no default and the draw would fail
+    // linkage, so it stays a contract error.
+    if (rule.requires && !mesh[rule.requires]) {
+      unmapped.push({...entry, reason: "the submesh carries no " + rule.stream + " stream"});
       continue;
     }
     // Component type compatibility. Float attributes accept every stream.
