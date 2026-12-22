@@ -1613,6 +1613,10 @@
           if (summary.ruby) parts.push("ruby ×" + summary.ruby);
           if (!parts.length) continue;
           fields.push(["Controls · " + LABELS[state.languages[l]], parts.join(", ")]);
+          if (summary.ruby) {
+            const pairs = format.parseText(state.texts[l][index] || "").ruby.slice(0, 6).map(span => span.base + " → " + span.reading);
+            fields.push(["Ruby · " + LABELS[state.languages[l]], pairs.join("; ") + (summary.ruby > 6 ? "; …" : "")]);
+          }
         }
       }
       const major = majorOf(state.eventIds[index]);

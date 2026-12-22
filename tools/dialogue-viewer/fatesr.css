@@ -355,7 +355,11 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 /* Verified ruby uses native HTML ruby markup. Every unverified control stays a
    visible, inspectable marker - never silently removed. */
 .dialogue-ruby { ruby-position: over; }
-.dialogue-ruby rt { font-size: .62em; line-height: 1; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.dialogue-ruby rt { font-size: .68em; line-height: 1; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+/* A ruby annotation is taller than its base: give those rows their headroom
+   inside the measured height so nothing is clipped. */
+.reader-line:has(.dialogue-ruby) { padding-top: 4px; }
+.line-text:has(ruby) { line-height: 1.9; }
 .text-control {
   display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px dotted var(--line);
   border-radius: 4px; background: var(--chip); color: var(--muted);

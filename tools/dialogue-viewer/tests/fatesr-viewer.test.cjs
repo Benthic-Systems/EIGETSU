@@ -1167,6 +1167,12 @@ test("research keeps raw text by default and offers a rendered preview", () => {
   assert.ok(marker);
   assert.equal(marker.attributes.tabindex, "0");
   assert.equal(marker.textContent, "^50");
+  // The base -> reading association is inspectable in Research, not only rendered.
+  sandbox.DialogueFatesr.openDetail(0);
+  const tech = get("tech-list").children;
+  const at = tech.findIndex((child, i) => i % 2 === 0 && child.textContent.startsWith("Ruby ·"));
+  assert.ok(at >= 0);
+  assert.equal(tech[at + 1].textContent, "鬼事 → おにごと");
 });
 
 test("search matches across controls and inside ruby readings", () => {

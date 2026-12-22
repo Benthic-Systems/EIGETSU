@@ -47,6 +47,29 @@ test("ruby spans carry base, reading, offsets and raw source", () => {
   roundTrip(document);
 });
 
+test("deliberate and unusual readings are preserved exactly", () => {
+  // The reading is part of the dialogue: it is never normalized or corrected,
+  // even when it looks unusual. 無辜 really is read むこ (innocent).
+  const cases = [
+    ["^8D無辜^8E~むこ~", ["無辜"], ["むこ"]],
+    ["^8D愛豚^8E~ピグレット~", ["愛豚"], ["ピグレット"]],
+    ["^8D願いし者^8E~マスター~", ["願いし者"], ["マスター"]],
+    ["^8D日本^8E~Zipangu~", ["日本"], ["Zipangu"]],
+    ["^8D重町、重町^8E~ちょうじょうちょうじょう~", ["重町、重町"], ["ちょうじょうちょうじょう"]],
+    ["^8Dソ^8E~・~^8Dレ^8E~・~", ["ソ", "レ"], ["・", "・"]]
+  ];
+  for (const [raw, bases, readings] of cases) {
+    const document = format.parseText(raw);
+    assert.deepEqual(document.ruby.map(span => span.base), bases, raw);
+    assert.deepEqual(document.ruby.map(span => span.reading), readings, raw);
+    assert.equal(format.reconstruct(document), raw);
+    // The reading survives every readable policy that keeps it.
+    for (const reading of readings) {
+      if (reading === "・") continue;
+      assert.ok(format.readable(document, "reading").includes(reading), raw);
+    }
+  }
+});
 test("adjacent ruby spans stay separate and sequential", () => {
   const document = format.parseText("^8Dソ^8E~・~^8Dレ^8E~・~");
   assert.equal(document.ruby.length, 2);
