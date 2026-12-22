@@ -369,13 +369,14 @@ function revealCurrent(){
 function noticeSeverity(message){
   return /unsupported|could not|failed|invalid|exceeds|truncated|error|limit|no selected file matched/i.test(String(message))?"error":"warning";
 }
-function notice(message){
-  const text=message||"",severity=text?noticeSeverity(text):"info";
-  if(text)recordDiagnostic(text,severity);
+// severity may be given by the producer when it knows better than the text.
+function notice(message,severity=null){
+  const text=message||"",level=text?(severity??noticeSeverity(text)):"info";
+  if(text)recordDiagnostic(text,level);
   const inPreview=window.matchMedia("(max-width: 600px)").matches&&
     document.querySelector(".workspace").dataset.mobilePanel==="preview";
   for(const id of ["notice","preview-notice"]){
-    const show=severity==="error"&&id===(inPreview?"preview-notice":"notice");
+    const show=level==="error"&&id===(inPreview?"preview-notice":"notice");
     $(id).textContent=show?text:"";$(id).hidden=!show;
   }
 }
@@ -1662,7 +1663,9 @@ function textureProgress(state,{done=0,total=null,missing=0,message=""}={}){
 function renderTextureAssignment(){
   const info=textureAssignment;
   if(!$("texture-assignment"))return;
-  $("texture-assignment-state").textContent=info?.state??"Not run";
+  const stateElement=$("texture-assignment-state");
+  stateElement.textContent=info?.state??"Not run";
+  stateElement.dataset.status=(info?.state??"Not run").toLowerCase();
   $("assignment-required").textContent=Number.isSafeInteger(info?.required)?fmt(info.required):"-";
   $("assignment-linked").textContent=info?fmt(info.linked):"-";
   $("assignment-missing").textContent=info?fmt(info.missing):"-";
@@ -2525,7 +2528,7 @@ function updateModelMeshes(item,vp,keepCamera){
       fmt(model.clothSubmeshes.length)+" cloth solver submesh"+(model.clothSubmeshes.length===1?" is":"es are")+" listed but not drawn: the NUN attachment is unresolved. "):"";
     notice((previewWarnings.length?previewWarnings.slice(0,3).join(" ")+" ":"")+(invalidSkeleton?"Invalid bind pose. ":"")+clothNote+
       (meshes.length?(viewport?.skeleton ? "Bind-pose skinning preview. Load a motion to animate supported joints. " : "Static raw geometry preview. "):"")+
-      "Cloth and material effects are not applied."+labels);
+      "Cloth and material effects are not applied."+labels,"warning");
   }
 }
 function showModel(item){
@@ -4551,7 +4554,7 @@ async function openFiles(files,folderKey=null){
       if(inventory&&libraryTab==="catalog"&&assetSelection)$("asset-message").textContent=message;
       else if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
     }
-    if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""));
+    if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""),"error");
   }
   } finally {if(generation===loadGeneration){loading=false;list();}}
 }
@@ -6132,15 +6135,23 @@ function setupOverlays(){
 function recordDiagnostic(message,severity="info"){
   const text=String(message??"").trim();
   if(!text)return;
-  // Move repeats to the front instead of growing the log.
-  const existing=diagnostics.findIndex(entry=>entry.text===text);
-  if(existing>=0)diagnostics.splice(existing,1);
-  diagnostics.unshift({text,severity});
-  if(diagnostics.length>MAX_DIAGNOSTICS)diagnostics.length=MAX_DIAGNOSTICS;
+  // Deduplicate by identity but keep how often each message occurred. An error
+  // never downgrades to a warning for the same text.
+  const existing=diagnostics.find(entry=>entry.text===text);
+  if(existing){
+    existing.count=(existing.count??1)+1;
+    if(severity==="error")existing.severity="error";
+    diagnostics.splice(diagnostics.indexOf(existing),1);
+    diagnostics.unshift(existing);
+  }else{
+    diagnostics.unshift({text,severity,count:1});
+    if(diagnostics.length>MAX_DIAGNOSTICS)diagnostics.length=MAX_DIAGNOSTICS;
+  }
   renderDiagnostics();
 }
 function renderDiagnostics(){
-  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning").length;
+  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning")
+    .reduce((total,entry)=>total+(entry.count??1),0);
   for(const id of ["diagnostics-count","diagnostics-count-2"]){
     const element=$(id);if(!element)continue;
     element.textContent=String(count);element.hidden=count===0;
@@ -6155,7 +6166,7 @@ function renderDiagnostics(){
   if(!list)return;
   list.replaceChildren();
   for(const entry of diagnostics){
-    const row=node("li"),severity=node("span",entry.severity,"severity");
+    const row=node("li"),severity=node("span",entry.severity+(entry.count>1?" ×"+entry.count:""),"severity");
     severity.dataset.severity=entry.severity;
     row.append(severity,node("span",entry.text));
     list.append(row);

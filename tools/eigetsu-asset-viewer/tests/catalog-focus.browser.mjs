@@ -1821,6 +1821,48 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"true");
   await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
   assert.equal(await evaluate('document.querySelector("#diagnostics-button").getAttribute("aria-expanded")'),"false");
+  // ---- Texture assignment formatting across inspector widths ----
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const inspectorWidthBefore=await evaluate('document.documentElement.style.getPropertyValue("--inspector-width")');
+  await evaluate('document.querySelector("#inspector-tab-textures").click();true');
+  for(const width of [274,300,420,260]){
+    await evaluate('document.documentElement.style.setProperty("--inspector-width","'+width+'px");true');
+    await delay(120);
+    const box=await evaluate(`(()=>{const panel=document.querySelector("#texture-assignment");
+      const p=panel.getBoundingClientRect(),stats=[...panel.querySelectorAll(".assignment-counts .stat")];
+      const chip=document.querySelector("#texture-assignment-state").getBoundingClientRect();
+      const heading=panel.querySelector("h3").getBoundingClientRect();
+      return {overflow:panel.scrollWidth>panel.clientWidth+1,left:p.left,right:p.right,
+        stats:stats.map(s=>{const r=s.getBoundingClientRect();return [r.left,r.right,r.top,r.bottom];}),
+        chipTop:chip.top,headingBottom:heading.bottom};})()`);
+    assert.equal(box.overflow,false,"No horizontal overflow at "+width);
+    assert.equal(box.stats.length,3);
+    for(const [left,right] of box.stats) assert.ok(left>=box.left-1&&right<=box.right+1,"A statistic stays inside at "+width);
+    assert.ok(box.chipTop>=box.headingBottom-1,"The state badge sits on its own line at "+width);
+  }
+  await evaluate('document.documentElement.style.setProperty("--inspector-width",'+JSON.stringify(inspectorWidthBefore)+");true");
+  await send("Emulation.clearDeviceMetricsOverride");
+
+  // ---- Diagnostic severity: a rendering limitation is a warning ----
+  await evaluate(`(()=>{const transfer=new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(g1m({blend:true,skeleton:2,palettes:[[0,1]],jointValue:3}).toString("base64"))}),c=>c.charCodeAt(0))],"limitation.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="limitation.g1m"'),"limitation model opened");
+  await delay(200);
+  assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"A rendering limitation does not show the prominent strip");
+  const limitation=await evaluate(`(()=>{const row=[...document.querySelectorAll("#diagnostics-list li")]
+    .find(li=>li.textContent.includes("Cloth and material effects are not applied"));
+    return row?{severity:row.querySelector(".severity")?.dataset.severity,text:row.querySelector(".severity")?.textContent}:null;})()`);
+  assert.ok(limitation,"The limitation is recorded once");
+  assert.equal(limitation.severity,"warning","The limitation classifies as a warning");
+  // ---- Diagnostic severity: an induced failure stays an error ----
+  await evaluate(`(()=>{const full=Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0));
+    const transfer=new DataTransfer();transfer.items.add(new File([full.slice(0,24)],"broken.g1m"));
+    const input=document.querySelector("#file-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));})()`);
+  await waitFor(()=>evaluate('document.querySelector("#notice").textContent.includes("broken.g1m")'),"truncated file error");
+  assert.equal(await evaluate('document.querySelector("#notice").hidden'),false,"A genuine failure keeps the prominent strip");
+  assert.equal(await evaluate(`(()=>{const row=[...document.querySelectorAll("#diagnostics-list li")]
+    .find(li=>li.textContent.includes("broken.g1m"));return row?row.querySelector(".severity")?.dataset.severity:null;})()`),"error");
   if(graphics.supported){
     // Designate a ramp before opening any model. The hidden canvas must not
     // leave the active texture unit pointing at the ramp during a later upload.
