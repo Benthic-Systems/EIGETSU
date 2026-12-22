@@ -227,12 +227,14 @@ test("all five languages render together and identifiers stay in the details pan
   viewer.applyFilters();
   let row = get("virtual-window").children[0];
   assert.equal(row.children[1].children.length, 5);
-  assert.equal(row.children[0].children.length, 3); // position, group, expand - no raw identifiers
+  // No raw identifiers unless the technical view is on.
+  assert.equal(byClass(row.children[0], "line-id"), undefined);
+  assert.equal(byClass(row.children[0], "line-meta"), undefined);
   viewer.state.tech = true;
   viewer.renderWindow();
   row = get("virtual-window").children[0];
-  assert.equal(row.children[0].children.length, 5);
-  assert.equal(row.children[0].children[3].textContent, "id/0");
+  assert.equal(byClass(row.children[0], "line-id").textContent, "id/0");
+  assert.ok(byClass(row.children[0], "line-meta"));
 });
 
 test("long dialogue is kept whole in the row", () => {
@@ -796,9 +798,8 @@ test("reader reveal height follows the filtered position, not the source index",
   workers[0].fire("message", doneMessage(["a", "b"], { eventIds: ["TEV00_1", "TEV01_1"], texts: [["原文A", "原文B"], ["translationA", "translationB"], [], [], []] }));
   const viewer = sandbox.DialogueFatesr;
   viewer.setMode("reader");
-  // The chapter filter keeps only the second source line, at filtered position 0.
-  viewer.state.chapter = "provisional:TEV01";
-  viewer.applyFilters();
+  // The chapter keeps only the second source line, at filtered position 0.
+  viewer.selectReaderChapter("provisional:TEV01");
   assert.equal(viewer.state.filtered.join(","), "1");
   const row = get("virtual-window").children[0];
   row.offsetHeight = 240;
@@ -888,21 +889,21 @@ test("an explicit translation preference offers exactly that language", () => {
 test("one reading line drives section, percentage and contents highlight", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
-  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV00_1", "TEV00_2", "TEV01_1", null] }));
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d", "e", "f"], { eventIds: ["TEV00_1", "TEV00_2", "TEV00_3", "TEV00_4", "TEV00_5", "TEV00_6"] }));
   const viewer = sandbox.DialogueFatesr;
   viewer.setMode("reader");
   get("result-list").clientHeight = 300;
   get("result-list").scrollTop = 0;
   viewer.updateReaderPosition();
   assert.equal(get("reader-position-label").textContent, "TEV00");
-  assert.equal(get("reader-position-percent").textContent, "25% corpus");
+  // The bar measures the chapter being read (one of six lines).
+  assert.equal(get("reader-position-percent").textContent, "17% chapter");
   assert.equal(get("reader-toc").children.find(entry => entry.dataset.value === "provisional:TEV00").attributes["aria-current"], "true");
-  // At the bottom, 100% corpus necessarily shows the final section.
-  get("result-list").scrollTop = 300;
+  // At the bottom of the chapter, 100% still shows that chapter.
+  get("result-list").scrollTop = 10000;
   viewer.updateReaderPosition();
-  assert.equal(get("reader-position-label").textContent, "Unclassified");
-  assert.equal(get("reader-position-percent").textContent, "100% corpus");
-  assert.equal(get("reader-toc").children.find(entry => entry.dataset.value === "unclassified").attributes["aria-current"], "true");
+  assert.equal(get("reader-position-label").textContent, "TEV00");
+  assert.equal(get("reader-position-percent").textContent, "100% chapter");
   assert.match(get("reader-narrative").textContent, /verified narrative/);
 });
 
@@ -1010,7 +1011,8 @@ test("reader contents mirror the evidence and navigate the document", () => {
   assert.equal(toc.children[2].children[2].textContent, "1");
   get("result-list").clientHeight = 300;
   toc.children[3].fire("click");
-  assert.equal(get("result-list").scrollTop, 3 * 150 - 8);
+  assert.equal(viewer.state.readerChapter, "unclassified");
+  assert.equal(viewer.state.filtered.join(","), "3");
   assert.equal(get("reader-position-label").textContent, "Unclassified");
 });
 
@@ -1023,17 +1025,19 @@ test("reader keyboard navigation steps, jumps sections and toggles translations"
   }));
   const viewer = sandbox.DialogueFatesr;
   viewer.setMode("reader");
-  get("result-list").clientHeight = 300;
+  get("result-list").clientHeight = 100;
   get("result-list").scrollTop = 0;
   const press = key => viewer.readerKeydown({ key, target: {}, preventDefault() {} });
   press("j");
   assert.equal(viewer.readingLinePosition(), 1);
+  // ] moves to the next chapter, not merely the next section heading.
   press("]");
-  assert.equal(viewer.readingLinePosition(), 2);
+  assert.equal(viewer.state.readerChapter, "provisional:TEV01");
+  assert.equal(viewer.readingLinePosition(), 0);
   press("k");
-  assert.equal(viewer.readingLinePosition(), 1);
+  assert.equal(viewer.readingLinePosition(), 0);
   press("t");
-  const row = get("virtual-window").children.find(child => child.dataset.index === "1");
+  const row = get("virtual-window").children.find(child => child.dataset.index === "2");
   assert.equal(row.classList.contains("revealed"), true);
   press("g");
   assert.equal(get("reader-toc").children[0].focused, true);
@@ -1148,26 +1152,33 @@ test("malformed ruby stays text plus markers, nothing is lost", () => {
   assert.equal(textOf(primary), "^8Dbase");
 });
 
-test("research keeps raw text by default and offers a rendered preview", () => {
+test("research renders text by default and offers a raw toggle", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
   workers[0].fire("message", doneMessage(["a"], { texts: [["^8D鬼事^8E~おにごと~^50"], ["en"], [], [], []] }));
   const viewer = sandbox.DialogueFatesr;
-  const rawCell = get("virtual-window").children[0].children[1].children[0];
-  assert.equal(rawCell.children[1].textContent, "^8D鬼事^8E~おにごと~^50");
-  assert.equal(byTag(rawCell.children[1], "ruby"), undefined);
-  const preview = get("render-preview");
-  preview.checked = true;
-  preview.fire("change", { target: preview });
-  assert.equal(viewer.state.preview, true);
-  const cell = get("virtual-window").children[0].children[1].children[0];
-  assert.ok(byTag(cell.children[1], "ruby"));
-  // Markers in the rendered preview can be reached by keyboard for inspection.
+  // Rendered is the default across the multilingual columns.
+  let cell = get("virtual-window").children[0].children[1].children[0];
+  const ruby = byTag(cell.children[1], "ruby");
+  assert.ok(ruby);
+  assert.equal(ruby.textContent, "鬼事");
+  assert.equal(byTag(ruby, "rt").textContent, "おにごと");
+  // Markers stay inspectable.
   const marker = (cell.children[1].children || []).find(child => String(child.className || "").includes("text-control"));
   assert.ok(marker);
   assert.equal(marker.attributes.tabindex, "0");
   assert.equal(marker.textContent, "^50");
-  // The base -> reading association is inspectable in Research, not only rendered.
+  // Raw shows the exact stored characters and can be switched back.
+  get("text-view-raw").fire("click");
+  assert.equal(viewer.state.rendered, false);
+  cell = get("virtual-window").children[0].children[1].children[0];
+  assert.equal(cell.children[1].textContent, "^8D鬼事^8E~おにごと~^50");
+  assert.equal(byTag(cell.children[1], "ruby"), undefined);
+  get("text-view-rendered").fire("click");
+  assert.equal(viewer.state.rendered, true);
+  cell = get("virtual-window").children[0].children[1].children[0];
+  assert.ok(byTag(cell.children[1], "ruby"));
+  // The base -> reading association is inspectable, not only rendered.
   sandbox.DialogueFatesr.openDetail(0);
   const tech = get("tech-list").children;
   const at = tech.findIndex((child, i) => i % 2 === 0 && child.textContent.startsWith("Ruby ·"));
@@ -1236,20 +1247,48 @@ test("every ruby pair is inspectable and an empty reading is named", () => {
   assert.equal(list.children.length, 4);
   assert.equal(list.children[3].textContent, "文 → (empty reading)");
 });
-test("toggling the rendered preview preserves the reading line", () => {
+test("toggling the text view preserves the reading line", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
   const lines = Array.from({ length: 20 }, (_, i) => "^8D鬼" + i + "^8E~おに" + i + "~");
   workers[0].fire("message", doneMessage(lines));
   const viewer = sandbox.DialogueFatesr;
-  viewer.setMode("reader");
+  viewer.setMode("research");
   get("result-list").clientHeight = 300;
   get("result-list").scrollTop = 450;
   const before = viewer.readingLinePosition();
-  const preview = get("render-preview");
-  preview.checked = true;
-  preview.fire("change", { target: preview });
+  get("text-view-raw").fire("click");
   assert.equal(viewer.readingLinePosition(), before);
+});
+
+test("the same line renders consistently in Research, Story and Reader", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^8D術^8E~すべ~"], ["technique"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  const firstCell = () => get("virtual-window").children[0].children[1].children[0];
+  viewer.setMode("research");
+  viewer.applyFilters();
+  const researchRuby = byTag(firstCell().children[1], "ruby");
+  assert.ok(researchRuby, "Research renders by default");
+  assert.equal(researchRuby.textContent, "術");
+  assert.equal(byTag(researchRuby, "rt").textContent, "すべ");
+  // An explicit Raw choice is Research-only; Story keeps rendering.
+  get("text-view-raw").fire("click");
+  viewer.setMode("story");
+  viewer.applyFilters();
+  const storyRuby = byTag(firstCell().children[1], "ruby");
+  assert.ok(storyRuby, "Story uses the same shared rendering");
+  assert.equal(storyRuby.textContent, researchRuby.textContent);
+  assert.equal(byTag(storyRuby, "rt").textContent, "すべ");
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  const row = get("virtual-window").children[0];
+  const readerRuby = byTag(byClass(row, "reader-primary"), "ruby");
+  assert.ok(readerRuby, "Reader uses the same shared rendering");
+  assert.equal(readerRuby.textContent, researchRuby.textContent);
+  assert.equal(byTag(readerRuby, "rt").textContent, "すべ");
 });
 
 test("ruby rows feed their measured height into the virtual list", () => {
@@ -1295,6 +1334,128 @@ test("the shared text layer is loaded by the page and the worker", () => {
   assert.match(html, /<script src="text-format\.js"><\/script>\s*<script src="fatesr\.js"><\/script>/);
   const worker = fs.readFileSync(path.resolve(__dirname, "..", "fatesr-worker.js"), "utf8");
   assert.match(worker, /importScripts\("arch-core\.js", "text-format\.js"\)/);
+});
+test("Research searches and filters do not leak into Story or Reader", async () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["alpha", "beta", "gamma", "delta"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  const input = get("search");
+  input.value = "alpha";
+  input.fire("input", { target: input });
+  await new Promise(resolve => setTimeout(resolve, 160));
+  assert.equal(viewer.state.filtered.length, 1);
+  viewer.setMode("story");
+  assert.equal(viewer.state.query, "");
+  assert.equal(viewer.state.filtered.length, 4);
+  viewer.setMode("reader");
+  assert.equal(viewer.state.filtered.length, 4); // one Unclassified chapter, all lines
+  viewer.setMode("research");
+  // The Research session is exactly as it was left.
+  assert.equal(viewer.state.query, "alpha");
+  assert.equal(get("search").value, "alpha");
+  assert.equal(viewer.state.filtered.length, 1);
+});
+
+test("each mode keeps its own scroll position", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(Array.from({ length: 20 }, (_, i) => "line " + i)));
+  const viewer = sandbox.DialogueFatesr;
+  get("result-list").clientHeight = 300;
+  viewer.setMode("research");
+  get("result-list").scrollTop = 300;
+  viewer.setMode("story");
+  get("result-list").scrollTop = 150;
+  viewer.setMode("research");
+  assert.equal(get("result-list").scrollTop, 300);
+  viewer.setMode("story");
+  assert.equal(get("result-list").scrollTop, 150);
+});
+
+test("switching modes never reloads or duplicates the corpus", () => {
+  const { workers, sandbox } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  const ids = sandbox.DialogueFatesr.state.ids;
+  for (const mode of ["story", "reader", "research", "reader"]) sandbox.DialogueFatesr.setMode(mode);
+  assert.equal(workers.length, 1);
+  assert.equal(sandbox.DialogueFatesr.state.ids, ids); // the same loaded array
+});
+
+test("Read in context opens Reader at the exact entry in its chapter", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const eventIds = ["TEV00_1", "TEV00_2", "TEV00_3", "TEV00_4", "TEV01_1", "TEV01_2", "TEV01_3", "TEV01_4"];
+  workers[0].fire("message", doneMessage(eventIds.map((_, i) => "line " + i), { eventIds }));
+  const viewer = sandbox.DialogueFatesr;
+  get("result-list").clientHeight = 100;
+  viewer.setMode("research");
+  assert.equal(viewer.readInContext(5), true);
+  assert.equal(viewer.state.mode, "reader");
+  assert.equal(viewer.state.readerChapter, "provisional:TEV01");
+  // Surrounding dialogue stays: the whole chapter, in order.
+  assert.equal(viewer.state.filtered.join(","), "4,5,6,7");
+  assert.equal(viewer.state.navTarget, viewer.state.ids[5]);
+  assert.equal(viewer.readingLinePosition(), 1); // the target sits at the reading anchor
+});
+
+test("Inspect in Research preserves the Research session", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["alpha", "beta", "gamma", "delta"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.state.query = "alpha";
+  viewer.applyFilters();
+  viewer.setMode("reader");
+  assert.equal(viewer.inspectInResearch(1), true);
+  assert.equal(viewer.state.mode, "research");
+  // The filters are untouched; the entry is shown as an explicit reveal.
+  assert.equal(viewer.state.query, "alpha");
+  assert.equal(get("search").value, "alpha");
+  assert.equal(viewer.state.reveal, 1);
+  assert.ok(viewer.state.filtered.includes(1));
+  assert.equal(get("result-count").textContent, "2");
+  const row = get("virtual-window").children.find(child => child.dataset.index === "1");
+  assert.ok(byClass(row.children[0], "reveal-badge"));
+  assert.ok(row.classList.contains("revealed-entry"));
+});
+
+test("Open in Story exists only with an established association", () => {
+  const { workers, sandbox } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"], { eventIds: ["TEV00_1", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  assert.equal(viewer.storyEntryFor(0), "provisional:TEV00");
+  assert.equal(viewer.storyEntryFor(1), null);
+  assert.equal(viewer.openInStory(1), false);
+  assert.equal(viewer.openInStory(0), true);
+  assert.equal(viewer.state.mode, "story");
+  assert.equal(viewer.state.chapter, "provisional:TEV00");
+});
+
+test("Reader reads one chapter at a time and remembers each chapter's position", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const eventIds = ["TEV00_1", "TEV00_2", "TEV00_3", "TEV01_1", "TEV01_2", "TEV01_3"];
+  workers[0].fire("message", doneMessage(eventIds.map((_, i) => "line " + i), { eventIds }));
+  const viewer = sandbox.DialogueFatesr;
+  get("result-list").clientHeight = 100;
+  viewer.setMode("reader");
+  assert.equal(viewer.state.readerChapter, "provisional:TEV00");
+  assert.equal(viewer.state.filtered.join(","), "0,1,2");
+  get("result-list").scrollTop = 150;
+  viewer.updateReaderPosition();
+  assert.equal(viewer.readingLinePosition(), 1);
+  viewer.stepReaderChapter(1);
+  assert.equal(viewer.state.readerChapter, "provisional:TEV01");
+  assert.equal(viewer.state.filtered.join(","), "3,4,5");
+  viewer.stepReaderChapter(-1);
+  assert.equal(viewer.state.readerChapter, "provisional:TEV00");
+  assert.equal(viewer.readingLinePosition(), 1); // restored by line ID
 });
 test("story entries keep provisional groups separate from mapped chapters", () => {
   const { workers, get, sandbox } = createViewer();

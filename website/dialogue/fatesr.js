@@ -35,7 +35,11 @@
     // Reader presentation and navigation. Preferences are mode-specific
     // state; the position line is part of the shared reading state.
     readerTranslation: "auto", readerReveal: "demand", readerSize: 17, readerMeasure: "68ch", readerFocus: false,
-    readerAnchor: null, lastLinePercent: 0, preview: false
+    readerAnchor: null, lastLinePercent: 0, rendered: true,
+    // Chapter-scoped Reader: one evidence-graded section at a time, its
+    // position remembered by stable line ID. reveal/navTarget are transient
+    // navigation state, never filters.
+    readerChapter: null, reveal: null, navTarget: null
   };
 
   // ---- Preferences -------------------------------------------------------
@@ -86,9 +90,73 @@
   let storyEntries = null;
   const outlineButtons = new Map();
 
+  // ---- Mode-specific interface state --------------------------------------
+  // The corpus, the text layer and the folder connection are shared; queries,
+  // filters, enabled languages, the text view, and each mode's scroll/reading
+  // position are not. Switching modes snapshots the outgoing mode and restores
+  // the incoming one, so Research never filters Story or Reader.
+  const savedModes = {};
+  let startupEnabled = null;
+
+  function captureModeState(mode) {
+    if (!MODES.includes(mode)) return;
+    savedModes[mode] = {
+      query: state.query, chapter: state.chapter, coverage: state.coverage,
+      enabled: state.enabled.slice(), groupFilter: state.groupFilter,
+      languageFilter: state.languageFilter, sort: state.sort, rendered: state.rendered,
+      scrollTop: $("result-list") ? ($("result-list").scrollTop || 0) : 0,
+      // The live reading line, not only the last value the scroll handler stored.
+      anchor: mode === "reader" && readingLinePosition() >= 0 ? state.filtered[readingLinePosition()] : state.readerAnchor
+    };
+  }
+
+  function modeSnapshot(mode) {
+    if (savedModes[mode]) return savedModes[mode];
+    // A mode's first visit starts from neutral interface defaults, never from
+    // another mode's filters.
+    return {
+      query: "", chapter: "", coverage: "",
+      enabled: (startupEnabled || [true, true, false, false, false]).slice(),
+      groupFilter: "", languageFilter: "", sort: "resource", rendered: true,
+      scrollTop: 0, anchor: null
+    };
+  }
+
+  function applyModeSnapshot(saved) {
+    state.query = saved.query;
+    state.chapter = saved.chapter;
+    state.coverage = saved.coverage;
+    state.enabled = saved.enabled.slice();
+    state.groupFilter = saved.groupFilter;
+    state.languageFilter = saved.languageFilter;
+    state.sort = saved.sort;
+    state.rendered = saved.rendered !== false;
+    state.readerAnchor = saved.anchor === undefined ? null : saved.anchor;
+  }
+
+  // The mode controls mirror the restored snapshot (the checkboxes, search
+  // field and selects are one set of DOM controls over per-mode state).
+  function syncModeControls() {
+    if ($("search")) $("search").value = state.query;
+    if ($("coverage-filter")) $("coverage-filter").value = state.coverage;
+    if ($("group-filter")) $("group-filter").value = state.groupFilter;
+    if ($("language-filter")) $("language-filter").value = state.languageFilter;
+    if ($("sort-order")) $("sort-order").value = state.sort;
+    if ($("chapter-filter")) {
+      const values = chapterOptionValues();
+      if (values.includes(state.chapter)) $("chapter-filter").value = state.chapter;
+      else state.chapter = "";
+    }
+    document.querySelectorAll("[data-language]").forEach(box => { box.checked = !!state.enabled[Number(box.dataset.language)]; });
+    if ($("text-view-rendered")) $("text-view-rendered").setAttribute("aria-pressed", String(state.rendered));
+    if ($("text-view-raw")) $("text-view-raw").setAttribute("aria-pressed", String(!state.rendered));
+    syncStorySelection();
+  }
+
   function setMode(mode, options) {
     if (!MODES.includes(mode)) mode = "research";
     const previous = state.mode;
+    if (previous !== mode) captureModeState(previous);
     state.mode = mode;
     document.documentElement.dataset.mode = mode;
     for (const name of MODES) {
@@ -102,21 +170,30 @@
     if (note) note.textContent = MODE_NOTES[mode];
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
     setSourceLabel(!!(hosted && hosted.manifest));
-    if (mode === "story") syncStorySelection();
     if ($("mobile-filter-label")) $("mobile-filter-label").textContent = mode === "reader" ? "Contents and Settings" : "Filters and Settings";
     if ($("results-heading")) $("results-heading").textContent = mode === "reader" ? "Reading" : "Dialogue lines";
-    if (mode === "reader") renderReaderToc();
-    // Reader rows and research rows have different heights: re-measure and
-    // keep the reader's anchor line in place across the switch.
     if (previous !== mode) {
-      const anchor = previous === "reader" ? captureReaderAnchor() : null;
-      if (anchor) state.readerAnchor = anchor.index;
-      metricReset(state.filtered.length);
-      renderWindow();
-      if (mode === "reader" && state.readerAnchor !== null) restoreReaderAnchor({ index: state.readerAnchor, atEnd: false });
-      updateReaderPosition();
-      saveReadingState();
+      // Each mode reads its own filters and returns to its own position; the
+      // loaded corpus is never reloaded.
+      state.reveal = null;
+      state.navTarget = null;
+      const saved = modeSnapshot(mode);
+      applyModeSnapshot(saved);
+      if (mode === "reader") ensureReaderChapter();
+      syncModeControls();
+      // Rendering updates the live anchor, so the snapshot's anchor is kept
+      // locally and restored after the document has been rebuilt.
+      applyFilters();
+      if (mode === "reader") {
+        if (saved.anchor !== null && saved.anchor !== undefined) restoreReaderAnchor({ index: saved.anchor, atEnd: false });
+        else updateReaderPosition();
+      } else if ($("result-list")) {
+        $("result-list").scrollTop = saved.scrollTop || 0;
+      }
+      if (!options || !options.silent) saveReadingState();
     }
+    if (mode === "story") syncStorySelection();
+    if (mode === "reader") { renderReaderToc(); updateChapterNav(); }
   }
 
   // One pass over the loaded lines gives every navigable association and the
@@ -343,7 +420,7 @@
       button.type = "button";
       button.dataset.value = entry.value;
       button.append(element("span", "reader-toc-label", entry.label), evidenceChip(entry.chip), element("span", "reader-toc-count", number(entry.count)));
-      button.addEventListener("click", () => goToReaderSection(entry.value));
+      button.addEventListener("click", () => selectReaderChapter(entry.value));
       readerTocButtons.set(entry.value, button);
       root.append(button);
     }
@@ -451,16 +528,22 @@
     }
     const index = state.filtered[position];
     const section = primarySection(index);
-    const percent = state.ids.length ? ((index + 1) / state.ids.length) * 100 : 0;
+    // The bar measures the chapter being read; the corpus position stays in
+    // lastLinePercent for the shared reading state.
+    const chapterLocal = state.mode === "reader" && !!state.readerChapter;
+    const percent = chapterLocal && state.filtered.length
+      ? ((position + 1) / state.filtered.length) * 100
+      : state.ids.length ? ((index + 1) / state.ids.length) * 100 : 0;
     $("reader-position-label").textContent = section.label;
     const chip = $("reader-position-chip");
     chip.className = "evidence-chip " + section.chip;
     chip.textContent = section.chip === "unknown" ? "unclassified" : section.chip;
     $("reader-progress-fill").style.width = Math.min(100, percent).toFixed(2) + "%";
-    $("reader-position-percent").textContent = Math.round(percent) + "% corpus";
+    $("reader-position-percent").textContent = Math.round(percent) + (chapterLocal ? "% chapter" : "% corpus");
     $("reader-position-line").textContent = "Line " + number(position + 1) + " of " + number(state.filtered.length);
     $("reader-narrative").textContent = narrativeLabel();
     updateReaderTocCurrent(section.key);
+    if (state.readerChapter) chapterPositions[state.readerChapter] = state.ids[index];
     state.readerAnchor = index;
     state.lastLineId = state.ids[index];
     state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
@@ -469,7 +552,7 @@
 
   function scheduleReadingSave() {
     if (readingSaveTimer) clearTimeout(readingSaveTimer);
-    readingSaveTimer = setTimeout(() => { readingSaveTimer = null; saveReadingState(); }, 350);
+    readingSaveTimer = setTimeout(() => { readingSaveTimer = null; saveReadingState(); saveChapterPositions(); }, 350);
   }
 
   // ---- Reader keyboard and navigation ------------------------------------
@@ -550,12 +633,76 @@
     const key = event.key;
     if (key === "j" || key === "ArrowDown") { prevent(); stepReading(1); }
     else if (key === "k" || key === "ArrowUp") { prevent(); stepReading(-1); }
-    else if (key === "]") { prevent(); jumpReaderSection(1); }
-    else if (key === "[") { prevent(); jumpReaderSection(-1); }
+    else if (key === "]") { prevent(); stepReaderChapter(1); }
+    else if (key === "[") { prevent(); stepReaderChapter(-1); }
     else if (key === "t") { prevent(); toggleReadingLineTranslation(); }
     else if (key === "g") { prevent(); showReaderContents(); }
   }
 
+
+  // ---- Cross-mode navigation --------------------------------------------
+  // Explicit navigation uses stable line IDs, unlike an ordinary mode switch:
+  // it opens a mode at one entry and leaves the other modes' sessions intact.
+
+  function storyEntryFor(index) {
+    const key = primarySection(index).key;
+    if (key === "unclassified") return null;
+    const entries = chapterEntries();
+    const known = [
+      ...entries.chapters.map(entry => entry.value),
+      ...entries.candidates.map(entry => entry.value),
+      ...entries.provisional.map(entry => entry.value)
+    ];
+    return known.includes(key) ? key : null;
+  }
+
+  function readInContext(index) {
+    if (index < 0 || index >= state.ids.length) return false;
+    const lineId = state.ids[index];
+    const chapter = primarySection(index).key;
+    setMode("reader");
+    // Explicit navigation overrides the mode's own restored chapter.
+    state.readerChapter = chapter;
+    applyFilters();
+    const position = state.filtered.indexOf(index);
+    if (position >= 0) scrollToReaderPosition(position);
+    state.navTarget = lineId;
+    updateReaderPosition();
+    renderReaderToc();
+    updateChapterNav();
+    renderWindow();
+    toast("Opened in Reader at " + lineId);
+    return true;
+  }
+
+  function openInStory(index) {
+    const key = storyEntryFor(index);
+    if (!key) { toast("No established Story association for this line"); return false; }
+    setMode("story");
+    selectStory(key);
+    const position = state.filtered.indexOf(index);
+    if (position >= 0) scrollToRowTop(position);
+    state.navTarget = state.ids[index];
+    renderWindow();
+    toast("Opened in Story");
+    return true;
+  }
+
+  function inspectInResearch(index) {
+    if (index < 0 || index >= state.ids.length) return false;
+    setMode("research");
+    // The Research session is restored unchanged; an entry its filters
+    // exclude is shown as an explicit reveal instead of changing the filters.
+    const visible = state.filtered.includes(index);
+    state.reveal = visible ? null : index;
+    if (!visible) applyFilters();
+    const position = state.filtered.indexOf(index);
+    if (position >= 0) scrollToRowTop(position);
+    state.navTarget = state.ids[index];
+    renderWindow();
+    toast(visible ? "Opened in Research" : "Opened in Research - outside the current filters");
+    return true;
+  }
   // ---- Reader preferences ------------------------------------------------
   function applyReaderPreferences() {
     const root = document.documentElement;
@@ -589,6 +736,84 @@
     select.value = String(readerPrimary());
   }
 
+  // ---- Chapter-scoped reading -------------------------------------------
+  // Reader reads one evidence-graded section at a time (verified chapter,
+  // candidate, provisional event group or Unclassified). Positions are
+  // remembered per chapter as stable line IDs, and the whole corpus stays in
+  // memory: changing chapter is a filter, never a reload.
+  const CHAPTER_POSITIONS_KEY = "eigetsu-dialogue-reader-chapters";
+  let chapterPositions = {};
+
+  function loadChapterPositions() {
+    try {
+      const raw = localStorage.getItem(CHAPTER_POSITIONS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const clean = {};
+      for (const [key, value] of Object.entries(parsed).slice(0, 200)) {
+        if (typeof key === "string" && key.length <= 200 && typeof value === "string" && value.length <= 200) clean[key] = value;
+      }
+      return clean;
+    } catch { return {}; }
+  }
+
+  function saveChapterPositions() {
+    try { localStorage.setItem(CHAPTER_POSITIONS_KEY, JSON.stringify(chapterPositions)); } catch { /* blocked storage */ }
+  }
+
+  function readerChapterEntries() {
+    return readerSectionCatalog().filter(entry => entry.count > 0);
+  }
+
+  function readerChapterIndex() {
+    return readerChapterEntries().findIndex(entry => entry.value === state.readerChapter);
+  }
+
+  function ensureReaderChapter() {
+    const entries = readerChapterEntries();
+    if (!entries.length) return null;
+    if (!entries.some(entry => entry.value === state.readerChapter)) state.readerChapter = entries[0].value;
+    return state.readerChapter;
+  }
+
+  function updateChapterNav() {
+    const entries = readerChapterEntries();
+    const at = readerChapterIndex();
+    if ($("reader-prev-chapter")) $("reader-prev-chapter").disabled = at <= 0;
+    if ($("reader-next-chapter")) $("reader-next-chapter").disabled = at < 0 || at >= entries.length - 1;
+  }
+
+  function selectReaderChapter(value, options = {}) {
+    const entries = readerChapterEntries();
+    if (!entries.some(entry => entry.value === value)) return false;
+    if (state.readerChapter === value && !options.line) return true;
+    // Read the remembered position before applyFilters updates the map for
+    // the chapter being entered.
+    const remembered = options.line || chapterPositions[value] || null;
+    state.readerChapter = value;
+    state.navTarget = options.line || null;
+    applyFilters();
+    const lineId = remembered;
+    const index = lineId ? state.ids.indexOf(lineId) : -1;
+    const position = index >= 0 ? state.filtered.indexOf(index) : 0;
+    if (position >= 0) scrollToReaderPosition(position);
+    updateReaderPosition();
+    saveChapterPositions();
+    renderReaderToc();
+    updateChapterNav();
+    return true;
+  }
+
+  function stepReaderChapter(delta) {
+    const entries = readerChapterEntries();
+    if (!entries.length) return false;
+    const at = readerChapterIndex();
+    const next = at < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, at + delta));
+    if (next === at) return false;
+    return selectReaderChapter(entries[next].value);
+  }
+
   function updateReaderMeta() {
     const title = $("reader-title");
     if (title) title.textContent = hosted.manifest ? hosted.manifest.dataset + " · Dialogue" : (state.sourceName ? "Fate/Samurai Remnant · Dialogue" : "Dialogue");
@@ -607,6 +832,7 @@
     const primary = readerPrimary();
     const card = element("article", "reader-line virtual-row");
     card.dataset.index = String(index);
+    if (state.navTarget && state.ids[index] === state.navTarget) card.classList.add("nav-target");
     // A section heading opens each run of lines that share the same section -
     // a named section is never hidden silently.
     const section = primarySection(index);
@@ -734,10 +960,21 @@
     let parsed;
     try { parsed = api.parseText(text); } catch { parsed = null; }
     if (!parsed) { parent.textContent = text; return; }
+    // A string without formatting keeps the plain fast path.
+    if (parsed.segments.length === 1 && parsed.segments[0].kind === "text") {
+      if (query) highlight(parent, text, query);
+      else parent.textContent = text;
+      return;
+    }
     for (const segment of parsed.segments) {
       if (segment.kind === "ruby") {
-        const ruby = element("ruby", "dialogue-ruby", segment.base);
-        if (segment.reading) ruby.append(element("rt", null, segment.reading));
+        const ruby = element("ruby", "dialogue-ruby", query ? undefined : segment.base);
+        if (query) highlight(ruby, segment.base, query);
+        if (segment.reading) {
+          const rt = element("rt", null, query ? undefined : segment.reading);
+          if (query) highlight(rt, segment.reading, query);
+          ruby.append(rt);
+        }
         parent.append(ruby);
       } else if (segment.kind === "command") {
         const marker = element("span", "text-control", segment.raw);
@@ -772,6 +1009,7 @@
     if (hosted.manifest) clearHosted();
     state.sourceSize = file.size;
     state.sourceName = file.name;
+    clearReveal();
     $("progress").hidden = false;
     $("progress-fill").style.width = "0%";
     $("source-name").textContent = path || file.name;
@@ -1118,6 +1356,11 @@
 
   // Interpreted search keys for a line set (used for hosted data, whose
   // client returns texts only; the worker builds its own with the same helper).
+  // A transient navigation reveal ends as soon as the user changes a filter.
+  function clearReveal() {
+    if (state.reveal !== null) state.reveal = null;
+  }
+
   function plainKeysFor(texts) {
     const api = textFormatApi();
     if (!api || !texts || !texts.length) return [];
@@ -1158,6 +1401,9 @@
     try { storage = globalThis.localStorage; } catch { return false; }
     const saved = api.load(storage, dataset);
     if (!saved) return false;
+    // The record is a hand-off for one mode: switch first so its filters land
+    // there only, never in the other modes.
+    if (saved.mode && saved.mode !== state.mode) setMode(saved.mode, { persist: true, silent: true });
     state.query = saved.filters.query;
     if ($("search")) $("search").value = saved.filters.query;
     state.coverage = saved.filters.coverage;
@@ -1188,9 +1434,9 @@
       scrollToReaderPosition(position);
       state.readerAnchor = index;
     }
-    // Restoring a record also restores its mode (the record is the shared hand-off).
-    if (saved.mode && saved.mode !== state.mode) setMode(saved.mode, { persist: true });
+    syncModeControls();
     updateReaderPosition();
+    saveReadingState();
     return true;
   }
 
@@ -1251,6 +1497,7 @@
       // bound to a different container and must not leak onto it.
       associations.mapping = null;
       associations.byLine = new Map();
+      clearReveal();
       state.ids = lines.ids;
       state.groupStarts = lines.groupStarts;
       state.lineNumbers = lines.lineNumbers;
@@ -1339,6 +1586,8 @@
     const query = searchQuery();
     const eventQuery = state.query.trim().toUpperCase();
     const groups = groupFilterSet();
+    // Reader is chapter-scoped; the rest of the corpus stays in memory.
+    const chapterScope = state.mode === "reader" ? ensureReaderChapter() : null;
     const languageIndex = ["ja", "en", "ko", "zh-Hans", "zh-Hant"].indexOf(state.languageFilter);
     // A programmatic value the select cannot produce must match nothing.
     const languageUnknown = !!state.languageFilter && languageIndex < 0;
@@ -1357,12 +1606,20 @@
       const translated = !isPlaceholderText(en[i]);
       if (state.coverage === "untranslated" && (isPlaceholderText(ja[i]) || translated)) continue;
       if (state.coverage === "translated" && !translated) continue;
-      if (state.chapter && !matchesChapter(i)) continue;
+      if (state.chapter && state.mode !== "reader" && !matchesChapter(i)) continue;
+      if (chapterScope && primarySection(i).key !== chapterScope) continue;
       filtered.push(i);
     }
     // Sorting is a display choice only: it never changes line text or which
     // lines match. Ties keep the original resource order.
     if (state.sort === "event") filtered.sort((a, b) => compareEventIds(state.eventIds[a], state.eventIds[b]) || a - b);
+    // An explicitly navigated entry is shown even when the Research filters
+    // exclude it - the session itself is never changed by navigation.
+    if (state.mode === "research" && state.reveal !== null && !filtered.includes(state.reveal)) {
+      const at = filtered.findIndex(value => value > state.reveal);
+      if (state.sort === "resource" && at >= 0) filtered.splice(at, 0, state.reveal);
+      else filtered.push(state.reveal);
+    }
     state.filtered = filtered;
     state.searchMs = performance.now() - started;
     $("search-time").textContent = state.searchMs.toFixed(1) + " ms search";
@@ -1512,11 +1769,11 @@
     const text = element("p", "line-text");
     const value = (state.texts[languageIndex] && state.texts[languageIndex][index]) || "";
     if (value.trim()) {
-      // Raw text by default; the rendered preview applies verified ruby and
-      // marks unverified controls. The raw string stays available in the
-      // detail panel and through "Copy raw".
-      if (state.preview) appendFormatted(text, value, state.query.trim(), true);
-      else highlight(text, value, state.query.trim());
+      // One shared rendering for Story, Reader and Research: verified ruby is
+      // rendered and unverified controls stay markers. Research alone offers
+      // the Raw toggle; the raw string is never altered.
+      if (state.mode === "research" && !state.rendered) highlight(text, value, state.query.trim());
+      else appendFormatted(text, value, state.query.trim(), true);
     } else { text.classList.add("missing"); text.textContent = "Untranslated placeholder"; }
     cell.append(text);
     return cell;
@@ -1525,6 +1782,7 @@
   function renderRow(index, position) {
     if (state.mode === "reader") return renderReaderRow(index, position);
     const card = element("article", "line-card virtual-row");
+    card.dataset.index = String(index);
     const header = element("div", "line-header");
     header.append(
       element("span", "line-number", "#" + String(position + 1).padStart(5, "0")),
@@ -1536,11 +1794,31 @@
         element("span", "line-id", state.ids[index])
       );
     }
+    // Cross-mode navigation is explicit and identity-based; a Story action
+    // exists only where an association has been established.
+    const nav = (kind, label) => {
+      const button = element("button", "text-button nav-button", label);
+      button.type = "button";
+      button.dataset.nav = kind;
+      button.dataset.line = String(index);
+      return button;
+    };
+    if (state.mode === "research") {
+      header.append(nav("reader", "Read in context"));
+      if (storyEntryFor(index)) header.append(nav("story", "Open in Story"));
+    } else if (state.mode === "story") {
+      header.append(nav("research", "Inspect in Research"));
+    }
+    if (state.reveal !== null && index === state.reveal) {
+      card.classList.add("revealed-entry");
+      header.append(element("span", "reveal-badge", "selected entry"));
+    }
     const expand = element("button", "text-button expand-button", "Expand");
     expand.type = "button";
     expand.dataset.expand = String(index);
     expand.setAttribute("aria-label", "Expand line " + state.ids[index]);
     header.append(expand);
+    if (state.navTarget && state.ids[index] === state.navTarget) card.classList.add("nav-target");
     const body = element("div", "line-body");
     for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(languageCell(index, l));
     card.append(header, body);
@@ -2099,18 +2377,25 @@
         media.addEventListener("change", () => { if (savedTheme() === "system") applyTheme("system"); });
       }
     }
-    if ($("render-preview")) {
-      $("render-preview").checked = state.preview;
-      $("render-preview").addEventListener("change", event => {
-        state.preview = event.target.checked;
-        writePreference(PREFERENCES.preview, state.preview ? "on" : "off");
-        // Rows change height with the formatting: keep the reading line in place.
-        const anchor = captureReaderAnchor();
-        metricReset(state.filtered.length);
-        renderWindow();
-        if (anchor) restoreReaderAnchor(anchor);
-      });
-    }
+    // Research: Rendered is the default view; Raw keeps every stored
+    // character visible. Story and Reader always render.
+    const syncTextView = () => {
+      if ($("text-view-rendered")) $("text-view-rendered").setAttribute("aria-pressed", String(state.rendered));
+      if ($("text-view-raw")) $("text-view-raw").setAttribute("aria-pressed", String(!state.rendered));
+    };
+    const setTextView = value => {
+      state.rendered = value !== "raw";
+      writePreference(PREFERENCES.preview, state.rendered ? "on" : "off");
+      syncTextView();
+      // Rows change height with the formatting: keep the reading line in place.
+      const anchor = captureReaderAnchor();
+      metricReset(state.filtered.length);
+      renderWindow();
+      if (anchor) restoreReaderAnchor(anchor);
+    };
+    if ($("text-view-rendered")) $("text-view-rendered").addEventListener("click", () => setTextView("rendered"));
+    if ($("text-view-raw")) $("text-view-raw").addEventListener("click", () => setTextView("raw"));
+    syncTextView();
     if ($("tech-toggle")) {
       $("tech-toggle").checked = state.tech;
       $("tech-toggle").addEventListener("change", event => {
@@ -2188,25 +2473,35 @@
       withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
       updateReaderPosition();
     });
+    if ($("reader-prev-chapter")) $("reader-prev-chapter").addEventListener("click", () => stepReaderChapter(-1));
+    if ($("reader-next-chapter")) $("reader-next-chapter").addEventListener("click", () => stepReaderChapter(1));
+    if ($("reader-inspect")) $("reader-inspect").addEventListener("click", () => {
+      const position = readingLinePosition();
+      if (position >= 0) inspectInResearch(state.filtered[position]);
+    });
     if ($("reader-contents")) $("reader-contents").addEventListener("click", () => {
       showReaderContents();
       $("reader-contents").setAttribute("aria-expanded", "true");
     });
     if ($("group-filter")) $("group-filter").addEventListener("input", event => {
       state.groupFilter = event.target.value;
+      clearReveal();
       applyFilters();
     });
     if ($("language-filter")) $("language-filter").addEventListener("change", event => {
       state.languageFilter = event.target.value;
+      clearReveal();
       applyFilters();
     });
     if ($("sort-order")) $("sort-order").addEventListener("change", event => {
       state.sort = event.target.value;
+      clearReveal();
       applyFilters();
       updateReaderMeta();
     });
     if ($("chapter-filter")) $("chapter-filter").addEventListener("change", event => {
       state.chapter = event.target.value;
+      clearReveal();
       syncStorySelection();
       applyFilters();
       saveReadingState();
@@ -2221,7 +2516,7 @@
     if ($("reset-reading-state")) $("reset-reading-state").addEventListener("click", () => {
       const api = readerApi();
       const dataset = datasetIdentity();
-      if (!api || !dataset) { toast("Load a hosted dataset first"); return; }
+      if (!api || !dataset) { toast("Load dialogue first"); return; }
       let cleared = false;
       try { cleared = api.clear(globalThis.localStorage, dataset); } catch { cleared = false; }
       if (!cleared) { toast("Reading state could not be cleared"); return; }
@@ -2239,6 +2534,7 @@
       $("coverage-filter").addEventListener("change", event => {
         state.coverage = event.target.value;
         writePreference(PREFERENCES.coverage, state.coverage);
+        clearReveal();
         applyFilters();
         saveReadingState();
       });
@@ -2247,7 +2543,7 @@
     $("search").addEventListener("input", event => {
       const value = event.target.value;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { state.query = value; applyFilters(); saveReadingState(); }, 120);
+      searchTimer = setTimeout(() => { state.query = value; clearReveal(); applyFilters(); saveReadingState(); }, 120);
     });
     document.querySelectorAll("[data-language]").forEach(box => {
       box.checked = !!state.enabled[Number(box.dataset.language)];
@@ -2255,12 +2551,21 @@
         state.enabled[Number(box.dataset.language)] = box.checked;
         if (!state.enabled.some(Boolean)) { box.checked = true; state.enabled[Number(box.dataset.language)] = true; }
         writePreference(PREFERENCES.languages, JSON.stringify(state.enabled));
+        clearReveal();
         renderWindow();
       });
     });
     $("result-list").addEventListener("scroll", () => requestAnimationFrame(() => { renderWindow(); updateReaderPosition(); }), { passive: true });
     $("result-list").addEventListener("keydown", readerKeydown);
     $("result-list").addEventListener("click", event => {
+      const nav = event.target.closest("[data-nav]");
+      if (nav) {
+        const index = Number(nav.dataset.line);
+        if (nav.dataset.nav === "reader") readInContext(index);
+        else if (nav.dataset.nav === "story") openInStory(index);
+        else if (nav.dataset.nav === "research") inspectInResearch(index);
+        return;
+      }
       const button = event.target.closest("[data-expand]");
       if (button) openDetail(Number(button.dataset.expand));
     });
@@ -2274,10 +2579,12 @@
   }
 
   state.enabled = savedLanguages() || state.enabled;
+  startupEnabled = state.enabled.slice();
   const storedCoverage = readPreference(PREFERENCES.coverage);
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
-  state.preview = readPreference(PREFERENCES.preview) === "on";
+  // Rendered is the default; only an explicit Raw choice turns it off.
+  state.rendered = readPreference(PREFERENCES.preview) !== "off";
   const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
   if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
   const storedTranslation = readPreference(PREFERENCES.readerTranslation);
@@ -2290,6 +2597,7 @@
   const storedMeasure = readPreference(PREFERENCES.readerMeasure);
   if (READER_MEASURES.includes(storedMeasure)) state.readerMeasure = storedMeasure;
   state.readerFocus = readPreference(PREFERENCES.readerFocus) === "on";
+  chapterPositions = loadChapterPositions();
   applyTheme(savedTheme());
   prefillHostedBase();
   metricReset(0);
@@ -2310,6 +2618,8 @@
     renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
     updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,
     stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,
+    readInContext, openInStory, inspectInResearch, selectReaderChapter, stepReaderChapter,
+    readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
   };
 })();

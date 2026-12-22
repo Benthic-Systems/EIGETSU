@@ -301,6 +301,12 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .reader-progress-track i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .15s linear; }
 .reader-position-metrics { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-variant-numeric: tabular-nums; }
 .reader-corpus { color: var(--accent); }
+.chapter-step {
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 6px; min-width: 22px; height: 22px; padding: 0 6px; font-size: 13px; line-height: 1;
+}
+.chapter-step:disabled { opacity: .4; }
+.reader-inspect { border: 0; background: none; color: var(--accent); font-size: 11px; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; padding: 0; }
 .reader-narrative { border-left: 1px solid var(--line); padding-left: 12px; }
 
 .reader-toc { display: grid; gap: 3px; margin-top: 6px; }
@@ -403,6 +409,17 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   color: var(--ink); font-size: 13px; font-weight: 650; text-decoration: none;
 }
 .skip-link:focus { top: 12px; }
+
+/* ---- Research: rendered text by default, raw one click away ------------ */
+.research-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 2px; }
+.research-tools .field-label { margin: 0; }
+.research-tools .field-note { margin: 0; }
+.text-view-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); padding: 2px; }
+.text-view-toggle button {
+  border: 0; background: transparent; color: var(--muted); border-radius: 6px;
+  padding: 4px 12px; font-size: 12px; font-weight: 650;
+}
+.text-view-toggle button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px #00000022; }
 
 /* ---- Research ---------------------------------------------------------- */
 .research-card {

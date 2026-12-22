@@ -169,7 +169,6 @@
         </div>
         <div class="mode-panel" data-mode="research">
           <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
-          <label class="check-row"><span>Rendered text preview</span><input type="checkbox" id="render-preview"></label>
           <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
           <details class="advanced" id="advanced-source">
             <summary>Open a single container</summary>
@@ -287,6 +286,14 @@
             <input id="search" type="search" placeholder="Search text or event ID…" autocomplete="off" maxlength="200">
             <kbd aria-hidden="true">/</kbd>
           </div>
+          <div class="research-tools">
+            <span class="field-label" id="text-view-label">Text view</span>
+            <div class="text-view-toggle" role="group" aria-labelledby="text-view-label">
+              <button type="button" id="text-view-rendered" data-view="rendered" aria-pressed="true">Rendered</button>
+              <button type="button" id="text-view-raw" data-view="raw" aria-pressed="false">Raw</button>
+            </div>
+            <span class="field-note">Rendered applies the verified text layer; Raw keeps every stored character.</span>
+          </div>
           <section class="research-card" aria-labelledby="research-title">
             <div class="section-kicker">Research mode</div>
             <h2 id="research-title">Container and evidence</h2>
@@ -317,12 +324,15 @@
             <div id="virtual-spacer" class="virtual-spacer"><div id="virtual-window" class="virtual-window"></div></div>
           </div>
           <div class="reader-position">
+            <button type="button" class="chapter-step" id="reader-prev-chapter" aria-label="Previous chapter">‹</button>
             <span class="reader-position-section"><span id="reader-position-label">All lines</span><span id="reader-position-chip" class="evidence-chip unknown">unclassified</span></span>
+            <button type="button" class="chapter-step" id="reader-next-chapter" aria-label="Next chapter">›</button>
             <span class="reader-progress-track" aria-hidden="true"><i id="reader-progress-fill"></i></span>
             <span class="reader-position-metrics">
-              <span id="reader-position-percent" class="reader-corpus">0% corpus</span>
+              <span id="reader-position-percent" class="reader-corpus">0% chapter</span>
               <span id="reader-position-line" class="reader-line-position">Line 0 of 0</span>
-              <span id="reader-narrative" class="reader-narrative" title="Corpus progress is reading position. Verified narrative completion needs a verified story sequence or chapter set; none is loaded.">verified narrative: none loaded</span>
+              <span id="reader-narrative" class="reader-narrative" title="Chapter progress is reading position. Verified narrative completion needs a verified story sequence or chapter set; none is loaded.">verified narrative: none loaded</span>
+              <button type="button" class="reader-inspect" id="reader-inspect">Inspect in Research</button>
             </span>
           </div>
           <div id="empty-state" class="empty-state">

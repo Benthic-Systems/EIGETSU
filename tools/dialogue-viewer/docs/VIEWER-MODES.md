@@ -15,7 +15,10 @@ require MASTER's visual approval.
 | **Research Mode** | The existing multilingual viewer: filters, resource identifiers, coverage, evidence-graded associations and technical details. | Researchers and verifiers |
 
 The modes are views over one corpus, not three products. A line selected in any
-mode is the same line in the others.
+mode is the same line in the others. The corpus, stable line IDs, folder
+connection and text layer are shared; each mode's searches, filters, settings,
+scroll position and navigation state are independent, and switching modes never
+reloads the corpus.
 
 ## Shared data architecture
 
@@ -88,7 +91,11 @@ text-only either way.
 
 ## Reader Mode
 
-A continuous document over the ordered lines with adjustable typography
+A continuous, chapter-scoped document: one evidence-graded chapter at a time
+(verified chapters, candidates, provisional event groups or Unclassified) with
+previous/next chapter navigation, a remembered position per chapter (by line
+ID) and a chapter-local progress bar. Research retains corpus-wide search.
+Typography is adjustable
 (text size 15-21px, measure 58/68/74ch), one primary language and a
 translation preference. Translations are revealed per line as real toggles
 (`aria-expanded` + `aria-controls`), on demand, always or hidden; hover is
@@ -109,6 +116,9 @@ exists as DOM at once. Keyboard: J/K or arrows, [ and ], T, G.
 ## Research Mode (today)
 
 The current `fatesr.html` viewer, extended in Phase 1 with a hosted source.
+It renders the shared text interpretation by default and offers a Rendered /
+Raw toggle; raw text, identifiers and copying stay available. It keeps
+corpus-wide search and filters, which never leak into Story or Reader.
 Local folder mode remains first-class for audio and asset integration.
 
 ## Reference study and identity
