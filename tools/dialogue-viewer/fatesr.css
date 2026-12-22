@@ -87,12 +87,14 @@
 
 /* ---- Virtual list with measured row heights ---------------------------- */
 .virtual {
-  position: relative; display: block; overflow-y: auto; height: auto; min-height: 0;
+  position: relative; display: block; overflow-y: auto; height: auto; min-height: 260px;
   flex: 1 1 0; overscroll-behavior: contain; scrollbar-width: thin;
 }
-/* A definite height for the main column lets the results fill it: the list
-   keeps its own viewport and never stretches to the full content height. */
-.main-inner { display: flex; flex-direction: column; height: calc(100vh - 76px); min-height: 420px; overflow: hidden; }
+/* The column is at least the viewport: the list's zero flex base keeps its
+   content from stretching the layout, while grow lets it fill a tall window.
+   On a short window the list keeps its 260px minimum and the page scrolls. */
+.main-content { display: flex; flex-direction: column; }
+.main-inner { flex: 1 1 auto; display: flex; flex-direction: column; min-height: calc(100vh - 76px); }
 .results { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 .virtual-spacer { position: relative; }
 .virtual-window { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 12px; }
@@ -186,6 +188,15 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 /* One scroll per pane: the page scrolls the sidebar, the dialog scrolls itself. */
 .sidebar-inner { position: static; max-height: none; overflow-y: visible; }
 .detail-body { max-height: none; overflow: visible; }
+
+@media (min-width: 901px) and (max-height: 820px) {
+  /* Short desktop windows: trim the decorative header so the results keep
+     more than their minimum height. */
+  .main-inner { padding-top: 20px; padding-bottom: 24px; }
+  .hero { min-height: 0; margin-bottom: 14px; }
+  .hero h1 { font-size: clamp(30px, 3.4vw, 46px); }
+  .hero-art { display: none; }
+}
 
 @media (max-width: 420px) {
   /* Very narrow screens: the bar may wrap and the action shrinks instead of
