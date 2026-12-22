@@ -148,6 +148,17 @@ Fidelity caveat: a missing component the pixel shader declares but never reads i
 
 The real pairs also need opcodes outside the subset, so the WebGL test uses their interface masks with synthetic instruction bodies. Unsupported opcodes, masks and encodings still throw instead of being approximated.
 
+### WASM shader translation service
+
+`src/wasm-service.js` is an optional second translation path that runs DXBC through WebAssembly instead of the JavaScript subset translator: vkd3d-shader translates DXBC to SPIR-V and SPIRV-Cross translates SPIR-V to GLSL ES 300. Both modules live in one module worker (`src/wasm-worker.js`), so a translation never overlaps with itself. The worker starts lazily on the first request, receives DXBC through transferred buffers, processes requests by asset generation (newest generation first, FIFO within one) and is recycled when its heap crosses a budget; the host-side translation cache survives recycling. Re-selecting an asset cancels queued requests, releases their buffers and discards a stale in-flight result.
+
+Validated memory budgets, per module: **32 MiB** initial heap, **128 MiB** soft recycle threshold and **256 MiB** hard cap, with a **2 MiB stack**. Emscripten linear memory grows but never shrinks, so a worker at the soft threshold is recycled only while idle, and one at the hard cap always. Explicit `malloc`/`free` per request is tracked by bounded heap accountants, and every allocation is released on success and failure paths.
+
+Out-of-memory is **transient and never negative-cached**. vkd3d reports an internal allocation failure as rc -3 (`VKD3D_ERROR_INVALID_ARGUMENT`) rather than an OOM code, so an rc -3 observed at memory exhaustion is retryable: after the memory is released, a retry gets a fresh translation attempt instead of a cached failure. Deterministic translation errors are negative-cached; a WASM trap or broken instance is a fault that recreates the worker.
+
+The modules are **configuration, not content**: `src/wasm-config.js` names the glue JS URL and an optional wasm URL or raw bytes per module (`{vkd3d: {glue, wasm}, spirvCross: {glue, wasm}}`), and nothing is fetched or instantiated until a worker starts. No WASM binary or Emscripten glue is vendored in this repository. The viewer runs without them: the shader inspector keeps its metadata-only behaviour and reports shader translation as unavailable. The unit tests use a synthetic worker double, and the browser test uses stub glue modules; a real translation is skipped, never faked, when the optional modules are absent.
+
+Licensing: the optional vkd3d-shader and SPIRV-Cross builds are a **separate package** with their own licenses, and **nothing is distributed** with EIGETSU. EIGETSU itself remains GPL-3.0-only.
 ### Vertex input layout for translated pairs
 
 A translated pair declares its own vertex input signature. `ModelViewport` accepts the pair's attribute metadata (`new ModelViewport(canvas, {vs, fs, attributes})`, where `attributes` is the array `translateShaderPair` returns) and `src/input-layout.js` maps each input semantic to one of the G1M mesh streams the parser decodes. Without that metadata the preview interface is required exactly as before, so the default preview program path is unchanged.

@@ -281,6 +281,8 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 .g1s-strings{margin:0;padding:10px 12px;border-top:1px solid var(--line);font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.6;color:var(--dim);overflow-wrap:anywhere}
 .g1s-detail{display:grid;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
 .g1s-detail .objdb-props{margin-top:0}
+.g1s-translation{display:grid;gap:6px;margin-top:8px}
+.shader-glsl{margin:0;max-height:320px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--dim);white-space:pre}
 #g1co-scroll{max-height:300px}
 
 /* kidsobjdb object-record preview */
