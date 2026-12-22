@@ -13,9 +13,6 @@ Source: <RESEARCH_ROOT>/workstream-e (local workspace; media and dumps stay ther
 | E03-E04-ids.cjs | 4 KB | script |
 | E05-duplicates.cjs | 4 KB | script |
 | E05b-duplicate-detail.cjs | 1 KB | script |
-| E06-dev-strings.cjs | 2 KB | script |
-| E08-crosswork.cjs | 2 KB | script |
-| E09-catalogue.cjs | 12 KB | script |
 | E10-details.cjs | 2 KB | script |
 | E11-mismatch-vs-unattached.cjs | 1 KB | script |
 | E13-collection-counts.cjs | 723 B | script |
@@ -30,5 +27,6 @@ Source: <RESEARCH_ROOT>/workstream-e (local workspace; media and dumps stay ther
 | Category | Files | Size |
 |---|---|---|
 | data record (preserved in the private archive) | 5 | 195 KB |
+| embeds game text or an unsanitized path (private archive) | 3 | 16 KB |
 
 Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.

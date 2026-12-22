@@ -1,4 +1,4 @@
-# ERRATA - Workstream chapter sprites (review by LANCER, applied 2026-12-22)
+# ERRATA - Workstream chapter sprites (review by the independent reviewer, applied 2026-12-22)
 
 Original claims are quoted exactly; the reviewer's correction follows. Nothing was silently rewritten.
 

@@ -1,4 +1,4 @@
-# ERRATA - Workstream ADV (review by LANCER, applied 2026-12-22)
+# ERRATA - Workstream ADV (review by the independent reviewer, applied 2026-12-22)
 
 Original claims are quoted exactly; the reviewer's evidence and the applied correction follow. Nothing was silently rewritten: the affected scripts were changed and the JSON regenerated. Naming discipline is unchanged - no character name appears in a verified field, and ADV001 = Iori and ADV006 = Saber remain **UNKNOWN**.
 

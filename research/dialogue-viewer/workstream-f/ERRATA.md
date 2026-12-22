@@ -1,4 +1,4 @@
-# ERRATA - Workstream F (independent review by LANCER)
+# ERRATA - Workstream F (independent review by the independent reviewer)
 
 **Date:** 2026-12-22
 **Review verdict:** ACCEPT WITH CORRECTIONS

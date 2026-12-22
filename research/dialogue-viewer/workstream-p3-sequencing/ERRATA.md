@@ -1,4 +1,4 @@
-# ERRATA - Workstream P3 (review by LANCER, applied 2026-12-22)
+# ERRATA - Workstream P3 (review by the independent reviewer, applied 2026-12-22)
 
 ## 1. Wording - ordinal vs inversion count
 - **Original:** inversion summary "dominated by MV00_08 (47), MV00_09 (48), MV02_04 (52)" (FINDINGS 3.3).

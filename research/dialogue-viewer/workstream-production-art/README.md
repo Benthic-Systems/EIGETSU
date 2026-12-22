@@ -68,4 +68,4 @@ Verdict: **not worth a new investigation for artwork purposes.** The only notabl
 
 ## Coordination with the Asset Viewer team
 
-There is no direct message channel between agents; the shared records are the coordination surface. This catalogue is written in generic formats (JSONL features with thumbnails, JSON name map and indexes, PNG sheets) so the Asset Viewer team can consume it directly: `texture-names.json`, `texture-features*.jsonl`, `browse-index.json`, `production-art-catalogue.json`. All of it stays local and git-ignored - nothing is published.
+There is no direct message channel between teams; the shared records are the coordination surface. This catalogue is written in generic formats (JSONL features with thumbnails, JSON name map and indexes, PNG sheets) so the Asset Viewer team can consume it directly: `texture-names.json`, `texture-features*.jsonl`, `browse-index.json`, `production-art-catalogue.json`. All of it stays local and git-ignored - nothing is published.

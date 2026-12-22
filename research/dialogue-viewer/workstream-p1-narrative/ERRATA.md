@@ -1,4 +1,4 @@
-# ERRATA - Workstream P1 (review by LANCER, notes 2026-12-22)
+# ERRATA - Workstream P1 (review by the independent reviewer, notes 2026-12-22)
 
 Verdict ACCEPT; these are wording/method notes, not corrections to conclusions.
 

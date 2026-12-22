@@ -1,4 +1,4 @@
-# ERRATA - Workstream P2 (review by LANCER, applied 2026-12-22)
+# ERRATA - Workstream P2 (review by the independent reviewer, applied 2026-12-22)
 
 Original claims are quoted exactly; the reviewer's correction follows. Nothing was silently rewritten.
 
@@ -14,7 +14,7 @@ Original claims are quoted exactly; the reviewer's correction follows. Nothing w
 
 All numbers reproduced byte-for-byte. Speaker identity stays Unknown; no name is assigned to any line.
 
-## 3. Texinfo family Jaccard and subset numbers (from LANCER's review of the consolidation)
+## 3. Texinfo family Jaccard and subset numbers (from the independent reviewer's review of the consolidation)
 - **Original:** "7 larger families pairwise Jaccard 0.69-0.92; memberchat is a subset of the others".
 - **Reviewer evidence:** the actual pairwise minimum among the 7 is 0.556 (stl_eye_chara vs stl_chara_name/text_chara_name); memberchat is a subset of 5 of the 7 (stl_chara_name missing 38, book_chara_icon missing 1).
 - **Correction:** numbers corrected. The Strongly-supported asset-index naming verdict does not depend on them.

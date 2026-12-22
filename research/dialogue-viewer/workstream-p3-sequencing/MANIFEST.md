@@ -7,7 +7,7 @@ Source: <RESEARCH_ROOT>/workstream-p3-sequencing (local workspace; media and dum
 
 | File | Size | Kind |
 |---|---|---|
-| ERRATA.md | 543 B | doc |
+| ERRATA.md | 561 B | doc |
 | FINDINGS.md | 4 KB | doc |
 | p3-sequencing.cjs | 4 KB | script |
 

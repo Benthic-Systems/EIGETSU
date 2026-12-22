@@ -24,3 +24,9 @@ No audio of the OP itself exists in the game data (the movie is silent), and nei
 
 ## Next step
 Listen to the two extracted samples; if one matches the opening, record the mapping in the movie/BGM tables (the other stays a same-length unrelated track).
+
+## Reference scan (bounded negative)
+
+All 460 text records in the research collection were scanned for `bgm025`, `bgm026`, their event-id hashes (`4bd416ab`, `80ba51ec`) and the bank name `0x272c6efb`. Every hit is the audio bank's own name/hash/stream record (`bgm-detail.json`, `bgm-streams.json`, `bgm-mv-hash.json`, `cs07-names-*`, `cs09-big-state-names`, `sound-streams.csv`). **No cue, event, movie or state record references either stream**, so there is no static link from the opening to a BGM id.
+
+Static identification is exhausted at this point: the only two duration-compatible streams cannot be told apart without listening to `audio-probe/0x272c6efb-65.ogg` and `-66.ogg`.

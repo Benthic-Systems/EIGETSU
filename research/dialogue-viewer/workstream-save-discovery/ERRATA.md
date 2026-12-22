@@ -1,4 +1,4 @@
-# ERRATA - Workstream save discovery (review by LANCER, applied 2026-12-22)
+# ERRATA - Workstream save discovery (review by the independent reviewer, applied 2026-12-22)
 
 ## 1. Slot arithmetic
 - **Original:** "Blob A: offset 0 .. 0x0320009D (52,428,958 B used of a 0x03200000 = 50 MiB slot)".

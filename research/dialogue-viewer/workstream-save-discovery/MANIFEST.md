@@ -12,7 +12,7 @@ Source: <RESEARCH_ROOT>/workstream-save-discovery (local workspace; media and du
 | 03_boundaries.py | 1 KB | script |
 | 04_strings.py | 3 KB | script |
 | 05_regions.py | 2 KB | script |
-| ERRATA.md | 982 B | doc |
+| ERRATA.md | 1000 B | doc |
 | FINDINGS.md | 4 KB | doc |
 
 ## Kept local (not committed)

@@ -9,7 +9,7 @@ The verified extraction covers all 141,499 `.fdata` entries and all 53 `.file` c
 
 ## 2. Metadata search (no storyboard-named resources)
 
-Searched all existing string records for [game text], [game text], storyboard, animatic, previs, rough (memory notes, EDO records, workstream dumps, texinfo names, repo docs): **no matching resource name exists**. The texinfo corpus holds 7,448 records; its cinematic names are `stl_mov_AC#_#` (273) and `stl_mov_DLC_AC#_#` (94) - movie thumbnails, plus `image_mov_dummy`.
+Searched all existing string records for [game text], [game text], storyboard, animatic, previs, rough (notes, EDO records, workstream dumps, texinfo names, repo docs): **no matching resource name exists**. The texinfo corpus holds 7,448 records; its cinematic names are `stl_mov_AC#_#` (273) and `stl_mov_DLC_AC#_#` (94) - movie thumbnails, plus `image_mov_dummy`.
 
 ## 3. The reference matches the opening animatic
 

@@ -9,7 +9,7 @@ Source: <RESEARCH_ROOT>/workstream-character-consolidation (local workspace; med
 |---|---|---|
 | CHARACTER-ASSOCIATIONS.md | 11 KB | doc |
 | ERRATA.md | 2 KB | doc |
-| README.md | 4 KB | doc |
+| README.md | 3 KB | doc |
 
 ## Kept local (not committed)
 

@@ -10,7 +10,7 @@ Source: <RESEARCH_ROOT>/workstream-storyboard-hunt (local workspace; media and d
 | 01_movie_names.mjs | 2 KB | script |
 | 12_animatic_audio.py | 2 KB | script |
 | 13_audio_check.py | 1 KB | script |
-| 14_audio_packets.py | 987 B | script |
+| 14_audio_packets.py | 950 B | script |
 | 16_mv00_compare.py | 2 KB | script |
 | 17_animatic_match.py | 2 KB | script |
 | 18_mv00_sidebyside.py | 2 KB | script |
@@ -40,8 +40,8 @@ Source: <RESEARCH_ROOT>/workstream-storyboard-hunt (local workspace; media and d
 | 43_flower_all_movies.py | 2 KB | script |
 | 44_top_hits.py | 1 KB | script |
 | 45_samples_check.py | 1 KB | script |
-| 46_opening_classify.py | 3 KB | script |
-| 47_41fb24c9.py | 1 KB | script |
+| 46_opening_classify.py | 2 KB | script |
+| 47_41fb24c9.py | 1013 B | script |
 | 48_op_dense.py | 1 KB | script |
 | 49_02bb6fe1.py | 1 KB | script |
 | 50_op_window.py | 2 KB | script |

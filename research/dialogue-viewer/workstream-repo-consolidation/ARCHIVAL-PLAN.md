@@ -1,6 +1,6 @@
 # EIGETSU-DATA archival plan - rev. 3 (local-first, zero-cost)
 
-**Date:** 2026-12-22 · No repository has been pushed.
+**Date:** 2026-12-22 · The private preservation branch is pushed to EIGETSU-DATA PR #1; the public research branch is pushed to EIGETSU PR #114. Neither is merged.
 
 ## Strategy
 

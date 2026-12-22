@@ -31,7 +31,7 @@
 | Movie table | 448 records, u32 non-decreasing in table order; 54/451 named | the u32 meaning; 397 unnamed movies |
 | Character DB (602) | internal setting->model KTID graph Verified | what the 602 entries are; names blank |
 | BGM | 96 ids Verified; streams mapped | title alignment; which BGM plays where |
-| `.srsa` cue/state layer | counts, framing, cue->sound id | semantics - under investigation this phase (SABER) |
+| `.srsa` cue/state layer | counts, framing, cue->sound id | semantics - under investigation this phase |
 | G1A/G2A motion | G1A header partially mapped; camera opcode 102 decoded | bone/curve layout; no link to dialogue |
 | G1E effect data | pointer graph Verified (L2) | parameter semantics; which cutscenes use which effects |
 | kidsobjdb | 625,107 records parsed; object names for props; character text objects | most property semantics |

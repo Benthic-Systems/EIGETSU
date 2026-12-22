@@ -29,6 +29,8 @@ The scripts in each workstream were written against a local game install and ext
 
 Machine-readable records (JSON/JSONL/CSV), contact sheets, movies, audio and other game-derived material are preserved in the private EIGETSU-DATA archive, not here. Each workstream's `MANIFEST.md` lists what is committed and what is not; the scripts regenerate the records from a lawful game installation and extraction.
 
+Scripts that embed game-text lists are not in this repository either - they are preserved in the private archive, so the specific counts that depend on them cannot be reproduced from this checkout alone.
+
 ## Evidence labels
 
 Documents use the repository's evidence standards: **Verified** (directly reproduced), **Strongly supported** (multiple independent observations), **Hypothesis** (plausible, untested), **Unknown** (insufficient evidence), **Disproven** (tested and not supported).

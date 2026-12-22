@@ -7,7 +7,7 @@ Source: <RESEARCH_ROOT>/workstream-cue-state (local workspace; media and dumps s
 
 | File | Size | Kind |
 |---|---|---|
-| commands.md | 4 KB | doc |
+| commands.md | 3 KB | doc |
 | CS01_inventory.cjs | 3 KB | script |
 | CS02_hexdumps.cjs | 2 KB | script |
 | CS03_census.cjs | 3 KB | script |
@@ -29,7 +29,7 @@ Source: <RESEARCH_ROOT>/workstream-cue-state (local workspace; media and dumps s
 | CS19_final_checks.cjs | 4 KB | script |
 | CS20_quick_header_census.cjs | 2 KB | script |
 | CS21_unnamed.cjs | 1 KB | script |
-| ERRATA.md | 2 KB | doc |
+| ERRATA.md | 3 KB | doc |
 | FINDINGS.md | 17 KB | doc |
 
 ## Kept local (not committed)

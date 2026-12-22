@@ -1,4 +1,4 @@
-# ERRATA - Workstream E (review by LANCER, applied 2026-12-22)
+# ERRATA - Workstream E (review by the independent reviewer, applied 2026-12-22)
 
 Original claims are quoted exactly; the reviewer's evidence and the applied correction follow. Nothing was silently rewritten: the catalogue was regenerated from `E09-catalogue.cjs`, which now implements the corrections, and the verification numbers are reproduced by `E14-verify-review.cjs`.
 
@@ -44,7 +44,7 @@ Headline results that reproduced and were kept: 246 catalogue entries, 62,143 di
 - **Reviewer evidence:** `workstream-d\findings.md` now exists.
 - **Correction:** both notes updated. D's findings say sound links are Strongly supported and speaker identity is Unknown; voice claims remain unverified in Workstream E.
 
-## Residual nits (second review, LANCER, confirmed)
+## Residual nits (second review, the independent reviewer, confirmed)
 
 ### 9. Stale Workstream D note in the contradictions list
 - **Original:** "Workstream D has no findings document yet; voice-dependent items are marked Unknown, not guessed." (FINDINGS.md, Contradictions and caveats)

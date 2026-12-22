@@ -7,19 +7,16 @@ Source: <RESEARCH_ROOT>/workstream-story-battle (local workspace; media and dump
 
 | File | Size | Kind |
 |---|---|---|
-| 03_locate_line.mjs | 1 KB | script |
 | 22_recordings.py | 1 KB | script |
-| analyse.cjs | 2 KB | script |
 | MATCHING-METHOD.md | 5 KB | doc |
 | mentions-en.cjs | 1 KB | script |
-| mentions.cjs | 2 KB | script |
 | STORY-MODE-RESEARCH-REQUIREMENT.md | 3 KB | doc |
-| subtitle-matcher.mjs | 7 KB | script |
 
 ## Kept local (not committed)
 
 | Category | Files | Size |
 |---|---|---|
+| embeds game text or an unsanitized path (private archive) | 4 | 12 KB |
 | media/imagery | 1 | 1.1 MB |
 
 Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.

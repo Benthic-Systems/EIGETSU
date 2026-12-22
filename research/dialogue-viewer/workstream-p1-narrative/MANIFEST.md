@@ -8,7 +8,7 @@ Source: <RESEARCH_ROOT>/workstream-p1-narrative (local workspace; media and dump
 | File | Size | Kind |
 |---|---|---|
 | commands.md | 2 KB | doc |
-| ERRATA.md | 856 B | doc |
+| ERRATA.md | 874 B | doc |
 | FINDINGS.md | 18 KB | doc |
 | P1-01-strtg-positions.cjs | 3 KB | script |
 | P1-02-framing.cjs | 3 KB | script |

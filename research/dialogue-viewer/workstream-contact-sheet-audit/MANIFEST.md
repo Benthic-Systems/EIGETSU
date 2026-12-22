@@ -12,13 +12,13 @@ Source: <RESEARCH_ROOT>/workstream-contact-sheet-audit (local workspace; media a
 | 03_audit_thumb_sheets.py | 3 KB | script |
 | 07_verify_movie_tiles.py | 1 KB | script |
 | 08_verify_movies_strong.py | 2 KB | script |
-| 09_movie_hashes.py | 867 B | script |
+| 09_movie_hashes.py | 830 B | script |
 | 10_movie_neardup.py | 1 KB | script |
 | 11_movie_page.mjs | 5 KB | script |
 | 12_audit_sources.mjs | 5 KB | script |
 | 13_compare_audit.py | 2 KB | script |
 | 14_build_pages.mjs | 13 KB | script |
-| 15_dup_thumbs.py | 911 B | script |
+| 15_dup_thumbs.py | 870 B | script |
 | 16_check_pair.py | 1 KB | script |
 | 17_verify_dups.py | 1 KB | script |
 | 18_monotonic.py | 1 KB | script |
