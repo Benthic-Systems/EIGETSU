@@ -33,7 +33,7 @@ function element(){
     append(...items){this.children.push(...items);},
     setAttribute(){},remove(){}};
 }
-function harness({previewRole = null} = {}){
+function harness({previewRole = null, assignedRoles = new Map(), surface = "", surfaceMode = null} = {}){
   const elements=new Map(),viewportCalls=[];
   let groupCalls=0;
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
@@ -44,7 +44,8 @@ function harness({previewRole = null} = {}){
     setMaterialRoles(roles){viewportCalls.push(["roles",[...roles]]);}
   };
   const countedGroupMap=(...args)=>{groupCalls++;return materialGroupMap(...args);};
-  const context={$,node,option,fmt:String,viewport,materialGroupMap:countedGroupMap,currentSurfaceRole:()=>previewRole,
+  const context={$,node,option,fmt:String,viewport,materialGroupMap:countedGroupMap,currentSurfaceRole:()=>surfaceMode==="manual"&&surface?previewRole:null,
+    autoMaterialRoles:assignedRoles,surface,surfaceRole:previewRole??ROLES.UNKNOWN,
     ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,
     SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
@@ -166,11 +167,11 @@ test("role indexing scans the stage table and bindings once",()=>{
 });
 
 function surfaceHarness(){
-  const elements=new Map(),uploads=[];
+  const elements=new Map(),uploads=[],materialUploads=[];
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   const context={
     $,
-    viewport:{setTexture:(image,role)=>uploads.push({image,role}),setMaterialTextures(){}},
+    viewport:{setTexture:(image,role)=>uploads.push({image,role}),setMaterialTextures(map){materialUploads.push(map.size);}},
     surfaceWarning(){},
     textureItem:id=>id==="a"?{id:"a",data:{textures:[{supported:true}]}}:null,
     getTexture:()=>({rgba:new Uint8Array(4),width:1,height:1}),
@@ -183,7 +184,7 @@ function surfaceHarness(){
   };
   const ui=runInNewContext(app.slice(surfaceStart,surfaceEnd)+app.slice(setStart,setEnd)+
     ";let refreshCount=0;function renderSamplerRows(){refreshCount++;};({applySurfaceTexture,setSurface,clearSurfaceSelection,role:()=>surfaceRole,current:()=>currentSurfaceRole(),refresh:()=>refreshCount})",context);
-  return {ui,uploads};
+  return {ui,uploads,materialUploads};
 }
 
 test("a manual preview uploads the selected stage's sampler role",()=>{
@@ -217,8 +218,29 @@ test("clearing the surface refreshes the sampler rows",()=>{
   assert.ok(ui.refresh()>before,"clearing refreshes the inspector rows");
 });
 
+test("clearing the surface releases auto-assigned material textures",()=>{
+  const {ui,materialUploads}=surfaceHarness();
+  ui.setSurface("a",0,1,"auto");
+  const before=materialUploads.length;
+  ui.clearSurfaceSelection();
+  assert.ok(materialUploads.length>before);
+  assert.equal(materialUploads.at(-1),0,"the GPU material assignment is cleared with the selection");
+});
+
+test("an unassigned toon-only material reports the fallback texture's role",()=>{
+  const fallback=harness({previewRole:ROLES.BASE_COLOUR,surface:"tex"});
+  fallback.ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:16}]});
+  const row=fallback.$("sampler-list").children[0];
+  assert.match(row.children[0].textContent,/Base colour \(fallback preview texture\)/);
+  assert.match(row.children[3].textContent,/Effective: Linear · Repeat/);
+  const assigned=harness({assignedRoles:new Map([[0,ROLES.TOON_RAMP]]),surface:"tex"});
+  assigned.ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:16}]});
+  assert.match(assigned.$("sampler-list").children[0].children[0].textContent,/Toon ramp \(assigned texture\)/);
+  assert.match(assigned.$("sampler-list").children[0].children[3].textContent,/Effective: Linear · Clamp/);
+});
+
 test("the inspector reports the manual preview role, not the material default",()=>{
-  const {ui,$}=harness({previewRole:ROLES.TOON_RAMP});
+  const {ui,$}=harness({previewRole:ROLES.TOON_RAMP,surface:"tex",surfaceMode:"manual"});
   ui.renderSamplerPolicy({materialCount:1,textureStages:[{material:0,type:1}]});
   const label=$("sampler-list").children[0].children[0].textContent;
   const effective=$("sampler-list").children[0].children[3].textContent;

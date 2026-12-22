@@ -1272,12 +1272,19 @@ let surfaceRole=ROLES.UNKNOWN;
 // Auto-assignment also sets a surface, but its per-material textures - not the
 // single preview role - are what the renderer uses.
 let surfaceMode=null;
+// Roles of the per-material textures Auto-assign actually uploaded. Empty
+// whenever the single-texture preview is in effect.
+let autoMaterialRoles=new Map();
 // The role of the texture currently previewed by hand, or null when the
 // per-material automatic assignment (or no selection) is in effect.
 function currentSurfaceRole(){return surfaceMode==="manual"&&surface?surfaceRole:null;}
-// Drop the preview state and refresh the inspector rows that mirror it.
+// Drop the preview state and refresh the inspector rows that mirror it. The
+// GPU material assignments go with the selection: None must render nothing
+// from a previous Auto-assign.
 function clearSurfaceSelection(nextSurface=""){
   surface=nextSurface;surfaceIndex=-1;surfaceMode=null;surfaceRole=ROLES.UNKNOWN;
+  autoMaterialRoles=new Map();
+  viewport?.setMaterialTextures(new Map());
   renderSamplerRows();
 }
 // Manual and automatic assignment share this path, so the renderer always
@@ -1289,6 +1296,7 @@ function setSurface(itemId,index,usage=null,mode="manual"){
   // Auto-assign calls back with mode "auto" before uploading its own textures.
   viewport?.setMaterialTextures(new Map());
   surface=itemId;surfaceIndex=index;surfaceMode=mode;
+  if(mode!=="auto")autoMaterialRoles=new Map();
   surfaceRole=roleForTextureSelection({usage,rows:stageRows,itemId,index}).role;
   renderSamplerRows();
   // Rebuild the dropdown: the item may have just been reopened for a restore
@@ -1365,6 +1373,7 @@ function autoAssignTextures(){
     if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
   }
   let uploadError="";
+  autoMaterialRoles=roles;
   try{viewport?.setMaterialTextures(images);viewport?.setMaterialRoles(roles);}catch(error){uploadError=" "+error.message;}
   refreshStagePanel(last
     ?"Assigned diffuse textures for "+targets.length+" materials. The preview draws each material with its own texture; select a stage to preview one texture everywhere. Exports include the assigned textures."+uploadError
@@ -1770,20 +1779,27 @@ function renderSamplerEvidence(){
     host.append(tr);
   }
 }
+// The role the renderer actually uses for this material: an uploaded
+// per-material texture role, else the manual preview, else the fallback
+// preview texture, else nothing bound (Unknown -> the viewer fallback). The
+// model's stage list alone is not evidence once a texture is or is not bound.
+function boundSamplerInfo(material){
+  const assigned=autoMaterialRoles?.get(material);
+  if(assigned)return {role:assigned,source:"assigned texture"};
+  const manual=currentSurfaceRole();
+  if(manual)return {role:manual,source:"manual preview"};
+  if(surface)return {role:surfaceRole??ROLES.UNKNOWN,source:"fallback preview texture"};
+  return {role:ROLES.UNKNOWN,source:"no texture bound"};
+}
 function renderSamplerRows(){
   const host=$("sampler-list");if(!host)return;
   host.replaceChildren();
-  const previewRole=currentSurfaceRole();
   for(let material=0;material<Math.min(samplerMaterialCount,SAMPLER_MATERIAL_LIMIT);material++){
-    const info=samplerRoles.get(material)??{role:ROLES.UNKNOWN,evidence:"Unknown"};
+    const info=boundSamplerInfo(material);
     const override=samplerOverrides.get(material)??{};
-    // A manual preview replaces the material texture for every mesh, so its
-    // role is what the renderer actually applies - show that, not the model's
-    // default role.
-    const role=previewRole??info.role;
-    const state=resolveSamplerPolicy(role,override,{mipmaps:false});
+    const state=resolveSamplerPolicy(info.role,override,{mipmaps:false});
     const row=node("div",undefined,"sampler-row");
-    row.append(node("span","Material "+material+" · "+roleLabel(role)+" ("+(previewRole?"manual preview":info.evidence)+")","sampler-material"));
+    row.append(node("span","Material "+material+" · "+roleLabel(info.role)+" ("+info.source+")","sampler-material"));
     const filter=node("select");filter.setAttribute("aria-label","Material "+material+" filter");
     for(const [value,label] of [["","Viewer default"],["linear","Linear"],["linear-mipmapped","Linear mipmapped"],["nearest","Nearest"]])filter.append(option(value,label));
     filter.value=override.filter??"";
