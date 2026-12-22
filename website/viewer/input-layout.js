@@ -3,10 +3,11 @@
 //
 // A translated pair declares its own vertex input signature (a_position0,
 // a_color0, a_texcoord0, a_blendweight0, a_blendindices0, ...), while the G1M
-// parser decodes a fixed set of mesh streams (positions, normals, UV layer 0,
-// blend weights and blend indices). This module owns the rule set that maps
-// one onto the other, so ModelViewport can bind a mesh to the program's real
-// attribute locations instead of the preview program's fixed interface.
+// parser decodes a fixed set of mesh streams (positions, normals, UV layers 0
+// and 1, the tangent frame, blend weights and blend indices). This module owns
+// the rule set that maps one onto the other, so ModelViewport can bind a mesh
+// to the program's real attribute locations instead of the preview program's
+// fixed interface.
 //
 // Evidence labels (Verified / Strongly supported / Hypothesis / Unknown):
 //

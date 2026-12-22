@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals} from "../src/formats.js";
+import {parseG1T,decodeTexture,parseG1M,parseG1MParams,parseKTID,parseKidsobjdb,parseOID,computeNormals,estimateG1MPreviewBytes} from "../src/formats.js";
 import {demoModel,demoTexture} from "../src/demo.js";
 import {MODEL_STATE_CHAIN} from "../src/model-state.js";
 import {g1t,g1m,g1tCollection} from "./fixtures.mjs";
@@ -311,6 +311,15 @@ test("G1M exposes the tangent frame and second UV when the layout carries them",
   const plain=parseG1M(g1m()).submeshes[0];
   assert.equal(plain.hasTangent,false);assert.equal(plain.hasUV1,false);
   assert.equal(plain.tangents,null);assert.equal(plain.uvs1,null);
+});
+test("G1M preview estimate charges the retained tangent frame and second UV",()=>{
+  const plain=parseG1M(g1m()), streams=parseG1M(g1m({tangentOffset:32,uv1Offset:48}));
+  const vc=plain.submeshes[0].positions.length/3;
+  // Before: positions 3f + normals 3f + UV 2f per vertex, plus 6 u32 indices.
+  assert.equal(estimateG1MPreviewBytes(plain),vc*(3+3+2)*4+6*4);
+  // After: the tangent frame (4f) and second UV (2f) are retained arrays too.
+  assert.equal(estimateG1MPreviewBytes(streams),vc*(3+3+2+4+2)*4+6*4);
+  assert.equal(estimateG1MPreviewBytes(streams)-estimateG1MPreviewBytes(plain),vc*(4+2)*4);
 });
 test("G1M handles absolute and relative vertex indexing",()=>{
   const a=parseG1M(g1m({start:4,indices:[4,5,6,4,6,7]}));
