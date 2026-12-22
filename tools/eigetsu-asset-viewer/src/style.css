@@ -475,7 +475,6 @@ button.stage-row[aria-current="true"]{background:var(--selected);border-color:va
 .advanced-settings>summary{cursor:pointer;color:var(--muted);font-size:13px}
 .advanced-settings>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:6px}
 
-<<<<<<< HEAD
 /* ---- Phase 3 workspace shell ---- */
 .topbar-status{display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:13px}
 .topbar-folder-name{color:var(--text);font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
@@ -746,4 +745,5 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
   .eigetsu-theme-control { display: none; }
   .eigetsu-theme-select { display: inline-block; }
 }
+
 
