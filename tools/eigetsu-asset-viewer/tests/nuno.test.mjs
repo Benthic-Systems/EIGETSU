@@ -416,6 +416,9 @@ test("model selection wires the cloth and NUNO overlay toggles",async()=>{
   assert.match(app,/renderClothPanels\(model\.coll,model\.nuno,model\.clothSubmeshes,rawCloth,reconstruction\)/);
   assert.match(app,/\$\("cloth-mesh-overlay"\)\.addEventListener\("change"/);
   assert.match(app,/\$\("cloth-reconstruct-overlay"\)\.addEventListener\("change"/);
+  // The two cloth toggles are mutually exclusive: checking one unchecks the other.
+  assert.match(app,/if\(\$\("cloth-mesh-overlay"\)\.checked\)\$\("cloth-reconstruct-overlay"\)\.checked=false/);
+  assert.match(app,/if\(\$\("cloth-reconstruct-overlay"\)\.checked\)\$\("cloth-mesh-overlay"\)\.checked=false/);
   assert.match(app,/setModel\(drawMeshes,\{demo:!!item\.demo,keepCamera\}\)/);
   assert.match(app,/\[model\.nuno,clothTopologyShapes,/);
   assert.match(app,/\$\("topology-overlay"\)\.addEventListener\("change"/);

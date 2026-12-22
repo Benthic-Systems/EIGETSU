@@ -142,15 +142,19 @@ test("cloth solver submeshes are listed and drawn only on request", {timeout:120
   await send("DOM.setFileInputFiles", {files:[pack], objectId:input.result.objectId});
   await waitFor(() => evaluate('document.querySelector("#asset-title").textContent === "cloth.g1mx"'), "pack open");
   assert.equal(await evaluate('document.querySelector("#cloth-reconstruct-overlay").disabled'), false);
+  assert.equal(await evaluate('document.querySelector("#cloth-reconstruct-overlay").checked'), true, "the reconstructed surface is on by default");
   await evaluate('document.querySelector("#wire").click()');
-  for (const enabled of [true, false]) {
+  for (const enabled of [false, true]) {
     await evaluate('document.querySelector("#cloth-reconstruct-overlay").click()');
     assert.equal(await evaluate('document.querySelector("#g1mx-entry-label").hidden'), false);
     assert.equal(await evaluate('document.querySelector("#wire").checked'), true);
     assert.equal(await evaluate('document.querySelector("#submesh").options.length'), enabled ? 2 : 1);
     assert.equal(await evaluate('document.querySelector("#obj-export").disabled'), true);
   }
+  await evaluate('document.querySelector("#cloth-reconstruct-overlay").click()');
+  assert.equal(await evaluate('document.querySelector("#cloth-reconstruct-overlay").checked'), false);
   await evaluate('document.querySelector("#g1mx-entry").value = "1"; document.querySelector("#g1mx-entry").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.querySelector("#cloth-reconstruct-overlay").checked'), true, "a new pack entry resets the cloth toggles to their defaults");
   assert.equal(await evaluate('document.querySelector("#cloth-mesh-panel").hidden'), true);
   assert.equal(await evaluate('document.querySelector("#obj-export").disabled'), false);
 });
