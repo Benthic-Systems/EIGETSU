@@ -1394,8 +1394,10 @@ function autoAssignTextures(){
   if(last)setSurface(last.itemId,last.index,null,"auto");
   else{
     // Nothing decoded: drop any previous selection so Export cannot fall back
-    // to a texture that just failed to decode.
+    // to a texture that just failed to decode. surfaceOptions() keeps the
+    // dropdowns in sync, so re-selecting the same texture fires a change event.
     clearSurfaceSelection();
+    surfaceOptions();
     viewport?.setTexture(null);
   }
   let uploadError="";

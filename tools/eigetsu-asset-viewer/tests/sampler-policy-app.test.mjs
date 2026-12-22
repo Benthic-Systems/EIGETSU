@@ -25,7 +25,10 @@ assert.ok(surfaceStart>=0&&surfaceEnd>surfaceStart,"the surface preview block is
 assert.ok(setStart>=0&&setEnd>setStart,"the manual surface selection block is present in app.js");
 const autoStart=app.indexOf("function autoAssignTextures(){");
 const autoEnd=app.indexOf("// ---- Automatic texture linking ----");
+const surfaceOptionsStart=app.indexOf("function surfaceEntryOptions(){");
+const surfaceOptionsEnd=app.indexOf("function applySurface(){");
 assert.ok(autoStart>=0&&autoEnd>autoStart,"the auto-assignment block is present in app.js");
+assert.ok(surfaceOptionsStart>=0&&surfaceOptionsEnd>surfaceOptionsStart,"the surface option block is present in app.js");
 
 function element(){
   const listeners=new Map();
@@ -292,12 +295,25 @@ test("the policy line keeps reporting overrides after a re-render",()=>{
 });
 
 function autoHarness({fail = false, failDecode = false} = {}) {
-  const refreshCalls = [], roleUploads = [];
+  const refreshCalls = [], roleUploads = [], elements = new Map();
+  const element = () => ({
+    hidden: false, value: "", children: [],
+    replaceChildren(...items) { this.children = items; },
+    append(...items) { this.children.push(...items); },
+    get options() { return this.children; }
+  });
+  const $ = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
+  const option = (value, label) => { const o = element(); o.value = String(value); o.textContent = label; return o; };
+  const item = {id: "a", name: "a.g1t", data: {textures: [{supported: true, width: 1, height: 1, formatName: "RGBA8"}]}};
+  const textureItem = id => id === "a" ? item : null;
+  const surfaceSelect = $("surface");
+  surfaceSelect.children = [option("", "None"), option("a", "a.g1t")];
+  surfaceSelect.value = "a";
   const context = {
     stageRows: [{status: "assigned", material: 0, stage: {type: 1},
       entry: {itemId: "a", index: 0, itemName: "a.g1t"}}],
     assignableTargets, stageAssignmentIndex, classifyTextureRole, roleForTextureSelection, ROLES,
-    textureItem: () => ({id: "a", data: {textures: [{supported: true}]}}),
+    textureItem, allTextureItems: () => [item],
     getTexture: () => {
       if (failDecode) throw new Error("decode failed");
       return {rgba: new Uint8Array(4), width: 1, height: 1};
@@ -308,14 +324,14 @@ function autoHarness({fail = false, failDecode = false} = {}) {
       setMaterialTextures(map) { if (fail && map.size) throw new Error("upload failed"); },
       setMaterialRoles(map) { roleUploads.push(map.size); }
     },
-    refreshStagePanel() {}, surfaceOptions() {}, applySurface() {},
-    $: () => ({value: ""}),
+    refreshStagePanel() {}, applySurface() {},
+    $, option,
     surface: "", surfaceIndex: -1, autoSurfaces: [],
     renderSamplerRows() { refreshCalls.push(1); }
   };
-  const ui = runInNewContext(app.slice(setStart, setEnd) + app.slice(autoStart, autoEnd) +
+  const ui = runInNewContext(app.slice(surfaceOptionsStart, surfaceOptionsEnd) + app.slice(setStart, setEnd) + app.slice(autoStart, autoEnd) +
     ";({autoAssignTextures,setSurface,assigned:()=>autoMaterialRoles,surfaces:()=>autoSurfaces,surface:()=>surface,surfaceMode:()=>surfaceMode})", context);
-  return {ui, refreshCalls, roleUploads};
+  return {ui, refreshCalls, roleUploads, dropdown: surfaceSelect};
 }
 
 test("auto-assignment refreshes the inspector rows",()=>{
@@ -351,6 +367,15 @@ test("auto-assignment clears a failed selection when every decode fails",()=>{
   ui.autoAssignTextures();
   assert.equal(ui.surface(),"","the failed manual selection is cleared");
   assert.equal(ui.surfaces().length,0);
+});
+
+test("clearing a failed selection also resets the surface dropdown",()=>{
+  const {ui,dropdown}=autoHarness({failDecode:true});
+  assert.equal(ui.setSurface("a",0,16),true);
+  assert.equal(dropdown.value,"a");
+  ui.autoAssignTextures();
+  assert.equal(dropdown.value,"","the dropdown no longer displays the failed texture");
+  assert.equal(ui.surface(),"");
 });
 
 test("a failed upload is not recorded as an assignment",()=>{
