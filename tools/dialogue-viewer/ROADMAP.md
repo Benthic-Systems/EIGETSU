@@ -109,3 +109,25 @@ and kept here so they are not lost when the PR body is archived:
   completes, so a hostile API can force a large allocation.
 - The hosted base URL is stored with whatever userinfo the user typed and is
   rejected only at load time.
+
+## Mode interface follow-ups (preserved for the Reader and Story design briefs)
+
+Recorded 2026-12-22 after the independent review of the three-mode integration.
+Story and Reader are preliminary foundations; their final interfaces need
+separate design briefs and MASTER's visual approval.
+
+- Story: the heading count shows the grouping's full size while the result
+  count reflects active filters; the final interface should pick one meaning
+  or label both.
+- Story: on narrow screens the outline lives in the collapsed sidebar drawer;
+  the final Story interface needs its own navigation surface.
+- Reader: the translation reveal is a hover overlay or a tap toggle; hovering
+  is CSS-only with no automated test, and typography and spacing await the
+  AO3/ebook-style brief.
+- Reader: the primary language is a viewer preference, not yet part of the
+  shared reading-state schema.
+- Accessibility: the sidebar mode panels are not associated with the mode
+  tablist (only the main panels are tabpanels).
+- Pre-existing: the `/` key hint in the search box has no shortcut handler.
+- Pre-existing: the virtual window's 12px grid gap is not represented in the
+  Fenwick metrics, so offsets can drift on very long lists.

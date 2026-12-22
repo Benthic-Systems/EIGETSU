@@ -92,7 +92,12 @@
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
     if (mode === "story") syncStorySelection();
     // Reader rows and research rows have different heights: re-measure.
-    if (previous !== mode) { metricReset(state.filtered.length); renderWindow(); }
+    if (previous !== mode) {
+      metricReset(state.filtered.length);
+      renderWindow();
+      setSourceLabel(!!hosted.manifest);
+      saveReadingState();
+    }
   }
 
   // One pass over the loaded lines gives every navigable association and the
@@ -612,7 +617,8 @@
     const title = $("source-title");
     // The eyebrow keeps its decorative dot; only the trailing text changes.
     if (eyebrow && eyebrow.lastChild && typeof eyebrow.lastChild.textContent === "string") {
-      eyebrow.lastChild.textContent = isHosted ? " Research Mode · Hosted source" : " Research Mode · Local source";
+      const mode = { story: "Story", reader: "Reader", research: "Research" }[state.mode] || "Research";
+      eyebrow.lastChild.textContent = " " + mode + " Mode · " + (isHosted ? "Hosted source" : "Local source");
     }
     if (title) title.textContent = isHosted ? "Dialogue from the hosted dataset" : "Dialogue from the game folder";
   }
@@ -677,7 +683,7 @@
     try {
       const languages = state.languages.filter((tag, index) => state.enabled[index]);
       api.save(globalThis.localStorage, {
-        ...api.empty(dataset, "research"),
+        ...api.empty(dataset, state.mode),
         lineId: state.lastLineId || null,
         filters: { query: state.query, chapter: state.chapter, coverage: state.coverage, languages },
         progress: state.lastLineId ? { lineId: state.lastLineId, percent: 0, updated: new Date().toISOString() } : null
