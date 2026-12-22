@@ -26,6 +26,8 @@ export const modules = [
   {file: "kidsobjdb.js", mime: JS, browser: true, test: "kidsobjdb.test.mjs"},
   {file: "materials.js", mime: JS, browser: true, test: "materials.test.mjs"},
   {file: "sampler-policy.js", mime: JS, browser: true, test: "sampler-policy.test.mjs"},
+  {file: "mesh-groups.js", mime: JS, browser: true, test: "mesh-groups.test.mjs"},
+  {file: "mesh-group-store.js", mime: JS, browser: true},
   {file: "autolink.js", mime: JS, browser: true, test: "autolink.test.mjs"},
   {file: "ramp.js", mime: JS, browser: true, test: "ramp.test.mjs"},
   {file: "texture-slices.js", mime: JS, browser: true, test: "texture-slices.test.mjs"},

@@ -890,6 +890,11 @@ test("G1M reads 0x10009 mesh groups",()=>{
   assert.deepEqual(m.meshGroups.map(g=>[g.name,g.indices]),[["@ABCDEF12",[0]],["DM",[]]]);
   assert.equal(parseG1M(g1m()).meshGroups,null);
 });
+test("G1M mesh groups keep their list number and ordinal",()=>{
+  const m=parseG1M(g1m({meshGroups:[{name:"A",indices:[0]},{name:"B",indices:[0]},{name:"C",indices:[0,1]}],meshGroupList1:1}));
+  assert.deepEqual(m.meshGroups.map(g=>[g.name,g.list,g.ordinal]),[["A",1,0],["B",2,0],["C",2,1]]);
+  assert.deepEqual(parseG1M(g1m({meshGroups:[{name:"A",indices:[0]}]})).meshGroups.map(g=>[g.list,g.ordinal]),[[1,0]]);
+});
 test("NUN mesh-group submeshes are listed apart from drawable geometry",()=>{
   const primitive={primitive:3,vertexStart:0,vertexCount:4,indexStart:0,indexCount:6};
   const m=parseG1M(g1m({submeshes:[{paletteIndex:0,primitives:[primitive]},{paletteIndex:0,primitives:[primitive]}],
@@ -936,22 +941,47 @@ test("oversized mesh group sections fall back to geometry",()=>{
   assert.ok(m.warnings.some(w=>/Mesh group count/.test(w)));
 });
 // The mesh group block of app.js is UI code, so it runs in a minimal DOM.
-async function meshGroupHarness(item) {
+// Pure visibility logic lives in mesh-groups.js and is injected into the
+// sandbox; IndexedDB is stubbed because Node has no browser database.
+async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false}={}) {
   const {readFile}=await import("node:fs/promises");const {runInNewContext}=await import("node:vm");
   const app=await readFile(new URL("../src/app.js",import.meta.url),"utf8");
   const start=app.indexOf("let meshGroupState=[];"),end=app.indexOf('$("wire").addEventListener',start);
   assert.ok(start>=0&&end>start,"the mesh group block is present in app.js");
   const elements=new Map();
-  const make=()=>({children:[],attrs:{},handlers:{},classList:{toggle(){}},
-    append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},
-    addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(k,v){this.attrs[k]=String(v);}});
+  const make=()=>{
+    const element={children:[],attrs:{},handlers:{},classList:{toggle(){}},
+      append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},
+      addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(k,v){this.attrs[k]=String(v);}};
+    // The real DOM resolves ids; the fake one registers assigned ids so tests
+    // can look elements up the same way the app does.
+    Object.defineProperty(element,"id",{get(){return element._id??"";},set(value){element._id=value;elements.set(value,element);}});
+    return element;
+  };
   const $=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id);};
-  const hidden=[],selections=[];$("submesh").value="-1";
-  const viewport={setHidden(x){hidden.push(Array.from(x));},selectSubmesh(x){selections.push(x);}};
+  const hidden=[],selections=[],calls=[];$("submesh").value="-1";
+  const viewport={setHidden(x){calls.push("setHidden");hidden.push(Array.from(x));},
+    selectSubmesh(x){calls.push("selectSubmesh");selections.push(x);}};
   const node=(tag,text,cls)=>{const n=make();n.tag=tag;n.text=text;n.className=cls;return n;};
-  const ctx={$,viewport,selected:()=>item,node,fmt:String,document:{createElement:tag=>{const n=make();n.tag=tag;return n;}}};
+  const meshGroups=await import("../src/mesh-groups.js");
+  const storeModule=await import("../src/mesh-group-store.js");
+  const written=[];
+  const store={...storeModule,
+    meshGroupStorageAvailable:()=>true,
+    listMeshGroupSets:async()=>sets,
+    saveMeshGroupSet:async record=>{
+      sets=[...sets.filter(set=>set.name!==record.name),{...record,id:record.modelKey+"\u0000"+record.name}];return record;
+    },
+    deleteMeshGroupSet:async id=>{sets=sets.filter(set=>set.id!==id);},
+    readMeshGroupPref:async key=>key==="rememberLast"?remember:
+      key===storeModule.lastSelectionKey(meshGroups.meshModelKey(item))?lastSelection:undefined,
+    writeMeshGroupPref:async(key,value)=>{written.push([key,value]);}
+  };
+  const ctx={$,viewport,selected:()=>item,node,fmt:String,
+    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
-  return {ui,$,hidden,selections,last:()=>hidden.at(-1)};
+  const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+  return {ui,$,hidden,selections,calls,written,sets:()=>sets,last:()=>hidden.at(-1),flush};
 }
 
 test("mesh visibility composes group, submesh and isolate state",async()=>{
@@ -987,7 +1017,7 @@ test("group controls synchronize shared sources and restore state after rebuild"
     meshGroups:[{name:"A",indices:[0,1]},{name:"A",indices:[1]},{name:"B",indices:[1]}]}};
   const {ui,$,last}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
-  let content=$("mesh-group-list").children[1];
+  let content=$("mesh-group-content");
   const groupBox=g=>g.children[0].children[0];
   const a=content.children[0],b=content.children[1],aRows=openMeshTree(a),bRows=openMeshTree(b);
   groupBox(a).checked=false;groupBox(a).handlers.change();
@@ -998,11 +1028,11 @@ test("group controls synchronize shared sources and restore state after rebuild"
   bRows.children[0].children[1].handlers.click();
   assert.deepEqual(last(),[0,2],"isolation overrides hidden state");
   ui.buildMeshGroups(item);
-  content=$("mesh-group-list").children[1];
+  content=$("mesh-group-content");
   assert.equal(groupBox(content.children[0]).checked,false);
   const rows=openMeshTree(content.children[1]);
   assert.equal(rows.children[0].children[1].attrs["aria-pressed"],"true");
-  $("mesh-group-list").children[0].children[0].handlers.click();
+  $("mesh-group-actions").children[0].handlers.click();
   assert.deepEqual(last(),[]);
 });
 
@@ -1011,7 +1041,7 @@ test("models without tags expose individual visibility controls",async()=>{
   const {ui,$,last}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
   assert.equal($("mesh-groups").hidden,false);
-  const rows=openMeshTree($("mesh-group-list").children[1].children[0]);
+  const rows=openMeshTree($("mesh-group-content").children[0]);
   const box=rows.children[0].children[0].children[0];box.checked=false;box.handlers.change();
   assert.deepEqual(last(),[4]);
 });
@@ -1020,13 +1050,13 @@ test("visibility actions exit explicit submesh framing before applying visibilit
   const item={kind:"model",data:{submeshes:[{index:0},{index:1}],meshGroups:[{name:"A",indices:[0,1]}]}};
   const {ui,$,last,selections}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
-  const group=$("mesh-group-list").children[1].children[0],rows=openMeshTree(group);
+  const group=$("mesh-group-content").children[0],rows=openMeshTree(group);
   $("submesh").value="1";
   const box=rows.children[0].children[0].children[0];box.checked=false;box.handlers.change();
   assert.equal($("submesh").value,"-1");assert.deepEqual(selections,[-1]);assert.deepEqual(last(),[0]);
   $("submesh").value="0";rows.children[1].children[1].handlers.click();
   assert.equal($("submesh").value,"-1");assert.deepEqual(selections,[-1,-1]);assert.deepEqual(last(),[0]);
-  $("submesh").value="1";$("mesh-group-list").children[0].children[0].handlers.click();
+  $("submesh").value="1";$("mesh-group-actions").children[0].handlers.click();
   assert.equal($("submesh").value,"-1");assert.deepEqual(selections,[-1,-1,-1]);assert.deepEqual(last(),[]);
 });
 test("mesh controls include ungrouped drawable sources and exclude skipped geometry",async()=>{
@@ -1035,7 +1065,7 @@ test("mesh controls include ungrouped drawable sources and exclude skipped geome
     meshGroups:[{name:"A",indices:[0,2]},{name:"B",indices:[2]}]}};
   const {ui,$,last}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
-  const content=$("mesh-group-list").children[1];
+  const content=$("mesh-group-content");
   assert.equal(content.children.length,2,"skipped-only group is omitted; ungrouped sources are listed");
   const a=content.children[0],ungrouped=content.children[1];
   assert.equal(a.children[1].children[1].children.length,0,"collapsed trees do not build rows");
@@ -1048,7 +1078,7 @@ test("mesh controls include ungrouped drawable sources and exclude skipped geome
   otherRows.children[1].children[1].handlers.click();
   assert.deepEqual(last(),[0,2,1],"an ungrouped source can be isolated");
   assert.equal(otherRows.children[1].children[1].attrs["aria-pressed"],"true");
-  $("mesh-group-list").children[0].children[0].handlers.click();
+  $("mesh-group-actions").children[0].handlers.click();
   assert.deepEqual(last(),[],"show all clears ungrouped state and isolation");
 });
 
@@ -1058,7 +1088,7 @@ test("large group and submesh lists are paged and retain state",async()=>{
       ...Array.from({length:65},(_,i)=>({name:"group"+i,indices:[i]}))]}};
   const {ui,$,last}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
-  const content=$("mesh-group-list").children[1];
+  const content=$("mesh-group-content");
   assert.ok(content.children.length<=51,"group controls are bounded");
   const first=content.children[0];
   assert.equal(first.children[1].children[1].children.length,0,"collapsed group is lazy");
@@ -1075,6 +1105,108 @@ test("large group and submesh lists are paged and retain state",async()=>{
   assert.equal(rows.children[0].children[0].children[0].checked,false,"state survives paging");
   content.children.at(-1).children[2].handlers.click();
   assert.ok(content.children.length<20,"remaining groups are accessible");
+});
+
+test("main-groups preset selects 0x20000 records and falls back to all groups",async()=>{
+  const withMain={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1}],
+    meshGroups:[{name:"main",kind:0x20000,list:1,ordinal:0,indices:[0]},{name:"other",kind:0x10000,list:1,ordinal:1,indices:[1]}]}};
+  let harness=await meshGroupHarness(withMain);
+  harness.ui.buildMeshGroups(withMain);
+  harness.$("mesh-group-actions").children[1].handlers.click();
+  assert.deepEqual(harness.last(),[1],"only the non-main group is hidden");
+  assert.doesNotMatch(String(harness.$("mesh-group-set-status").textContent??""),/No 0x20000/);
+  const withoutMain={kind:"model",data:{submeshes:[{index:0,sourceIndex:0}],
+    meshGroups:[{name:"other",kind:0x10000,list:1,ordinal:0,indices:[0]}]}};
+  harness=await meshGroupHarness(withoutMain);
+  harness.ui.buildMeshGroups(withoutMain);
+  harness.$("mesh-group-actions").children[1].handlers.click();
+  assert.deepEqual(harness.last(),[],"the fallback shows every group instead of blanking the model");
+  assert.match(harness.$("mesh-group-set-status").textContent,/No 0x20000 groups/);
+});
+
+test("list filters and tag search only filter; show/hide filtered act on matches",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1},{index:2,sourceIndex:2}],
+    meshGroups:[{name:"alpha",kind:0,list:1,ordinal:0,indices:[0]},{name:"beta",kind:0,list:1,ordinal:1,indices:[1]},
+      {name:"gamma",kind:0,list:2,ordinal:0,indices:[2]}]}};
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  $("mesh-group-search").value="bet";$("mesh-group-search").handlers.input();
+  assert.equal($("mesh-group-content").children.length,1,"search filters rows");
+  assert.deepEqual(last(),[],"search alone changes no visibility");
+  $("mesh-group-hide-filtered").handlers.click();
+  assert.deepEqual(last(),[1],"hide filtered hides matches only");
+  $("mesh-group-show-filtered").handlers.click();
+  assert.deepEqual(last(),[],"show filtered restores matches");
+  $("mesh-group-search").value="";$("mesh-group-search").handlers.input();
+  $("mesh-group-list-filter").value="2";$("mesh-group-list-filter").handlers.change();
+  assert.equal($("mesh-group-content").children.length,1,"list filter narrows rows");
+  $("mesh-group-hide-filtered").handlers.click();
+  assert.deepEqual(last(),[2],"list filter scopes the explicit action");
+});
+
+test("list parent checkboxes are tri-state and toggle their list",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1}],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},{name:"B",kind:0,list:1,ordinal:1,indices:[1]}]}};
+  const {ui,$}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  const parent=$("mesh-group-list1");
+  assert.equal(parent.checked,true);assert.equal(parent.indeterminate,false);
+  const firstBox=$("mesh-group-content").children[0].children[0].children[0];
+  firstBox.checked=false;firstBox.handlers.change();
+  assert.equal(parent.checked,false);assert.equal(parent.indeterminate,true,"one of two is mixed");
+  parent.checked=true;parent.handlers.change();
+  assert.equal($("mesh-group-content").children[0].children[0].children[0].checked,true);
+  assert.equal(parent.indeterminate,false);
+});
+
+test("saved visibility sets save, restore and refuse a fingerprint mismatch",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1}],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},{name:"B",kind:0,list:1,ordinal:1,indices:[1]}]}};
+  const {ui,$,last,flush,sets}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);await flush();
+  const firstBox=$("mesh-group-content").children[0].children[0].children[0];
+  firstBox.checked=false;firstBox.handlers.change();
+  $("mesh-group-set-name").value="Only B";$("mesh-group-set-save").handlers.click();await flush();
+  assert.equal(sets().length,1);assert.equal(sets()[0].name,"Only B");
+  assert.deepEqual(sets()[0].visibleGroups,[{list:1,ordinal:1,tag:"B"}]);
+  $("mesh-group-actions").children[0].handlers.click();
+  assert.deepEqual(last(),[]);
+  $("mesh-group-set-rows").children[0].children[2].handlers.click();await flush();
+  assert.deepEqual(last(),[0],"the saved mask is restored");
+  const foreign={...sets()[0],id:"foreign",name:"Stale",geometryFingerprint:"fnv1a128:stale"};
+  const second=await meshGroupHarness(item,{sets:[foreign]});
+  second.ui.buildMeshGroups(item);await second.flush();
+  assert.match(second.$("mesh-group-set-rows").children[0].children[1].text,/different model version/);
+  second.$("mesh-group-set-rows").children[0].children[2].handlers.click();await second.flush();
+  assert.deepEqual(second.hidden.at(-1),[],"a mismatched set is not applied");
+  assert.match(second.$("mesh-group-set-status").textContent,/geometry fingerprint mismatch/);
+});
+
+test("exiting isolate restores the exact preceding mask",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1},{index:2,sourceIndex:2}],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},{name:"B",kind:0,list:1,ordinal:1,indices:[1,2]}]}};
+  const {ui,$,last}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  const bRows=openMeshTree($("mesh-group-content").children[1]);
+  const subBox=bRows.children[0].children[0].children[0];subBox.checked=false;subBox.handlers.change();
+  const before=[...last()];
+  assert.deepEqual(before,[1]);
+  bRows.children[0].children[1].handlers.click();
+  assert.deepEqual(last(),[0,2],"isolation shows only the isolated source");
+  bRows.children[0].children[1].handlers.click();
+  assert.deepEqual(last(),before,"exiting isolate restores the mask exactly");
+});
+
+test("visibility changes only update the renderer mask",async()=>{
+  const item={kind:"model",data:{submeshes:[{index:0,sourceIndex:0},{index:1,sourceIndex:1}],
+    meshGroups:[{name:"A",kind:0x20000,list:1,ordinal:0,indices:[0]},{name:"B",kind:0x10000,list:1,ordinal:1,indices:[1]}]}};
+  const before=JSON.stringify(item.data);
+  const {ui,$,calls}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  for(const button of $("mesh-group-actions").children.slice(0,3))button.handlers.click();
+  $("mesh-group-content").children[0].children[0].children[0].handlers.change();
+  assert.deepEqual([...new Set(calls)],["setHidden"],"no decode, relink, shader or upload call runs");
+  assert.equal(JSON.stringify(item.data),before,"decoded metadata is never written");
 });
 
 
