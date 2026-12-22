@@ -5,7 +5,8 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {parseG1E, estimateG1EBytes} from "../src/g1e.js";
 
-test("G1E listing defers type tables and reports partial and capped results",()=>{
+// Run the real showG1E against a minimal DOM stub and collect its notices.
+function g1eShow(){
   const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
   const start=app.indexOf("function floatText("),end=app.indexOf("function show(){",start);
   assert.ok(start>=0&&end>start);
@@ -23,11 +24,15 @@ test("G1E listing defers type tables and reports partial and capped results",()=
     $,node,fmt:String,size:String,details(){},metrics(){},notice:m=>notices.push(m),
     document:{createTextNode:t=>node("#text",t)}
   });
-  show({data:{version:"5200",size:100,count:2,dirSize:16,matrixIdentity:true,
+  return {show,$,notices};
+}
+test("G1E listing defers type tables and reports partial and capped results",()=>{
+  const {show,$,notices}=g1eShow();
+  show({data:{version:"5200",size:100,count:2,groups:1,dirSize:16,matrixIdentity:true,
     complete:false,trailingBytes:32,truncated:true,recordCount:1,
-    blocks:[{offset:32,size:64,word1:0,recordCount:1,truncated:true,
+    blocks:[{offset:32,size:64,word1:0,group:1,recordCount:1,truncated:true,
       types:[{typeId:13,count:1,previews:[{count:1,id:2,components:3,floats:[1]}]}]}]}});
-  assert.match(notices[0],/only the first group.*32 bytes/);
+  assert.match(notices[0],/only 1 group could be listed.*32 bytes/);
   assert.match(notices[0],/viewer limit/);
   const details=$("g1e-types").children[0].children[0];
   assert.equal(details.children.length,1,"only the summary is initially rendered");
@@ -35,6 +40,26 @@ test("G1E listing defers type tables and reports partial and capped results",()=
   assert.equal(details.children.length,2,"type table is built on expansion");
   details.handlers.toggle();
   assert.equal(details.children.length,2,"repeated toggles do not duplicate the table");
+});
+test("G1E tail notice distinguishes the prologue-pointed tail from unclaimed bytes",()=>{
+  const {show,notices}=g1eShow();
+  const base={version:"5200",size:100,count:1,groups:1,dirSize:16,matrixIdentity:true,
+    truncated:false,recordCount:1,blocks:[]};
+  show({data:{...base,complete:true,trailingBytes:32,tail:true}});
+  assert.match(notices[0],/All 1 groups are listed; the remaining 32 bytes are a header-variant tail/);
+  notices.length=0;
+  show({data:{...base,complete:true,trailingBytes:32,tail:false}});
+  assert.match(notices[0],/All 1 groups are listed; the remaining 32 bytes have an undecoded layout/);
+  assert.doesNotMatch(notices[0],/header-variant/);
+});
+
+test("G1E is incomplete when the walk ends at EOF with fewer groups than declared",()=>{
+  // One group of blocks but two declared groups: the continuation walk stops
+  // at EOF, which must not read as complete.
+  const parsed=parseG1E(buildG1E({count:2,blocks:[block(0,[record(13,[1,2,1])])]}));
+  assert.equal(parsed.groups,1);
+  assert.equal(parsed.complete,false,"fewer groups than declared is incomplete even without trailing bytes");
+  assert.equal(parsed.trailingBytes,0);
 });
 
 // Entirely synthetic G1E bytes. No game data is embedded.
@@ -58,33 +83,50 @@ function block(word1, records = []) {
   return bytes;
 }
 
-// header: magic, version, size, constants, matrix at 0x18, sentinels, count.
+// header: magic, version, size, constants, optional tail-offset table,
+// matrix at 0x18+extra, sentinels, count.
 // The directory holds dirSize and self-relative pointers to block ends.
-function buildG1E({matrix = IDENTITY, count = 1, dirSize = 16, blocks = [], dirWords = {}, trailer = null, version = "5200", magic = "XF1G"} = {}) {
-  const header = Buffer.alloc(0x110);
+function buildG1E({matrix = IDENTITY, count = 1, dirSize = 16, blocks = [], dirWords = {},
+  trailer = null, version = "5200", magic = "XF1G", extra = 0, tailOffsets = []} = {}) {
+  const header = Buffer.alloc(0x110 + extra);
   header.write(magic, 0);
   header.write(version, 4);
   header.writeUInt32LE(9, 0x0C);
-  header.writeUInt32LE(1, 0x10);
-  header.writeUInt32LE(24, 0x14);
-  matrix.forEach((value, i) => header.writeFloatLE(value, 0x18 + i * 4));
-  header.writeFloatLE(-1, 0x60);
-  header.writeUInt32LE(1, 0x64);
-  header.writeUInt32LE(count, 0x68);
+  header.writeUInt32LE(1 + extra / 4, 0x10);
+  header.writeUInt32LE(0x18 + extra, 0x14);
+  tailOffsets.forEach((value, i) => header.writeUInt32LE(value, 0x18 + i * 4));
+  matrix.forEach((value, i) => header.writeFloatLE(value, 0x18 + extra + i * 4));
+  header.writeFloatLE(-1, 0x60 + extra);
+  header.writeUInt32LE(1, 0x64 + extra);
+  header.writeUInt32LE(count, 0x68 + extra);
   const directory = Buffer.alloc(dirSize);
   directory.writeUInt32LE(dirSize, 0);
-  const start = 0x110 + dirSize;
+  const start = 0x110 + extra + dirSize;
   let end = start;
   blocks.forEach((bytes, i) => {
     end += bytes.length;
-    const at = 0x114 + i * 4;
+    const at = 0x114 + extra + i * 4;
     // Entry i points to the start of block i+1; the last block has no entry.
-    if (i + 1 < blocks.length && at + 4 <= 0x110 + dirSize) directory.writeUInt32LE(end - at, at - 0x110);
+    if (i + 1 < blocks.length && at + 4 <= 0x110 + extra + dirSize) directory.writeUInt32LE(end - at, at - 0x110 - extra);
   });
   for (const [index, value] of Object.entries(dirWords)) directory.writeUInt32LE(value, Number(index) * 4 + 4);
   const file = Buffer.concat([header, directory, ...blocks, ...(trailer ? [trailer] : [])]);
   file.writeUInt32LE(file.length, 0x08);
   return file;
+}
+
+// A continuation group: 0x54-byte header {1, identity matrix, 0, 0, -1, 1}
+// followed by one block.
+function group(records = []) {
+  const inner = block(0, records);
+  const header = Buffer.alloc(0x54);
+  header.writeUInt32LE(1, 0);
+  IDENTITY.forEach((value, i) => header.writeFloatLE(value, 4 + i * 4));
+  header.writeUInt32LE(0, 0x44);
+  header.writeUInt32LE(0, 0x48);
+  header.writeFloatLE(-1, 0x4C);
+  header.writeUInt32LE(1, 0x50);
+  return Buffer.concat([header, inner]);
 }
 
 test("G1E parses the header, block chain and canonical records", () => {
@@ -185,19 +227,45 @@ test("G1E rejects truncation and a size field that does not match", () => {
   assert.throws(() => parseG1E(file.subarray(0, 0x40)), /G1E binary range/);
 });
 
-test("G1E rejects bad magic, version, constants and the header variant", () => {
+test("G1E rejects bad magic, version and constants", () => {
   const file = buildG1E({blocks: [block(1)]});
   assert.throws(() => parseG1E(buildG1E({magic: "XF2G", blocks: [block(1)]})), /G1E effect file/);
   assert.throws(() => parseG1E(buildG1E({version: "5100", blocks: [block(1)]})), /Unsupported G1E version/);
   const constant = Buffer.from(file); constant.writeUInt32LE(8, 0x0C);
   assert.throws(() => parseG1E(constant), /header constant/);
-  const variant = Buffer.from(file); variant.writeUInt32LE(2, 0x10); variant.writeUInt32LE(28, 0x14);
-  assert.throws(() => parseG1E(variant), /header variant/);
   // 0x0C high word varies in the corpus (9, 0x20009, 0x30009); the low word is 9.
   const flags = Buffer.from(file); flags.writeUInt32LE(0x30009, 0x0C);
   assert.equal(parseG1E(flags).flags, 0x30009);
-  const noDir = Buffer.from(file); noDir.writeUInt32LE(0, 0x110);
+});
+
+test("G1E accepts the shifted header variant and records its tail table", () => {
+  const file = buildG1E({extra: 4, tailOffsets: [0], blocks: [block(1), block(2)]});
+  const e = parseG1E(file);
+  assert.equal(e.headerWords, 2);
+  assert.equal(e.headerExtra, 4);
+  assert.deepEqual(e.tailOffsets, [0]);
+  assert.equal(e.dirSize, 16);
+  assert.equal(e.blocks.length, 2);
+  assert.equal(e.complete, true);
+  // The matrix offset must agree with the table length.
+  const bad = Buffer.from(file); bad.writeUInt32LE(24, 0x14);
+  assert.throws(() => parseG1E(bad), /header variant/);
+  // A zero directory size is still rejected, at its shifted position.
+  const noDir = Buffer.from(file); noDir.writeUInt32LE(0, 0x114);
   assert.throws(() => parseG1E(noDir), /header variant \(directory size 0\)/);
+});
+
+test("G1E accepts a variant tail without decoding it", () => {
+  // The prologue table points at the undecoded remainder after the groups.
+  const chain = block(1);
+  const tail = Buffer.concat([Buffer.alloc(0x54), block(0, [record(0, [7])])]);
+  const tailAt = 0x124 + chain.length;
+  const file = buildG1E({extra: 4, count: 1, tailOffsets: [tailAt], blocks: [chain], trailer: tail});
+  const e = parseG1E(file);
+  assert.equal(e.groups, 1);
+  assert.equal(e.complete, true);
+  assert.equal(e.tail, true);
+  assert.equal(e.trailingBytes, tail.length);
 });
 
 test("G1E record scanning is bounds-safe and skips non-canonical words", () => {
@@ -272,15 +340,22 @@ test("G1E parses a view with a non-zero byte offset", () => {
   assert.deepEqual(e.blocks[1].types[0].previews[0].floats, [4.5, 0.5]);
 });
 
-test("G1E lists only the first group of a multi-group container", () => {
-  const file = buildG1E({count: 2, blocks: [block(1), block(0, [record(0, [0])]), block(2)],
-    trailer: Buffer.concat([u32(1), Buffer.alloc(32)])});
+test("G1E lists every group of a multi-group container", () => {
+  const file = buildG1E({count: 3, blocks: [block(1), block(0, [record(0, [0])])],
+    trailer: Buffer.concat([group([record(0, [1])]), group([record(13, [1, 16, 0])])])});
   const e = parseG1E(file);
-  assert.equal(e.complete, false);
-  assert.equal(e.trailingBytes, 36);
-  assert.equal(e.blocks.length, 3);
-  assert.equal(e.recordCount, 1);
+  assert.equal(e.groups, 3);
+  assert.equal(e.complete, true);
+  assert.equal(e.trailingBytes, 0);
+  assert.equal(e.blocks.length, 4);
+  assert.deepEqual(e.blocks.map(b => b.group), [1, 1, 2, 3]);
+  assert.equal(e.recordCount, 3);
   // A single-group file may not carry trailing data.
   const single = buildG1E({count: 1, blocks: [block(1), block(2), block(3)], trailer: Buffer.concat([u32(1), Buffer.alloc(32)])});
   assert.throws(() => parseG1E(single), /does not reach the end/);
+  // A broken continuation stops the walk; the surfaced error keeps the old
+  // strictness for ordinary files.
+  const broken = buildG1E({count: 2, blocks: [block(1)], trailer: group([])});
+  broken.writeUInt32LE(2, broken.length - 0x54 - 16);
+  assert.throws(() => parseG1E(broken), /does not reach the end/);
 });
