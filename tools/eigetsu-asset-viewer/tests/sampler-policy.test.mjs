@@ -7,7 +7,7 @@ import {
   SAMPLER_POLICY_VERSION, APPROXIMATION_LABEL, UNKNOWN_ENGINE_STATE, COMPARISON_ASSUMPTION,
   ROLES, SAMPLER_DEFAULTS, SAMPLER_EXPRESSIBILITY, FILTER_MODES, ADDRESS_MODES, MATERIAL_EVIDENCE_ROWS,
   roleLabel, defaultSamplerFor, roleFromUsage, classifyParameterName, classifyMaterialRole,
-  classifyTextureRole, sanitizeOverrides, resolveSamplerPolicy, samplerStateKey, policySummary
+  classifyTextureRole, roleForTextureSelection, mergeRoleClassifications, sanitizeOverrides, resolveSamplerPolicy, samplerStateKey, policySummary
 } from "../src/sampler-policy.js";
 
 test("the policy is versioned and covers every role with a labelled default", () => {
@@ -174,6 +174,26 @@ test("texture classification prefers usage over a parameter name", () => {
   assert.equal(classifyTextureRole({usage: 1, parameterName: "normalMap"}).role, ROLES.BASE_COLOUR);
   assert.equal(classifyTextureRole({}).role, ROLES.UNKNOWN);
   assert.equal(classifyTextureRole({usage: 999, parameterName: "shadowMap"}).role, ROLES.COMPARISON);
+});
+
+test("a manually previewed texture keeps its selected stage's role", () => {
+  const rows = [
+    {status: "assigned", entry: {itemId: "a", index: 0}, stage: {type: 16}},
+    {status: "unresolved", entry: undefined, stage: {type: 1}}
+  ];
+  assert.equal(roleForTextureSelection({rows, itemId: "a", index: 0}).role, ROLES.TOON_RAMP);
+  assert.equal(roleForTextureSelection({usage: 3, rows, itemId: "a", index: 0}).role, ROLES.NORMAL_MAP);
+  assert.equal(roleForTextureSelection({rows, itemId: "a", index: 1}).role, ROLES.UNKNOWN);
+  assert.equal(roleForTextureSelection({}).role, ROLES.UNKNOWN);
+});
+
+test("independently classified groups merge without re-reading names", () => {
+  const group = classifyMaterialRole({parameterNames: ["albedo"]});
+  assert.equal(mergeRoleClassifications([group, group]).role, ROLES.BASE_COLOUR);
+  const normal = classifyMaterialRole({parameterNames: ["normalMap"]});
+  assert.equal(mergeRoleClassifications([group, normal]).role, ROLES.UNKNOWN);
+  assert.equal(mergeRoleClassifications([]).role, ROLES.UNKNOWN);
+  assert.equal(mergeRoleClassifications([null, undefined]).role, ROLES.UNKNOWN);
 });
 
 test("the inspector keeps Decoded, Attributed and Reconstructed as separate rows", () => {

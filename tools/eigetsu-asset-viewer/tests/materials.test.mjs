@@ -121,6 +121,16 @@ test("the assignment index skips unresolved rows before a valid stage", () => {
   assert.equal(stageAssignmentIndex([{material: 0, status: "unresolved"}]).size, 0);
 });
 
+test("the assignment index prefers the diffuse row when stages share a texture", () => {
+  const shared = type => ({status: "assigned", material: 0, stage: {type}, entry: {itemId: "a", index: 0}});
+  assert.equal(stageAssignmentIndex([shared(16), shared(1)]).get("0:a:0").stage.type, 1,
+    "a later diffuse stage wins over the ramp stage that shares the texture");
+  assert.equal(stageAssignmentIndex([shared(1), shared(16)]).get("0:a:0").stage.type, 1,
+    "an earlier diffuse stage is not overwritten");
+  assert.equal(stageAssignmentIndex([shared(16), shared(21)]).get("0:a:0").stage.type, 16,
+    "without a diffuse stage the first resolved row is kept");
+});
+
 test("no stages or no textures yields an empty assignment list", () => {
   assert.deepEqual(stageAssignments({textureStages: null, textureItems: [g1t("a", [texture()])]}), []);
   assert.deepEqual(assignableTargets(stageAssignments({textureStages: [stage(0)], textureItems: []})), []);

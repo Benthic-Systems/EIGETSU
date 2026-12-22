@@ -139,7 +139,11 @@ export function stageAssignmentIndex(assignments) {
   const index = new Map();
   for (const row of assignments ?? []) {
     if (row?.status !== "assigned" || !row.entry) continue;
-    index.set(row.material + ":" + row.entry.itemId + ":" + row.entry.index, row);
+    const key = row.material + ":" + row.entry.itemId + ":" + row.entry.index;
+    const previous = index.get(key);
+    // Automatic assignment only binds diffuse stages, so a diffuse row must
+    // win over an earlier non-diffuse row that shares the same texture entry.
+    if (!previous || (previous.stage?.type !== 1 && row.stage?.type === 1)) index.set(key, row);
   }
   return index;
 }

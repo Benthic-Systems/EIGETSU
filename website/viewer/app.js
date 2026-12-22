@@ -44,7 +44,7 @@ import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
-import {SAMPLER_POLICY_VERSION,ROLES,UNKNOWN_ENGINE_STATE,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,resolveSamplerPolicy,policySummary,roleLabel} from "./sampler-policy.js";
+import {SAMPLER_POLICY_VERSION,ROLES,UNKNOWN_ENGINE_STATE,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel} from "./sampler-policy.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
 import {createObjectIndex,resolveModelTextures,indexFolderAssets,AUTOLINK_LIMITS,
   serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "./autolink.js";
@@ -1250,7 +1250,7 @@ function applySurfaceTexture(){
       " texture coordinates (UVs). Assigned textures cannot be exported for these submeshes.");
   if(!viewport)return;
   try{
-    viewport.setTexture(getTexture(item,surfaceIndex));
+    viewport.setTexture(getTexture(item,surfaceIndex),surfaceRole);
   }
   catch(e){viewport.setTexture(null);surfaceWarning(e.message);}
 }
@@ -1264,14 +1264,18 @@ function refreshToonStatus(){
     ?"Ramp texture: "+item.name+" · Texture "+rampTextureIndex+(item.data.textures[rampTextureIndex]?.slices>1?" · Face/slice "+(rampSlice+1):"")+" · "+fmt(viewport?.rampHeight||0)+" rows."
     :"No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.";
 }
+// Role of the manually previewed texture, from the selected stage's decoded
+// usage (or the matching stage row) - never a guess.
+let surfaceRole=ROLES.UNKNOWN;
 // Manual and automatic assignment share this path, so the renderer always
 // receives the same texture state.
-function setSurface(itemId,index){
+function setSurface(itemId,index,usage=null){
   const item=textureItem(itemId);
   if(!item?.data.textures[index]?.supported)return false;
   // A manual selection replaces the per-material automatic assignment.
   viewport?.setMaterialTextures(new Map());
   surface=itemId;surfaceIndex=index;
+  surfaceRole=roleForTextureSelection({usage,rows:stageRows,itemId,index}).role;
   // Rebuild the dropdown: the item may have just been reopened for a restore
   // and is not listed yet, in which case setting a value would show None.
   surfaceOptions();$("surface-entry").value=String(surfaceIndex);
@@ -1305,7 +1309,7 @@ function refreshStagePanel(message){
         node("span",row.entry.itemName+" · Texture "+row.entry.index,"stage-texture"));
       b.setAttribute("aria-label","Material "+row.material+", "+typeText+", "+row.entry.itemName+" texture "+row.entry.index+". Preview this texture.");
       b.dataset.itemId=row.entry.itemId;b.dataset.index=String(row.entry.index);
-      b.addEventListener("click",()=>setSurface(row.entry.itemId,row.entry.index));
+      b.addEventListener("click",()=>setSurface(row.entry.itemId,row.entry.index,row.stage.type));
       li.append(b);
     }else{
       const div=node("div",undefined,"stage-row stage-unresolved");
@@ -1699,24 +1703,38 @@ function samplerRoleMap(model){
   const groups=model?.materialParams,bindings=model?.materialBindings;
   const groupsByMaterial=Array.isArray(groups)&&groups.length&&Array.isArray(bindings)&&bindings.length
     ?materialGroupMap(bindings,{materialCount:model.materialCount,groupCount:groups.length}):new Map();
-  const namesByMaterial=new Map();
-  for(const [material,groupIndices] of groupsByMaterial){
+  // Classify each parameter group once: many materials share a group, and
+  // copying every name per material was quadratic.
+  const groupRoles=new Map();
+  for(let group=0;group<(Array.isArray(groups)?groups.length:0);group++){
     const names=[];
-    for(const group of groupIndices)for(const param of groups[group]?.params??[])if(param?.name)names.push(param.name);
-    if(names.length)namesByMaterial.set(material,names);
+    for(const param of groups[group]?.params??[]){const name=param?.name;if(name)names.push(name);}
+    if(names.length)groupRoles.set(group,classifyMaterialRole({parameterNames:names}));
   }
+  // Stage-type evidence is cached too; there are only a handful of types.
+  const stageRoles=new Map();
+  const stageEvidence=type=>{
+    const key=type===null?"none":type;
+    if(!stageRoles.has(key))stageRoles.set(key,classifyMaterialRole({stageTypes:type===null?[]:[type]}));
+    return stageRoles.get(key);
+  };
   for(let material=0;material<count;material++){
-    const stageType=assignedStageType(stagesByMaterial.get(material));
-    roles.set(material,classifyMaterialRole({stageTypes:stageType===null?[]:[stageType],parameterNames:namesByMaterial.get(material)??[]}));
+    const stage=stageEvidence(assignedStageType(stagesByMaterial.get(material)));
+    if(stage.role!==ROLES.UNKNOWN){roles.set(material,stage);continue;}
+    const parameter=mergeRoleClassifications((groupsByMaterial.get(material)??[]).map(group=>groupRoles.get(group)));
+    roles.set(material,parameter.role!==ROLES.UNKNOWN?parameter:stage);
   }
   return roles;
+}
+function updateSamplerPolicyLine(){
+  const count=samplerOverrides.size;
+  $("sampler-policy-line").textContent="Active preview policy v"+SAMPLER_POLICY_VERSION+" · "+
+    (count?count+" manual override"+(count===1?"":"s"):"viewer defaults")+" · "+UNKNOWN_ENGINE_STATE;
 }
 function applySamplerOverrides(){
   viewport?.setSamplerOverrides(samplerOverrides);
   renderSamplerRows();
-  const count=samplerOverrides.size;
-  $("sampler-policy-line").textContent="Active preview policy v"+SAMPLER_POLICY_VERSION+" · "+
-    (count?count+" manual override"+(count===1?"":"s"):"viewer defaults")+" · "+UNKNOWN_ENGINE_STATE;
+  updateSamplerPolicyLine();
 }
 function setSamplerOverride(material,key,value){
   const current={...(samplerOverrides.get(material)??{})};
@@ -1771,8 +1789,7 @@ function renderSamplerPolicy(model){
   const panel=$("sampler-panel");
   if(panel)panel.hidden=!samplerMaterialCount;
   if(!samplerMaterialCount){viewport?.setSamplerOverrides(samplerOverrides);return;}
-  renderSamplerEvidence();renderSamplerRows();
-  $("sampler-policy-line").textContent="Active preview policy v"+SAMPLER_POLICY_VERSION+" · viewer defaults · "+UNKNOWN_ENGINE_STATE;
+  renderSamplerEvidence();renderSamplerRows();updateSamplerPolicyLine();
   viewport?.setSamplerOverrides(samplerOverrides);
   const roles=new Map();
   for(const [material,info] of samplerRoles)if(info.role!==ROLES.UNKNOWN)roles.set(material,info.role);

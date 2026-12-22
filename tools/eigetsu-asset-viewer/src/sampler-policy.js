@@ -225,6 +225,24 @@ export function classifyTextureRole({usage = null, parameterName = null} = {}) {
     detail: "no decoded usage or parameter-name evidence"};
 }
 
+// Pick the policy role for a manually previewed texture. An explicit usage
+// value wins; otherwise the matching resolved stage row supplies it. Rows are
+// the viewer's stage assignments (status "assigned" with an entry).
+export function roleForTextureSelection({usage = null, rows = [], itemId = null, index = null} = {}) {
+  if (Number.isSafeInteger(usage)) return classifyTextureRole({usage});
+  const row = (rows ?? []).find(candidate => candidate?.status === "assigned" &&
+    candidate.entry?.itemId === itemId && candidate.entry?.index === index);
+  return classifyTextureRole({usage: row?.stage?.type});
+}
+
+// Combine role evidence that was classified independently (for example one
+// classification per material parameter group) without re-reading the source
+// names for every material that shares a group.
+export function mergeRoleClassifications(classifications, source = "parameter-name") {
+  const list = (classifications ?? []).filter(item => item && typeof item === "object");
+  return classifyCandidates(list.map(item => ({role: item.role, evidence: item.evidence, detail: item.detail})), source);
+}
+
 // Keep only valid override fields. An empty result means "viewer defaults".
 export function sanitizeOverrides(overrides) {
   if (!overrides || typeof overrides !== "object") return null;

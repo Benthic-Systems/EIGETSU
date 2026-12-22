@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {materialGroupMap} from "../src/materials.js";
-import {ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,resolveSamplerPolicy,policySummary,roleLabel,SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE} from "../src/sampler-policy.js";
+import {ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE} from "../src/sampler-policy.js";
 
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
 const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
@@ -17,6 +17,12 @@ const listenersStart=app.indexOf("// ---- Sampler policy controls ----");
 const listenersEnd=app.indexOf("// ---- end Sampler policy controls ----");
 assert.ok(start>=0&&end>start,"the sampler policy block is present in app.js");
 assert.ok(listenersStart>=0&&listenersEnd>listenersStart,"the sampler policy controls are wired in app.js");
+const surfaceStart=app.indexOf("function applySurfaceTexture(){");
+const surfaceEnd=app.indexOf("function textureItems(){");
+const setStart=app.indexOf("// Role of the manually previewed texture");
+const setEnd=app.indexOf("let stageRows=");
+assert.ok(surfaceStart>=0&&surfaceEnd>surfaceStart,"the surface preview block is present in app.js");
+assert.ok(setStart>=0&&setEnd>setStart,"the manual surface selection block is present in app.js");
 
 function element(){
   const listeners=new Map();
@@ -39,7 +45,7 @@ function harness(){
   };
   const countedGroupMap=(...args)=>{groupCalls++;return materialGroupMap(...args);};
   const context={$,node,option,fmt:String,viewport,materialGroupMap:countedGroupMap,
-    ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,resolveSamplerPolicy,policySummary,roleLabel,
+    ROLES,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel,
     SAMPLER_POLICY_VERSION,UNKNOWN_ENGINE_STATE};
   const ui=runInNewContext(app.slice(start,end)+app.slice(listenersStart,listenersEnd)+
     ";({renderSamplerPolicy,restoreSamplerDefaults,setSamplerOverride,samplerRoles:()=>samplerRoles,samplerOverrides:()=>samplerOverrides})",context);
@@ -157,4 +163,59 @@ test("role indexing scans the stage table and bindings once",()=>{
   assert.equal(groupCalls(),1,"materialGroupMap is built once, not once per material");
   assert.equal(ui.samplerRoles().size,materialCount);
   assert.equal(ui.samplerRoles().get(199).role,ROLES.BASE_COLOUR);
+});
+
+function surfaceHarness(){
+  const elements=new Map(),uploads=[];
+  const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
+  const context={
+    $,
+    viewport:{setTexture:(image,role)=>uploads.push({image,role}),setMaterialTextures(){}},
+    surfaceWarning(){},
+    textureItem:id=>id==="a"?{id:"a",data:{textures:[{supported:true}]}}:null,
+    getTexture:()=>({rgba:new Uint8Array(4),width:1,height:1}),
+    surface:"a",surfaceIndex:0,previewModelItem:null,
+    selected:()=>({kind:"texture"}),
+    surfaceTargets:()=>[],
+    stageRows:[{status:"assigned",entry:{itemId:"a",index:0},stage:{type:16}}],
+    roleForTextureSelection,ROLES,
+    surfaceOptions(){},applySurface(){},markStageActive(){}
+  };
+  const ui=runInNewContext(app.slice(surfaceStart,surfaceEnd)+app.slice(setStart,setEnd)+
+    ";({applySurfaceTexture,setSurface,role:()=>surfaceRole})",context);
+  return {ui,uploads};
+}
+
+test("a manual preview uploads the selected stage's sampler role",()=>{
+  const {ui,uploads}=surfaceHarness();
+  assert.equal(ui.setSurface("a",0,16),true);
+  assert.equal(ui.role(),ROLES.TOON_RAMP);
+  ui.applySurfaceTexture();
+  assert.equal(uploads.at(-1).role,ROLES.TOON_RAMP,
+    "the renderer receives the toon-ramp role (Clamp), not Unknown (Repeat)");
+  ui.setSurface("a",0);
+  assert.equal(ui.role(),ROLES.TOON_RAMP,"without an explicit usage the matching stage row supplies the role");
+});
+
+test("shared parameter groups are classified once",()=>{
+  const {ui}=harness();
+  let reads=0;
+  const param={get name(){reads++;return "albedo";}};
+  const materialCount=200;
+  const model={materialCount,textureStages:[],materialParams:[{params:[param]}],
+    materialBindings:Array.from({length:materialCount},(_,i)=>({material:i,group:0}))};
+  ui.renderSamplerPolicy(model);
+  assert.ok(reads<=1,"the group's parameter name is read once, not once per material");
+  assert.equal(ui.samplerRoles().get(199).role,ROLES.BASE_COLOUR);
+});
+
+test("the policy line keeps reporting overrides after a re-render",()=>{
+  const {ui,$}=harness();
+  const model={materialCount:1,textureStages:[{material:0,type:1}]};
+  ui.renderSamplerPolicy(model);
+  ui.setSamplerOverride(0,"filter","nearest");
+  ui.renderSamplerPolicy(model);
+  assert.match($("sampler-policy-line").textContent,/1 manual override/);
+  ui.restoreSamplerDefaults();
+  assert.match($("sampler-policy-line").textContent,/viewer defaults/);
 });
