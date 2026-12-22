@@ -1457,6 +1457,47 @@ test("Reader reads one chapter at a time and remembers each chapter's position",
   assert.equal(viewer.state.readerChapter, "provisional:TEV00");
   assert.equal(viewer.readingLinePosition(), 1); // restored by line ID
 });
+test("a pending Research search commits before a mode switch", async () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["alpha", "beta"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  const input = get("search");
+  input.value = "alpha";
+  input.fire("input", { target: input });
+  // Switch before the 120ms debounce fires.
+  viewer.setMode("story");
+  await new Promise(resolve => setTimeout(resolve, 160));
+  // Story never received the Research query, and the query was not lost.
+  assert.equal(viewer.state.query, "");
+  assert.equal(viewer.state.filtered.length, 2);
+  viewer.setMode("research");
+  assert.equal(viewer.state.query, "alpha");
+  assert.equal(viewer.state.filtered.length, 1);
+});
+
+test("reloading restores the Reader chapter of the saved line", () => {
+  const store = storage();
+  const eventIds = ["TEV00_1", "TEV00_2", "TEV01_1", "TEV01_2"];
+  const first = createViewer({ storage: store });
+  first.get("file-input").fire("change", { target: { files: [{ name: "z.bin", size: 2 }] } });
+  first.workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds }));
+  const viewer = first.sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.selectReaderChapter("provisional:TEV01");
+  viewer.updateReaderPosition();
+  viewer.saveReadingState();
+  const second = createViewer({ storage: store });
+  second.get("result-list").clientHeight = 100;
+  second.get("file-input").fire("change", { target: { files: [{ name: "z.bin", size: 2 }] } });
+  second.workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds }));
+  const restored = second.sandbox.DialogueFatesr;
+  assert.equal(restored.state.mode, "reader");
+  // The saved line's chapter is selected, so the line is really in view.
+  assert.equal(restored.state.readerChapter, "provisional:TEV01");
+  assert.equal(restored.state.filtered.join(","), "2,3");
+});
 test("story entries keep provisional groups separate from mapped chapters", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });

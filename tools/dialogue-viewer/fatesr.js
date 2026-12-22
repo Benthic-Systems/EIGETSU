@@ -97,6 +97,20 @@
   // the incoming one, so Research never filters Story or Reader.
   const savedModes = {};
   let startupEnabled = null;
+  let searchTimer = null;
+
+  // Commits a debounced Research search before leaving the mode, so it can
+  // neither leak into Story/Reader nor be silently lost.
+  function flushPendingSearch() {
+    if (!searchTimer) return;
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    if (state.mode === "research" && $("search")) {
+      state.query = $("search").value;
+      clearReveal();
+      applyFilters();
+    }
+  }
 
   function captureModeState(mode) {
     if (!MODES.includes(mode)) return;
@@ -120,6 +134,16 @@
       groupFilter: "", languageFilter: "", sort: "resource", rendered: true,
       scrollTop: 0, anchor: null
     };
+  }
+
+  // Positions are indices into the loaded corpus: a new corpus invalidates
+  // them, while the filters remain valid.
+  function resetModePositions() {
+    for (const [mode, snapshot] of Object.entries(savedModes)) {
+      if (mode === state.mode) continue;
+      snapshot.scrollTop = 0;
+      snapshot.anchor = null;
+    }
   }
 
   function applyModeSnapshot(saved) {
@@ -156,7 +180,10 @@
   function setMode(mode, options) {
     if (!MODES.includes(mode)) mode = "research";
     const previous = state.mode;
-    if (previous !== mode) captureModeState(previous);
+    if (previous !== mode) {
+      flushPendingSearch();
+      captureModeState(previous);
+    }
     state.mode = mode;
     document.documentElement.dataset.mode = mode;
     for (const name of MODES) {
@@ -189,6 +216,7 @@
         else updateReaderPosition();
       } else if ($("result-list")) {
         $("result-list").scrollTop = saved.scrollTop || 0;
+        renderWindow();
       }
       if (!options || !options.silent) saveReadingState();
     }
@@ -521,7 +549,7 @@
     const position = readingLinePosition();
     if (position < 0) {
       $("reader-position-label").textContent = "No lines";
-      $("reader-position-percent").textContent = "0% corpus";
+      $("reader-position-percent").textContent = state.readerChapter ? "0% chapter" : "0% corpus";
       $("reader-position-line").textContent = "Line 0 of 0";
       $("reader-narrative").textContent = narrativeLabel();
       return;
@@ -644,16 +672,24 @@
   // Explicit navigation uses stable line IDs, unlike an ordinary mode switch:
   // it opens a mode at one entry and leaves the other modes' sessions intact.
 
+  let storyEntryKeys = null;
+
+  function storyEntryValues() {
+    if (!storyEntryKeys) {
+      const entries = chapterEntries();
+      storyEntryKeys = new Set([
+        ...entries.chapters.map(entry => entry.value),
+        ...entries.candidates.map(entry => entry.value),
+        ...entries.provisional.map(entry => entry.value)
+      ]);
+    }
+    return storyEntryKeys;
+  }
+
   function storyEntryFor(index) {
     const key = primarySection(index).key;
     if (key === "unclassified") return null;
-    const entries = chapterEntries();
-    const known = [
-      ...entries.chapters.map(entry => entry.value),
-      ...entries.candidates.map(entry => entry.value),
-      ...entries.provisional.map(entry => entry.value)
-    ];
-    return known.includes(key) ? key : null;
+    return storyEntryValues().has(key) ? key : null;
   }
 
   function readInContext(index) {
@@ -664,6 +700,12 @@
     // Explicit navigation overrides the mode's own restored chapter.
     state.readerChapter = chapter;
     applyFilters();
+    if (!state.filtered.includes(index)) {
+      // Navigation must land on the entry: Reader's own filters are not
+      // user-facing in this mode, so they are neutralised if they exclude it.
+      state.query = ""; state.coverage = ""; state.groupFilter = ""; state.languageFilter = ""; state.chapter = ""; state.sort = "resource";
+      applyFilters();
+    }
     const position = state.filtered.indexOf(index);
     if (position >= 0) scrollToReaderPosition(position);
     state.navTarget = lineId;
@@ -1010,6 +1052,7 @@
     state.sourceSize = file.size;
     state.sourceName = file.name;
     clearReveal();
+    resetModePositions();
     $("progress").hidden = false;
     $("progress-fill").style.width = "0%";
     $("source-name").textContent = path || file.name;
@@ -1101,6 +1144,7 @@
       if (maxRow < 0 || mapping.associations.some(a => a.from > maxRow)) mapping = null;
     }
     readerCatalog = null;
+    storyEntryKeys = null;
     associations.mapping = mapping;
     associations.byLine = new Map();
     if (mapping) {
@@ -1148,6 +1192,7 @@
 
   function rebuildProvisional() {
     readerCatalog = null;
+    storyEntryKeys = null;
     state.provisional = new Map();
     for (const eventId of state.eventIds) {
       const major = majorOf(eventId);
@@ -1319,6 +1364,7 @@
       }
     });
     readerCatalog = null;
+    storyEntryKeys = null;
     associations.mapping = distinct.size ? { hosted: true, associations: [...distinct.values()] } : null;
     associations.byLine = byLine;
     refreshChapterOptions();
@@ -1426,9 +1472,11 @@
     }
     state.lastLineId = saved.lineId;
     state.lastLinePercent = saved.progress ? saved.progress.percent : 0;
+    const index = saved.lineId ? state.ids.indexOf(saved.lineId) : -1;
+    // Reader is chapter-scoped: the saved line selects its chapter first.
+    if (state.mode === "reader" && index >= 0) state.readerChapter = primarySection(index).key;
     applyFilters();
     // Bring the saved line back into view when the filters still show it.
-    const index = saved.lineId ? state.ids.indexOf(saved.lineId) : -1;
     const position = index >= 0 ? state.filtered.indexOf(index) : -1;
     if (position >= 0) {
       scrollToReaderPosition(position);
@@ -1498,6 +1546,7 @@
       associations.mapping = null;
       associations.byLine = new Map();
       clearReveal();
+      resetModePositions();
       state.ids = lines.ids;
       state.groupStarts = lines.groupStarts;
       state.lineNumbers = lines.lineNumbers;
@@ -2539,7 +2588,6 @@
         saveReadingState();
       });
     }
-    let searchTimer = null;
     $("search").addEventListener("input", event => {
       const value = event.target.value;
       clearTimeout(searchTimer);
