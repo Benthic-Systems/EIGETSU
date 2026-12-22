@@ -6164,6 +6164,17 @@ function initWorkspaceShell(){
   setupDiagnostics();
   setupFullscreen();
   setupViewportResize();
+  // Inspector section navigator: opens the target's disclosure and moves there.
+  for(const button of document.querySelectorAll("[data-inspector-target]"))button.addEventListener("click",()=>{
+    const target=$(button.dataset.inspectorTarget);
+    if(!target)return;
+    const disclosure=target.closest("details");
+    if(disclosure)disclosure.open=true;
+    target.scrollIntoView({block:"start"});
+    if(typeof target.focus==="function")target.focus({preventScroll:true});
+    for(const other of document.querySelectorAll("[data-inspector-target]"))
+      other.setAttribute("aria-current",String(other===button));
+  });
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");

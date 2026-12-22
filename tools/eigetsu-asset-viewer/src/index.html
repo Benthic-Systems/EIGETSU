@@ -130,7 +130,7 @@
           <p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p>
         </div>
         <div class="stage-heading-actions">
-          <button id="stage-warnings" class="stage-warnings" type="button" aria-expanded="false" aria-controls="diagnostics-popover" hidden>⚠ Warnings <span id="stage-warnings-count">0</span></button>
+          <button id="stage-warnings" class="stage-warnings" type="button" aria-expanded="false" aria-controls="diagnostics-popover" hidden>⚠ Warnings <span id="stage-warnings-count">0</span> <span aria-hidden="true">⌄</span></button>
           <button id="tablet-inspector-jump" class="secondary tablet-only" type="button" aria-controls="preview-inspector">Inspector</button>
         </div>
       </div>
@@ -573,10 +573,19 @@
       <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
       <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
       <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
+      <nav class="inspector-nav" aria-label="Inspector sections">
+        <button type="button" data-inspector-target="inspector-overview" aria-current="true">Overview</button>
+        <button type="button" data-inspector-target="model-controls">Meshes &amp; materials</button>
+        <button type="button" data-inspector-target="texture-controls">Textures</button>
+        <button type="button" data-inspector-target="cloth-coll-controls">Cloth &amp; collision</button>
+        <button type="button" data-inspector-target="collision-controls">More</button>
+      </nav>
       <div class="inspector-overview" id="inspector-overview">
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
         <div class="summary-grid" id="summary-grid"></div>
+        <details class="research-disclosure">
+          <summary>Research tables and evidence</summary>
         <div id="g1co-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
           <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
@@ -625,6 +634,7 @@
           <p id="params-help" class="field-note">Read-only table from the model's material parameter section. Material associations and parameter meanings are described when a model is open.</p>
           <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
           <p id="params-note" class="field-note" role="status"></p>
+        </details>
         </details>
       </section>
       </div>
