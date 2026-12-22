@@ -142,7 +142,7 @@ separate design briefs and MASTER's visual approval.
   Story outline keeps Candidates separate. They are suffixed "(candidate)",
   so nothing is presented as verified, but the final design should keep the
   evidence levels visibly separate everywhere.
-- Reading-state handoff between modes is not wired: the saved record always
-  uses mode "research", `setMode` does not save, `restoreReadingState` does not
-  switch mode, enabled languages are not restored and `progress.percent` is
-  always 0. The final Story and Reader design work should complete this.
+- Reading-state handoff between modes is incomplete: the record saves the
+  active mode, but `restoreReadingState` does not switch mode (the mode comes
+  from its own preference). Language restore and `progress.percent` are
+  tracked in the P4 follow-ups above.

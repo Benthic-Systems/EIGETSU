@@ -97,7 +97,6 @@
     if (previous !== mode) {
       metricReset(state.filtered.length);
       renderWindow();
-      setSourceLabel(!!hosted.manifest);
       saveReadingState();
     }
   }

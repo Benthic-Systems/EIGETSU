@@ -6,6 +6,4 @@ tools/dialogue-viewer/** text eol=lf
 website/dialogue/** text eol=lf
 website/fonts/*.txt text eol=lf
 website/fonts/*.ttf binary
-tools/dialogue-viewer/** text eol=lf
-website/dialogue/** text eol=lf
 tools/dialogue-viewer/fonts/*.ttf binary
