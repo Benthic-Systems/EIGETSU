@@ -80,6 +80,27 @@ test("collision overlays upload separately from model meshes",()=>{
   assert.equal(deleted.length,3);
 });
 
+test("stage instance overlay keeps its own buffer, toggle and framing",()=>{
+  const view=Object.create(ModelViewport.prototype);
+  const noop=()=>{},deleted=[];
+  view.gl={ARRAY_BUFFER:1,ELEMENT_ARRAY_BUFFER:2,FLOAT:3,createVertexArray:()=>({}),
+    bindVertexArray:noop,enableVertexAttribArray:noop,vertexAttribPointer:noop,bindBuffer:noop,
+    deleteVertexArray:x=>deleted.push(x),deleteBuffer:x=>deleted.push(x)};
+  view.attrs=[0,1,2];view.request=noop;
+  view.buffer=(target,data)=>({target});
+  view.setStageInstanceOverlay([{type:"box",center:[10,0,0],extents:[1,1,1],
+    rotation:[[1,0,0],[0,1,0],[0,0,1]]}]);
+  assert.equal(view.stageInstance.count,24);
+  assert.deepEqual(view.stageInstance.bounds,{min:[9,-1,-1],max:[11,1,1]});
+  view.setStageInstanceVisible(false);
+  assert.equal(view.stageInstanceVisible,false);
+  assert.equal(view.frameLineOverlay("stageInstance"),true);
+  assert.equal(view.frameLineOverlay("missing"),false);
+  view.clearStageInstanceOverlay();
+  assert.equal(view.stageInstance,null);
+  assert.equal(deleted.length,3);
+});
+
 test("selecting a submesh frames its own bounds and restores the full model",()=>{
   const viewport=Object.create(ModelViewport.prototype);
   let requests=0;

@@ -15,6 +15,10 @@ import {parseSID} from "../src/sid.js";
 import {
   groupObjectsByStage, stageObjectRows, stageEvidenceText, stageModelFileId, stageDecodeProperties
 } from "../src/stage-tree.js";
+import {
+  STAGE_PLACEMENT_PROPERTIES, collectDatabasePlacement, mergePlacementScans, findParentInstances,
+  findObjectBounds, buildStagePlacement, stagePlacementSummary, stagePlacementEvidenceText, modelGeometryBounds
+} from "../src/stage-placement.js";
 
 const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
 const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
@@ -29,7 +33,8 @@ function valueBytes(descriptors) {
   for (const descriptor of descriptors) {
     for (const value of descriptor.values ?? []) {
       const b = Buffer.alloc(sizes[descriptor.type]);
-      if (sizes[descriptor.type] === 4) b.writeUInt32LE(value >>> 0);
+      if (descriptor.type === 8) b.writeFloatLE(value);
+      else if (sizes[descriptor.type] === 4) b.writeUInt32LE(value >>> 0);
       else if (sizes[descriptor.type] === 2) b.writeUInt16LE(value);
       else b.writeUInt8(value);
       parts.push(b);
@@ -75,8 +80,8 @@ function element() {
     setAttribute(name, value) { (this.attributes ??= {})[name] = value; },
     remove() {}};
 }
-function harness() {
-  const elements = new Map(), calls = {details: [], metrics: [], notices: []};
+function harness(options = {}) {
+  const elements = new Map(), calls = {details: [], metrics: [], notices: []}, viewports = [];
   const $ = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
   const node = (tag, text, cls) => {
     const n = element(); n.tag = tag; n.textContent = text === undefined ? "" : String(text);
@@ -91,7 +96,13 @@ function harness() {
     }
     for (let i = 0; i < total; i++) append(i);
   };
-  const folder = {connected: false, databases: [], entries: [], name: ""};
+  const folder = options.folder ?? {connected: false, databases: [], entries: [], name: ""};
+  class FakeViewport {
+    constructor(canvas) { this.canvas = canvas; this.calls = []; viewports.push(this); }
+    setStageInstanceOverlay(shapes) { this.calls.push(["overlay", shapes]); }
+    setStageInstanceVisible(visible) { this.calls.push(["visible", visible]); }
+    frameLineOverlay(key) { this.calls.push(["frame", key]); return true; }
+  }
   const context = {
     $, node, folder, folderGeneration: 0, fmt: String, size: n => String(n) + " B",
     floatText: n => String(Math.round(n * 1e6) / 1e6),
@@ -106,17 +117,23 @@ function harness() {
     groupObjectsByStage, stageObjectRows, stageEvidenceText, stageModelFileId, stageDecodeProperties,
     parseKidsobjdb: (bytes, options) => parseKidsobjdb(bytes, options),
     parseKTID, parseSID, hexId: n => n.toString(16).padStart(8, "0"),
-    readFolderEntryBytes: async () => { throw new Error("no folder in this test"); },
-    folderAssetMap: () => new Map()
+    readFolderEntryBytes: options.readFolderEntryBytes ?? (async () => { throw new Error("no folder in this test"); }),
+    folderAssetMap: () => new Map(),
+    autoLinkToken: 0,
+    AUTOLINK_LIMITS: {maxDatabaseFiles: 16, maxDatabaseBytes: 1024 * 1024, maxRecords: 100000},
+    parseG1M: () => ({submeshes: []}),
+    ModelViewport: FakeViewport,
+    STAGE_PLACEMENT_PROPERTIES, collectDatabasePlacement, mergePlacementScans, findParentInstances,
+    findObjectBounds, buildStagePlacement, stagePlacementSummary, stagePlacementEvidenceText, modelGeometryBounds
   };
   const ui = runInNewContext(app.slice(start, end) + ";({showKidsobjdb, objdbSelect, objdbSelectStage, objdbStageDetail})", context);
-  return {ui, $, calls};
+  return {ui, $, calls, viewports, folder};
 }
 const syntheticItem = () => {
   const bytes = database([
     record("IDOK", {object: 0x42, typeInfo: 0x3059B9C3, descriptors: [
       {type: 5, name: 0xAD260326, values: [0x42]},
-      {type: 8, name: 0x9A6003BE, values: [0x3f800000]}
+      {type: 8, name: 0x9A6003BE, values: [1]}
     ]}),
     record("RDOK", {object: 0x43, parentFile: 0x12dc4a1d, parentObject: 0x42, descriptors: [
       {type: 4, name: 0x193025DF, values: [0x2000]}
@@ -215,7 +232,8 @@ test("the stage scene tree groups named objects and resolves their references", 
   assert.match($("stage-summary").textContent, /1 stage from obj-\* names/);
   assert.match($("stage-summary").textContent, /1 named object with a stage token · 1 without/);
   assert.match($("stage-evidence").textContent, /Stage grouping: Strongly supported/);
-  assert.match($("stage-evidence").textContent, /Transforms: Unknown/);
+  assert.match($("stage-evidence").textContent, /Transforms: Hypothesis/);
+  assert.match($("stage-evidence").textContent, /parent-relative vs absolute Unknown/);
   const stageRows = $("stage-rows").children;
   assert.equal(stageRows.length, 2);
   assert.deepEqual(stageRows[0].children.map(cell => cell.textContent), ["s000", "1", "obj-s000-castle"]);
@@ -234,5 +252,46 @@ test("the stage scene tree groups named objects and resolves their references", 
   assert.match(text, /G1T texture \| · \| · \| Open the game folder to resolve the KTID texture chain\. \| Unknown/);
   assert.match(text, /G1E effect \| 0x96d20025 · KTGLEffectDataResourceHash \| · \| No established link from stage objects to Effect records/);
   assert.match(text, /G1EM effect mesh \| 0x8d69c872 · KTGLEffectMeshDataResourceHash \| · \| No established link/);
-  assert.match($("stage-detail-summary").textContent, /transforms Unknown/);
+  assert.match($("stage-detail-summary").textContent, /instance placement inferred below/);
+});
+
+test("selecting a stage object draws its RDOK instances as inferred boxes", async () => {
+  const P = STAGE_PLACEMENT_PROPERTIES, name = Buffer.from("obj-s000-castle", "ascii");
+  const bytes = database([
+    record("IDOK", {object: 0x50, typeInfo: 0xC4B9B28D, descriptors: [
+      {type: 1, name: 0xC69EB271, values: [...name]},
+      {type: 8, name: P.localMinMax, values: [-1, -2, -3, 1, 2, 3]}]}),
+    record("RDOK", {object: 0x70, parentFile: 0x12dc4a1d, parentObject: 0x50, descriptors: [
+      {type: 8, name: P.position, values: [10, 0, 0]},
+      {type: 8, name: P.quaternion, values: [0, 0, 0, 1]},
+      {type: 8, name: P.scale, values: [1, 1, 1]}]})
+  ]);
+  const item = {id: "f-stage", name: "stage.kidsobjdb", fileId: "12dc4a1d", size: bytes.length, demo: false,
+    folderKey: null, data: parseKidsobjdb(bytes, {compact: true})};
+  const {ui, $, calls, viewports} = harness({
+    folder: {connected: true, name: "test", entries: [],
+      databases: [{ext: "kidsobjdb", fileId: "12dc4a1d", path: "stage.kidsobjdb", descriptor: {raw: bytes.length}}]},
+    readFolderEntryBytes: async () => bytes
+  });
+  ui.showKidsobjdb(item);
+  $("stage-rows").children[0].handlers.click();
+  $("stage-object-rows").children[0].handlers.click();
+  for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("stage-placement").hidden, false);
+  const summary = $("stage-placement-summary").textContent;
+  assert.match(summary, /INFERRED spatial reconstruction/);
+  assert.match(summary, /1 box from 1 RDOK instance/);
+  assert.match(summary, /TRS fields Verified, composition T\*R\*S Hypothesis/);
+  assert.match(summary, /parent-relative vs absolute Unknown \(drawn as absolute\)/);
+  assert.match($("stage-placement-evidence").textContent, /Parent-relative vs absolute: Unknown/);
+  assert.equal(viewports.length, 1);
+  const viewCalls = viewports[0].calls;
+  const overlay = viewCalls.find(call => call[0] === "overlay");
+  assert.equal(overlay[1].length, 1);
+  assert.deepEqual(overlay[1][0].center, [10, 0, 0]);
+  assert.ok(viewCalls.some(call => call[0] === "frame" && call[1] === "stageInstance"));
+  assert.ok(viewCalls.some(call => call[0] === "visible" && call[1] === true));
+  $("stage-placement-toggle").checked = false;
+  $("stage-placement-toggle").handlers.change();
+  assert.deepEqual(viewCalls.at(-1), ["visible", false]);
 });

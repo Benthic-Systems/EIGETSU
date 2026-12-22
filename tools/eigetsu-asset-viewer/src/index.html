@@ -171,10 +171,16 @@
             <div id="stage-detail" class="objdb-detail" tabindex="0" role="region" aria-label="Selected stage object references">
               <p id="stage-detail-summary" class="bind-summary"></p>
               <table class="bind-table">
-                <caption class="bind-summary">References of the selected stage object (no 3D placement)</caption>
+                <caption class="bind-summary">References of the selected stage object</caption>
                 <thead><tr><th scope="col">Family</th><th scope="col">Property</th><th scope="col">Value</th><th scope="col">Resolution</th><th scope="col">Evidence</th></tr></thead>
                 <tbody id="stage-detail-rows"></tbody>
               </table>
+              <div id="stage-placement" hidden>
+                <p id="stage-placement-summary" class="bind-summary"></p>
+                <label class="check-row"><span>Instance placement overlay (inferred)</span><input type="checkbox" id="stage-placement-toggle" checked></label>
+                <canvas id="stage-placement-canvas" aria-label="Inferred stage instance placement. Drag to orbit, scroll to zoom, shift-drag to pan."></canvas>
+                <p id="stage-placement-evidence" class="field-note"></p>
+              </div>
             </div>
           </details>
         </div>

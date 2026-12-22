@@ -2,6 +2,7 @@
 import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parseOID,decodeTexture,computeNormals} from "./formats.js";
 import {readKidsobjdbRecord,buildNameTable,resolveParentChain,referenceHops,readG1SSetName,compactRecord,compactCount,findCompactRecord,byteArrayText,KIDSOBJDB_PROPERTY_NAMES,MAX_KIDSOBJDB_COMPACT_RECORDS} from "./kidsobjdb.js";
 import {groupObjectsByStage,stageObjectRows,stageEvidenceText,stageModelFileId} from "./stage-tree.js";
+import {STAGE_PLACEMENT_PROPERTIES,collectDatabasePlacement,mergePlacementScans,findParentInstances,findObjectBounds,buildStagePlacement,stagePlacementSummary,stagePlacementEvidenceText,modelGeometryBounds} from "./stage-placement.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
@@ -2822,6 +2823,7 @@ function showObjdbStages(item){
   $("stage-object-summary").textContent="Select a stage to list its objects.";
   $("stage-detail-rows").replaceChildren();
   $("stage-detail-summary").textContent="Select a stage object to resolve its references.";
+  $("stage-placement").hidden=true;
 }
 function objdbSelectStage(item,stage){
   const state=objdbStageState(item);
@@ -2845,9 +2847,10 @@ function objdbSelectStage(item,stage){
   },"This stage has no named objects.");
   $("stage-detail-rows").replaceChildren();
   $("stage-detail-summary").textContent="Select a stage object to resolve its references.";
+  $("stage-placement").hidden=true;
 }
 async function objdbStageDetail(item,entry){
-  const generation=folderGeneration,decodeOnly=new Set(stageDecodeProperties());
+  const generation=folderGeneration,decodeOnly=new Set([...stageDecodeProperties(),...Object.values(STAGE_PLACEMENT_PROPERTIES)]);
   const meta=objdbFindRecord(item.data,record=>record.kind==="IDOK"&&record.object===entry.object);
   if(!meta){$("stage-detail-summary").textContent=entry.name+" could not be found in this database.";return;}
   let full;
@@ -2890,7 +2893,7 @@ async function objdbStageDetail(item,entry){
   if(generation!==folderGeneration)return;
   const rows=stageObjectRows({name:entry.name,object:entry.object,namedProperties,objectsByHash,assets,g1tIds,g1tMissing});
   $("stage-detail-summary").textContent=entry.name+" · object "+hash8(entry.object)+" · "+fmt(rows.length)+
-    " reference row"+(rows.length===1?"":"s")+" · transforms Unknown";
+    " reference row"+(rows.length===1?"":"s")+" · instance placement inferred below";
   const host=$("stage-detail-rows");host.replaceChildren();
   for(const row of rows){
     const tr=node("tr");
@@ -2901,7 +2904,120 @@ async function objdbStageDetail(item,entry){
       node("td",row.evidence+(row.rate?" · "+row.rate:"")));
     host.append(tr);
   }
+  void objdbStagePlacement(item,entry,namedProperties,objects,objectsByHash,generation)
+    .catch(error=>stagePlacementText("Instance placement failed: "+(error?.message??String(error)),stagePlacementEvidenceText()));
 }
+// ---- Stage instance placement overlay ----
+// RDOK instances carry the world TRS that places each copy of a stage object.
+// The overlay transforms the object's LocalMinMax box by every instance's
+// TRS. It is an INFERRED spatial reconstruction: the TRS fields are Verified,
+// the composition order and the quaternion order are Hypotheses, and whether
+// the transform is parent-relative or absolute is Unknown (drawn as absolute).
+let stageInstanceScan=null,stageInstanceScanTask=null,stagePlacementViewport=null,stagePlacementFailure=null;
+function stageFileId(value){
+  if(value===null||value===undefined)return null;
+  const id=typeof value==="number"?value>>>0:parseInt(value,16);
+  return Number.isFinite(id)?id>>>0:null;
+}
+function stagePlacementView(){
+  if(stagePlacementViewport||stagePlacementFailure)return stagePlacementViewport;
+  try{
+    stagePlacementViewport=new ModelViewport($("stage-placement-canvas"));
+    stagePlacementViewport.grid=false;
+  }catch(error){stagePlacementFailure=error?.message??String(error);stagePlacementViewport=null;}
+  return stagePlacementViewport;
+}
+function stagePlacementText(summary,evidence){
+  const summaryNode=$("stage-placement-summary"),evidenceNode=$("stage-placement-evidence");
+  if(summaryNode)summaryNode.textContent=summary;
+  if(evidenceNode)evidenceNode.textContent=evidence;
+}
+async function stageInstanceIndex(token){
+  if(stageInstanceScan?.token===token)return stageInstanceScan;
+  if(stageInstanceScanTask?.token===token)return stageInstanceScanTask.task;
+  const task=scanStageInstances(token);
+  stageInstanceScanTask={token,task};
+  try{return await task;}finally{if(stageInstanceScanTask?.task===task)stageInstanceScanTask=null;}
+}
+// One bounded pass over the folder's object databases collects the RDOK TRS
+// rows and WorldPQ LocalMinMax bounds; the result is cached per folder token.
+async function scanStageInstances(token){
+  const result={token,merged:mergePlacementScans([]),files:0,bytes:0,truncated:false,reason:null,failed:false};
+  if(!folder.connected){stageInstanceScan=result;return result;}
+  const cap=AUTOLINK_LIMITS,entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
+  const generation=folderGeneration,live=()=>token===autoLinkToken&&generation===folderGeneration;
+  const scans=[];let files=0,bytes=0;
+  for(const entry of entries){
+    if(!live())return null;
+    if(files>=cap.maxDatabaseFiles){result.truncated=true;result.reason="Instance database file cap reached.";break;}
+    const expected=entry.descriptor?.raw??entry.file?.size??0;
+    if(bytes+expected>cap.maxDatabaseBytes){result.truncated=true;result.reason="Instance database byte cap reached.";break;}
+    bytes+=expected;
+    try{
+      const data=await readFolderEntryBytes(entry);
+      if(!live())return null;
+      bytes+=Math.max(0,data.byteLength-expected);
+      if(bytes>cap.maxDatabaseBytes){result.truncated=true;result.reason="Instance database byte cap reached.";break;}
+      const parsed=parseKidsobjdb(data,{compact:true,maxRecords:cap.maxRecords});
+      const scan=collectDatabasePlacement(parsed,{fileId:stageFileId(entry.fileId)});
+      if(scan.truncated){result.truncated=true;result.reason="Instance record cap reached.";}
+      scans.push(scan);
+      files++;
+    }catch{
+      if(!live())return null;
+      files++;result.failed=true;
+    }
+    if(files&&files%25===0)stagePlacementText("Scanning instance databases… "+fmt(files)+"/"+fmt(entries.length),"");
+  }
+  if(!live())return null;
+  result.merged=mergePlacementScans(scans);result.files=files;result.bytes=bytes;
+  stageInstanceScan=result;
+  return result;
+}
+async function objdbStagePlacement(item,entry,namedProperties,objects,objectsByHash,generation){
+  const fileId=stageFileId(item.fileId);
+  const host=$("stage-placement");
+  if(host)host.hidden=false;
+  const decoded=namedProperties.get(STAGE_PLACEMENT_PROPERTIES.localMinMax);
+  let localMinMax=Array.isArray(decoded)&&decoded.length===6?decoded.map(Number):null;
+  let boundsSource=localMinMax?"LocalMinMax (Verified local model AABB)":"none";
+  // G1M geometry bounds are the fallback when the stage object carries no
+  // LocalMinMax; only attempted when the model is cheaply reachable.
+  if(!localMinMax&&folder.connected){
+    try{
+      const g1mId=stageModelFileId(namedProperties,objectsByHash);
+      const asset=g1mId===null?null:folderAssetMap().get(g1mId);
+      if(asset?.ext==="g1m"){
+        const bytes=await readFolderEntryBytes(asset);
+        if(generation!==folderGeneration)return;
+        const bounds=modelGeometryBounds(parseG1M(bytes));
+        if(bounds){localMinMax=bounds;boundsSource="G1M geometry bounds (fallback, no LocalMinMax)";}
+      }
+    }catch{}
+    if(generation!==folderGeneration)return;
+  }
+  stagePlacementText("Collecting RDOK instance transforms…","");
+  const scan=await stageInstanceIndex(autoLinkToken);
+  if(generation!==folderGeneration||!scan)return;
+  const instances=findParentInstances(scan.merged.instancesByParent,{fileId,object:entry.object});
+  const bounds=findObjectBounds(scan.merged.boundsByObject,{fileId,object:entry.object});
+  if(!localMinMax&&bounds.bounds){localMinMax=bounds.bounds;boundsSource="LocalMinMax from the database scan (Verified local model AABB)";}
+  const placement=buildStagePlacement({localMinMax,instances:instances.instances});
+  const view=stagePlacementView();
+  if(view){
+    try{
+      view.setStageInstanceOverlay(placement.shapes);
+      view.setStageInstanceVisible(!!$("stage-placement-toggle")?.checked);
+      if(placement.shapes.length)view.frameLineOverlay("stageInstance");
+    }catch(error){stagePlacementFailure=error?.message??String(error);}
+  }
+  stagePlacementText(stagePlacementSummary({...placement,fileMatched:instances.fileMatched,
+    otherFiles:instances.otherFiles,boundsSource,scan}),
+    stagePlacementEvidenceText()+(stagePlacementFailure?" 3D view unavailable: "+stagePlacementFailure+".":""));
+}
+$("stage-placement-toggle").addEventListener("change",()=>{
+  stagePlacementViewport?.setStageInstanceVisible($("stage-placement-toggle").checked);
+});
 const OID_LIST_LIMIT=2000;
 function showOID(item){
   const entries=item.data.entries;

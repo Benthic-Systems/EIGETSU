@@ -101,9 +101,9 @@ test("the evidence statement labels grouping, references and transforms", () => 
   const text = stageEvidenceText();
   assert.match(text, /Stage grouping: Strongly supported/);
   assert.match(text, /Asset references: Verified/);
-  assert.match(text, /Transforms: Unknown/);
+  assert.match(text, /Transforms: Hypothesis/);
   assert.equal(STAGE_EVIDENCE.grouping.evidence, "Strongly supported");
-  assert.equal(STAGE_EVIDENCE.transforms.evidence, "Unknown");
+  assert.equal(STAGE_EVIDENCE.transforms.evidence, "Hypothesis");
   assert.deepEqual(STAGE_ASSET_FAMILIES.map(family => family.family), ["g1m", "g1co", "g1t", "g1e", "g1em"]);
   assert.equal(stageFamily("g1m").property, 0x8AB68B3F);
   assert.equal(stageFamily("g1t").evidence, "partial");

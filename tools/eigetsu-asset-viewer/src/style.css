@@ -321,6 +321,11 @@ button.stage-row[aria-current="true"]{background:#293958;border-color:var(--acce
 #stage-object-scroll{flex:0 1 auto;max-height:24%}
 #stage-detail{flex:1 1 auto;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 #stage-detail td{vertical-align:top;overflow-wrap:anywhere}
+/* Stage instance placement overlay: a small orbitable 3D view of the
+   transformed LocalMinMax boxes. Display-only, always labelled inferred. */
+#stage-placement{display:grid;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#stage-placement-canvas{display:block;width:100%;height:260px;border:1px solid var(--line);border-radius:10px;background:var(--panel-raised);touch-action:none;cursor:grab}
+#stage-placement-canvas:active{cursor:grabbing}
 #stage-rows tr,#stage-object-rows tr{cursor:pointer}
 #stage-rows tr[aria-current="true"],#stage-object-rows tr[aria-current="true"]{background:#293958;box-shadow:inset 3px 0 var(--accent)}
 #stage-rows tr:focus-visible,#stage-object-rows tr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
