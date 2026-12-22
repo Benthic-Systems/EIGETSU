@@ -70,7 +70,7 @@ dialog{width:min(480px,calc(100% - 30px));background:var(--panel-raised);color:v
 .catalog-card .info-list{margin-top:18px;gap:14px}
 .catalog-card .info-list dd{font-family:ui-monospace,Consolas,monospace;user-select:all}
 .catalog-status{display:inline-block;border:1px solid var(--accent);background:var(--selected);color:var(--selected-text);border-radius:999px;padding:5px 10px;font-size:13px;font-weight:650}
-.catalog-status[data-status="personal"]{background:var(--selected);border-color:var(--action);color:var(--focus)}
+.catalog-status[data-status="personal"]{background:var(--selected);border-color:var(--action);color:var(--accent)}
 .catalog-label,#catalog-remove{margin-top:9px}
 .field input{width:100%;padding:9px;background:var(--viewer-sunken);color:var(--text);border:1px solid var(--line);border-radius:8px}
 #label-form .field{font-size:14px}

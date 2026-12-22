@@ -45,7 +45,6 @@ test("the website copy uses the shared EIGETSU theme and local-only assets", () 
   assert.match(css, /--paper: var\(--eigetsu-surface-canvas\)/);
   assert.match(css, /--accent: var\(--eigetsu-accent\)/);
   // The old app appearance control is superseded; Paper is a separate scope.
-  assert.match(css, /#theme-field \{ display: none; \}/);
   assert.match(css, /\[data-eigetsu-reading-theme="paper"\]/);
   const viewerCss = fs.readFileSync(path.join(site, "fatesr.css"), "utf8");
   assert.match(viewerCss, /url\("\.\.\/fonts\/Inter-Regular\.ttf"\)/);

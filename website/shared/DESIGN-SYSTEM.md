@@ -125,7 +125,7 @@ Values are the prototype's measured set. "Ratio" is against the theme's canvas u
 | `--eigetsu-surface-overlay` | `#F3EEE5` | `#232B33` | menus, dialogs |
 | `--eigetsu-text-primary` | `#2E3941` | `#DDD2C3` | body and headings - 9.52 / 10.38 PASS |
 | `--eigetsu-text-secondary` | `#4A545B` | `#ABA39A` | labels, subtitles - 6.25 / 6.22 PASS; also passes on raised and selected |
-| `--eigetsu-text-tertiary` | `#60696E` | `#908D87` | metadata - 4.52 / 4.68 on canvas and panel; NOT supported on raised or selected surfaces |
+| `--eigetsu-text-tertiary` | `#60696E` | `#908D87` | metadata - canvas only by contract: canvas 4.52 / 4.68, panel 4.85 / 4.33, raised 3.98 / 3.56, selected 3.41 / 3.41, sunken 4.28 / 5.13 |
 | `--eigetsu-text-on-inverse` | `#EDE6DA` | `#1D252E` | text on inverse |
 | `--eigetsu-text-on-chrome` | `#EDE6DA` | `#DDD2C3` | text on chrome |
 | `--eigetsu-text-link` | `#455761` | `#CFA078` | links - 6.07 / 6.60 PASS |
