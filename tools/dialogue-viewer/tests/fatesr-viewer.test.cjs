@@ -251,12 +251,14 @@ test("association mappings must match the container and stay in range", () => {
   const viewer = sandbox.DialogueFatesr;
   const valid = {
     schemaVersion: 1,
-    source: { dialogueGroup: [0], containerBytes: 1 },
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
     associations: [{ kind: "chapter", id: "c1", label: "Chapter One", rows: [0, 1], status: "verified" }]
   };
   assert.equal(viewer.readAssociations({ ...valid, schemaVersion: 2 }, 1), null);
   assert.equal(viewer.readAssociations(valid, 2), null); // a stale container fingerprint is rejected
-  assert.notEqual(viewer.readAssociations(valid, 1), null);
+  assert.notEqual(viewer.readAssociations(valid, 1, "FateSamuraiRemnant/ebc8c781/170b1e1e.bin"), null);
+  // A mapping without a declared container identity is rejected.
+  assert.equal(viewer.readAssociations({ ...valid, source: { dialogueGroup: [0], containerBytes: 1 } }, 1), null);
   const outOfRange = { ...valid, associations: [{ ...valid.associations[0], rows: [5, 9] }] };
   assert.equal(viewer.applyAssociations(viewer.readAssociations(outOfRange, 1)), false);
   // Ranges reaching past filtered-out rows are clamped, not discarded.
@@ -272,7 +274,7 @@ test("verified chapters drive navigation; everything else is Unclassified", () =
   const viewer = sandbox.DialogueFatesr;
   const mapping = {
     schemaVersion: 1,
-    source: { dialogueGroup: [0], containerBytes: 1 },
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
     associations: [
       { kind: "chapter", id: "c1", label: "Chapter One", rows: [0, 1], status: "verified" },
       { kind: "scene", id: "S1", rows: [2, 2], status: "hypothesis" }
@@ -378,7 +380,7 @@ test("candidate associations are navigable but never labeled as chapters", () =>
   const viewer = sandbox.DialogueFatesr;
   const mapping = {
     schemaVersion: 1,
-    source: { dialogueGroup: [0], containerBytes: 1 },
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
     associations: [{ kind: "chapter", id: "c2", rows: [2, 2], status: "strongly-supported" }]
   };
   assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
@@ -588,4 +590,33 @@ test("language controls are one aligned row per language", () => {
   assert.equal((html.match(/data-language=/g) || []).length, 5);
   // Each row is a label wrapping its checkbox, so the label toggles it.
   assert.equal((html.match(/<label class="language-row"><input type="checkbox"/g) || []).length, 5);
+});
+
+test("All lines keeps the empty option value", () => {
+  const { get, sandbox } = createViewer();
+  sandbox.DialogueFatesr.applyAssociations(null);
+  const option = get("chapter-filter").children[0];
+  assert.equal(option.value, "");
+  assert.equal(sandbox.DialogueFatesr.state.chapter, "");
+});
+
+test("bare-number rows are placeholders, not translations", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"], { texts: [["a", "b"], ["0", "text"], ["0", "대사"], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.coverage = "untranslated";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1"); // only "a" lacks an English translation
+  viewer.state.coverage = "";
+  viewer.state.languageFilter = "ko";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1"); // the "0" row is not Korean text
+});
+
+test("the Remember opt-out survives a reload", () => {
+  const { get } = createViewer({ storage: storage({ "eigetsu-dialogue-remember": "off" }) });
+  assert.equal(get("folder-remember").checked, false);
+  const fresh = createViewer();
+  assert.equal(fresh.get("folder-remember").checked, true);
 });

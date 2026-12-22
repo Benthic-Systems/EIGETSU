@@ -108,3 +108,46 @@ test("worker reports malformed containers as an error and keeps running", async 
   await worker.load(new Blob([languageContainer()]));
   assert.ok(worker.messages.some(message => message.type === "done"));
 });
+
+// Same container, but payload i is stored at the offset of position (n-1-i),
+// so physical file order is the reverse of index order.
+function reversedContainer(payloads) {
+  const header = Buffer.alloc(0x20);
+  header.write("ARCH", 0, "latin1");
+  header.writeUInt32LE(1, 4);
+  header.writeUInt32LE(0x20, 8);
+  header.writeUInt32LE(0x20, 0x10);
+  const blobs = payloads.map(payload => Buffer.from(payload));
+  const indexOffset = 0x20 + blobs.reduce((total, blob) => total + blob.length, 0);
+  header.writeUInt32LE(payloads.length, 0x14);
+  header.writeUInt32LE(indexOffset, 0x18);
+  const offsets = [];
+  let offset = 0x20;
+  for (const blob of blobs) { offsets.push(offset); offset += blob.length; }
+  const index = Buffer.alloc(payloads.length * 32);
+  blobs.forEach((blob, i) => {
+    const at = i * 32;
+    index.writeBigUInt64LE(BigInt(i + 1), at);
+    index.writeBigUInt64LE(BigInt(blob.length), at + 16);
+    index.writeBigUInt64LE(BigInt(offsets[blobs.length - 1 - i]), at + 24);
+  });
+  const placed = [];
+  blobs.forEach((blob, i) => { placed[blobs.length - 1 - i] = blob; });
+  return Buffer.concat([header, ...placed, index]);
+}
+
+test("worker groups languages by index order, not physical file order", async () => {
+  const fill = (w, i) => (w === 1 ? 1000 + i : w === 2 ? 7 : i + 1);
+  // Equal-sized payloads keep the reversed layout inside the ARCH bounds.
+  const table = resource(EN, 20, 0, fill);
+  const bytes = reversedContainer([table, table, table, table, table]);
+  // The CLI path keeps index order and finds exactly one five-member group.
+  const expected = Arch.languageGroups(Arch.tableEntries(Arch.parseArch(bytes))).filter(group => group.length === 5).length;
+  assert.equal(expected, 1);
+  const worker = createWorker();
+  await worker.load(new Blob([bytes]));
+  const done = worker.messages.find(message => message.type === "done");
+  assert.equal(done.stats.fiveMemberGroups, expected);
+  // The fixture's second line is empty in every language, so it is a placeholder.
+  assert.equal(done.stats.lines, 2);
+});

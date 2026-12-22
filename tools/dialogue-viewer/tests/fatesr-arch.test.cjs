@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const arch = require("../importers/fatesr/arch.cjs");
 
 // Builds a synthetic text resource. The strings are invented for the tests and
@@ -260,6 +260,47 @@ test("bare-number placeholder rows stay in metadata but leave the collection", (
     assert.deepEqual(collection.entries.map(entry => entry.ja), ["one", "two"]);
     const meta = fs.readFileSync(path.join(dir, "collection.meta.jsonl"), "utf8").trim().split("\n");
     assert.equal(meta.length, 3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("mixed record sizes keep every metadata word", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fatesr-mixed-"));
+  try {
+    const fill = (w, i) => w * 100 + i;
+    const payloads = [
+      resource(["one", "two", "three"], 20, 0, fill), resource(["one", "two", "three"], 24, 0, fill),
+      resource(["one", "two", "three"], 12, 0, fill), resource(["one", "two", "three"], 8, 0, fill),
+      resource(["one", "two", "three"], 16, 0, fill)
+    ];
+    const input = path.join(dir, "text.bin");
+    fs.writeFileSync(input, container(payloads));
+    const out = path.join(dir, "collection.json");
+    const meta = path.join(dir, "collection.meta.jsonl");
+    const cli = path.resolve(__dirname, "..", "importers", "fatesr", "import.cjs");
+    execFileSync(process.execPath, [cli, "--arch", input, "--out", out, "--meta", meta], { stdio: "pipe" });
+    const first = JSON.parse(fs.readFileSync(meta, "utf8").trim().split("\n")[0]);
+    // The widest member has six words, so all six are serialized.
+    assert.equal(first.words.length, 6);
+    // The 24-byte member keeps its word 5 instead of losing it to the first member.
+    assert.equal(first.members[1].diff["5"], 500);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--game-dir with an explicit output path is rejected for several archives", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fatesr-multi-"));
+  try {
+    fs.writeFileSync(path.join(dir, "a.bin"), container([resource(JA, 4)]));
+    fs.writeFileSync(path.join(dir, "b.bin"), container([resource(EN, 4)]));
+    const out = path.join(dir, "out.json");
+    const cli = path.resolve(__dirname, "..", "importers", "fatesr", "import.cjs");
+    const result = spawnSync(process.execPath, [cli, "--game-dir", dir, "--out", out], { encoding: "utf8" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /single ARCH container/);
+    assert.equal(fs.existsSync(out), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

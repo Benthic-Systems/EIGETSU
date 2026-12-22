@@ -11,7 +11,8 @@
     theme: "eigetsu-dialogue-theme",
     languages: "eigetsu-dialogue-languages",
     coverage: "eigetsu-dialogue-coverage",
-    technical: "eigetsu-dialogue-technical"
+    technical: "eigetsu-dialogue-technical",
+    remember: "eigetsu-dialogue-remember"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
@@ -149,10 +150,16 @@
     $("stat-memory").textContent = memory ? (memory.usedJSHeapSize / 1048576).toFixed(0) + " MB heap" : "not exposed by this browser";
   }
 
+  // Same placeholder rule as the parser: empty or a bare number.
+  function isPlaceholderText(text) {
+    const trimmed = (text || "").trim();
+    return trimmed.length === 0 || /^\d+$/.test(trimmed);
+  }
+
   function countUntranslated() {
     let count = 0;
     const ja = state.texts[0], en = state.texts[1];
-    for (let i = 0; i < ja.length; i++) if (ja[i].trim() && !en[i].trim()) count++;
+    for (let i = 0; i < ja.length; i++) if (!isPlaceholderText(ja[i]) && isPlaceholderText(en[i])) count++;
     return count;
   }
 
@@ -170,9 +177,13 @@
     const source = value.source;
     if (!source || !Array.isArray(source.dialogueGroup) || !source.dialogueGroup.length ||
         !source.dialogueGroup.every(Number.isSafeInteger)) return null;
-    if (containerSize && Number.isSafeInteger(source.containerBytes) && source.containerBytes !== containerSize) return null;
-    if (containerName && typeof source.container === "string" && source.container.length &&
-        source.container.split("/").pop() !== containerName.split("/").pop()) return null;
+    // A mapping must declare the container it belongs to: an identity-less or
+    // mismatched file could otherwise label another container's lines.
+    if (containerSize) {
+      if (!Number.isSafeInteger(source.containerBytes) || source.containerBytes !== containerSize) return null;
+      if (typeof source.container !== "string" || !source.container.length) return null;
+      if (containerName && source.container.split("/").pop() !== containerName.split("/").pop()) return null;
+    }
     const list = [];
     for (const item of Array.isArray(value.associations) ? value.associations : []) {
       if (!item || !ASSOCIATION_KINDS.includes(item.kind) || !ASSOCIATION_STATUSES.includes(item.status)) continue;
@@ -271,7 +282,9 @@
     if (!select) return;
     const current = state.chapter;
     select.replaceChildren();
-    select.append(element("option", null, "All lines"));
+    const allLines = element("option", null, "All lines");
+    allLines.value = "";
+    select.append(allLines);
     // Provisional event groupings and mapped chapters live in separate
     // groups so they can never be mistaken for each other.
     if (state.provisional.size) {
@@ -312,8 +325,10 @@
     // flattened values before it is restored.
     const values = [];
     for (const child of select.children) {
-      if (child.children && child.children.length) values.push(...child.children.map(option => option.value));
-      else values.push(child.value);
+      if (child.children && child.children.length) {
+        // children is an HTMLCollection in a real DOM: iterate, never .map.
+        for (const option of child.children) values.push(option.value);
+      } else values.push(child.value);
     }
     select.value = current && values.includes(current) ? current : "";
     state.chapter = select.value;
@@ -388,9 +403,9 @@
           !(eventQuery && state.eventIds[i] && state.eventIds[i].toUpperCase().startsWith(eventQuery))) continue;
       if (groups && !groups.has(state.groupStarts[i])) continue;
       if (languageUnknown) continue;
-      if (languageIndex >= 0 && !(state.texts[languageIndex][i] || "").trim()) continue;
-      const translated = !!en[i].trim();
-      if (state.coverage === "untranslated" && (!ja[i].trim() || translated)) continue;
+      if (languageIndex >= 0 && isPlaceholderText(state.texts[languageIndex][i])) continue;
+      const translated = !isPlaceholderText(en[i]);
+      if (state.coverage === "untranslated" && (isPlaceholderText(ja[i]) || translated)) continue;
       if (state.coverage === "translated" && !translated) continue;
       if (state.chapter && !matchesChapter(i)) continue;
       filtered.push(i);
@@ -505,8 +520,10 @@
       spacer.style.height = "0px";
       windowNode.replaceChildren();
       $("empty-state").hidden = false;
+      scroller.hidden = true;
       return;
     }
+    scroller.hidden = false;
     $("empty-state").hidden = true;
     const scrollTop = scroller.scrollTop || 0;
     const first = Math.max(0, metricIndexAt(scrollTop) - OVERSCAN);
@@ -842,7 +859,10 @@
       savedFolder = null;
       if ($("forget-folder")) $("forget-folder").hidden = true;
       if ($("reconnect-folder")) $("reconnect-folder").hidden = true;
-      if ($("folder-remember")) $("folder-remember").checked = false;
+      if ($("folder-remember")) {
+        $("folder-remember").checked = false;
+        writePreference(PREFERENCES.remember, "off");
+      }
       hideRestore();
       folderStatus("Saved folder information was removed from this browser.");
     } catch (error) {
@@ -930,10 +950,15 @@
       setDragging(false);
       void droppedItem(event);
     });
-    if ($("folder-remember")) $("folder-remember").addEventListener("change", event => {
-      if (!event.target.checked) void forgetFolder();
-      else folderStatus("The folder will be remembered the next time you open it.");
-    });
+    if ($("folder-remember")) {
+      // The Remember choice survives reloads, so opting out is not undone.
+      $("folder-remember").checked = readPreference(PREFERENCES.remember) !== "off";
+      $("folder-remember").addEventListener("change", event => {
+        writePreference(PREFERENCES.remember, event.target.checked ? "on" : "off");
+        if (!event.target.checked) void forgetFolder();
+        else folderStatus("The folder will be remembered the next time you open it.");
+      });
+    }
     if ($("mobile-filter-toggle") && $("sidebar")) {
       $("mobile-filter-toggle").addEventListener("click", () => {
         const open = $("sidebar").classList.toggle("is-open");

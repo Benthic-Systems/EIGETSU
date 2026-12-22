@@ -109,6 +109,9 @@ self.onmessage = async event => {
       }
     }
     const parsedAt = performance.now();
+    // Reads follow file order for the sliding window, but language grouping
+    // depends on index order, so the tables are put back in index order.
+    tables.sort((a, b) => (a.entry ? a.entry.index : 0) - (b.entry ? b.entry.index : 0));
     const events = eventIndex(tables);
     const groups = DialogueArch.languageGroups(tables);
     const lines = buildLines(groups, data.file.name || "container", events);

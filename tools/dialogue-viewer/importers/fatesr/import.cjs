@@ -86,7 +86,9 @@ function eventIndex(tables) {
 }
 
 function describeLine(group, line, events) {
-  const wordCount = group[0].wordCount;
+  // A group may mix record sizes, so the widest member decides how many words
+  // are serialized; narrower members contribute nulls instead of losing them.
+  const wordCount = Math.max(...group.map(table => table.wordCount));
   const members = group.map((table, position) => {
     const pointerWord = table.pointerWords.length === 1 ? table.pointerWords[0] : -1;
     return {
@@ -101,7 +103,7 @@ function describeLine(group, line, events) {
   });
   const shared = [];
   for (let w = 0; w < wordCount; w++) {
-    const values = members.map(member => member.words[w]);
+    const values = members.map(member => (member.words[w] === undefined ? null : member.words[w]));
     const isPointer = members.some(member => member.pointerWord === w);
     shared.push(isPointer || !values.every(value => value === values[0]) ? null : values[0]);
   }
@@ -109,7 +111,7 @@ function describeLine(group, line, events) {
     const diff = {};
     for (let w = 0; w < wordCount; w++) {
       if (w === member.pointerWord || shared[w] !== null) continue;
-      diff[w] = member.words[w];
+      diff[w] = member.words[w] === undefined ? null : member.words[w];
     }
     return {
       entry: member.entry,
@@ -297,6 +299,11 @@ function main() {
   let archives = options.arch ? [options.arch] : [];
   if (!archives.length && options.gameDir) archives = findTextArchives(options.gameDir);
   if (!archives.length) throw new Error("No ARCH text container was found. Pass --arch or --game-dir.");
+  // One explicit output path cannot hold several archives: each import would
+  // overwrite the previous one.
+  if (archives.length > 1 && (options.out || options.report || options.meta)) {
+    throw new Error("--out, --report and --meta need a single ARCH container, but " + archives.length + " were found. Omit them to write one output per archive.");
+  }
   for (const file of archives) {
     const base = path.join(VIEWER_ROOT, "local-data", "fatesr-dialogue");
     const out = options.out || (archives.length === 1 ? base + ".json" : base + "-" + path.basename(file) + ".json");
