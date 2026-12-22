@@ -32,16 +32,18 @@ const siteBrand = `<div class="bar-left">
 function page() {
   let html = read("fatesr.html");
   html = html.replace(/<title>[^<]*<\/title>/, "<title>Dialogue viewer · EIGETSU</title>");
+  // The marker keeps the runtime from re-applying a saved or system theme.
+  html = html.replace(/<html lang="en">/, '<html lang="en" data-theme-fixed="dark">');
   // The site page keeps the landing page's dark identity instead of the
   // viewer's saved system/light/dark preference.
   html = html.replace(/<script>\s*\/\/ Resolve the saved appearance[\s\S]*?<\/script>/, `<script>
     document.documentElement.setAttribute("data-theme", "dark");
     document.documentElement.setAttribute("data-theme-preference", "dark");
     try {
-      var mode = localStorage.getItem("eigetsu-dialogue-mode") || "reader";
-      if (["story", "reader", "research"].indexOf(mode) < 0) mode = "reader";
+      var mode = localStorage.getItem("eigetsu-dialogue-mode") || "research";
+      if (["story", "reader", "research"].indexOf(mode) < 0) mode = "research";
       document.documentElement.setAttribute("data-mode", mode);
-    } catch (error) { document.documentElement.setAttribute("data-mode", "reader"); }
+    } catch (error) { document.documentElement.setAttribute("data-mode", "research"); }
   <\/script>`);
   html = html.replace(/<div class="brand">[\s\S]*?<\/div>\s*(?=<div class="top-actions">)/, siteBrand);
   html = html.replace(/<link rel="stylesheet" href="fatesr.css">/, '<link rel="stylesheet" href="fatesr.css">\n  <link rel="stylesheet" href="site.css">');

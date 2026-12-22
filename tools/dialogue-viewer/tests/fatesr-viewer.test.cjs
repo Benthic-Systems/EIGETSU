@@ -643,6 +643,28 @@ test("mode tabs switch the active mode and persist the choice", () => {
   assert.equal(store.getItem("eigetsu-dialogue-mode"), "research");
   viewer.setMode("nonsense");
   assert.equal(sandbox.document.documentElement.dataset.mode, "research");
+  // The tab buttons themselves are wired, not just the exposed function.
+  get("mode-tab-story").fire("click");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "story");
+});
+
+test("a page can pin its theme identity", () => {
+  const { sandbox } = createViewer({ storage: storage({ "eigetsu-dialogue-theme": "light" }) });
+  const root = sandbox.document.documentElement;
+  assert.equal(root.attributes["data-theme"], "light"); // the saved preference applied
+  root.dataset.themeFixed = "dark"; // the website declares a fixed identity
+  root.attributes["data-theme"] = "dark";
+  sandbox.DialogueFatesr.applyTheme("light");
+  assert.equal(root.attributes["data-theme"], "dark"); // the pin wins
+});
+
+test("the reading language is remembered", () => {
+  const store = storage();
+  const { get } = createViewer({ storage: store });
+  const select = get("reader-language");
+  select.value = "0";
+  select.fire("change", { target: select });
+  assert.equal(store.getItem("eigetsu-dialogue-reader-language"), "0");
 });
 
 test("reader mode shows one language and reveals its translation on demand", () => {
@@ -659,10 +681,13 @@ test("reader mode shows one language and reveals its translation on demand", () 
   assert.equal(control.attributes["aria-expanded"], "false");
   assert.equal(control.textContent, "Show 日本語");
   assert.equal(row.children[2].textContent, "原文");
+  row.offsetHeight = 240; // the expanded row measures taller
   control.fire("click");
   assert.equal(control.attributes["aria-expanded"], "true");
   assert.equal(control.textContent, "Hide 日本語");
   assert.equal(row.classList.contains("revealed"), true);
+  // The Fenwick index follows the new height instead of drifting.
+  assert.equal(viewer.metricPrefix(1), 240);
   // A primary Japanese reader gets the English translation offered instead.
   viewer.state.readerLanguage = 0;
   viewer.applyFilters();

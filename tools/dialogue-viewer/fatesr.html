@@ -20,7 +20,7 @@
         var mode = localStorage.getItem("eigetsu-dialogue-mode") || "research";
         if (["story", "reader", "research"].indexOf(mode) < 0) mode = "research";
         document.documentElement.setAttribute("data-mode", mode);
-      } catch (error) { document.documentElement.setAttribute("data-mode", "reader"); }
+      } catch (error) { document.documentElement.setAttribute("data-mode", "research"); }
     })();
   </script>
   <link rel="stylesheet" href="styles.css">
@@ -51,10 +51,10 @@
   <nav class="modebar" aria-label="Viewer mode">
     <div class="mode-tabs" role="tablist" aria-label="Viewer mode">
       <button type="button" role="tab" id="mode-tab-story" aria-controls="mode-story" aria-selected="false" tabindex="-1" data-mode="story">Story</button>
-      <button type="button" role="tab" id="mode-tab-reader" aria-controls="mode-reader" aria-selected="true" tabindex="0" data-mode="reader">Reader</button>
-      <button type="button" role="tab" id="mode-tab-research" aria-controls="mode-research" aria-selected="false" tabindex="-1" data-mode="research">Research</button>
+      <button type="button" role="tab" id="mode-tab-reader" aria-controls="mode-reader" aria-selected="false" tabindex="-1" data-mode="reader">Reader</button>
+      <button type="button" role="tab" id="mode-tab-research" aria-controls="mode-research" aria-selected="true" tabindex="0" data-mode="research">Research</button>
     </div>
-    <p class="mode-note" id="mode-note">Read, search and compare every language side by side.</p>
+    <p class="mode-note" id="mode-note">The complete multilingual viewer: search, filters, statistics and identifiers.</p>
   </nav>
 
   <div id="drop-overlay" class="drop-overlay" hidden>
@@ -144,19 +144,21 @@
         </details>
         </div>
 
+        <div id="display-section">
         <div class="sidebar-rule"></div>
         <div class="section-kicker">Display</div>
-        <label class="field-label" for="theme-select">Appearance</label>
-        <select id="theme-select" class="compact">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-        <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
-        <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
-
+        <div id="theme-field">
+          <label class="field-label" for="theme-select">Appearance</label>
+          <select id="theme-select" class="compact">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
+        </div>
         <div class="mode-panel" data-mode="research">
           <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
+          <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
           <details class="advanced" id="advanced-source">
             <summary>Open a single container</summary>
             <p class="field-note">For a lone .bin file. A single file is not remembered after a refresh - open the game folder to restore automatically.</p>
@@ -199,7 +201,7 @@
           <span>or use Open game folder · read locally, never uploaded</span>
         </button>
 
-        <div class="mode-panel" data-mode="story" id="mode-story">
+        <div class="mode-panel" data-mode="story" id="mode-story" role="tabpanel" aria-labelledby="mode-tab-story">
           <div class="story-heading">
             <div>
               <div class="section-kicker">Story mode</div>
@@ -210,7 +212,7 @@
           </div>
         </div>
 
-        <div class="mode-panel" data-mode="reader" id="mode-reader">
+        <div class="mode-panel" data-mode="reader" id="mode-reader" role="tabpanel" aria-labelledby="mode-tab-reader">
           <div class="reader-bar">
             <label class="field-label" for="reader-language">Reading language</label>
             <select id="reader-language" class="compact">
@@ -224,7 +226,7 @@
           </div>
         </div>
 
-        <div class="mode-panel" data-mode="research" id="mode-research">
+        <div class="mode-panel" data-mode="research" id="mode-research" role="tabpanel" aria-labelledby="mode-tab-research">
           <div class="search-box">
             <svg class="icon search-icon"><use href="#i-search"/></svg>
             <label class="sr-only" for="search">Search all languages</label>

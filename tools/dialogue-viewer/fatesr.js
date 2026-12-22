@@ -46,9 +46,12 @@
     return ["system", "light", "dark"].includes(value) ? value : "system";
   }
   function applyTheme(preference) {
+    const root = document.documentElement;
+    // A page can pin its identity (the EIGETSU website is always dark), so a
+    // saved preference or a light system theme never overrides it.
+    if (root && root.dataset && root.dataset.themeFixed) return;
     const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
     const dark = preference === "dark" || (preference === "system" && !!media && media.matches);
-    const root = document.documentElement;
     if (root) {
       root.setAttribute("data-theme", dark ? "dark" : "light");
       root.setAttribute("data-theme-preference", preference);
@@ -1586,8 +1589,10 @@
   void initFolder();
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
-    normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
+    normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
+    setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
+    readerPrimary, translationFor,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
   };
 })();

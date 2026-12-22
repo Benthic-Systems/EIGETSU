@@ -32,9 +32,14 @@ test("the website copy keeps the landing identity and local-only assets", () => 
   // No remote assets: only the SVG XML namespace may name a URL.
   assert.doesNotMatch(html, /(?:src|href)="https?:\/\//);
   assert.match(html, /setAttribute\("data-theme", "dark"\)/);
+  // The marker stops the runtime from re-applying a saved or system theme.
+  assert.match(html, /<html lang="en" data-theme-fixed="dark">/);
   const css = fs.readFileSync(path.join(site, "site.css"), "utf8");
   assert.match(css, /--paper: #14182b/);
   assert.match(css, /--accent: #9fb4e4/);
+  // The crescent is the light foreground, not the dark surface colour.
+  assert.match(css, /\.site-mark \{[^}]*color: var\(--ink\)/);
+  assert.match(css, /#display-section \{ display: none; \}/);
   const viewerCss = fs.readFileSync(path.join(site, "fatesr.css"), "utf8");
   assert.match(viewerCss, /url\("\.\.\/fonts\/Inter-Regular\.ttf"\)/);
 });
