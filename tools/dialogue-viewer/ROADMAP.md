@@ -134,3 +134,15 @@ separate design briefs and MASTER's visual approval.
 - Pre-existing: the `/` key hint in the search box has no shortcut handler.
 - Pre-existing: the virtual window's 12px grid gap is not represented in the
   Fenwick metrics, so offsets can drift on very long lists.
+
+## Follow-ups - PR #99 review (for the final Story and Reader design)
+
+- The Chapter select puts strongly-supported candidates in the same optgroup
+  as verified chapters ("Chapters from the association mapping"), while the
+  Story outline keeps Candidates separate. They are suffixed "(candidate)",
+  so nothing is presented as verified, but the final design should keep the
+  evidence levels visibly separate everywhere.
+- Reading-state handoff between modes is not wired: the saved record always
+  uses mode "research", `setMode` does not save, `restoreReadingState` does not
+  switch mode, enabled languages are not restored and `progress.percent` is
+  always 0. The final Story and Reader design work should complete this.

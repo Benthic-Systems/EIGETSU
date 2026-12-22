@@ -632,9 +632,12 @@ test("the page declares the three viewer modes", () => {
 test("mode tabs switch the active mode and persist the choice", () => {
   const store = storage();
   const { sandbox, get } = createViewer({ storage: store });
+  const eyebrow = get("source-eyebrow");
+  eyebrow.lastChild = { textContent: " Research Mode · Local source" };
   const viewer = sandbox.DialogueFatesr;
   viewer.setMode("story");
   assert.equal(sandbox.document.documentElement.dataset.mode, "story");
+  assert.equal(eyebrow.lastChild.textContent, " Story Mode · Local source");
   assert.equal(get("mode-tab-story").attributes["aria-selected"], "true");
   assert.equal(get("mode-tab-reader").attributes["aria-selected"], "false");
   assert.equal(get("mode-note").textContent, "Navigate the derived groupings - provisional unless a verified mapping is loaded.");
@@ -694,6 +697,23 @@ test("reader mode shows one language and reveals its translation on demand", () 
   const japaneseRow = get("virtual-window").children[0];
   assert.equal(japaneseRow.children[0].textContent, "原文");
   assert.equal(japaneseRow.children[1].textContent, "Show English");
+});
+
+test("reader reveal height follows the filtered position, not the source index", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"], { eventIds: ["TEV00_1", "TEV01_1"], texts: [["原文A", "原文B"], ["translationA", "translationB"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  // The chapter filter keeps only the second source line, at filtered position 0.
+  viewer.state.chapter = "provisional:TEV01";
+  viewer.applyFilters();
+  assert.equal(viewer.state.filtered.join(","), "1");
+  const row = get("virtual-window").children[0];
+  row.offsetHeight = 240;
+  row.children[1].fire("click");
+  // The height must land on the filtered position (0), not the source index (1).
+  assert.equal(viewer.metricPrefix(1), 240);
 });
 
 test("story entries keep provisional groups separate from mapped chapters", () => {
