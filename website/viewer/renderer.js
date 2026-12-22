@@ -4,6 +4,7 @@ import {IDENTITY,multiply,computeWorlds,bindTransforms} from "./skeleton.js";
 import {rampRowV} from "./ramp.js";
 import {ROLES,resolveSamplerPolicy,samplerStateKey} from "./sampler-policy.js";
 import {glslUsesFlat,rotateLeading} from "./provoking.js";
+import {planInputLayout} from "./input-layout.js";
 export {computeWorlds} from "./skeleton.js";
 
 // Packed byte indices address palette slots 0, 3, ... 255.
@@ -208,12 +209,18 @@ export class ModelViewport {
     this.toon=false;this.rampTexture=null;this.rampHeight=0;this.rampIndices=null;
     this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
+    // A translated DXBC pair exposes its own input signature through
+    // translateShaderPair().attributes. When that metadata is supplied the
+    // preview interface below does not apply: input-layout.js binds each G1M
+    // mesh stream to the program's real attribute locations per mesh, and the
+    // binder selects vertexAttribIPointer for integer inputs.
+    this.inputAttributes=Array.isArray(shaders?.attributes)?shaders.attributes:null;
+    this.attrs=[];
+    this.skinAttrs=[];
+    if(!this.inputAttributes) {
     this.attrs=["aPosition","aNormal","aUV"].map(x=>gl.getAttribLocation(this.prog,x));
     // The viewport binds mesh data by these names, so a caller-supplied pair
-    // must consume the same interface. Translated DXBC pairs use their own
-    // input signature (a_position0, a_color0, ...); drawing them needs an
-    // input-layout mapping that the viewer does not have yet, so reject the
-    // pair up front instead of failing later with GL_INVALID_VALUE.
+    // must consume the same interface.
     try {
     if(this.attrs.some(x=>x<0))throw new Error("The shader pair must declare aPosition, aNormal and aUV.");
     this.skinAttrs=["aJoints","aWeights"].map(x=>gl.getAttribLocation(this.prog,x));
@@ -236,6 +243,7 @@ export class ModelViewport {
       gl.deleteProgram(this.prog);
       throw error;
     }
+    }
     this.boneTexture=null;this.skeleton=null;this.palettes=null;this.pose=new Map();
     this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
     this.gridMesh=this.makeGrid();this.collision=null;this.collisionVisible=true;
@@ -255,6 +263,7 @@ export class ModelViewport {
     return b;
   }
   upload(m) {
+    if(this.inputAttributes)return this.uploadTranslated(m);
     const gl=this.gl, skinned=!!(m.skin?.joints && m.skin?.weights);
     // Validate before allocating anything, so a rejected upload leaks nothing.
     if(skinned&&(this.skinAttrs[0]<0||this.skinAttrs[1]<0))throw new Error("The shader pair does not declare aJoints/aWeights, so a skinned mesh cannot be drawn.");
@@ -290,6 +299,51 @@ export class ModelViewport {
       throw error;
     }
   }
+  // Binds one G1M submesh to a translated pair's real attribute locations.
+  // Every attribute that is active in the linked program must map to a
+  // decoded mesh stream; an unmapped one is a contract error naming the
+  // semantic, never a silently dropped stream.
+  uploadTranslated(m) {
+    const gl=this.gl, active=new Set();
+    for(const attribute of this.inputAttributes){
+      if(gl.getAttribLocation(this.prog,attribute.name)>=0)active.add(attribute.name);
+    }
+    const plan=planInputLayout(this.inputAttributes,m,{active});
+    if(plan.unmapped.length) {
+      const names=plan.unmapped.map(x=>x.semantic+(x.index??0)).join(", ");
+      throw new Error("The translated shader pair reads vertex input "+names+" that the G1M mesh cannot supply (no decoded stream).");
+    }
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const created=[],make=(target,data)=>{const b=this.buffer(target,data);created.push(b);return b;};
+    try {
+      const streams={},streamBuffer=name=>{
+        if(streams[name])return streams[name];
+        const data=name==="positions"?m.positions:name==="normals"?m.normals:
+          name==="uvs"?(m.uvs||new Float32Array(m.positions.length/3*2)):
+          name==="weights"?m.skin.weights:m.skin.joints;
+        streams[name]=make(gl.ARRAY_BUFFER,data);
+        return streams[name];
+      };
+      for(const binding of plan.bindings) {
+        gl.bindBuffer(gl.ARRAY_BUFFER,streamBuffer(binding.stream));
+        gl.enableVertexAttribArray(binding.location);
+        if(binding.integer)gl.vertexAttribIPointer(binding.location,binding.size,gl[binding.glType],0,0);
+        else gl.vertexAttribPointer(binding.location,binding.size,gl[binding.glType],binding.normalized,0,0);
+      }
+      const indices=this.flatVaryings?rotateLeading(m.indices,m.leading):m.indices;
+      const ib=make(gl.ELEMENT_ARRAY_BUFFER,indices);
+      gl.bindVertexArray(null);
+      const center=[0,0,0],vertices=m.positions.length/3||1;
+      for(let i=0;i<m.positions.length;i+=3){center[0]+=m.positions[i];center[1]+=m.positions[i+1];center[2]+=m.positions[i+2];}
+      for(let i=0;i<3;i++)center[i]/=vertices;
+      return {vao,bufs:Object.values(streams),ib,lb:null,indices,count:indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned:false,material:m.material,paletteIndex:m.paletteIndex,center};
+    } catch(error) {
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(vao);
+      for(const b of created)gl.deleteBuffer(b);
+      throw error;
+    }
+  }
   wireBuffer(m) {
     if(m.lb)return;
     const gl=this.gl,lines=new Uint32Array(m.indices.length*2);
@@ -297,6 +351,9 @@ export class ModelViewport {
     m.lb=this.buffer(gl.ELEMENT_ARRAY_BUFFER,lines);m.lineCount=lines.length;
   }
   makeGrid() {
+    // The grid uses the preview program's attribute interface; a translated
+    // pair has its own layout, so it draws without a grid.
+    if(!this.attrs.length)return null;
     const p=[],n=[],uv=[];
     for(let i=-10;i<=10;i++) {
       const x=i*.2;p.push(-2,-1.08,x,2,-1.08,x,x,-1.08,-2,x,-1.08,2);
@@ -335,6 +392,7 @@ export class ModelViewport {
   // and is not frame-safe). Like every overlay they live outside this.meshes
   // and can never reach an export path.
   setDynamicLineOverlay(key,capacity) {
+    if(!this.attrs.length)throw new Error("Line overlays require the preview shader program.");
     this.clearLineOverlay(key);
     if(!(capacity>0)){this.request();return;}
     const gl=this.gl,vao=gl.createVertexArray(),buffers=[];
@@ -373,6 +431,7 @@ export class ModelViewport {
   setClothDynamicsVisible(visible) {this.clothDynamicsVisible=!!visible;this.request();}
   clearClothDynamics() {this.clearLineOverlay("dynamics");this.clearLineOverlay("clothPins");}
   setLineOverlay(key,shapes) {
+    if(!this.attrs.length)throw new Error("Line overlays require the preview shader program.");
     this.clearLineOverlay(key);
     const geometry=collisionOverlayGeometry(shapes,key==="collision"?Infinity:500000);
     if(!geometry.indices.length){this.request();return;}
@@ -686,7 +745,7 @@ export class ModelViewport {
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.rampTexture);
       gl.activeTexture(gl.TEXTURE0);gl.uniform1i(l.uRamp,2);
     }else gl.uniform1i(l.uRamp,0);
-    if(this.grid) {
+    if(this.grid && this.gridMesh) {
       gl.uniform3f(l.uCenter,0,0,0);gl.uniform1f(l.uScale,1);gl.uniform1i(l.uFlat,1);gl.uniform1i(l.uTextured,0);
       gl.uniform1i(l.uSkinned,0);
       if(this.demoFrame)gl.uniform4f(l.uColor,.22,.27,.35,1);else gl.uniform4f(l.uColor,.29,.35,.46,1);

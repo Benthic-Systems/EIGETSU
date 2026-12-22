@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Input-layout binding for translated DXBC vertex/pixel pairs.
+//
+// A translated pair declares its own vertex input signature (a_position0,
+// a_color0, a_texcoord0, a_blendweight0, a_blendindices0, ...), while the G1M
+// parser decodes a fixed set of mesh streams (positions, normals, UV layer 0,
+// blend weights and blend indices). This module owns the rule set that maps
+// one onto the other, so ModelViewport can bind a mesh to the program's real
+// attribute locations instead of the preview program's fixed interface.
+//
+// Evidence labels (Verified / Strongly supported / Hypothesis / Unknown):
+//
+// | DXBC input            | G1M stream                    | Evidence |
+// |-----------------------|-------------------------------|----------|
+// | POSITION0             | positions (sem 0, layer 0)     | Verified - formats.js decodes semantic 0 as the vertex position and its layout as 3-4 components |
+// | NORMAL0               | normals (sem 3, layer 0)       | Verified - formats.js decodes semantic 3 as the vertex normal (computed when absent) |
+// | TEXCOORD0             | uvs (sem 5, layer 0)           | Verified - formats.js decodes semantic 5 layer 0 as the 2-component UV |
+// | BLENDWEIGHT0          | skin.weights (sem 1 layers)    | Verified - formats.js merges semantic 1 layers into 4 float weights |
+// | BLENDINDICES0         | skin.joints (sem 2 layers)     | Verified - formats.js merges semantic 2 layers into 4 ubyte palette slots |
+// | COLOR0..3             | none                          | Verified absence in the mesh record. G1M layouts do carry colour-like attributes (sem 4, and sem 10 whose meaning is Unknown - the cloth path reads sem 10 as weights), but the parser decodes neither for ordinary submeshes, and no G1M colour semantic is verified |
+// | TEXCOORD1..N          | none (only UV layer 0)         | Verified absence in the mesh record. G1M layouts contain sem 5 layers 1 and 5, but only layer 0 is decoded |
+// | TANGENT0, BINORMAL0   | none                          | Verified absence. G1M layouts contain sem 4/6/7/11, but their meanings are not verified and the parser does not expose them as tangent/binormal |
+// | BLENDWEIGHT1/2, BLENDINDICES1/2 | none                | Verified absence - the parser merges at most two blend layers into one 4-influence set |
+// | PSIZE0, FOG0, DEPTH0, SAMPLE0  | none                  | Verified absence - no counterpart in the mesh record |
+// | SV_*                  | none (system value)           | Verified - system values are not mesh streams |
+//
+// Component-count rules (D3D11.3 Functional Specification, verified here
+// against the downloaded specification text):
+// - Memory-to-Stage (4.4.3.1): every Element provides 4 components to the
+//   shader, with defaults for Elements in memory containing fewer than 4.
+// - Defaults for Missing Components (19.1.3.3): "0" for every component
+//   except A (w), which gets "1"; for FLOAT/UNORM interpretation that is
+//   1.0f, for SINT/UINT it is 0x1.
+// WebGL's vertexAttribPointer/vertexAttribIPointer follow the same rule
+// (missing components are (0,0,0,1)), so binding a 3-component position to a
+// vec4 attribute reproduces D3D exactly. A 3-float G1M position therefore
+// yields (x,y,z,1) and a 2-float UV yields (u,v,0,1).
+// For an Element that is absent from the input layout entirely, D3D11 has no
+// default: the IA/VS linkage reports an error at draw time (public debug-layer
+// message DEVICE_SHADER_LINKAGE_SEMANTICNAME_NOT_FOUND). That is why an
+// unmapped but active stream is a contract error here, not a silent default.
+//
+// The G1M streams are the decoded JS arrays of one submesh record from
+// formats.js: {positions, normals, uvs, hasUV, skin: {weights, joints}|null}.
+
+// DXBC semantic key (upper-case name + index) -> G1M mesh stream.
+export const INPUT_STREAM_MAP = Object.freeze({
+  POSITION0: Object.freeze({stream: "positions", components: 3, dataType: "float"}),
+  NORMAL0: Object.freeze({stream: "normals", components: 3, dataType: "float"}),
+  TEXCOORD0: Object.freeze({stream: "uvs", components: 2, dataType: "float"}),
+  BLENDWEIGHT0: Object.freeze({stream: "weights", components: 4, dataType: "float", skin: true}),
+  BLENDINDICES0: Object.freeze({stream: "joints", components: 4, dataType: "ubyte", skin: true})
+});
+
+function fail(message) {
+  throw new Error("INPUT-LAYOUT: " + message);
+}
+function semanticKey(attribute) {
+  return String(attribute.semantic ?? "").toUpperCase() + (attribute.index ?? 0);
+}
+function maskBits(text) {
+  let bits = 0;
+  for (const character of text ?? "") {
+    const index = "xyzw".indexOf(character);
+    if (index >= 0) bits |= 1 << index;
+  }
+  return bits;
+}
+
+// Plans the binding of one translated vertex input signature to one G1M
+// submesh. Returns:
+//   bindings  - [{attribute, location, semantic, index, stream, size, glType,
+//                normalized, integer, defaults}]
+//   unmapped  - [{attribute, location, semantic, index, reason}]
+//   skipped   - [{attribute, location, semantic, index, reason}] for declared
+//               attributes that are not active in the linked program (the GL
+//               compiler eliminated them, so no stream is consumed)
+// active is the set of attribute names getAttribLocation reports >= 0 for;
+// when omitted every declared attribute is treated as active.
+export function planInputLayout(attributes, mesh, {active = null} = {}) {
+  if (!Array.isArray(attributes)) fail("expected the translated pair's attribute metadata.");
+  if (!mesh || !mesh.positions) fail("expected a decoded G1M submesh.");
+  const bindings = [], unmapped = [], skipped = [];
+  const seen = new Set();
+  for (const attribute of attributes) {
+    const key = semanticKey(attribute);
+    const entry = {
+      attribute: attribute.name,
+      location: attribute.location,
+      semantic: attribute.semantic,
+      index: attribute.index ?? 0
+    };
+    if (seen.has(key)) fail("duplicate vertex input semantic " + key + ".");
+    seen.add(key);
+    if (active && !active.has(attribute.name)) {
+      skipped.push({...entry, reason: "not active in the linked program"});
+      continue;
+    }
+    if (!Number.isInteger(attribute.location) || attribute.location < 0) {
+      fail("attribute " + attribute.name + " has no valid attribute location.");
+    }
+    if (String(attribute.semantic ?? "").toUpperCase().startsWith("SV_")) {
+      unmapped.push({...entry, reason: "system value - not a G1M mesh stream"});
+      continue;
+    }
+    const rule = INPUT_STREAM_MAP[key];
+    if (!rule) {
+      unmapped.push({...entry, reason: "no decoded G1M stream for " + key});
+      continue;
+    }
+    if (rule.skin && !mesh.skin) {
+      unmapped.push({...entry, reason: "the mesh carries no blend streams"});
+      continue;
+    }
+    // Component type compatibility. Float attributes accept every stream.
+    // Integer attributes (uint/sint) need integer buffer data: only the ubyte
+    // joint stream is integer, and only it can be bound with
+    // vertexAttribIPointer. The float weight stream cannot feed an integer
+    // input.
+    const componentType = attribute.componentType ?? 3;
+    const integer = componentType === 1 || componentType === 2;
+    if (integer && rule.dataType !== "ubyte") {
+      unmapped.push({...entry, reason: "integer shader input over float mesh data"});
+      continue;
+    }
+    const usedBits = maskBits(attribute.usedMask ?? attribute.mask ?? "xyzw");
+    const defaultBits = usedBits & ~((1 << rule.components) - 1);
+    bindings.push({
+      ...entry,
+      stream: rule.stream,
+      size: rule.components,
+      glType: rule.dataType === "ubyte" ? "UNSIGNED_BYTE" : "FLOAT",
+      normalized: false,
+      integer,
+      // Components the shader reads beyond the stream width get the documented
+      // memory-to-stage defaults (0 for x/y/z, 1 for w).
+      defaults: defaultBits ? [..."xyzw"].filter((_, i) => defaultBits & (1 << i)).join("") : ""
+    });
+  }
+  return {bindings, unmapped, skipped};
+}
