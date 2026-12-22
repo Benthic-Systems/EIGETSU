@@ -62,6 +62,28 @@ function ktidTable(...records){
   return bytes;
 }
 
+// Synthetic G1A camera clip: dataType 1, one opcode-102 block with nine
+// two-key constant curves (eye 10,20,30 / at 40,50,60 / roll 0 / fov 45 deg).
+function cameraMotionFixture(){
+  const block=Buffer.alloc(80+9*48),values=[10,20,30,40,50,60,0,Math.PI/4,1];
+  block.writeUInt32LE(102,0);
+  values.forEach((value,channel)=>{
+    const at=80+channel*48;
+    block.writeUInt32LE(2,4+channel*8);
+    block.writeUInt32LE(at/16,8+channel*8);
+    for(let key=0;key<2;key++){
+      block.writeFloatLE(0,at+key*16);block.writeFloatLE(0,at+key*16+4);
+      block.writeFloatLE(0,at+key*16+8);block.writeFloatLE(value,at+key*16+12);
+      block.writeFloatLE(key,at+32+key*4);
+    }
+  });
+  const file=Buffer.alloc(0x40+block.length);
+  file.write("_A1G",0);file.write("2400",4);file.writeUInt8(1,0x0C);
+  file.writeFloatLE(1,0x10);file.writeUInt16LE(1,0x30);file.writeUInt32LE(1,0x38);
+  block.copy(file,0x40);
+  return file;
+}
+
 const MODEL_A=0x11111111,MODEL_B=0x66666666,KTID=0x22222222;
 const G1T_A=0x33333333,G1T_B=0x44444444,G1T_C=0x55555555;
 const H_MODEL=0xA0000001,H_TEXTURES=0xB0000002,H_TEX_A=0xC0000003,H_TEX_B=0xC0000004,H_TEX_C=0xC0000005;
@@ -167,12 +189,23 @@ test("A session restore never races the automatic texture link", {timeout:900000
     selected:document.querySelector("#surface").selectedOptions[0]?.textContent??null,
     stages:[...document.querySelectorAll("#stage-list > li")].map(li=>li.textContent)
   })`);
+  const captureMotion=()=>evaluate(`({
+    blendSelect:document.querySelector("#motion-blend-select").value,
+    blend:document.querySelector("#motion-blend").value,
+    frame:document.querySelector("#motion-time").value,
+    loop:document.querySelector("#motion-loop").checked,
+    camera:document.querySelector("#motion-camera").checked
+  })`);
+  const readSession=()=>evaluate('(async()=>{const m=await import("./folder-store.js");return await m.createFolderStore().loadSession();})()');
   const savedSurface={path:folderName+"/"+NAME_SAVED,name:NAME_SAVED,fileId:"44444444",index:0,slice:0};
-  const seedSession=()=>evaluate(`(async()=>{
+  const savedMotion={clip:"clip.g1a",source:"folder",path:folderName+"/clip.g1a",
+    blend:{clip:"blend.g1a",source:"folder",path:folderName+"/blend.g1a"},
+    blendWeight:.6,frame:5,loop:false,camera:false};
+  const seedSession=(motion=null)=>evaluate(`(async()=>{
     const m=await import("./folder-store.js"),store=m.createFolderStore();
     const result=await store.saveSession({version:1,folderName:${JSON.stringify(folderName)},
       asset:{path:${JSON.stringify(folderName+"/"+NAME_A)},name:${JSON.stringify(NAME_A)},ext:"g1m",fileId:"11111111"},
-      camera:null,motion:null,
+      camera:null,motion:${JSON.stringify(motion)},
       texture:{index:0,slice:0,surface:${JSON.stringify(savedSurface)}},
       panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
     if(result?.saved===false)throw Error("session seed refused: "+result.reason);
@@ -180,11 +213,11 @@ test("A session restore never races the automatic texture link", {timeout:900000
   })()`);
   // Each scenario seeds while restoring is off, so the previous page's state is
   // neither restored nor re-saved over the seed, then reloads with it on.
-  const startRace=async(name,hold)=>{
+  const startRace=async(name,hold,seed=seedSession)=>{
     // The setup page must not restore (or re-save) the previous scenario.
     await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off");true');
     await navigate("?race="+name+"-setup");
-    await seedSession();
+    await seed();
     await evaluate('localStorage.setItem("eigetsu.session-restore.v1","on");true');
     await navigate("?race="+name+(hold?"&hold="+hold:""));
   };
@@ -209,6 +242,8 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await put(${JSON.stringify(NAME_B)},Uint8Array.from(atob(${JSON.stringify(modelB.toString("base64"))}),c=>c.charCodeAt(0)));
     await put("data.kidsobjdb",Uint8Array.from(atob(${JSON.stringify(chainDatabase.toString("base64"))}),c=>c.charCodeAt(0)));
     await put("0x22222222.ktid",Uint8Array.from(atob(${JSON.stringify(bindTable.toString("base64"))}),c=>c.charCodeAt(0)));
+    for(const name of ["clip.g1a","blend.g1a"])
+      await put(name,Uint8Array.from(atob(${JSON.stringify(cameraMotionFixture().toString("base64"))}),c=>c.charCodeAt(0)));
     for(const [name,base64] of Object.entries(${JSON.stringify(textureBase64)}))
       await put(name,Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));
     window.raceDir=dir;
@@ -228,6 +263,7 @@ test("A session restore never races the automatic texture link", {timeout:900000
   const baselineB=await capture();
   assert.equal(baselineB.surfaces.includes(NAME_SAVED),false,"Model B has no linked chain textures");
   assert.ok(baselineB.stages.length>=2&&baselineB.stages.every(row=>row.includes("Unresolved")),"Model B stages stay unresolved");
+  const baselineBMotion=await captureMotion();
 
   // 1. A mid-chain saved surface. The first chain read is held so the restore
   //    lands while the chain is still loading: the duplicate occupies an early
@@ -301,5 +337,31 @@ test("A session restore never races the automatic texture link", {timeout:900000
     assert.equal(duplicateCount(state),1,"The chain has no second copy: "+state.surfaces.join(","));
     assert.deepEqual(state.stages,baselineA.stages,"Stage rows match a clean open of model A");
     assert.equal(state.selected,NAME_SAVED,"The saved surface is applied after the automatic assignment");
+  });
+
+  // 6. The saved motion and blend are reloaded with an awaited folder read.
+  //    Another selection during that read owns the motion UI: the saved blend,
+  //    weight, frame, loop and camera settings must not be applied to it nor
+  //    re-saved under it. (Loading the clip itself through the normal motion
+  //    path may still select it - the restore-specific settings are the ones
+  //    asserted.)
+  await t.test("a restore cannot apply its saved motion to another selection",async()=>{
+    await startRace("motion-selection","clip.g1a",()=>seedSession(savedMotion));
+    await waitFor(()=>evaluate("window.heldReads.length>0"),"held motion read");
+    await openRow(NAME_B);
+    await delay(300);
+    await release();
+    await delay(900);
+    const state=await captureMotion();
+    assert.deepEqual(state,baselineBMotion,"The saved motion settings are not applied to model B");
+    const before=(await readSession())?.savedAt??0;
+    await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
+    await waitFor(async()=>{try{const saved=await readSession();return saved&&saved.savedAt!==before;}catch{return false;}},"model B session saved");
+    const motion=(await readSession()).motion;
+    assert.equal(motion?.blend,null,"The saved blend target does not leak into model B");
+    assert.equal(motion?.blendWeight,0,"The saved blend weight does not leak into model B");
+    assert.equal(motion?.frame,0,"The saved frame does not leak into model B");
+    assert.equal(motion?.loop,true,"The saved loop setting does not leak into model B");
+    assert.equal(motion?.camera,true,"The saved camera setting does not leak into model B");
   });
 });
