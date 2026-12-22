@@ -2405,7 +2405,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const db=await new Promise((res,rej)=>{const r=indexedDB.open("eigetsu-folder-v1",3);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
     const value=await new Promise((res,rej)=>{const tx=db.transaction("folder","readonly");const q=tx.objectStore("folder").get("object-index");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});
     db.close();
-    return value?{version:value.version,folderName:value.folderName,archives:value.archives,objects:value.index?.objects??null,bytes:JSON.stringify(value).length}:null;
+    return value?{version:value.version,folderName:value.folderName,archives:value.archives,objects:value.index?.objects??null,bytes:JSON.stringify(value).length,savedAt:value.savedAt??null}:null;
   })()`);
   const objectSource=()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex??null');
   const objectRecord=await readObjectIndex();
@@ -2418,6 +2418,127 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111111.g1m"'),"object index asset restored");
   await waitFor(async()=>{try{return await objectSource()==="restored";}catch{return false;}},"object index restored from storage");
   assert.equal(await readRevision(),revisionWithObjectIndex,"A restore does not rewrite the folder record");
+  // Editing a loose database file invalidates the saved object index.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("0x22222222.ktid");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject},{slot:1,object:databaseTextureObjectB}).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder reselected after a loose database edit");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"loose database edit forces a rebuild");
+
+  // A temporary database read failure is never persisted as a partial index.
+  // The record is invalidated by a loose-database edit (not deleted) so the
+  // page must rebuild, and a race with a pending save cannot mask the result.
+  const recordBeforeFailure=await readObjectIndex();
+  // Target the exact FData byte range of the kidsobjdb payload, so only that
+  // read is affected no matter what else reads from the archive.
+  const databaseDescriptor=((await readSnapshot()).databases.find(entry=>entry.ext==="kidsobjdb")).descriptor;
+  const failRead=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const slice = Blob.prototype.slice, arrayBuffer = Blob.prototype.arrayBuffer;
+    Blob.prototype.slice = function(start,end,...rest){
+      const result = slice.call(this,start,end,...rest);
+      try { result.__range = [start,end]; } catch {}
+      return result;
+    };
+    Blob.prototype.arrayBuffer = async function(...args){
+      const target = window.__databaseRange;
+      if(window.__databaseHook && target && this.__range &&
+          this.__range[0] === target[0] && this.__range[1] === target[1]){
+        window.__databaseHook = false;
+        throw new Error("forced database read failure");
+      }
+      return arrayBuffer.apply(this,args);
+    };
+    window.__databaseHook = true;
+    window.__databaseRange = [${databaseDescriptor.payload},${databaseDescriptor.payload + databaseDescriptor.raw}];
+  }`});
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("0x22222222.ktid");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject},{slot:1,object:databaseTextureObjectB},{slot:2,object:databaseTextureObject}).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  await navigateQuery("?databases=4");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index built with a failed read");
+  await delay(400);
+
+  assert.equal((await readObjectIndex())?.savedAt,recordBeforeFailure.savedAt,"A failed read is not persisted");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:failRead.identifier});
+  await navigateQuery("?databases=5");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index rebuilt after the failure");
+  await waitFor(async()=>{try{const r=await readObjectIndex();return r&&r.savedAt!==recordBeforeFailure.savedAt;}catch{return false;}},"a later successful build persists");
+  // A rejected database read after a folder switch persists nothing under the
+  // new folder's identity. The record is invalidated (not deleted) so a build
+  // must run while the read is held.
+  const recordBeforeSwitch=await readObjectIndex();
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    const file=await dir.getFileHandle("0x22222222.ktid");
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(ktidTable({slot:0,object:databaseTextureObject},{slot:1,object:databaseTextureObjectB},{slot:2,object:databaseTextureObject},{slot:3,object:databaseTextureObjectB}).toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();return true;
+  })()`);
+  const switchDescriptor=((await readSnapshot()).databases.find(entry=>entry.ext==="kidsobjdb")).descriptor;
+  const holdDatabase=await send("Page.addScriptToEvaluateOnNewDocument",{source:`{
+    const slice = Blob.prototype.slice, arrayBuffer = Blob.prototype.arrayBuffer;
+    Blob.prototype.slice = function(start,end,...rest){
+      const result = slice.call(this,start,end,...rest);
+      try { result.__range = [start,end]; } catch {}
+      return result;
+    };
+    Blob.prototype.arrayBuffer = async function(...args){
+      const target = window.__databaseRange;
+      if(window.__databaseHook && target && this.__range &&
+          this.__range[0] === target[0] && this.__range[1] === target[1]){
+        window.__databaseHook = false;
+        const mode = await new Promise(resolve => { window.releaseDatabaseRead = resolve; });
+        if(mode === "fail") throw new Error("held database read failed");
+      }
+      return arrayBuffer.apply(this,args);
+    };
+    window.__databaseHook = true;
+    window.__databaseRange = [${switchDescriptor.payload},${switchDescriptor.payload + switchDescriptor.raw}];
+  }`});
+  await navigateQuery("?databases=6");
+  await waitFor(async()=>{try{return await evaluate('typeof window.releaseDatabaseRead==="function"');}catch{return false;}},"held database read");
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Index switch",{create:true});
+    const file=await dir.getFileHandle("switch.g1m",{create:true});
+    const writer=await file.createWritable();
+    await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    await writer.close();
+    window.switchIndexDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"index switch folder indexed");
+  await evaluate('window.releaseDatabaseRead("fail");true');
+  await delay(700);
+  const afterSwitch=await readObjectIndex();
+  assert.ok(afterSwitch===null||afterSwitch.folderName===recordBeforeSwitch?.folderName,
+    "A rejected read after a folder switch persists nothing for the new folder");
+  await send("Page.removeScriptToEvaluateOnNewDocument",{identifier:holdDatabase.identifier});
+  // Reconnect the database folder for the sections that follow.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder reconnected after the switch test");
   // A changed archive invalidates the stored index and it is rebuilt.
   const kidsobjdbPayload2=Buffer.concat([kidsobjdbPayload,
     dokRecord("IDOK",{object:0xD0000005,typeInfo:CHAIN.typeModel,props:[{type:4,name:CHAIN.modelData,values:[0xDEADBEEF]}]})]);

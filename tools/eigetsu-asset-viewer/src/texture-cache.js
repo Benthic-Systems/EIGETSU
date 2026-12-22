@@ -55,6 +55,16 @@ export class TextureCache {
 // Stable identity of one decoded texture: the folder, the source entry's bytes
 // (a saved FData descriptor or loose-file fingerprint) and the decoder version.
 // Transient library item IDs are never part of the key.
+// A standalone texture without a content hash still needs a unique identity:
+// name and size alone collide. The identity is per item object, in memory only.
+const itemIdentities = new WeakMap();
+let nextItemIdentity = 1;
+function itemIdentity(item) {
+  if (!item || typeof item !== "object") return "";
+  let id = itemIdentities.get(item);
+  if (!id) { id = nextItemIdentity++; itemIdentities.set(item, id); }
+  return "item-" + id;
+}
 export function textureCacheKey({folderName = "", entry = null, item = null, index = 0, slice = 0} = {}) {
   const source = entry
     ? [folderName, entry.path, entry.name,
@@ -62,7 +72,7 @@ export function textureCacheKey({folderName = "", entry = null, item = null, ind
         ? [entry.descriptor.offset, entry.descriptor.packed, entry.descriptor.raw,
           entry.descriptor.id, entry.descriptor.type].join(":")
         : (entry.size ?? "") + ":" + (entry.lastModified ?? "")].join("|")
-    : ["nosource", folderName, item?.name ?? "", item?.size ?? "", item?.sha256 ?? ""].join("|");
+    : ["nosource", folderName, item?.name ?? "", item?.size ?? "", item?.sha256 || itemIdentity(item)].join("|");
   return source + "|" + index + "|" + slice + "|v" + TEXTURE_CACHE_VERSION;
 }
 

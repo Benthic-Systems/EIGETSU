@@ -1371,6 +1371,21 @@ async function readKtidTable(fileId,assets,generation){
 // One persisted object index: metadata only, bounded, keyed by the folder
 // name, the archive fingerprints and the index version.
 const OBJECT_INDEX_MAX_BYTES=32*1024*1024;
+// Loose database files are not in the archive fingerprints, so their own
+// identity is part of the object-index cache key.
+function looseDatabaseIdentity(){
+  return folder.databases.filter(entry=>!entry.descriptor).map(entry=>({
+    path:entry.path,name:entry.name,size:entry.size??null,lastModified:entry.lastModified??null
+  }));
+}
+function sameLooseDatabases(a,b){
+  const left=a??[],right=b??[],key=x=>JSON.stringify([x.path,x.name,x.size,x.lastModified]);
+  if(left.length!==right.length)return false;
+  const counts=new Map();
+  for(const x of left){const k=key(x);counts.set(k,(counts.get(k)??0)+1);}
+  for(const x of right){const k=key(x),n=counts.get(k)??0;if(!n)return false;counts.set(k,n-1);}
+  return true;
+}
 function sameArchiveFingerprints(a,b){
   if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
   const byPath=new Map(b.map(archive=>[archive.path,archive]));
@@ -1388,7 +1403,8 @@ async function restorePersistedObjectIndex(token){
   // Stale data is never served: the version, folder identity and archive
   // fingerprints must all match the current selection.
   if(!record||record.version!==OBJECT_INDEX_VERSION||record.folderName!==folder.name||
-      !sameArchiveFingerprints(record.archives,folder.archiveFingerprints))return null;
+      !sameArchiveFingerprints(record.archives,folder.archiveFingerprints)||
+      !sameLooseDatabases(record.looseDatabases,looseDatabaseIdentity()))return null;
   const index=restoreObjectIndex(record.index);
   if(!index)return null;
   autolinkStatus("Restored the object database index from this device.","ok");
@@ -1402,7 +1418,8 @@ async function persistObjectIndex(index){
   if(!serialized)return;
   // Captured synchronously so a later folder change cannot relabel the record.
   const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
-    archives:folder.archiveFingerprints,index:serialized,savedAt:Date.now()};
+    archives:folder.archiveFingerprints,looseDatabases:looseDatabaseIdentity(),
+    index:serialized,savedAt:Date.now()};
   const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority;
   try{
     if(JSON.stringify(record).length>OBJECT_INDEX_MAX_BYTES)return;
@@ -1427,10 +1444,13 @@ async function objectIndex(token){
   if(token!==autoLinkToken)return null;
   const cap=AUTOLINK_LIMITS,builder=createObjectIndex(cap);
   const entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
+  // Folder identity for the whole build: a switch during any read aborts it.
+  const generation=folderGeneration;
+  const live=()=>token===autoLinkToken&&generation===folderGeneration;
   autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
-  let files=0,bytes=0,stopped=false;
+  let files=0,bytes=0,stopped=false,failed=false;
   for(const entry of entries){
-    if(token!==autoLinkToken)return null;
+    if(!live())return null;
     if(files>=cap.maxDatabaseFiles){builder.truncate("Object database file cap reached.");break;}
     const expected=entry.descriptor?.raw??entry.file?.size??0;
     if(bytes+expected>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
@@ -1438,7 +1458,8 @@ async function objectIndex(token){
     bytes+=expected;
     try{
       const data=await readFolderEntryBytes(entry);
-      if(token!==autoLinkToken)return null;
+      // Rechecked after the await on success and failure alike.
+      if(!live())return null;
       bytes+=Math.max(0,data.byteLength-expected);
       if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
       const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
@@ -1447,15 +1468,20 @@ async function objectIndex(token){
       }});
       files++;
     }catch(error){
-      // An unreadable payload is skipped; the rest of the database can still resolve.
-      if(error!==AUTOLINK_STOP)files++;
+      if(!live())return null;
+      // An unreadable payload is skipped; the rest of the database can still
+      // resolve, but a temporary failure is never persisted as a partial index.
+      if(error!==AUTOLINK_STOP){files++;failed=true;}
     }
     if(stopped)break;
     if(files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
   }
+  if(!live())return null;
   autoLinkIndex=builder.finish();
   const status=$("autolink-status");if(status)status.dataset.objectIndex="indexed";
-  void persistObjectIndex(autoLinkIndex);
+  // Keep the in-memory partial for this session, but never persist it: a later
+  // successful build saves the complete index.
+  if(!failed)void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
 async function loadLinkedTexture(fileId,assets,token){

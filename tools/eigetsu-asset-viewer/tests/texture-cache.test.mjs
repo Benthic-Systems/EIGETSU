@@ -53,3 +53,15 @@ test("identity keys are stable metadata and never transient item IDs",()=>{
   assert.match(textureCacheKey({folderName:"Game",item:{name:"a.g1t",size:10,sha256:"ab"},index:0,slice:0}),
     /nosource\|Game\|a\.g1t\|10\|ab/);
 });
+test("hash-less standalone textures with the same name and size do not collide",()=>{
+  const first={name:"texture.g1t",size:10},second={name:"texture.g1t",size:10};
+  const a=textureCacheKey({item:first,index:0,slice:0});
+  const b=textureCacheKey({item:second,index:0,slice:0});
+  assert.notEqual(a,b,"Distinct items get distinct identities");
+  assert.equal(a,textureCacheKey({item:first,index:0,slice:0}),"The same item is stable");
+  const cache=new TextureCache(64);
+  cache.set(a,{rgba:new Uint8ClampedArray([1,0,0,255])});
+  cache.set(b,{rgba:new Uint8ClampedArray([0,0,1,255])});
+  assert.deepEqual([...cache.get(a).rgba],[1,0,0,255]);
+  assert.deepEqual([...cache.get(b).rgba],[0,0,1,255]);
+});
