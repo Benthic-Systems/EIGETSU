@@ -251,7 +251,7 @@ export class ModelViewport {
     // that is restored when it is cleared.
     this.cameraOverride=null;this.cameraSaved=null;
     this.cloth=null;this.clothVisible=true;this.nuno=null;this.nunoVisible=true;
-    this.topology=null;this.topologyVisible=true;
+    this.topology=null;this.topologyVisible=true;this.stageInstance=null;this.stageInstanceVisible=true;
     this.reset();this.bind();
     new ResizeObserver(()=>this.request()).observe(canvas);
   }
@@ -387,6 +387,11 @@ export class ModelViewport {
   setTopologyOverlay(shapes) {this.setLineOverlay("topology",shapes);}
   clearTopologyOverlay() {this.clearLineOverlay("topology");}
   setTopologyVisible(visible) {this.topologyVisible=!!visible;this.request();}
+  // Stage instance placement boxes. Like every overlay it is display-only and
+  // never enters the model meshes, so exports cannot include it.
+  setStageInstanceOverlay(shapes) {this.setLineOverlay("stageInstance",shapes);}
+  clearStageInstanceOverlay() {this.clearLineOverlay("stageInstance");}
+  setStageInstanceVisible(visible) {this.stageInstanceVisible=!!visible;this.request();}
   // Dynamic overlays for the cloth dynamics approximation: buffers are
   // allocated once and updated with bufferSubData, so an animation never
   // re-creates GL objects per frame (the static path above does exactly that
@@ -464,16 +469,18 @@ export class ModelViewport {
     gl.deleteBuffer(overlay.index);
     this[key]=null;
   }
-  // Frame a standalone collision overlay: fit the line geometry to the
-  // viewport and reset the orbit, so a hull or box is visible without a model.
-  frameCollision() {
-    if(!this.collision)return false;
-    const {min,max}=this.collision.bounds;
+  // Frame a standalone line overlay: fit the line geometry to the viewport
+  // and reset the orbit, so a hull or box is visible without a model.
+  frameLineOverlay(key) {
+    const overlay=this[key];
+    if(!overlay)return false;
+    const {min,max}=overlay.bounds;
     const center=min.map((x,i)=>(x+max[i])/2);
     const scale=2/(Math.max(...max.map((x,i)=>x-min[i]))||1);
     this.box={center,scale};this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];
     this.request();return true;
   }
+  frameCollision() { return this.frameLineOverlay("collision"); }
   // keepCamera restores the orbit state after a model swap, so a display
   // toggle can re-upload the same asset without reframing it.
   setModel(meshes,{demo=false,keepCamera=false}={}) {
@@ -830,7 +837,8 @@ export class ModelViewport {
       [this.nuno,this.nunoVisible,[1,.45,.9,1]],
       [this.topology,this.topologyVisible,[.45,1,.5,1]],
       [this.dynamics,this.clothDynamicsVisible,[1,.72,.22,1]],
-      [this.clothPins,this.clothDynamicsVisible,[1,.4,.9,1]]
+      [this.clothPins,this.clothDynamicsVisible,[1,.4,.9,1]],
+      [this.stageInstance,this.stageInstanceVisible!==false,[.95,.9,.45,1]]
     ]) {
       if(!overlay || !visible) continue;
       gl.bindVertexArray(overlay.vao);

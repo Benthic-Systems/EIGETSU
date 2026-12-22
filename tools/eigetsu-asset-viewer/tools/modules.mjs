@@ -25,6 +25,7 @@ export const modules = [
   {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
   {file: "kidsobjdb.js", mime: JS, browser: true, test: "kidsobjdb.test.mjs"},
   {file: "stage-tree.js", mime: JS, browser: true, test: "stage-tree.test.mjs"},
+  {file: "stage-placement.js", mime: JS, browser: true, test: "stage-placement.test.mjs"},
   {file: "materials.js", mime: JS, browser: true, test: "materials.test.mjs"},
   {file: "sampler-policy.js", mime: JS, browser: true, test: "sampler-policy.test.mjs"},
   {file: "mesh-groups.js", mime: JS, browser: true, test: "mesh-groups.test.mjs"},

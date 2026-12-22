@@ -12,8 +12,9 @@
 // nothing established joins a stage object to an Effect record, so those rows
 // stay Unknown instead of being guessed.
 //
-// No 3D placement, transforms or rendering: object transforms are Unknown
-// (no transform property is identified in the available record).
+// The named record's own TRS is identity (Verified); per-instance placement is
+// carried by RDOK records and shown by the inferred placement overlay in
+// app.js (fields Verified, composition Hypothesis, absolute-vs-relative Unknown).
 //
 // Evidence labels follow the object inspector's contract:
 //   Verified           = directly counted or observed from the corpus/source
@@ -94,8 +95,8 @@ export const STAGE_EVIDENCE = Object.freeze({
     text: "stage grouping from the sNNN token in obj-* names (41 stage ids in the extraction)"}),
   references: Object.freeze({evidence: "Verified",
     text: "asset references are object-database properties (G1M/G1CO 100% of file ids, G1T 99.8% at file level)"}),
-  transforms: Object.freeze({evidence: "Unknown",
-    text: "object transforms, placement and rendering (no transform property is identified)"})
+  transforms: Object.freeze({evidence: "Hypothesis",
+    text: "instance placement from RDOK WorldPosition/WorldQuaternion/WorldScale (fields Verified, T*R*S composition Hypothesis, parent-relative vs absolute Unknown)"})
 });
 export function stageEvidenceText() {
   return "Stage grouping: " + STAGE_EVIDENCE.grouping.evidence + " - " + STAGE_EVIDENCE.grouping.text + ". " +
