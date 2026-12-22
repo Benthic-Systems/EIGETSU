@@ -1751,7 +1751,29 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
   if(await evaluate('!!document.fullscreenElement'))await evaluate('document.querySelector("#fullscreen-toggle").click();true');
   assert.equal(await evaluate('document.body.classList.contains("distraction-free")'),false);
-  // Diagnostics consolidate existing messages.
+  // ---- Stage 2 revisions: viewport-first layout ----
+  assert.equal(await evaluate('document.querySelector("#preview-inspector").contains(document.querySelector("#summary-grid"))'),true,
+    "Overview statistics live in the inspector");
+  assert.equal(await evaluate('document.querySelector("#preview-panel").contains(document.querySelector("#summary-grid"))'),false,
+    "Nothing is stacked beneath the viewport");
+  assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector("#asset-title")).fontSize)<=24'),
+    "The asset header is compact");
+  assert.equal(await evaluate('!!document.querySelector("#timeline .timeline-row")'),true,"The timeline is one row");
+  // The timeline follows the asset kind and remembers each kind.
+  await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
+  await waitFor(()=>evaluate('document.body.classList.contains("timeline-collapsed")'),"timeline collapses for a texture");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Procedural gate")).click()');
+  await waitFor(()=>evaluate('!document.body.classList.contains("timeline-collapsed")'),"timeline expands for a model");  // Diagnostics consolidate existing messages.
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const shellMetrics=await evaluate(`(()=>{const stage=document.querySelector(".stage").getBoundingClientRect(),
+    viewport=document.querySelector("#viewport").getBoundingClientRect();
+    return {stage:stage.height,viewport:viewport.height,
+      pageOverflow:document.documentElement.scrollHeight>document.documentElement.clientHeight};})()`);
+  assert.ok(shellMetrics.viewport>shellMetrics.stage*0.5,"The viewport dominates the stage: "+JSON.stringify(shellMetrics));
+  // The page itself cannot scroll: only the panels do.
+  assert.equal(await evaluate('getComputedStyle(document.body).overflow'),"hidden");
+  assert.equal(await evaluate('window.scrollTo(0,500);window.scrollY'),0,"No whole-page scrolling");
+  await send("Emulation.clearDeviceMetricsOverride");
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
     input.dispatchEvent(new Event("change",{bubbles:true}));})()`);

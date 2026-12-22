@@ -503,9 +503,11 @@ function listFolder(){
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":entry.movie?"film":"image"));
     const text=node("span",undefined,"asset-text");
     const label=entry.catalogMatch??entry.reference,summary=movieSummary(entry.movie);
-    text.append(node("span",label?label.name+" · "+entry.name:entry.name,"asset-name"),
-      node("span",summary??(entry.catalogMatch?"SHA-256 match · "+entry.ext.toUpperCase():
-        entry.reference?"ID hint · "+entry.ext.toUpperCase():entry.ext.toUpperCase()+" · "+entry.path),"asset-kind"));
+    // Human-readable catalog name first; the filename and evidence stay secondary.
+    const evidence=entry.catalogMatch?"SHA-256 match":entry.reference?"ID hint":null;
+    const secondary=summary??[evidence?evidence+" · "+entry.ext.toUpperCase():entry.ext.toUpperCase(),entry.path].join(" · ");
+    text.append(node("span",label?label.name:entry.name,"asset-name"),
+      node("span",[label?entry.name:null,secondary].filter(Boolean).join(" · "),"asset-kind"));
     b.title=entry.path+" · "+entry.name;b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));root.append(b);
   }
@@ -4331,6 +4333,8 @@ function showMovie(item){
 function show(){
   wasmHost.cancel();
   const item=selected();if(!item)return;
+  // The timeline follows the asset kind (remembered per kind).
+  applyTimelineForAsset(item.kind);
   $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
   if(item.kind!=="movie")releaseMovieUrl();
   stopKtsrAudio();ktsrCache=null;
@@ -6045,6 +6049,12 @@ function renderDiagnostics(){
     const element=$(id);if(!element)continue;
     element.textContent=String(count);element.hidden=count===0;
   }
+  // Compact indicator in the stage header instead of persistent banners.
+  const chip=$("stage-warnings");
+  if(chip){
+    chip.hidden=count===0;
+    $("stage-warnings-count").textContent=String(count);
+  }
   const list=$("diagnostics-list");
   if(!list)return;
   list.replaceChildren();
@@ -6060,9 +6070,9 @@ function setupDiagnostics(){
   const popover=$("diagnostics-popover");
   const setOpen=open=>{
     popover.hidden=!open;
-    for(const id of ["diagnostics-button","diagnostics-button-2"])$(id).setAttribute("aria-expanded",String(open));
+    for(const id of ["diagnostics-button","diagnostics-button-2","stage-warnings"])$(id).setAttribute("aria-expanded",String(open));
   };
-  for(const id of ["diagnostics-button","diagnostics-button-2"])$(id).addEventListener("click",()=>setOpen(popover.hidden));
+  for(const id of ["diagnostics-button","diagnostics-button-2","stage-warnings"])$(id).addEventListener("click",()=>setOpen(popover.hidden));
   $("diagnostics-close").addEventListener("click",()=>setOpen(false));
   $("diagnostics-clear").addEventListener("click",()=>{diagnostics.length=0;renderDiagnostics();});
   document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!popover.hidden)setOpen(false);});
@@ -6120,6 +6130,32 @@ function updateWorkspaceStatus(){
     folder.connected?"Indexing: idle":"Indexing: -";
   $("status-cache").textContent=saved?"Index saved · "+fmt(saved.entries.length)+" entries":"Index not saved";
 }
+// The viewport canvas follows panel and window resizes (the renderer re-reads
+// its client size on the next draw).
+function setupViewportResize(){
+  if(typeof ResizeObserver!=="function")return;
+  const observer=new ResizeObserver(()=>viewport?.request());
+  observer.observe($("viewport"));
+}
+// Timeline visibility per asset kind is remembered separately from the preset.
+const TIMELINE_KINDS_KEY="eigetsu.timeline-kinds.v1";
+function readTimelineKinds(){
+  try{return JSON.parse(localStorage.getItem(TIMELINE_KINDS_KEY)||"{}")||{};}catch{return {};}
+}
+let timelineKinds=readTimelineKinds();
+const animatableKind=kind=>kind==="model"||kind==="model-pack";
+function applyTimelineForAsset(kind){
+  if(!workspaceLayout||!kind)return;
+  const remembered=timelineKinds[kind];
+  workspaceLayout.timelineCollapsed=typeof remembered==="boolean"?remembered:!animatableKind(kind);
+  applyWorkspaceLayout();
+}
+function rememberTimelineState(){
+  const kind=selected()?.kind;
+  if(!kind)return;
+  timelineKinds={...timelineKinds,[kind]:workspaceLayout.timelineCollapsed};
+  try{localStorage.setItem(TIMELINE_KINDS_KEY,JSON.stringify(timelineKinds));}catch{}
+}
 function initWorkspaceShell(){
   workspaceLayout=readWorkspaceLayout();
   applyWorkspaceLayout();
@@ -6127,6 +6163,17 @@ function initWorkspaceShell(){
   setupOverlays();
   setupDiagnostics();
   setupFullscreen();
+  setupViewportResize();
+  $("topbar-folder-button").addEventListener("click",()=>{
+    // One management surface: the folder panel. The pill only navigates to it.
+    setLibraryTab("folder");
+    $("folder-choose").focus({preventScroll:true});
+  });
+  $("timeline-collapse").addEventListener("click",()=>{
+    workspaceLayout.timelineCollapsed=!workspaceLayout.timelineCollapsed;
+    rememberTimelineState();
+    applyWorkspaceLayout();saveWorkspaceLayout();
+  },{capture:true});
   updateWorkspaceStatus();
 }
 initWorkspaceShell();

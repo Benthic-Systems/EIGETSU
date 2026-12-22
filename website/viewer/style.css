@@ -519,3 +519,60 @@ body.distraction-free #preview-panel{overflow:hidden}
   #status-cache{display:none}
   #timeline{height:auto;max-height:220px}
 }
+
+/* Explicit shell rows: a hidden notice must not shift the status bar. */
+body>.topbar{grid-row:1}
+body>#notice{grid-row:2}
+body>.workspace{grid-row:3}
+body>.statusbar{grid-row:4}
+
+/* ---- Phase 3 stage 2: viewport-first revisions ---- */
+/* 1/9: the viewport is the dominant pane and fills the stage above the timeline. */
+#preview-panel{overflow:hidden}
+#preview-panel>.viewport{flex:1 1 auto;min-height:220px;height:auto}
+.stage>#preview-panel{overflow:hidden}
+/* 3: compact one-line workspace headers, no page-level heading blocks. */
+.stage-heading{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:2px 2px;min-width:0}
+.stage-title-line{display:flex;align-items:baseline;gap:10px;min-width:0;flex:1}
+.stage h1{font-family:"Cormorant Garamond",Georgia,serif;font-size:19px;line-height:1.2;letter-spacing:-.01em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46ch}
+.stage-kind{flex:none;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+.stage .subtitle{font-size:12px;margin:0;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage-heading-actions{display:flex;align-items:center;gap:6px;flex:none}
+.library .section-heading h2,.inspector .section-heading h2,.summary h2,.dialog-head h2{font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.02em}
+.section-heading{margin-bottom:8px}
+/* 2: overview statistics live in the inspector, not under the viewport. */
+.inspector-overview{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:4px}
+.summary{margin:0 0 6px;border:0;border-radius:0;padding:0;background:none}
+.summary-title{margin-bottom:8px}
+.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.metric{padding:6px 8px}
+.metric strong{font-size:14px}
+.metric span{font-size:10.5px}
+/* 4: readable labels are primary; filenames and evidence stay secondary. */
+.asset-row{padding:6px 8px;border-radius:7px}
+.asset-icon{width:24px;height:24px;border-radius:6px;font-size:11px}
+.asset-name{font-size:13px}
+.asset-kind{font-size:11px}
+/* 5: compact warnings chip instead of persistent banners. */
+.stage-warnings{display:inline-flex;align-items:center;gap:5px;border:1px solid #d9b36c;color:#e6c07a;background:#2b2433;border-radius:999px;padding:2px 9px;font-size:11px}
+#notice{margin:6px 12px;padding:7px 11px;font-size:12.5px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#preview-notice{margin:0 0 8px}
+/* 6: one-row timeline. */
+.timeline-row{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:40px;overflow:hidden}
+.timeline-row .field.inline{display:flex;flex-direction:row;align-items:center;gap:5px;margin:0;white-space:nowrap;font-size:11.5px}
+.timeline-row .field.inline select{width:auto;max-width:200px;padding:4px 6px}
+.timeline-row .check-row.inline{font-size:11.5px;gap:5px;padding:0}
+.timeline-row .timeline-scrub{flex:1 1 180px;min-width:120px}
+.timeline-row .timeline-scrub input{width:100%}
+.timeline-row #motion-status{flex:0 1 220px;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.timeline-row .timeline-title{margin:0 2px 0 0}
+.timeline-row #motion-play{width:auto;min-width:52px;padding:3px 8px}
+body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select):not(#motion-play):not(#timeline-collapse):not(#motion-frame-readout){display:none}
+/* Topbar pill is the folder management entry. */
+.folder-pill{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--muted);cursor:pointer}
+.folder-pill:hover{border-color:var(--accent)}
+@media(max-width:1100px){.stage h1{max-width:26ch}.timeline-row{flex-wrap:wrap}}
+@media(max-width:600px){
+  #preview-panel>.viewport{flex:0 0 auto;height:360px;min-height:300px}
+  .timeline-row{flex-wrap:wrap}.stage h1{max-width:20ch}
+}

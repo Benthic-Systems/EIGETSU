@@ -34,14 +34,14 @@
       </svg>
       <span class="brand-title">Asset Viewer</span>
     </a>
-    <div class="topbar-status" aria-label="Folder status">
+    <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
       <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
       <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
       <span id="topbar-progress" class="topbar-progress" hidden>
         <span class="progress-track" aria-hidden="true"><span id="topbar-progress-fill" class="progress-fill"></span></span>
         <span id="topbar-progress-text" class="topbar-progress-text"></span>
       </span>
-    </div>
+    </button>
     <div class="header-actions">
       <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
       <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
@@ -124,9 +124,15 @@
     <main class="stage">
       <div id="preview-panel">
       <div class="stage-heading">
-        <div><p class="eyebrow">Asset workspace <span class="slash">/</span> <span id="kind-label">Model</span></p>
-          <h1 id="asset-title" tabindex="-1">Procedural gate</h1><p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p></div>
-        <button id="tablet-inspector-jump" class="secondary tablet-only" type="button" aria-controls="preview-inspector">Inspector</button>
+        <div class="stage-title-line">
+          <h1 id="asset-title" tabindex="-1">Procedural gate</h1>
+          <span id="kind-label" class="stage-kind">Model</span>
+          <p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p>
+        </div>
+        <div class="stage-heading-actions">
+          <button id="stage-warnings" class="stage-warnings" type="button" aria-expanded="false" aria-controls="diagnostics-popover" hidden>⚠ Warnings <span id="stage-warnings-count">0</span></button>
+          <button id="tablet-inspector-jump" class="secondary tablet-only" type="button" aria-controls="preview-inspector">Inspector</button>
+        </div>
       </div>
       <div id="preview-notice" class="notice" role="status" hidden></div>
       <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
@@ -462,59 +468,6 @@
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
-      <section class="summary">
-        <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
-        <div class="summary-grid" id="summary-grid"></div>
-        <div id="g1co-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
-          <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
-              <tbody id="g1co-rows"></tbody>
-            </table>
-          </div>
-        </div>
-        <div id="coll-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
-          <div id="coll-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
-              <tbody id="coll-rows"></tbody>
-            </table>
-          </div>
-        </div>
-        <div id="nuno-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>NUNO cloth</h3><p id="nuno-summary" class="field-note"></p></div>
-          <div id="nuno-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Section</th><th scope="col">Fields</th></tr></thead>
-              <tbody id="nuno-rows"></tbody>
-            </table>
-          </div>
-        </div>
-        <div id="cloth-mesh-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
-          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry by default. A cloth-only asset can preview its raw streams with Cloth solver streams, and Cloth surface draws an approximate rest-pose reconstruction where the NUNO5 control points support one.</p>
-          <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
-            <table class="bind-table">
-              <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
-              <tbody id="cloth-mesh-rows"></tbody>
-            </table>
-          </div>
-          <div id="cloth-reconstruct-evidence"></div>
-        </div>
-        <div id="joints-panel" class="joints-panel" hidden>
-          <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
-          <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
-          <p id="joints-detail" class="joints-detail" role="status"></p>
-        </div>
-        <details id="params-panel" class="params-panel" hidden>
-          <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
-          <p id="params-help" class="field-note">Read-only table from the model's material parameter section. Material associations and parameter meanings are described when a model is open.</p>
-          <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
-          <p id="params-note" class="field-note" role="status"></p>
-        </details>
-      </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
         <h1>Game folder</h1>
@@ -599,23 +552,18 @@
       </section>
       <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
       <section id="timeline" class="timeline" aria-label="Animation timeline">
-        <div class="timeline-head">
+        <div class="timeline-row">
           <span class="eyebrow timeline-title">Timeline</span>
           <label class="field inline">Motion<select id="motion-select"><option value="">None</option></select></label>
           <button id="motion-play" class="secondary" type="button" aria-pressed="false" disabled>Play</button>
           <span id="motion-frame-readout" class="field-note mono" aria-live="off">0 / 0 · 0.00 s</span>
-          <span class="timeline-spacer"></span>
+          <label class="field inline timeline-scrub">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
+          <label class="check-row inline"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
+          <label class="check-row inline"><span>Camera</span><input id="motion-camera" type="checkbox" checked></label>
+          <label class="field inline">Blend<select id="motion-blend-select"><option value="">None</option></select></label>
+          <label class="field inline"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
+          <p id="motion-status" class="field-note" role="status"></p>
           <button id="timeline-collapse" class="icon-button" type="button" aria-pressed="false" aria-label="Collapse timeline" title="Collapse timeline">▾</button>
-        </div>
-        <div class="timeline-body">
-          <label class="field timeline-scrub">Frame<input id="motion-time" type="range" min="0" max="0" step="1" value="0" disabled></label>
-          <div class="timeline-controls">
-            <label class="check-row inline"><span>Loop</span><input id="motion-loop" type="checkbox" checked></label>
-            <label class="check-row inline"><span>Camera motion</span><input id="motion-camera" type="checkbox" checked></label>
-            <label class="field inline">Blend with<select id="motion-blend-select"><option value="">None</option></select></label>
-            <label class="field inline"><span id="motion-blend-label">Blend 0%</span><input id="motion-blend" type="range" min="0" max="100" step="5" value="0" disabled></label>
-            <p id="motion-status" class="field-note" role="status"></p>
-          </div>
         </div>
       </section>
     </main>
@@ -625,6 +573,61 @@
       <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
       <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
       <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
+      <div class="inspector-overview" id="inspector-overview">
+      <section class="summary">
+        <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
+        <div class="summary-grid" id="summary-grid"></div>
+        <div id="g1co-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
+          <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
+              <tbody id="g1co-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="coll-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
+          <div id="coll-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
+              <tbody id="coll-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="nuno-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>NUNO cloth</h3><p id="nuno-summary" class="field-note"></p></div>
+          <div id="nuno-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Section</th><th scope="col">Fields</th></tr></thead>
+              <tbody id="nuno-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="cloth-mesh-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
+          <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry by default. A cloth-only asset can preview its raw streams with Cloth solver streams, and Cloth surface draws an approximate rest-pose reconstruction where the NUNO5 control points support one.</p>
+          <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
+            <table class="bind-table">
+              <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
+              <tbody id="cloth-mesh-rows"></tbody>
+            </table>
+          </div>
+          <div id="cloth-reconstruct-evidence"></div>
+        </div>
+        <div id="joints-panel" class="joints-panel" hidden>
+          <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
+          <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
+          <p id="joints-detail" class="joints-detail" role="status"></p>
+        </div>
+        <details id="params-panel" class="params-panel" hidden>
+          <summary><span class="params-title">Material parameters</span><span id="params-summary" class="field-note"></span></summary>
+          <p id="params-help" class="field-note">Read-only table from the model's material parameter section. Material associations and parameter meanings are described when a model is open.</p>
+          <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
+          <p id="params-note" class="field-note" role="status"></p>
+        </details>
+      </section>
+      </div>
       <div class="inspector-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Model display</h3>
