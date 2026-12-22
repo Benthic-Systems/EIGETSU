@@ -1267,17 +1267,28 @@ function refreshToonStatus(){
 // Role of the manually previewed texture, from the selected stage's decoded
 // usage (or the matching stage row) - never a guess.
 let surfaceRole=ROLES.UNKNOWN;
+// How the current surface was selected: "auto" from Auto-assign textures,
+// "manual" from a stage row or dropdown, or null when nothing is previewed.
+// Auto-assignment also sets a surface, but its per-material textures - not the
+// single preview role - are what the renderer uses.
+let surfaceMode=null;
 // The role of the texture currently previewed by hand, or null when the
-// per-material automatic assignment is in effect.
-function currentSurfaceRole(){return surface?surfaceRole:null;}
+// per-material automatic assignment (or no selection) is in effect.
+function currentSurfaceRole(){return surfaceMode==="manual"&&surface?surfaceRole:null;}
+// Drop the preview state and refresh the inspector rows that mirror it.
+function clearSurfaceSelection(nextSurface=""){
+  surface=nextSurface;surfaceIndex=-1;surfaceMode=null;surfaceRole=ROLES.UNKNOWN;
+  renderSamplerRows();
+}
 // Manual and automatic assignment share this path, so the renderer always
 // receives the same texture state.
-function setSurface(itemId,index,usage=null){
+function setSurface(itemId,index,usage=null,mode="manual"){
   const item=textureItem(itemId);
   if(!item?.data.textures[index]?.supported)return false;
-  // A manual selection replaces the per-material automatic assignment.
+  // A single-texture selection replaces the per-material automatic assignment;
+  // Auto-assign calls back with mode "auto" before uploading its own textures.
   viewport?.setMaterialTextures(new Map());
-  surface=itemId;surfaceIndex=index;
+  surface=itemId;surfaceIndex=index;surfaceMode=mode;
   surfaceRole=roleForTextureSelection({usage,rows:stageRows,itemId,index}).role;
   renderSamplerRows();
   // Rebuild the dropdown: the item may have just been reopened for a restore
@@ -1339,7 +1350,7 @@ function autoAssignTextures(){
   const targets=assignableTargets(stageRows);
   autoSurfaces=targets;
   const last=targets.at(-1);
-  if(last)setSurface(last.itemId,last.index);
+  if(last)setSurface(last.itemId,last.index,null,"auto");
   // Upload every material's diffuse texture so the preview draws the model the
   // way the export does instead of one texture over every submesh.
   const images=new Map(),roles=new Map(),rowIndex=stageAssignmentIndex(stageRows);
@@ -4362,7 +4373,7 @@ $("surface").addEventListener("change",()=>{
   const item=textureItem($("surface").value);
   const index=item?.data.textures.findIndex(t=>t.supported)??-1;
   if(!item||index<0){
-    surface=item?.id??"";surfaceIndex=-1;surfaceEntryOptions();applySurface();return;
+    clearSurfaceSelection(item?.id??"");surfaceEntryOptions();applySurface();return;
   }
   setSurface(item.id,index);
 });

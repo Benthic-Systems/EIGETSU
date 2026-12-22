@@ -182,7 +182,7 @@ function surfaceHarness(){
     surfaceOptions(){},applySurface(){},markStageActive(){}
   };
   const ui=runInNewContext(app.slice(surfaceStart,surfaceEnd)+app.slice(setStart,setEnd)+
-    ";let refreshCount=0;function renderSamplerRows(){refreshCount++;};({applySurfaceTexture,setSurface,role:()=>surfaceRole,refresh:()=>refreshCount})",context);
+    ";let refreshCount=0;function renderSamplerRows(){refreshCount++;};({applySurfaceTexture,setSurface,clearSurfaceSelection,role:()=>surfaceRole,current:()=>currentSurfaceRole(),refresh:()=>refreshCount})",context);
   return {ui,uploads};
 }
 
@@ -196,6 +196,25 @@ test("a manual preview uploads the selected stage's sampler role",()=>{
   ui.setSurface("a",0);
   assert.equal(ui.role(),ROLES.TOON_RAMP,"without an explicit usage the matching stage row supplies the role");
   assert.ok(ui.refresh() >= 2,"selecting a stage refreshes the inspector rows");
+});
+
+test("auto-assignment is not labelled as a manual preview",()=>{
+  const {ui}=surfaceHarness();
+  ui.setSurface("a",0,1,"auto");
+  assert.equal(ui.role(),ROLES.BASE_COLOUR);
+  assert.equal(ui.current(),null,"auto assignment uses the per-material roles, not the preview role");
+  ui.setSurface("a",0,1);
+  assert.equal(ui.current(),ROLES.BASE_COLOUR,"a manual selection reports its role");
+});
+
+test("clearing the surface refreshes the sampler rows",()=>{
+  const {ui}=surfaceHarness();
+  ui.setSurface("a",0,16);
+  const before=ui.refresh();
+  ui.clearSurfaceSelection();
+  assert.equal(ui.current(),null);
+  assert.equal(ui.role(),ROLES.UNKNOWN);
+  assert.ok(ui.refresh()>before,"clearing refreshes the inspector rows");
 });
 
 test("the inspector reports the manual preview role, not the material default",()=>{
