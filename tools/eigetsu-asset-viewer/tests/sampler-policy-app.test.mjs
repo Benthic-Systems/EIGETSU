@@ -296,7 +296,7 @@ function autoHarness({fail = false, failDecode = false} = {}) {
   const context = {
     stageRows: [{status: "assigned", material: 0, stage: {type: 1},
       entry: {itemId: "a", index: 0, itemName: "a.g1t"}}],
-    assignableTargets, stageAssignmentIndex, classifyTextureRole, ROLES,
+    assignableTargets, stageAssignmentIndex, classifyTextureRole, roleForTextureSelection, ROLES,
     textureItem: () => ({id: "a", data: {textures: [{supported: true}]}}),
     getTexture: () => {
       if (failDecode) throw new Error("decode failed");
@@ -304,15 +304,17 @@ function autoHarness({fail = false, failDecode = false} = {}) {
     },
     previewModelItem: null, selected: () => ({}),
     viewport: {
-      setMaterialTextures() { if (fail) throw new Error("upload failed"); },
+      setTexture() {},
+      setMaterialTextures(map) { if (fail && map.size) throw new Error("upload failed"); },
       setMaterialRoles(map) { roleUploads.push(map.size); }
     },
-    refreshStagePanel() {}, setSurface() {},
-    autoSurfaces: [], autoMaterialRoles: new Map(),
+    refreshStagePanel() {}, surfaceOptions() {}, applySurface() {},
+    $: () => ({value: ""}),
+    surface: "", surfaceIndex: -1, autoSurfaces: [],
     renderSamplerRows() { refreshCalls.push(1); }
   };
-  const ui = runInNewContext(app.slice(autoStart, autoEnd) +
-    ";function recordMaterialAssignment(item,roles){autoMaterialRoles=roles instanceof Map?roles:new Map();};({autoAssignTextures,assigned:()=>autoMaterialRoles,surfaces:()=>autoSurfaces})", context);
+  const ui = runInNewContext(app.slice(setStart, setEnd) + app.slice(autoStart, autoEnd) +
+    ";({autoAssignTextures,setSurface,assigned:()=>autoMaterialRoles,surfaces:()=>autoSurfaces,surface:()=>surface,surfaceMode:()=>surfaceMode})", context);
   return {ui, refreshCalls, roleUploads};
 }
 
@@ -339,6 +341,16 @@ test("only successful decodes become export targets",()=>{
   ok.ui.autoAssignTextures();
   assert.equal(ok.ui.surfaces().length,1);
   assert.equal(ok.ui.surfaces()[0].material,0);
+});
+
+test("auto-assignment clears a failed selection when every decode fails",()=>{
+  const {ui}=autoHarness({failDecode:true});
+  assert.equal(ui.setSurface("a",0,16),true);
+  assert.equal(ui.surface(),"a");
+  assert.equal(ui.surfaceMode(),"manual");
+  ui.autoAssignTextures();
+  assert.equal(ui.surface(),"","the failed manual selection is cleared");
+  assert.equal(ui.surfaces().length,0);
 });
 
 test("a failed upload is not recorded as an assignment",()=>{

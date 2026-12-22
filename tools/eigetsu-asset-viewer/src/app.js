@@ -1392,6 +1392,12 @@ function autoAssignTextures(){
   autoSurfaces=assignedTargets;
   const last=assignedTargets.at(-1);
   if(last)setSurface(last.itemId,last.index,null,"auto");
+  else{
+    // Nothing decoded: drop any previous selection so Export cannot fall back
+    // to a texture that just failed to decode.
+    clearSurfaceSelection();
+    viewport?.setTexture(null);
+  }
   let uploadError="";
   try{
     viewport?.setMaterialTextures(images);
