@@ -64,8 +64,9 @@
 
   // ---- Story / Reader / Research modes ----------------------------------
   // The modes share one loaded container and one result list: Story navigates
-  // the derived groupings, Reader reads and searches, Research inspects the
-  // container and its evidence. No mode ever claims more than is verified.
+  // the derived groupings, Reader reads one language at a time, Research
+  // searches and inspects the container and its evidence. No mode ever claims
+  // more than is verified.
   const MODES = ["story", "reader", "research"];
   const MODE_NOTES = {
     story: "Navigate the derived groupings - provisional unless a verified mapping is loaded.",

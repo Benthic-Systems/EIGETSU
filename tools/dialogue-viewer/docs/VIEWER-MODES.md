@@ -1,7 +1,10 @@
 # EIGETSU viewer modes - architecture
 
-Status: direction, 2026-12-22. Phase 1 implements hosted text for Research Mode
-only. Story and Reader modes are designed here, not built.
+Status: direction, 2026-12-22. Phase 1 implements hosted text with the
+complete Research Mode, plus preliminary Story and Reader foundations (a
+derived-grouping outline, and single-language reading with a translation
+reveal). The final Story and Reader interfaces are separate design briefs and
+require MASTER's visual approval.
 
 ## The three modes
 

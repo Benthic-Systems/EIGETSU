@@ -201,7 +201,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .mode-note { margin: 0; color: #c9c5bc; font-size: 12px; }
 /* Only the active mode's panels are shown; the result list is shared. */
 .mode-panel { display: none; }
-:root:not([data-mode]) .mode-panel[data-mode="reader"] { display: block; }
+:root:not([data-mode]) .mode-panel[data-mode="research"] { display: block; }
 :root[data-mode="story"] .mode-panel[data-mode="story"],
 :root[data-mode="reader"] .mode-panel[data-mode="reader"],
 :root[data-mode="research"] .mode-panel[data-mode="research"] { display: block; }

@@ -126,6 +126,9 @@ separate design briefs and MASTER's visual approval.
   AO3/ebook-style brief.
 - Reader: the primary language is a viewer preference, not yet part of the
   shared reading-state schema.
+- Shared state: restoring a reading-state record restores the line and
+  filters but not its `mode` (the mode comes from its own preference); a
+  divergent record would not set the mode.
 - Accessibility: the sidebar mode panels are not associated with the mode
   tablist (only the main panels are tabpanels).
 - Pre-existing: the `/` key hint in the search box has no shortcut handler.
