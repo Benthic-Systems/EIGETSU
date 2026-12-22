@@ -964,6 +964,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false}
     selectSubmesh(x){calls.push("selectSubmesh");selections.push(x);}};
   const node=(tag,text,cls)=>{const n=make();n.tag=tag;n.text=text;n.className=cls;return n;};
   const meshGroups=await import("../src/mesh-groups.js");
+  const modelState=await import("../src/model-state.js");
   const storeModule=await import("../src/mesh-group-store.js");
   const written=[];
   const store={...storeModule,
@@ -978,7 +979,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false}
     writeMeshGroupPref:async(key,value)=>{written.push([key,value]);}
   };
   const ctx={$,viewport,selected:()=>item,node,fmt:String,
-    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups};
+    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
   const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
   return {ui,$,hidden,selections,calls,written,sets:()=>sets,last:()=>hidden.at(-1),flush};

@@ -16,7 +16,11 @@
 // This module contains no game data. Every user-visible value is computed
 // from the payloads the user's folder provides, and every walk is bounded.
 
-// Property name hashes and object type hashes from the database schema.
+import {MODEL_STATE_CHAIN} from "./model-state.js";
+
+// Property name hashes and object type hashes from the database schema. The
+// model-state chain shares this object index, so its properties are retained
+// here too; model-state.js owns their ids, resolution and evidence labels.
 export const CHAIN = Object.freeze({
   modelData: 0x8AB68B3F,
   texturesState: 0xF92C5190,
@@ -24,9 +28,14 @@ export const CHAIN = Object.freeze({
   texContext: 0x6C7321D2,
   typeModel: 0xD40B3C8F,
   typeTextures: 0x3059B9C3,
-  typeTextureStatic: 0xFF7DBFD4
+  typeTextureStatic: 0xFF7DBFD4,
+  partsContainer: MODEL_STATE_CHAIN.modelPartsContainer,
+  grpTable: MODEL_STATE_CHAIN.modelGrpTable,
+  hiParts: MODEL_STATE_CHAIN.containerHiParts,
+  partsArray: MODEL_STATE_CHAIN.partsSetArray
 });
-const CHAIN_NAMES = Object.freeze([CHAIN.modelData, CHAIN.texturesState, CHAIN.bindTable, CHAIN.texContext]);
+const CHAIN_NAMES = Object.freeze([CHAIN.modelData, CHAIN.texturesState, CHAIN.bindTable, CHAIN.texContext,
+  CHAIN.partsContainer, CHAIN.grpTable, CHAIN.hiParts, CHAIN.partsArray]);
 const CHAIN_NAME_SET = new Set(CHAIN_NAMES);
 
 // Bounds for one object-database scan and one chain resolution. The defaults
@@ -188,7 +197,7 @@ export function buildKidsobjdbIndex(payloads, limits = {}) {
 // their numeric values plus scan counters - no strings from the game data and
 // no payload bytes. This version is part of the saved cache key: bump it when
 // decodeRecordProperties or the retained chain changes.
-export const OBJECT_INDEX_VERSION = 1;
+export const OBJECT_INDEX_VERSION = 2;
 const isU32 = value => Number.isInteger(value) && value >= 0 && value <= 0xFFFFFFFF;
 
 // Compact metadata form: [object hash, object type, flat [name, count, ...values]].
