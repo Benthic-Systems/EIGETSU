@@ -10,6 +10,7 @@ Source: <RESEARCH_ROOT>/workstream-f (local workspace; media and dumps stay ther
 | all_stream_probe.py | 498 B | script |
 | audio_probe.py | 2 KB | script |
 | bgm_ref_scan.py | 1 KB | script |
+| energy_profile.py | 1 KB | script |
 | ERRATA.md | 4 KB | doc |
 | F01_names.cjs | 2 KB | script |
 | F02_bgm_hash.cjs | 3 KB | script |
@@ -29,7 +30,7 @@ Source: <RESEARCH_ROOT>/workstream-f (local workspace; media and dumps stay ther
 | F14_poc_timeline.cjs | 3 KB | script |
 | F15_kovs_offset.cjs | 1 KB | script |
 | FINDINGS.md | 13 KB | doc |
-| OP-BGM-CANDIDATES.md | 2 KB | doc |
+| OP-BGM-CANDIDATES.md | 3 KB | doc |
 | poc-MV00_03.md | 4 KB | doc |
 | README.md | 4 KB | doc |
 | shared-event-audio-model.md | 6 KB | doc |
