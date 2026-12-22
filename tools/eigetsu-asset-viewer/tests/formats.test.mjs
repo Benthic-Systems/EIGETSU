@@ -368,7 +368,7 @@ test("G1T accepts the 0500 and 4600 container versions",()=>{
     assert.equal(short.textures[0].supported,false);
     assert.match(short.textures[0].reason,/truncated/);
     const cut=Buffer.from(file.subarray(0,40));cut.writeUInt32LE(40,8);
-    assert.throws(()=>parseG1T(cut),/Truncated or invalid binary range/);
+    assert.throws(()=>parseG1T(cut),/Truncated or invalid .*binary range/);
   }
   assert.throws(()=>parseG1T(g1t({version:"0700"})),/Unsupported G1T version 0700/);
 });
@@ -578,33 +578,39 @@ function kidsobjdb(...records){
   return Buffer.concat(records.flatMap(r=>[r,Buffer.alloc((4-r.length%4)%4)]));
 }
 test("kidsobjdb parses an IDOK and RDOK sequence",()=>{
+  const floats=Buffer.alloc(8);floats.writeFloatLE(1.5,0);floats.writeFloatLE(2.5,4);
+  const word=Buffer.alloc(4);word.writeUInt32LE(0xDEADBEEF);
   const bytes=kidsobjdb(
-    kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}],values:Buffer.from([0xde,0xad,0xbe,0xef,0x01])}),
-    kidsobjdbRecord("RDOK",{object:0x44444444,parent:0x11111111,props:[{type:4,count:3,name:0xcccc}]})
+    kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}],
+      values:Buffer.concat([word,floats])}),
+    kidsobjdbRecord("RDOK",{object:0x44444444,parent:0x11111111,props:[{type:4,count:3,name:0xcccc}],values:Buffer.alloc(12)})
   );
   const db=parseKidsobjdb(bytes);
   assert.equal(db.kind,"kidsobjdb");assert.equal(db.records.length,2);
   const [idok,rdok]=db.records;
   assert.equal(idok.kind,"IDOK");assert.equal(idok.version,"0100");
   assert.equal(idok.object,0x11111111);assert.equal(idok.typeInfo,0x22222222);assert.equal(idok.parent,null);
-  assert.deepEqual(idok.properties,[{type:5,count:1,name:0xaaaa},{type:8,count:2,name:0xbbbb}]);
-  assert.equal(idok.values.length,5);assert.equal(idok.values.layout,"UNKNOWN");
-  assert.equal(idok.values.hex,"de ad be ef 01");assert.equal(idok.values.truncated,false);
+  assert.deepEqual(idok.properties.map(p=>[p.type,p.count,p.name,p.kind]),[[5,1,0xaaaa,"UInt32"],[8,2,0xbbbb,"Float32"]]);
+  assert.deepEqual(idok.properties[0].decoded,[0xDEADBEEF]);
+  assert.deepEqual(idok.properties[1].decoded,[1.5,2.5]);
+  assert.equal(idok.values.length,12);assert.equal(idok.values.layout,"TYPED");
+  assert.equal(idok.values.hex,"ef be ad de 00 00 c0 3f 00 00 20 40");assert.equal(idok.values.truncated,false);
   assert.equal(rdok.kind,"RDOK");assert.equal(rdok.object,0x44444444);assert.equal(rdok.parent,0x11111111);
-  assert.equal(rdok.values.length,0);
+  assert.equal(rdok.parentFile,0x22222222);assert.equal(rdok.typeInfo,null);
+  assert.equal(rdok.values.length,12);
 });
 test("kidsobjdb rejects unknown record tags",()=>{
   assert.throws(()=>parseKidsobjdb(Buffer.from("XXXX0000")),/Unknown kidsobjdb record tag/);
 });
 test("kidsobjdb rejects truncated records",()=>{
   const full=kidsobjdbRecord("IDOK",{props:[{type:5,count:1,name:1}],values:Buffer.alloc(4)});
-  assert.throws(()=>parseKidsobjdb(full.subarray(0,full.length-4)),/Truncated or invalid binary range/);
-  assert.throws(()=>parseKidsobjdb(full.subarray(0,10)),/Truncated or invalid binary range/);
+  assert.throws(()=>parseKidsobjdb(full.subarray(0,full.length-4)),/Truncated or invalid .*binary range/);
+  assert.throws(()=>parseKidsobjdb(full.subarray(0,10)),/Truncated or invalid .*binary range/);
 });
 test("kidsobjdb rejects a record size beyond the payload",()=>{
   const record=kidsobjdbRecord("IDOK");
   record.writeUInt32LE(record.length+8,8);
-  assert.throws(()=>parseKidsobjdb(record),/Truncated or invalid binary range/);
+  assert.throws(()=>parseKidsobjdb(record),/Truncated or invalid .*binary range/);
   const short=kidsobjdbRecord("IDOK");short.writeUInt32LE(20,8);
   assert.throws(()=>parseKidsobjdb(short),/Invalid kidsobjdb record size/);
 });
@@ -619,7 +625,7 @@ test("kidsobjdb caps the property count",()=>{
   assert.throws(()=>parseKidsobjdb(record),/limit/);
 });
 test("kidsobjdb bounds the value hex prefix",()=>{
-  const values=parseKidsobjdb(kidsobjdbRecord("IDOK",{values:Buffer.alloc(80,0xab)})).records[0].values;
+  const values=parseKidsobjdb(kidsobjdbRecord("IDOK",{props:[{type:1,count:80,name:1}],values:Buffer.alloc(80,0xab)})).records[0].values;
   assert.equal(values.length,80);assert.equal(values.truncated,true);
   assert.equal(values.hex.split(" ").length,64);
 });
@@ -711,7 +717,7 @@ test("G1M material parameters allow empty groups",()=>{
 test("G1M material parameters reject a truncated name or value",()=>{
   const record=paramRecord("coeffs",0x00010002,Buffer.alloc(8));
   const payload=paramPayload([[record]]);
-  assert.throws(()=>parseParams(payload.subarray(0,payload.length-4)),/Truncated or invalid binary range/);
+  assert.throws(()=>parseParams(payload.subarray(0,payload.length-4)),/Truncated or invalid .*binary range/);
   const shortRecord=Buffer.from(record);shortRecord.writeUInt32LE(18,0);
   assert.throws(()=>parseParams(paramPayload([[shortRecord]])),/Invalid material parameter record size/);
   const unterminated=paramRecord("abcd",1,Buffer.alloc(4));unterminated.fill(0x41,16,16+((4+1+3)&~3));

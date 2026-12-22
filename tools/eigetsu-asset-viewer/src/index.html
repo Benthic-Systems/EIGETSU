@@ -137,7 +137,20 @@
         <div class="bind-wrap" id="objdb-wrap" hidden>
           <p id="objdb-summary" class="bind-summary"></p>
           <div id="objdb-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="kidsobjdb object records">
-            <ol id="objdb-records" class="objdb-records"></ol>
+            <table class="bind-table">
+              <thead><tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Object</th><th scope="col">Type / Parent</th><th scope="col">Columns</th><th scope="col">Size</th><th scope="col">Name</th></tr></thead>
+              <tbody id="objdb-rows"></tbody>
+            </table>
+          </div>
+          <p id="objdb-evidence" class="field-note"></p>
+          <div id="objdb-detail" class="objdb-detail" tabindex="0" role="region" aria-label="Selected object record">
+            <p id="objdb-detail-summary" class="bind-summary"></p>
+            <p id="objdb-parent" class="field-note"></p>
+            <table class="bind-table">
+              <caption class="bind-summary">Properties of the selected record</caption>
+              <thead><tr><th scope="col">Property</th><th scope="col">Type</th><th scope="col">Rows</th><th scope="col">Values</th><th scope="col">Reference</th></tr></thead>
+              <tbody id="objdb-detail-rows"></tbody>
+            </table>
           </div>
         </div>
         <div class="bind-wrap" id="oid-wrap" hidden>

@@ -7,9 +7,6 @@ const MAX_PIXELS = 16 * 1024 * 1024;
 const MAX_VERTICES = 2_000_000;
 const MAX_INDICES = 6_000_000;
 const MAX_KTID_RECORDS = 65536;
-const MAX_KIDSOBJDB_RECORDS = 4096;
-const MAX_KIDSOBJDB_PROPERTIES = 4096;
-const KIDSOBJDB_VALUE_HEX = 64;
 const MAX_OID_ENTRIES = 65536;
 const MAX_PARAM_GROUPS = 4096;
 const MAX_PARAM_RECORDS = 4096;
@@ -771,61 +768,14 @@ export function parseKTID(input) {
   return {kind:"ktid", records, view:v};
 }
 
-// kidsobjdb is a sequence of tagged object records: IDOK describes an object
-// instance and RDOK a related/inherited object. Each record declares its own
-// size, so the next record starts at align4(record start + record size).
-// Descriptor value sizes are not documented per type, so values are exposed as
-// an opaque, bounded hex region instead of being decoded into properties.
-function fourCC(v, at) {
-  const text = tag(v, at);
-  return /^[\x20-\x7e]{4}$/.test(text) ? text : "0x" + u32(v, at).toString(16).padStart(8, "0");
-}
-function hexBytes(v, at, length) {
-  return Array.from(new Uint8Array(v.buffer, v.byteOffset + at, length),
-    b => b.toString(16).padStart(2, "0")).join(" ");
-}
-// Real object databases start with a "_DOK0000" header whose u32 at offset 8
-// is the first record offset; bare IDOK/RDOK sequences start at zero. The
-// bounded onRecord visitor lets callers index very large payloads without
-// retaining every record, and valuesHex can skip the debug hex prefix.
-export function parseKidsobjdb(input, {maxRecords = MAX_KIDSOBJDB_RECORDS, onRecord = null, valuesHex = true} = {}) {
-  const v = viewOf(input);
-  const records = [];
-  let at = 0, recordsRead = 0;
-  if (v.byteLength >= 12 && tag(v, 0) === "_DOK") {
-    at = u32(v, 8);
-    if (at > v.byteLength) throw new Error("Invalid kidsobjdb record offset.");
-  }
-  while (at < v.byteLength) {
-    limited(++recordsRead, maxRecords, "kidsobjdb record count");
-    span(v, at, 8);
-    const kind = tag(v, at);
-    if (kind !== "IDOK" && kind !== "RDOK") throw new Error("Unknown kidsobjdb record tag " + JSON.stringify(kind) + ".");
-    const version = fourCC(v, at + 4), size = u32(v, at + 8);
-    const head = kind === "IDOK" ? 24 : 28;
-    if (size < head) throw new Error("Invalid kidsobjdb record size.");
-    span(v, at, size);
-    const object = u32(v, at + 12), typeInfo = u32(v, at + 16);
-    const parent = kind === "RDOK" ? u32(v, at + 20) : null;
-    const count = limited(u32(v, at + head - 4), MAX_KIDSOBJDB_PROPERTIES, "kidsobjdb property count");
-    const descriptors = at + head;
-    span(v, descriptors, count * 12, at + size);
-    const properties = [];
-    for (let i = 0; i < count; i++) {
-      const p = descriptors + i * 12;
-      properties.push({type: u32(v, p, at + size), count: u32(v, p + 4, at + size), name: u32(v, p + 8, at + size)});
-    }
-    const valuesAt = descriptors + count * 12, valuesLength = at + size - valuesAt;
-    const shown = valuesHex ? Math.min(valuesLength, KIDSOBJDB_VALUE_HEX) : 0;
-    const record = {kind, version, object, typeInfo, parent, properties,
-      values: {offset: valuesAt, length: valuesLength, layout: "UNKNOWN",
-        hex: shown ? hexBytes(v, valuesAt, shown) : "", truncated: valuesLength > KIDSOBJDB_VALUE_HEX}};
-    if (typeof onRecord === "function") onRecord(record);
-    else records.push(record);
-    at += size + (4 - size % 4) % 4;
-  }
-  return {kind:"kidsobjdb", records, view:v};
-}
+// kidsobjdb decoding lives in kidsobjdb.js; the re-export keeps the existing
+// parseKidsobjdb import site (autolink, tests) unchanged.
+export {parseKidsobjdb, readKidsobjdbRecord, readKidsobjdbHeader, buildNameTable, resolveParentChain,
+  referenceHops, readG1SSetName, valueKind, valueKindName, compactRecord, compactCount, findCompactRecord,
+  byteArrayText, KIDSOBJDB_EVIDENCE, KIDSOBJDB_NAME_TABLE, KIDSOBJDB_PROPERTY_NAMES,
+  KIDSOBJDB_VALUE_KINDS, REFERENCE_HOP_EVIDENCE, MAX_KIDSOBJDB_RECORDS,
+  MAX_KIDSOBJDB_COMPACT_RECORDS, MAX_KIDSOBJDB_PROPERTIES, KIDSOBJDB_VALUE_HEX,
+  MAX_KIDSOBJDB_VALUES, MAX_KIDSOBJDB_VALUES_TOTAL} from "./kidsobjdb.js";
 
 // oid object tables open with a 16-byte header {u32 declared max index, u32 0,
 // u32 schema hash, u32 0} followed by 12-byte {u32 index, u32 object hash,
