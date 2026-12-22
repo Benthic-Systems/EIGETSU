@@ -16,6 +16,11 @@
         document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
         document.documentElement.setAttribute("data-theme-preference", preference);
       } catch (error) { /* storage may be blocked; the default light theme applies */ }
+      try {
+        var mode = localStorage.getItem("eigetsu-dialogue-mode") || "reader";
+        if (["story", "reader", "research"].indexOf(mode) < 0) mode = "reader";
+        document.documentElement.setAttribute("data-mode", mode);
+      } catch (error) { document.documentElement.setAttribute("data-mode", "reader"); }
     })();
   </script>
   <link rel="stylesheet" href="styles.css">
@@ -42,6 +47,15 @@
       <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
     </div>
   </header>
+
+  <nav class="modebar" aria-label="Viewer mode">
+    <div class="mode-tabs" role="tablist" aria-label="Viewer mode">
+      <button type="button" role="tab" id="mode-tab-story" aria-controls="mode-story" aria-selected="false" tabindex="-1" data-mode="story">Story</button>
+      <button type="button" role="tab" id="mode-tab-reader" aria-controls="mode-reader" aria-selected="true" tabindex="0" data-mode="reader">Reader</button>
+      <button type="button" role="tab" id="mode-tab-research" aria-controls="mode-research" aria-selected="false" tabindex="-1" data-mode="research">Research</button>
+    </div>
+    <p class="mode-note" id="mode-note">Read, search and compare every language side by side.</p>
+  </nav>
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-overlay-card"><strong>Drop the game folder</strong><span>The dialogue container is found automatically.</span></div>
@@ -71,6 +85,14 @@
         </div>
         <input type="file" id="folder-input" webkitdirectory multiple hidden>
 
+        <div class="mode-panel" data-mode="story">
+          <div class="sidebar-rule"></div>
+          <div class="section-kicker">Story</div>
+          <h2 class="sidebar-title">Outline</h2>
+          <div id="story-outline" class="story-outline" aria-label="Story groupings"></div>
+        </div>
+
+        <div class="mode-panel" data-mode="reader">
         <div class="sidebar-rule"></div>
         <div class="section-kicker">Hosted dialogue</div>
         <p class="field-note">Browse a public dialogue dataset without game files. Text only - no audio or assets. Requests are anonymous and read-only; nothing is uploaded.</p>
@@ -94,7 +116,6 @@
         <div class="sidebar-rule"></div>
         <label class="field-label" for="chapter-filter">Chapter</label>
         <select id="chapter-filter" class="compact"><option value="">All lines</option></select>
-        <p id="mapping-status" class="field-note" hidden></p>
 
         <details class="advanced" id="advanced-filters">
           <summary>Filters</summary>
@@ -121,6 +142,7 @@
             <option value="event">Event ID</option>
           </select>
         </details>
+        </div>
 
         <div class="sidebar-rule"></div>
         <div class="section-kicker">Display</div>
@@ -133,34 +155,20 @@
         <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
         <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
 
-        <details class="advanced" id="advanced-source">
-          <summary>Open a single container</summary>
-          <p class="field-note">For a lone .bin file. A single file is not remembered after a refresh - open the game folder to restore automatically.</p>
-          <button type="button" class="side-action" id="choose-file">Open .bin container…</button>
-          <input type="file" id="file-input" accept=".bin" hidden>
-        </details>
+        <div class="mode-panel" data-mode="research">
+          <details class="advanced" id="advanced-source">
+            <summary>Open a single container</summary>
+            <p class="field-note">For a lone .bin file. A single file is not remembered after a refresh - open the game folder to restore automatically.</p>
+            <button type="button" class="side-action" id="choose-file">Open .bin container…</button>
+            <input type="file" id="file-input" accept=".bin" hidden>
+          </details>
 
-        <details class="advanced" id="advanced-research">
-          <summary>Research associations</summary>
-          <p class="field-note">Groupings are derived from the loaded container automatically. An optional evidence-graded mapping can add verified chapter labels; unverified entries stay provisional.</p>
-          <button type="button" class="side-action" id="load-associations">Load association mapping…</button>
-          <input type="file" id="associations-input" accept=".json,application/json" hidden>
-        </details>
-
-        <div class="sidebar-rule"></div>
-        <div class="section-kicker">Session</div>
-        <div id="stats" hidden>
-          <div class="stat-grid">
-            <span>Resources</span><b id="stat-resources">0</b>
-            <span>Text tables</span><b id="stat-tables">0</b>
-            <span>Language groups</span><b id="stat-groups">0</b>
-            <span>Lines indexed</span><b id="stat-lines">0</b>
-            <span>Event IDs</span><b id="stat-events">0</b>
-            <span>Untranslated</span><b id="stat-untranslated">0</b>
-            <span>Load + parse</span><b id="stat-load">0 ms</b>
-            <span>Bytes read</span><b id="stat-read">0</b>
-            <span>Memory</span><b id="stat-memory">-</b>
-          </div>
+          <details class="advanced" id="advanced-research">
+            <summary>Research associations</summary>
+            <p class="field-note">Groupings are derived from the loaded container automatically. An optional evidence-graded mapping can add verified chapter labels; unverified entries stay provisional.</p>
+            <button type="button" class="side-action" id="load-associations">Load association mapping…</button>
+            <input type="file" id="associations-input" accept=".json,application/json" hidden>
+          </details>
         </div>
         <p class="storage-note">Read directly from your game installation, or from the public hosted dataset. Nothing is uploaded and dialogue text is never stored. Only the folder identity (local mode), the hosted API address, your reading position per dataset and display preferences are remembered. You can forget the folder or reset the reading state.</p>
       </div>
@@ -190,11 +198,46 @@
           <span>or use Open game folder · read locally, never uploaded</span>
         </button>
 
-        <div class="search-box">
-          <svg class="icon search-icon"><use href="#i-search"/></svg>
-          <label class="sr-only" for="search">Search all languages</label>
-          <input id="search" type="search" placeholder="Search text or event ID…" autocomplete="off" maxlength="200">
-          <kbd aria-hidden="true">/</kbd>
+        <div class="mode-panel" data-mode="story" id="mode-story">
+          <div class="story-heading">
+            <div>
+              <div class="section-kicker">Story mode</div>
+              <h2 id="story-title">All lines</h2>
+              <p class="field-note" id="story-note">Groupings are derived from the loaded container. Only a verified association mapping creates chapters.</p>
+            </div>
+            <span class="count-badge" id="story-count" aria-live="polite">0</span>
+          </div>
+        </div>
+
+        <div class="mode-panel" data-mode="reader" id="mode-reader">
+          <div class="search-box">
+            <svg class="icon search-icon"><use href="#i-search"/></svg>
+            <label class="sr-only" for="search">Search all languages</label>
+            <input id="search" type="search" placeholder="Search text or event ID…" autocomplete="off" maxlength="200">
+            <kbd aria-hidden="true">/</kbd>
+          </div>
+        </div>
+
+        <div class="mode-panel" data-mode="research" id="mode-research">
+          <section class="research-card" aria-labelledby="research-title">
+            <div class="section-kicker">Research mode</div>
+            <h2 id="research-title">Container and evidence</h2>
+            <p class="field-note">Statistics describe the loaded container. Groupings are derived: only a verified mapping creates chapters, and chapter, speaker or route identity is never assumed.</p>
+            <p id="mapping-status" class="field-note" hidden></p>
+            <div id="stats" hidden>
+              <div class="stat-grid">
+                <span>Resources</span><b id="stat-resources">0</b>
+                <span>Text tables</span><b id="stat-tables">0</b>
+                <span>Language groups</span><b id="stat-groups">0</b>
+                <span>Lines indexed</span><b id="stat-lines">0</b>
+                <span>Event IDs</span><b id="stat-events">0</b>
+                <span>Untranslated</span><b id="stat-untranslated">0</b>
+                <span>Load + parse</span><b id="stat-load">0 ms</b>
+                <span>Bytes read</span><b id="stat-read">0</b>
+                <span>Memory</span><b id="stat-memory">-</b>
+              </div>
+            </div>
+          </section>
         </div>
 
         <section class="results" aria-labelledby="results-heading">

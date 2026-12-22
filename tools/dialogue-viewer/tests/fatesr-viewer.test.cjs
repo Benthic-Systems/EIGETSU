@@ -620,3 +620,78 @@ test("the Remember opt-out survives a reload", () => {
   const fresh = createViewer();
   assert.equal(fresh.get("folder-remember").checked, true);
 });
+
+test("the page declares the three viewer modes", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
+  for (const mode of ["story", "reader", "research"]) {
+    assert.ok(html.includes('id="mode-tab-' + mode + '"'), mode + " tab");
+    assert.ok(html.includes('data-mode="' + mode + '"'), mode + " panel");
+  }
+});
+
+test("mode tabs switch the active mode and persist the choice", () => {
+  const store = storage();
+  const { sandbox, get } = createViewer({ storage: store });
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("story");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "story");
+  assert.equal(get("mode-tab-story").attributes["aria-selected"], "true");
+  assert.equal(get("mode-tab-reader").attributes["aria-selected"], "false");
+  assert.equal(get("mode-note").textContent, "Navigate the derived groupings - provisional unless a verified mapping is loaded.");
+  assert.equal(store.getItem("eigetsu-dialogue-mode"), "story");
+  viewer.setMode("research");
+  assert.equal(store.getItem("eigetsu-dialogue-mode"), "research");
+  viewer.setMode("nonsense");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "reader");
+});
+
+test("story entries keep provisional groups separate from mapped chapters", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV00_1", "TEV00_2", "ADV001_1", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  let entries = viewer.chapterEntries();
+  assert.equal(entries.all.count, 4);
+  assert.equal(entries.chapters.length, 0);
+  assert.equal(entries.provisional.map(entry => entry.label).join(","), "ADV001,TEV00");
+  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 2);
+  assert.equal(entries.unclassified.count, 4); // no association mapping is loaded
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [{ kind: "chapter", id: "c1", label: "Chapter One", rows: [0, 1], status: "verified" }]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
+  entries = viewer.chapterEntries();
+  assert.equal(entries.chapters.length, 1);
+  assert.equal(entries.chapters[0].label, "Chapter One");
+  assert.equal(entries.chapters[0].count, 2);
+  assert.equal(entries.unclassified.count, 2);
+  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 2);
+});
+
+test("selecting a story grouping filters the lines and syncs the chapter select", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"], { eventIds: ["TEV00_1", "TEV00_2", null] }));
+  assert.equal(get("result-count").textContent, "3");
+  const buttons = [];
+  const walk = node => {
+    if (node.dataset && node.dataset.value !== undefined) buttons.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(get("story-outline"));
+  const tev = buttons.find(button => button.dataset.value === "provisional:TEV00");
+  assert.ok(tev, "provisional TEV00 entry is listed");
+  assert.equal(tev.attributes["aria-pressed"], "false");
+  tev.fire("click");
+  assert.equal(get("result-count").textContent, "2");
+  assert.equal(get("chapter-filter").value, "provisional:TEV00");
+  assert.equal(get("story-title").textContent, "TEV00");
+  assert.equal(tev.attributes["aria-pressed"], "true");
+  // Choosing a chapter through the select keeps the outline selection in sync.
+  get("chapter-filter").value = "";
+  get("chapter-filter").fire("change", { target: { value: "" } });
+  assert.equal(get("result-count").textContent, "3");
+  assert.equal(tev.attributes["aria-pressed"], "false");
+});

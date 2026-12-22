@@ -13,10 +13,12 @@ test("landing page links to the viewer and the viewer links home", async () => {
   const html = await readFile(new URL("index.html", viewer), "utf8");
   assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
   assert.match(html, /<a class="brand" href="\.\.\/" aria-label="Asset Viewer, EIGETSU home">/);
+  assert.match(html, /<a id="dialogue-link" class="tool-link" href="\.\.\/dialogue\/" hidden>Dialogue viewer<\/a>/);
   assert.match(html, /<a id="archive-link" class="tool-link" href="\.\.\/archive\/" hidden>Image archive<\/a>/);
   await readFile(new URL("archive/index.html", site));
+  await readFile(new URL("dialogue/index.html", site));
   for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
-    if (href.startsWith("#") || href === "../" || href === "../archive/") continue;
+    if (href.startsWith("#") || href === "../" || href === "../archive/" || href === "../dialogue/") continue;
     if (href.startsWith("../fonts/")) {
       await readFile(new URL(href.slice(3), site));
       continue;

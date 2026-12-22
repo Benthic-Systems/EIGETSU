@@ -57,6 +57,154 @@
     if (select) select.value = preference;
   }
 
+  // ---- Story / Reader / Research modes ----------------------------------
+  // The modes share one loaded container and one result list: Story navigates
+  // the derived groupings, Reader reads and searches, Research inspects the
+  // container and its evidence. No mode ever claims more than is verified.
+  const MODES = ["story", "reader", "research"];
+  const MODE_NOTES = {
+    story: "Navigate the derived groupings - provisional unless a verified mapping is loaded.",
+    reader: "Read, search and compare every language side by side.",
+    research: "Container statistics, evidence grades and local association mappings."
+  };
+  let storyEntries = null;
+  const outlineButtons = new Map();
+
+  function setMode(mode, options) {
+    if (!MODES.includes(mode)) mode = "reader";
+    state.mode = mode;
+    document.documentElement.dataset.mode = mode;
+    for (const name of MODES) {
+      const tab = $("mode-tab-" + name);
+      if (!tab) continue;
+      const active = name === mode;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    }
+    const note = $("mode-note");
+    if (note) note.textContent = MODE_NOTES[mode];
+    if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
+    if (mode === "story") syncStorySelection();
+  }
+
+  // One pass over the loaded lines gives every navigable association and the
+  // unclassified remainder their counts.
+  function associationCounts() {
+    const counts = new Map();
+    let unclassified = 0;
+    for (let i = 0; i < state.ids.length; i++) {
+      const navigable = navigableAssociations(i);
+      if (!navigable.length) { unclassified++; continue; }
+      const keys = new Set(navigable.map(a => a.kind + ":" + a.id));
+      for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return { counts, unclassified };
+  }
+
+  // The grouping model behind both the chapter select and the story outline:
+  // verified chapters, candidates, provisional event prefixes and the rest.
+  function chapterEntries() {
+    const entries = {
+      all: { value: "", label: "All lines", count: state.ids.length, note: "All indexed lines, in original resource order." },
+      chapters: [], candidates: [], provisional: [], unclassified: null
+    };
+    if (!state.ids.length) return entries;
+    const { counts, unclassified } = associationCounts();
+    for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
+      entries.provisional.push({
+        value: "provisional:" + major, label: major, count: state.provisional.get(major),
+        note: "Provisional event grouping from event-ID prefixes - not a verified chapter."
+      });
+    }
+    if (state.provisional.size || associations.mapping) {
+      entries.unclassified = {
+        value: "unclassified", label: "Unclassified", count: unclassified,
+        note: "Lines without a verified or candidate association."
+      };
+    }
+    if (associations.mapping) {
+      const seen = new Set();
+      for (const association of associations.mapping.associations) {
+        if (!NAVIGATION_KINDS.includes(association.kind)) continue;
+        const verified = association.status === "verified" && association.label;
+        const candidate = association.status === "strongly-supported";
+        if (!verified && !candidate) continue;
+        const key = association.kind + ":" + association.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const entry = {
+          value: key, label: verified ? association.label : association.id + " (candidate)",
+          count: counts.get(key) || 0,
+          note: verified ? "Verified chapter from the association mapping." : "Candidate chapter - strongly supported, not verified."
+        };
+        (verified ? entries.chapters : entries.candidates).push(entry);
+      }
+    }
+    return entries;
+  }
+
+  function updateStoryHeading(value) {
+    if (!storyEntries) return;
+    const list = [storyEntries.all, ...storyEntries.chapters, ...storyEntries.candidates,
+      ...storyEntries.provisional, ...(storyEntries.unclassified ? [storyEntries.unclassified] : [])];
+    const entry = list.find(item => item.value === value) || storyEntries.all;
+    const title = $("story-title"), count = $("story-count"), note = $("story-note");
+    if (title) title.textContent = entry.label;
+    if (count) count.textContent = number(entry.count);
+    if (note) note.textContent = entry.note;
+  }
+
+  function syncStorySelection() {
+    for (const [value, button] of outlineButtons) {
+      if (button) button.setAttribute("aria-pressed", String(value === state.chapter));
+    }
+    updateStoryHeading(state.chapter);
+  }
+
+  function selectStory(value) {
+    state.chapter = value;
+    const select = $("chapter-filter");
+    if (select) select.value = value;
+    syncStorySelection();
+    applyFilters();
+  }
+
+  function renderStoryOutline(entries) {
+    storyEntries = entries || chapterEntries();
+    const root = $("story-outline");
+    outlineButtons.clear();
+    if (!root) { updateStoryHeading(state.chapter); return; }
+    root.replaceChildren();
+    if (!state.ids.length) {
+      root.append(element("p", "field-note", "Open your game folder to build the story outline from the loaded container."));
+      updateStoryHeading(state.chapter);
+      return;
+    }
+    const addSection = (title, note, list) => {
+      if (!list || !list.length) return;
+      const section = element("section", "outline-section");
+      section.append(element("div", "section-kicker", title));
+      if (note) section.append(element("p", "field-note", note));
+      for (const entry of list) {
+        const button = element("button", "outline-entry");
+        button.type = "button";
+        button.dataset.value = entry.value;
+        button.setAttribute("aria-pressed", String(state.chapter === entry.value));
+        button.append(element("span", "outline-label", entry.label), element("span", "outline-count", number(entry.count)));
+        button.addEventListener("click", () => selectStory(entry.value));
+        outlineButtons.set(entry.value, button);
+        section.append(button);
+      }
+      root.append(section);
+    };
+    addSection("All lines", null, [storyEntries.all]);
+    addSection("Chapters", "Verified chapters from the loaded association mapping.", storyEntries.chapters);
+    addSection("Candidates", "Strongly supported, not verified.", storyEntries.candidates);
+    addSection("Provisional event groupings", "Derived from event-ID prefixes - not verified chapters.", storyEntries.provisional);
+    addSection("Unclassified", "Lines without a verified or candidate association.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
+    updateStoryHeading(state.chapter);
+  }
+
   // ---- Worker ------------------------------------------------------------
   // A new load terminates the previous worker, so an in-flight parse is
   // cancelled and no stale "done" message can overwrite newer results.
@@ -281,59 +429,53 @@
 
   function refreshChapterOptions() {
     const select = $("chapter-filter");
-    if (!select) return;
-    const current = state.chapter;
-    select.replaceChildren();
-    const allLines = element("option", null, "All lines");
-    allLines.value = "";
-    select.append(allLines);
-    // Provisional event groupings and mapped chapters live in separate
-    // groups so they can never be mistaken for each other.
-    if (state.provisional.size) {
-      const provisional = element("optgroup");
-      provisional.label = "Provisional event groupings (event-ID prefixes)";
-      for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
-        const count = state.provisional.get(major);
-        const option = element("option", null, major + " · " + count + (count === 1 ? " line" : " lines"));
-        option.value = "provisional:" + major;
-        provisional.append(option);
+    const entries = chapterEntries();
+    if (select) {
+      const current = state.chapter;
+      select.replaceChildren();
+      const allLines = element("option", null, "All lines");
+      allLines.value = "";
+      select.append(allLines);
+      // Provisional event groupings and mapped chapters live in separate
+      // groups so they can never be mistaken for each other.
+      if (entries.provisional.length) {
+        const provisional = element("optgroup");
+        provisional.label = "Provisional event groupings (event-ID prefixes)";
+        for (const entry of entries.provisional) {
+          const option = element("option", null, entry.label + " · " + entry.count + (entry.count === 1 ? " line" : " lines"));
+          option.value = entry.value;
+          provisional.append(option);
+        }
+        select.append(provisional);
       }
-      select.append(provisional);
-    }
-    if (state.provisional.size || associations.mapping) {
-      const unclassified = element("option", null, "Unclassified");
-      unclassified.value = "unclassified";
-      select.append(unclassified);
-    }
-    if (associations.mapping) {
-      const chapters = element("optgroup");
-      chapters.label = "Chapters from the association mapping";
-      const seen = new Set();
-      for (const association of associations.mapping.associations) {
-        if (!NAVIGATION_KINDS.includes(association.kind)) continue;
-        const verified = association.status === "verified" && association.label;
-        const candidate = association.status === "strongly-supported";
-        if (!verified && !candidate) continue;
-        const key = association.kind + ":" + association.id;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const option = element("option", null, verified ? association.label : association.id + " (candidate)");
-        option.value = key;
-        chapters.append(option);
+      if (entries.unclassified) {
+        const unclassified = element("option", null, "Unclassified");
+        unclassified.value = "unclassified";
+        select.append(unclassified);
       }
-      if (chapters.children.length) select.append(chapters);
+      if (entries.chapters.length || entries.candidates.length) {
+        const chapters = element("optgroup");
+        chapters.label = "Chapters from the association mapping";
+        for (const entry of entries.chapters.concat(entries.candidates)) {
+          const option = element("option", null, entry.label);
+          option.value = entry.value;
+          chapters.append(option);
+        }
+        select.append(chapters);
+      }
+      // Options live inside optgroups, so the selection is checked against the
+      // flattened values before it is restored.
+      const values = [];
+      for (const child of select.children) {
+        if (child.children && child.children.length) {
+          // children is an HTMLCollection in a real DOM: iterate, never .map.
+          for (const option of child.children) values.push(option.value);
+        } else values.push(child.value);
+      }
+      select.value = current && values.includes(current) ? current : "";
+      state.chapter = select.value;
     }
-    // Options live inside optgroups, so the selection is checked against the
-    // flattened values before it is restored.
-    const values = [];
-    for (const child of select.children) {
-      if (child.children && child.children.length) {
-        // children is an HTMLCollection in a real DOM: iterate, never .map.
-        for (const option of child.children) values.push(option.value);
-      } else values.push(child.value);
-    }
-    select.value = current && values.includes(current) ? current : "";
-    state.chapter = select.value;
+    renderStoryOutline(entries);
   }
 
   function associationFields(index) {
@@ -1258,6 +1400,24 @@
         renderWindow();
       });
     }
+    for (const name of MODES) {
+      const tab = $("mode-tab-" + name);
+      if (!tab) continue;
+      tab.addEventListener("click", () => setMode(name));
+      tab.addEventListener("keydown", event => {
+        const index = MODES.indexOf(name);
+        let next = null;
+        if (event.key === "ArrowRight") next = MODES[(index + 1) % MODES.length];
+        else if (event.key === "ArrowLeft") next = MODES[(index - 1 + MODES.length) % MODES.length];
+        else if (event.key === "Home") next = MODES[0];
+        else if (event.key === "End") next = MODES[MODES.length - 1];
+        if (!next) return;
+        if (event.preventDefault) event.preventDefault();
+        setMode(next);
+        const target = $("mode-tab-" + next);
+        if (target && typeof target.focus === "function") target.focus();
+      });
+    }
     if ($("group-filter")) $("group-filter").addEventListener("input", event => {
       state.groupFilter = event.target.value;
       applyFilters();
@@ -1272,6 +1432,7 @@
     });
     if ($("chapter-filter")) $("chapter-filter").addEventListener("change", event => {
       state.chapter = event.target.value;
+      syncStorySelection();
       applyFilters();
       saveReadingState();
     });
@@ -1344,6 +1505,8 @@
   prefillHostedBase();
   metricReset(0);
   bindEvents();
+  setMode(readPreference(PREFERENCES.mode) || "reader", { persist: false });
+  renderStoryOutline(chapterEntries());
   renderWindow();
   void initFolder();
   // Small surface for the automated tests.
