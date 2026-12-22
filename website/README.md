@@ -6,8 +6,8 @@ To preview locally, run `python -m http.server 8000` from this directory and ope
 
 The fonts are bundled in `fonts/` under the SIL Open Font License; see the included license files. The page has no analytics or tracking code.
 
-The viewer and archive use a flat dark ink and slate palette and reuse the
-landing page's crescent in their home links. The viewer offers mobile shortcuts
+The asset viewer, dialogue viewer and archive use a flat dark ink and slate
+palette and reuse the landing page's crescent in their home links. The viewer offers mobile shortcuts
 between the library and preview, with pinch zoom and two-finger pan. Archive
 tiles preserve the full image, and touch layouts show compact titles.
 Run `node --test tools/website-visual.test.mjs` to check palette contrast.
@@ -22,19 +22,16 @@ corresponding GPL source archive and copies only allowlisted files.
 
 ## Dialogue viewer
 
-The dialogue viewer is served at `dialogue/` (the `fatesr.html` Research Mode
-page) with `dialogue/archive.html` for the import-based archive shell. Its
-source and tests live in `tools/dialogue-viewer/`. Rebuild the published copy
-and its synthetic demo API with:
-
-```sh
-node tools/dialogue-viewer/build-website.mjs
-```
+The dialogue viewer is served at `dialogue/`. Its source and tests live in
+`tools/dialogue-viewer/`. After changing the viewer, run
+`node tools/dialogue-viewer/build-website.cjs` from the repository root and
+commit the updated `website/dialogue/` files with the source changes.
+`node --test tools/dialogue-viewer/tests/website.test.cjs` verifies the
+committed copy is current and that the page uses this site's navigation.
 
 The public preview uses only the fictional sample collection from
 `demo.js`, exposed through a static demo API under `dialogue/demo-api/`. It
-never contains extracted game dialogue. A real hosted dataset is a separate,
-explicitly approved deployment.
+never contains extracted game dialogue.
 
 ## Image archive
 

@@ -90,3 +90,47 @@ names). Unknown: audio command semantics, cross-track synchronization, BGM
 assignment for the PoC cutscene MV00_03. The next implementation round may add
 per-line voice badges from verified hash links only - never a speaker - once
 this research is reviewed.
+
+## Follow-ups - Phase 1 closure review (P4, non-blocking)
+
+Documented by the independent LANCER review of the hosted-dialogue closure
+and kept here so they are not lost when the PR body is archived:
+
+- Load/reload races: a local worker load can finish after a hosted load and
+  overwrite its state, and two concurrent hosted loads have no generation
+  guard.
+- Reading state restores the line and filters but not the enabled languages,
+  and `progress.percent` is always 0 - it is a line ID plus a timestamp, not
+  real progress.
+- The website visual test does not read the dialogue page yet.
+- A manifest `dataset` name that does not match the reading-state key pattern
+  silently disables reading state for that dataset.
+- Hosted response bodies are size-checked only after `arrayBuffer()`
+  completes, so a hostile API can force a large allocation.
+- The hosted base URL is stored with whatever userinfo the user typed and is
+  rejected only at load time.
+
+## Mode interface follow-ups (preserved for the Reader and Story design briefs)
+
+Recorded 2026-12-22 after the independent review of the three-mode integration.
+Story and Reader are preliminary foundations; their final interfaces need
+separate design briefs and MASTER's visual approval.
+
+- Story: the heading count shows the grouping's full size while the result
+  count reflects active filters; the final interface should pick one meaning
+  or label both.
+- Story: on narrow screens the outline lives in the collapsed sidebar drawer;
+  the final Story interface needs its own navigation surface.
+- Reader: the translation reveal is a hover overlay or a tap toggle; hovering
+  is CSS-only with no automated test, and typography and spacing await the
+  AO3/ebook-style brief.
+- Reader: the primary language is a viewer preference, not yet part of the
+  shared reading-state schema.
+- Shared state: restoring a reading-state record restores the line and
+  filters but not its `mode` (the mode comes from its own preference); a
+  divergent record would not set the mode.
+- Accessibility: the sidebar mode panels are not associated with the mode
+  tablist (only the main panels are tabpanels).
+- Pre-existing: the `/` key hint in the search box has no shortcut handler.
+- Pre-existing: the virtual window's 12px grid gap is not represented in the
+  Fenwick metrics, so offsets can drift on very long lists.

@@ -55,8 +55,8 @@ import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeReco
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 
 const $=id=>document.getElementById(id);
-// Standalone previews have no sibling archive. The hosted viewer does.
-if(/\/viewer\/(?:index\.html)?$/.test(location.pathname))$("archive-link").hidden=false;
+// Standalone previews have no sibling applications. The hosted viewer does.
+if(/\/viewer\/(?:index\.html)?$/.test(location.pathname)){ $("dialogue-link").hidden=false; $("archive-link").hidden=false; }
 const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}

@@ -3,10 +3,10 @@
    (Inter + Cormorant Garamond), the light/dark token sets, the variable-height
    virtual list and the folder controls. */
 
-@font-face { font-family: Inter; src: url("fonts/Inter-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
-@font-face { font-family: Inter; src: url("fonts/Inter-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
-@font-face { font-family: "Cormorant Garamond"; src: url("fonts/CormorantGaramond-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
-@font-face { font-family: "Cormorant Garamond"; src: url("fonts/CormorantGaramond-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: Inter; src: url("../fonts/Inter-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: Inter; src: url("../fonts/Inter-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../fonts/CormorantGaramond-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../fonts/CormorantGaramond-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
 
 :root {
   --serif: "Cormorant Garamond", Georgia, "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
@@ -185,6 +185,88 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .advanced summary:hover { color: var(--accent); }
 .advanced .field-label:first-of-type { margin-top: 10px; }
 
+/* ---- Story / Reader / Research modes ----------------------------------- */
+.modebar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 6px 24px; padding: 8px 38px; min-height: 52px;
+  background: var(--navy); color: #fbf5e8; border-bottom: 1px solid var(--gold);
+}
+.mode-tabs { display: flex; align-items: center; gap: 4px; }
+.mode-tabs button {
+  border: 1px solid transparent; background: transparent; color: inherit;
+  padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 650;
+}
+.mode-tabs button:hover { border-color: var(--gold); }
+.mode-tabs button[aria-selected="true"] { background: var(--gold); color: var(--navy); }
+.mode-note { margin: 0; color: #c9c5bc; font-size: 12px; }
+/* Only the active mode's panels are shown; the result list is shared. */
+.mode-panel { display: none; }
+:root:not([data-mode]) .mode-panel[data-mode="research"] { display: block; }
+:root[data-mode="story"] .mode-panel[data-mode="story"],
+:root[data-mode="reader"] .mode-panel[data-mode="reader"],
+:root[data-mode="research"] .mode-panel[data-mode="research"] { display: block; }
+
+/* ---- Story outline ----------------------------------------------------- */
+.story-outline { display: grid; gap: 12px; margin-top: 6px; }
+.outline-section { display: grid; gap: 5px; }
+.outline-section .section-kicker { margin-top: 4px; }
+.outline-entry {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; text-align: left; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-size: 13px;
+}
+.outline-entry:hover { border-color: var(--accent); }
+.outline-entry[aria-pressed="true"] { border-color: var(--accent); background: var(--soft-gold); font-weight: 650; }
+.outline-label { overflow-wrap: anywhere; }
+.outline-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.story-heading {
+  display: flex; align-items: start; justify-content: space-between; gap: 16px;
+  margin-bottom: 14px; padding: 14px 18px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel);
+}
+.story-heading h2 { margin: 2px 0 4px; font-size: 24px; }
+.story-heading .field-note { margin: 0; }
+
+/* ---- Reader: one language with a revealable translation ---------------- */
+.reader-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+  margin-bottom: 14px; padding: 12px 16px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel);
+}
+.reader-bar .field-label { margin: 0; }
+.reader-bar select.compact { width: auto; min-width: 180px; margin: 0; }
+.reader-bar .field-note { margin: 0; }
+.reader-line {
+  position: relative; padding: 14px 18px; border: 1px solid var(--line-soft);
+  border-radius: 12px; background: var(--panel);
+}
+.reader-primary { margin: 0; font-size: 16px; line-height: 1.7; }
+.reader-primary.ja, .reader-secondary.ja { font-family: var(--jp); }
+.reader-reveal {
+  margin-top: 8px; padding: 2px 0; border: 0; background: none; color: var(--accent);
+  font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px;
+}
+.reader-reveal:hover { color: var(--accent-dark); }
+.reader-secondary { display: none; margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.reader-line.revealed .reader-secondary { display: block; }
+/* Desktop hover previews the translation as an overlay, so hovering never
+   changes the measured row height. */
+@media (hover: hover) {
+  .reader-line:not(.revealed) .reader-reveal:hover ~ .reader-secondary {
+    display: block; position: absolute; z-index: 2; left: 16px; right: 16px; top: calc(100% - 4px);
+    margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel); box-shadow: 0 12px 32px #0006;
+  }
+}
+
+/* ---- Research ---------------------------------------------------------- */
+.research-card {
+  margin-bottom: 14px; padding: 16px 18px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--panel);
+}
+.research-card h2 { margin: 2px 0 6px; font-size: 24px; }
+.research-card .stat-grid { margin-top: 12px; }
+
 /* One scroll per pane: the page scrolls the sidebar, the dialog scrolls itself. */
 .sidebar-inner { position: static; max-height: none; overflow-y: visible; }
 .detail-body { max-height: none; overflow: visible; }
@@ -199,6 +281,8 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 }
 
 @media (max-width: 420px) {
+  .modebar { padding: 8px 12px; }
+  .mode-note { display: none; }
   /* Very narrow screens: the bar may wrap and the action shrinks instead of
      pushing past the edge. */
   .topbar { height: auto; min-height: 66px; flex-wrap: wrap; gap: 6px; padding: 10px 12px; }

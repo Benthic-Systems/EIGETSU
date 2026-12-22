@@ -13,7 +13,9 @@
     coverage: "eigetsu-dialogue-coverage",
     technical: "eigetsu-dialogue-technical",
     remember: "eigetsu-dialogue-remember",
-    hosted: "eigetsu-dialogue-hosted-base"
+    hosted: "eigetsu-dialogue-hosted-base",
+    mode: "eigetsu-dialogue-mode",
+    readerLanguage: "eigetsu-dialogue-reader-language"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
@@ -23,7 +25,7 @@
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
-    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null
+    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1
   };
 
   // ---- Preferences -------------------------------------------------------
@@ -46,15 +48,233 @@
     return ["system", "light", "dark"].includes(value) ? value : "system";
   }
   function applyTheme(preference) {
+    const root = document.documentElement;
+    // A page can pin its identity (the EIGETSU website is always dark), so a
+    // saved preference or a light system theme never overrides it.
+    if (root && root.dataset && root.dataset.themeFixed) return;
     const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
     const dark = preference === "dark" || (preference === "system" && !!media && media.matches);
-    const root = document.documentElement;
     if (root) {
       root.setAttribute("data-theme", dark ? "dark" : "light");
       root.setAttribute("data-theme-preference", preference);
     }
     const select = $("theme-select");
     if (select) select.value = preference;
+  }
+
+  // ---- Story / Reader / Research modes ----------------------------------
+  // The modes share one loaded container and one result list: Story navigates
+  // the derived groupings, Reader reads one language at a time, Research
+  // searches and inspects the container and its evidence. No mode ever claims
+  // more than is verified.
+  const MODES = ["story", "reader", "research"];
+  const MODE_NOTES = {
+    story: "Navigate the derived groupings - provisional unless a verified mapping is loaded.",
+    reader: "One language at a time; reveal a line's translation on hover or tap.",
+    research: "The complete multilingual viewer: search, filters, statistics and identifiers."
+  };
+  let storyEntries = null;
+  const outlineButtons = new Map();
+
+  function setMode(mode, options) {
+    if (!MODES.includes(mode)) mode = "research";
+    const previous = state.mode;
+    state.mode = mode;
+    document.documentElement.dataset.mode = mode;
+    for (const name of MODES) {
+      const tab = $("mode-tab-" + name);
+      if (!tab) continue;
+      const active = name === mode;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    }
+    const note = $("mode-note");
+    if (note) note.textContent = MODE_NOTES[mode];
+    if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
+    if (mode === "story") syncStorySelection();
+    // Reader rows and research rows have different heights: re-measure.
+    if (previous !== mode) {
+      metricReset(state.filtered.length);
+      renderWindow();
+      setSourceLabel(!!hosted.manifest);
+      saveReadingState();
+    }
+  }
+
+  // One pass over the loaded lines gives every navigable association and the
+  // unclassified remainder their counts.
+  function associationCounts() {
+    const counts = new Map();
+    let unclassified = 0;
+    for (let i = 0; i < state.ids.length; i++) {
+      const navigable = navigableAssociations(i);
+      if (!navigable.length) { unclassified++; continue; }
+      const keys = new Set(navigable.map(a => a.kind + ":" + a.id));
+      for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return { counts, unclassified };
+  }
+
+  // The grouping model behind both the chapter select and the story outline:
+  // verified chapters, candidates, provisional event prefixes and the rest.
+  function chapterEntries() {
+    const entries = {
+      all: { value: "", label: "All lines", count: state.ids.length, note: "All indexed lines, in original resource order." },
+      chapters: [], candidates: [], provisional: [], unclassified: null
+    };
+    if (!state.ids.length) return entries;
+    const { counts, unclassified } = associationCounts();
+    for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
+      entries.provisional.push({
+        value: "provisional:" + major, label: major, count: state.provisional.get(major),
+        note: "Provisional event grouping from event-ID prefixes - not a verified chapter."
+      });
+    }
+    if (state.provisional.size || associations.mapping) {
+      entries.unclassified = {
+        value: "unclassified", label: "Unclassified", count: unclassified,
+        note: "Lines without a verified or candidate association."
+      };
+    }
+    if (associations.mapping) {
+      const seen = new Set();
+      for (const association of associations.mapping.associations) {
+        if (!NAVIGATION_KINDS.includes(association.kind)) continue;
+        const verified = association.status === "verified" && association.label;
+        const candidate = association.status === "strongly-supported";
+        if (!verified && !candidate) continue;
+        const key = association.kind + ":" + association.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const entry = {
+          value: key, label: verified ? association.label : association.id + " (candidate)",
+          count: counts.get(key) || 0,
+          note: verified ? "Verified chapter from the association mapping." : "Candidate chapter - strongly supported, not verified."
+        };
+        (verified ? entries.chapters : entries.candidates).push(entry);
+      }
+    }
+    return entries;
+  }
+
+  function updateStoryHeading(value) {
+    if (!storyEntries) return;
+    const list = [storyEntries.all, ...storyEntries.chapters, ...storyEntries.candidates,
+      ...storyEntries.provisional, ...(storyEntries.unclassified ? [storyEntries.unclassified] : [])];
+    const entry = list.find(item => item.value === value) || storyEntries.all;
+    const title = $("story-title"), count = $("story-count"), note = $("story-note");
+    if (title) title.textContent = entry.label;
+    if (count) count.textContent = number(entry.count);
+    if (note) note.textContent = entry.note;
+  }
+
+  function syncStorySelection() {
+    for (const [value, button] of outlineButtons) {
+      if (button) button.setAttribute("aria-pressed", String(value === state.chapter));
+    }
+    updateStoryHeading(state.chapter);
+  }
+
+  function selectStory(value) {
+    state.chapter = value;
+    const select = $("chapter-filter");
+    if (select) select.value = value;
+    syncStorySelection();
+    applyFilters();
+  }
+
+  function renderStoryOutline(entries) {
+    storyEntries = entries || chapterEntries();
+    const root = $("story-outline");
+    outlineButtons.clear();
+    if (!root) { updateStoryHeading(state.chapter); return; }
+    root.replaceChildren();
+    if (!state.ids.length) {
+      root.append(element("p", "field-note", "Open your game folder to build the story outline from the loaded container."));
+      updateStoryHeading(state.chapter);
+      return;
+    }
+    const addSection = (title, note, list) => {
+      if (!list || !list.length) return;
+      const section = element("section", "outline-section");
+      section.append(element("div", "section-kicker", title));
+      if (note) section.append(element("p", "field-note", note));
+      for (const entry of list) {
+        const button = element("button", "outline-entry");
+        button.type = "button";
+        button.dataset.value = entry.value;
+        button.setAttribute("aria-pressed", String(state.chapter === entry.value));
+        button.append(element("span", "outline-label", entry.label), element("span", "outline-count", number(entry.count)));
+        button.addEventListener("click", () => selectStory(entry.value));
+        outlineButtons.set(entry.value, button);
+        section.append(button);
+      }
+      root.append(section);
+    };
+    addSection("All lines", null, [storyEntries.all]);
+    addSection("Chapters", "Verified chapters from the loaded association mapping.", storyEntries.chapters);
+    addSection("Candidates", "Strongly supported, not verified.", storyEntries.candidates);
+    addSection("Provisional event groupings", "Derived from event-ID prefixes - not verified chapters.", storyEntries.provisional);
+    addSection("Unclassified", "Lines without a verified or candidate association.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
+    updateStoryHeading(state.chapter);
+  }
+
+  // ---- Reader mode (preliminary) -----------------------------------------
+  // One primary language at a time; a line's translation is revealed on
+  // hover of its control or by tapping it. The final reading layout is a
+  // separate design brief.
+  const LANGUAGE_ORDER = ["ja", "en", "ko", "zh-Hans", "zh-Hant"];
+  const LANGUAGE_SHORT = { ja: "日本語", en: "English", ko: "한국어", "zh-Hans": "简体中文", "zh-Hant": "繁體中文" };
+  const revealedTranslations = new Set();
+
+  function readerPrimary() {
+    const value = state.readerLanguage;
+    return Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+  }
+
+  function translationFor(index, primary) {
+    // English first, then Japanese, then any other language - never the primary.
+    const order = [1, 0, 2, 3, 4].filter(language => language !== primary);
+    for (const language of order) {
+      const text = (state.texts[language] && state.texts[language][index]) || "";
+      if (!isPlaceholderText(text)) return { language, text };
+    }
+    return null;
+  }
+
+  function renderReaderRow(index) {
+    const primary = readerPrimary();
+    const card = element("article", "reader-line virtual-row");
+    const text = (state.texts[primary] && state.texts[primary][index]) || "";
+    const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
+    highlight(line, text || "(no text in this language)", searchQuery());
+    card.append(line);
+    const translation = translationFor(index, primary);
+    if (!translation) return card;
+    const open = revealedTranslations.has(index);
+    if (open) card.classList.add("revealed");
+    const control = element("button", "reader-reveal");
+    control.type = "button";
+    let expanded = open;
+    control.setAttribute("aria-expanded", String(expanded));
+    const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[translation.language]];
+    control.textContent = label();
+    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""), translation.text);
+    control.addEventListener("click", () => {
+      const next = !expanded;
+      expanded = next;
+      control.setAttribute("aria-expanded", String(next));
+      control.textContent = label();
+      card.classList.toggle("revealed", next);
+      if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
+      // The row height changed: keep the virtual index accurate.
+      const height = card.offsetHeight || 0;
+      if (height > 0) metricSet(index, height);
+      const spacer = $("virtual-spacer");
+      if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
+    });
+    card.append(control, secondary);
+    return card;
   }
 
   // ---- Worker ------------------------------------------------------------
@@ -281,59 +501,53 @@
 
   function refreshChapterOptions() {
     const select = $("chapter-filter");
-    if (!select) return;
-    const current = state.chapter;
-    select.replaceChildren();
-    const allLines = element("option", null, "All lines");
-    allLines.value = "";
-    select.append(allLines);
-    // Provisional event groupings and mapped chapters live in separate
-    // groups so they can never be mistaken for each other.
-    if (state.provisional.size) {
-      const provisional = element("optgroup");
-      provisional.label = "Provisional event groupings (event-ID prefixes)";
-      for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
-        const count = state.provisional.get(major);
-        const option = element("option", null, major + " · " + count + (count === 1 ? " line" : " lines"));
-        option.value = "provisional:" + major;
-        provisional.append(option);
+    const entries = chapterEntries();
+    if (select) {
+      const current = state.chapter;
+      select.replaceChildren();
+      const allLines = element("option", null, "All lines");
+      allLines.value = "";
+      select.append(allLines);
+      // Provisional event groupings and mapped chapters live in separate
+      // groups so they can never be mistaken for each other.
+      if (entries.provisional.length) {
+        const provisional = element("optgroup");
+        provisional.label = "Provisional event groupings (event-ID prefixes)";
+        for (const entry of entries.provisional) {
+          const option = element("option", null, entry.label + " · " + entry.count + (entry.count === 1 ? " line" : " lines"));
+          option.value = entry.value;
+          provisional.append(option);
+        }
+        select.append(provisional);
       }
-      select.append(provisional);
-    }
-    if (state.provisional.size || associations.mapping) {
-      const unclassified = element("option", null, "Unclassified");
-      unclassified.value = "unclassified";
-      select.append(unclassified);
-    }
-    if (associations.mapping) {
-      const chapters = element("optgroup");
-      chapters.label = "Chapters from the association mapping";
-      const seen = new Set();
-      for (const association of associations.mapping.associations) {
-        if (!NAVIGATION_KINDS.includes(association.kind)) continue;
-        const verified = association.status === "verified" && association.label;
-        const candidate = association.status === "strongly-supported";
-        if (!verified && !candidate) continue;
-        const key = association.kind + ":" + association.id;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const option = element("option", null, verified ? association.label : association.id + " (candidate)");
-        option.value = key;
-        chapters.append(option);
+      if (entries.unclassified) {
+        const unclassified = element("option", null, "Unclassified");
+        unclassified.value = "unclassified";
+        select.append(unclassified);
       }
-      if (chapters.children.length) select.append(chapters);
+      if (entries.chapters.length || entries.candidates.length) {
+        const chapters = element("optgroup");
+        chapters.label = "Chapters from the association mapping";
+        for (const entry of entries.chapters.concat(entries.candidates)) {
+          const option = element("option", null, entry.label);
+          option.value = entry.value;
+          chapters.append(option);
+        }
+        select.append(chapters);
+      }
+      // Options live inside optgroups, so the selection is checked against the
+      // flattened values before it is restored.
+      const values = [];
+      for (const child of select.children) {
+        if (child.children && child.children.length) {
+          // children is an HTMLCollection in a real DOM: iterate, never .map.
+          for (const option of child.children) values.push(option.value);
+        } else values.push(child.value);
+      }
+      select.value = current && values.includes(current) ? current : "";
+      state.chapter = select.value;
     }
-    // Options live inside optgroups, so the selection is checked against the
-    // flattened values before it is restored.
-    const values = [];
-    for (const child of select.children) {
-      if (child.children && child.children.length) {
-        // children is an HTMLCollection in a real DOM: iterate, never .map.
-        for (const option of child.children) values.push(option.value);
-      } else values.push(child.value);
-    }
-    select.value = current && values.includes(current) ? current : "";
-    state.chapter = select.value;
+    renderStoryOutline(entries);
   }
 
   function associationFields(index) {
@@ -404,7 +618,8 @@
     const title = $("source-title");
     // The eyebrow keeps its decorative dot; only the trailing text changes.
     if (eyebrow && eyebrow.lastChild && typeof eyebrow.lastChild.textContent === "string") {
-      eyebrow.lastChild.textContent = isHosted ? " Research Mode · Hosted source" : " Research Mode · Local source";
+      const mode = { story: "Story", reader: "Reader", research: "Research" }[state.mode] || "Research";
+      eyebrow.lastChild.textContent = " " + mode + " Mode · " + (isHosted ? "Hosted source" : "Local source");
     }
     if (title) title.textContent = isHosted ? "Dialogue from the hosted dataset" : "Dialogue from the game folder";
   }
@@ -469,7 +684,7 @@
     try {
       const languages = state.languages.filter((tag, index) => state.enabled[index]);
       api.save(globalThis.localStorage, {
-        ...api.empty(dataset, "research"),
+        ...api.empty(dataset, state.mode),
         lineId: state.lastLineId || null,
         filters: { query: state.query, chapter: state.chapter, coverage: state.coverage, languages },
         progress: state.lastLineId ? { lineId: state.lastLineId, percent: 0, updated: new Date().toISOString() } : null
@@ -653,6 +868,7 @@
     const languageIndex = ["ja", "en", "ko", "zh-Hans", "zh-Hant"].indexOf(state.languageFilter);
     // A programmatic value the select cannot produce must match nothing.
     const languageUnknown = !!state.languageFilter && languageIndex < 0;
+    revealedTranslations.clear();
     const started = performance.now();
     const filtered = [];
     const ja = state.texts[0], en = state.texts[1];
@@ -818,6 +1034,7 @@
   }
 
   function renderRow(index, position) {
+    if (state.mode === "reader") return renderReaderRow(index);
     const card = element("article", "line-card virtual-row");
     const header = element("div", "line-header");
     header.append(
@@ -1258,6 +1475,34 @@
         renderWindow();
       });
     }
+    for (const name of MODES) {
+      const tab = $("mode-tab-" + name);
+      if (!tab) continue;
+      tab.addEventListener("click", () => setMode(name));
+      tab.addEventListener("keydown", event => {
+        const index = MODES.indexOf(name);
+        let next = null;
+        if (event.key === "ArrowRight") next = MODES[(index + 1) % MODES.length];
+        else if (event.key === "ArrowLeft") next = MODES[(index - 1 + MODES.length) % MODES.length];
+        else if (event.key === "Home") next = MODES[0];
+        else if (event.key === "End") next = MODES[MODES.length - 1];
+        if (!next) return;
+        if (event.preventDefault) event.preventDefault();
+        setMode(next);
+        const target = $("mode-tab-" + next);
+        if (target && typeof target.focus === "function") target.focus();
+      });
+    }
+    if ($("reader-language")) {
+      $("reader-language").value = String(state.readerLanguage);
+      $("reader-language").addEventListener("change", event => {
+        const value = Number(event.target.value);
+        state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+        writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
+        metricReset(state.filtered.length);
+        renderWindow();
+      });
+    }
     if ($("group-filter")) $("group-filter").addEventListener("input", event => {
       state.groupFilter = event.target.value;
       applyFilters();
@@ -1272,6 +1517,7 @@
     });
     if ($("chapter-filter")) $("chapter-filter").addEventListener("change", event => {
       state.chapter = event.target.value;
+      syncStorySelection();
       applyFilters();
       saveReadingState();
     });
@@ -1340,16 +1586,22 @@
   const storedCoverage = readPreference(PREFERENCES.coverage);
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
+  const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
+  if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
   applyTheme(savedTheme());
   prefillHostedBase();
   metricReset(0);
   bindEvents();
+  setMode(readPreference(PREFERENCES.mode) || "research", { persist: false });
+  renderStoryOutline(chapterEntries());
   renderWindow();
   void initFolder();
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
-    normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
+    normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
+    setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
+    readerPrimary, translationFor,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
   };
 })();

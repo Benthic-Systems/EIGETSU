@@ -620,3 +620,129 @@ test("the Remember opt-out survives a reload", () => {
   const fresh = createViewer();
   assert.equal(fresh.get("folder-remember").checked, true);
 });
+
+test("the page declares the three viewer modes", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
+  for (const mode of ["story", "reader", "research"]) {
+    assert.ok(html.includes('id="mode-tab-' + mode + '"'), mode + " tab");
+    assert.ok(html.includes('data-mode="' + mode + '"'), mode + " panel");
+  }
+});
+
+test("mode tabs switch the active mode and persist the choice", () => {
+  const store = storage();
+  const { sandbox, get } = createViewer({ storage: store });
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("story");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "story");
+  assert.equal(get("mode-tab-story").attributes["aria-selected"], "true");
+  assert.equal(get("mode-tab-reader").attributes["aria-selected"], "false");
+  assert.equal(get("mode-note").textContent, "Navigate the derived groupings - provisional unless a verified mapping is loaded.");
+  assert.equal(store.getItem("eigetsu-dialogue-mode"), "story");
+  viewer.setMode("research");
+  assert.equal(store.getItem("eigetsu-dialogue-mode"), "research");
+  viewer.setMode("nonsense");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "research");
+  // The tab buttons themselves are wired, not just the exposed function.
+  get("mode-tab-story").fire("click");
+  assert.equal(sandbox.document.documentElement.dataset.mode, "story");
+});
+
+test("a page can pin its theme identity", () => {
+  const { sandbox } = createViewer({ storage: storage({ "eigetsu-dialogue-theme": "light" }) });
+  const root = sandbox.document.documentElement;
+  assert.equal(root.attributes["data-theme"], "light"); // the saved preference applied
+  root.dataset.themeFixed = "dark"; // the website declares a fixed identity
+  root.attributes["data-theme"] = "dark";
+  sandbox.DialogueFatesr.applyTheme("light");
+  assert.equal(root.attributes["data-theme"], "dark"); // the pin wins
+});
+
+test("the reading language is remembered", () => {
+  const store = storage();
+  const { get } = createViewer({ storage: store });
+  const select = get("reader-language");
+  select.value = "0";
+  select.fire("change", { target: select });
+  assert.equal(store.getItem("eigetsu-dialogue-reader-language"), "0");
+});
+
+test("reader mode shows one language and reveals its translation on demand", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["原文"], ["translation"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.applyFilters();
+  const row = get("virtual-window").children[0];
+  assert.ok(row.className.includes("reader-line"));
+  assert.equal(row.children[0].textContent, "translation"); // English is the default reading language
+  const control = row.children[1];
+  assert.equal(control.attributes["aria-expanded"], "false");
+  assert.equal(control.textContent, "Show 日本語");
+  assert.equal(row.children[2].textContent, "原文");
+  row.offsetHeight = 240; // the expanded row measures taller
+  control.fire("click");
+  assert.equal(control.attributes["aria-expanded"], "true");
+  assert.equal(control.textContent, "Hide 日本語");
+  assert.equal(row.classList.contains("revealed"), true);
+  // The Fenwick index follows the new height instead of drifting.
+  assert.equal(viewer.metricPrefix(1), 240);
+  // A primary Japanese reader gets the English translation offered instead.
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  const japaneseRow = get("virtual-window").children[0];
+  assert.equal(japaneseRow.children[0].textContent, "原文");
+  assert.equal(japaneseRow.children[1].textContent, "Show English");
+});
+
+test("story entries keep provisional groups separate from mapped chapters", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV00_1", "TEV00_2", "ADV001_1", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  let entries = viewer.chapterEntries();
+  assert.equal(entries.all.count, 4);
+  assert.equal(entries.chapters.length, 0);
+  assert.equal(entries.provisional.map(entry => entry.label).join(","), "ADV001,TEV00");
+  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 2);
+  assert.equal(entries.unclassified.count, 4); // no association mapping is loaded
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [{ kind: "chapter", id: "c1", label: "Chapter One", rows: [0, 1], status: "verified" }]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
+  entries = viewer.chapterEntries();
+  assert.equal(entries.chapters.length, 1);
+  assert.equal(entries.chapters[0].label, "Chapter One");
+  assert.equal(entries.chapters[0].count, 2);
+  assert.equal(entries.unclassified.count, 2);
+  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 2);
+});
+
+test("selecting a story grouping filters the lines and syncs the chapter select", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"], { eventIds: ["TEV00_1", "TEV00_2", null] }));
+  assert.equal(get("result-count").textContent, "3");
+  const buttons = [];
+  const walk = node => {
+    if (node.dataset && node.dataset.value !== undefined) buttons.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(get("story-outline"));
+  const tev = buttons.find(button => button.dataset.value === "provisional:TEV00");
+  assert.ok(tev, "provisional TEV00 entry is listed");
+  assert.equal(tev.attributes["aria-pressed"], "false");
+  tev.fire("click");
+  assert.equal(get("result-count").textContent, "2");
+  assert.equal(get("chapter-filter").value, "provisional:TEV00");
+  assert.equal(get("story-title").textContent, "TEV00");
+  assert.equal(tev.attributes["aria-pressed"], "true");
+  // Choosing a chapter through the select keeps the outline selection in sync.
+  get("chapter-filter").value = "";
+  get("chapter-filter").fire("change", { target: { value: "" } });
+  assert.equal(get("result-count").textContent, "3");
+  assert.equal(tev.attributes["aria-pressed"], "false");
+});

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
-const { mkdtemp, readFile } = require("node:fs/promises");
+const { mkdir, mkdtemp, readFile, writeFile } = require("node:fs/promises");
 const hosted = require("../hosted-client.js");
 
 // Minimal static server for the generated demo API layout.
@@ -25,10 +25,15 @@ async function serveDirectory(directory) {
 }
 
 test("the generated demo API feeds the hosted client with fictional data", async () => {
-  const { loadDemoCollection, writeDemoApi } = await import("../build-website.mjs");
+  const { loadDemoCollection, demoApiFiles } = require("../build-website.cjs");
   const collection = loadDemoCollection();
   const directory = await mkdtemp(path.join(os.tmpdir(), "eigetsu-demo-"));
-  const manifest = await writeDemoApi(directory, collection);
+  const { manifest, files } = demoApiFiles(collection);
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(directory, name);
+    await mkdir(file.replace(/[\\/][^\\/]+$/, ""), { recursive: true });
+    await writeFile(file, content);
+  }
   const server = await serveDirectory(directory);
   try {
     const result = await hosted.fetchDataset({ baseUrl: server.base, fetchImpl: fetch });
