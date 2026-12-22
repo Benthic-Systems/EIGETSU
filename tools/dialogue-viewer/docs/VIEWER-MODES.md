@@ -11,7 +11,7 @@ require MASTER's visual approval.
 | Mode | Experience | Primary audience |
 |---|---|---|
 | **Story Mode** | Immersive visual-novel reading: scene sequence, speakers, backgrounds, characters, voice, music, effects, choices, auto-progress. | Players and story readers |
-| **Reader Mode** | Continuous, typographic reading (AO3/ebook-like) with per-line translation revealed on hover or tap. | Translation readers |
+| **Reader Mode** | Continuous, typographic reading (AO3/ebook-like): one primary language, translation reveals on demand, always or hidden, evidence-graded contents and corpus progress. | Translation readers |
 | **Research Mode** | The existing multilingual viewer: filters, resource identifiers, coverage, evidence-graded associations and technical details. | Researchers and verifiers |
 
 The modes are views over one corpus, not three products. A line selected in any
@@ -61,9 +61,10 @@ Rules:
 - Mode-specific state (auto-play, typography, column widths) lives separately
   and cannot corrupt navigation.
 - Switching modes preserves `lineId`, dataset identity and filters.
-- Current state: Research Mode saves and restores the record. Story and
-  Reader do not consume it yet; mode handoff, language restore and real
-  progress percentages are open follow-ups (see `ROADMAP.md`).
+- Current state: all three modes save the record, and restoring one restores
+  its mode, enabled languages and position. `progress.percent` is the reading
+  line's corpus position. A local container uses the same record, keyed by its
+  file name and size.
 
 ## Story Mode (preliminary)
 
@@ -79,14 +80,25 @@ supplies text and references only. A later phase may host verified media in a
 separate, explicitly approved media source; the dialogue dataset stays
 text-only either way.
 
-## Reader Mode (preliminary)
+## Reader Mode
 
-A preliminary continuous reading layout exists today. The typographic reader
-described below is the future design.
+A continuous document over the ordered lines with adjustable typography
+(text size 15-21px, measure 58/68/74ch), one primary language and a
+translation preference. Translations are revealed per line as real toggles
+(`aria-expanded` + `aria-controls`), on demand, always or hidden; hover is
+only a desktop preview. The language map means any number of languages can be
+offered, and a language the dataset does not carry is disabled with a
+fallback. It needs no media and no branching.
 
-A continuous document over the ordered lines with adjustable typography.
-Translations are revealed per line on hover/tap; the language map means any
-number of languages can be offered. It needs no media and no branching.
+The contents rail mirrors the evidence model (verified chapters, candidates,
+provisional event groups, Unclassified), and one reading line at 35% of the
+viewport drives the section label, the contents highlight and the corpus
+percentage; at the end the last line is the position, so 100% matches the
+final section. Corpus progress is labelled as such and shown next to the
+separate verified-narrative metric. Verified speaker labels are shown only
+when an association is verified. Rows render through the variable-height
+virtual list (measured heights in a Fenwick index), so the full corpus never
+exists as DOM at once. Keyboard: J/K or arrows, [ and ], T, G.
 
 ## Research Mode (today)
 

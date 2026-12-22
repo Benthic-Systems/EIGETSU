@@ -9,7 +9,8 @@ function stubElement() {
   const listeners = {};
   const element = {
     textContent: "", hidden: false, checked: false, dataset: {}, attributes: {},
-    style: {}, scrollTop: 0, clientHeight: 0, offsetHeight: 0, children: [],
+    style: { setProperty(name, value) { this[name] = value; } },
+    scrollTop: 0, clientHeight: 0, offsetHeight: 0, children: [],
     classList: {
       set: new Set(),
       add(name) { this.set.add(name); },
@@ -29,9 +30,18 @@ function stubElement() {
       this.children = nodes.flatMap(node => (node && node.isFragment ? node.children : [node]));
     },
     setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name] === undefined ? null : this.attributes[name]; },
+    removeAttribute(name) { delete this.attributes[name]; },
+    focus() { this.focused = true; },
+    click() { this.fire("click"); },
     closest() { return null; }, remove() {}, select() {}
   };
   return element;
+}
+
+// First descendant child of a row whose class list includes the name.
+function byClass(node, name) {
+  return (node.children || []).find(child => String(child.className || "").split(" ").includes(name));
 }
 
 function createViewer(options = {}) {
@@ -54,7 +64,7 @@ function createViewer(options = {}) {
   }
   const document = {
     getElementById: get,
-    createElement: () => stubElement(),
+    createElement: () => { const node = stubElement(); if (options.rowHeight) node.offsetHeight = options.rowHeight; return node; },
     createTextNode: text => ({ text }),
     createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
     querySelectorAll: () => [],
@@ -77,6 +87,8 @@ function createViewer(options = {}) {
   };
   if (options.storage) sandbox.localStorage = options.storage;
   if (options.folderApi) sandbox.DialogueGameFolder = options.folderApi;
+  // The shared reading state is a separate script in the page, like the worker.
+  sandbox.DialogueReaderState = require("../reading-state.js");
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "fatesr.js"), "utf8"), sandbox);
   return { sandbox, workers, get };
@@ -679,11 +691,15 @@ test("reader mode shows one language and reveals its translation on demand", () 
   viewer.applyFilters();
   const row = get("virtual-window").children[0];
   assert.ok(row.className.includes("reader-line"));
-  assert.equal(row.children[0].textContent, "translation"); // English is the default reading language
-  const control = row.children[1];
+  // The section heading opens the document; no speaker is shown without a verified one.
+  assert.equal(byClass(row, "reader-section-head").children[0].textContent, "Unclassified");
+  assert.equal(byClass(row, "reader-speaker"), undefined);
+  assert.equal(byClass(row, "reader-primary").textContent, "translation"); // English is the default reading language
+  const control = byClass(row, "reader-reveal");
   assert.equal(control.attributes["aria-expanded"], "false");
+  assert.equal(control.attributes["aria-controls"], "reader-translation-0");
   assert.equal(control.textContent, "Show 日本語");
-  assert.equal(row.children[2].textContent, "原文");
+  assert.equal(byClass(row, "reader-secondary").textContent, "原文");
   row.offsetHeight = 240; // the expanded row measures taller
   control.fire("click");
   assert.equal(control.attributes["aria-expanded"], "true");
@@ -695,8 +711,8 @@ test("reader mode shows one language and reveals its translation on demand", () 
   viewer.state.readerLanguage = 0;
   viewer.applyFilters();
   const japaneseRow = get("virtual-window").children[0];
-  assert.equal(japaneseRow.children[0].textContent, "原文");
-  assert.equal(japaneseRow.children[1].textContent, "Show English");
+  assert.equal(byClass(japaneseRow, "reader-primary").textContent, "原文");
+  assert.equal(byClass(japaneseRow, "reader-reveal").textContent, "Show English");
 });
 
 test("reader reveal height follows the filtered position, not the source index", () => {
@@ -711,9 +727,310 @@ test("reader reveal height follows the filtered position, not the source index",
   assert.equal(viewer.state.filtered.join(","), "1");
   const row = get("virtual-window").children[0];
   row.offsetHeight = 240;
-  row.children[1].fire("click");
+  byClass(row, "reader-reveal").fire("click");
   // The height must land on the filtered position (0), not the source index (1).
   assert.equal(viewer.metricPrefix(1), 240);
+});
+
+test("reader settings are remembered and restored", () => {
+  const store = storage();
+  const first = createViewer({ storage: store });
+  const language = first.get("reader-language");
+  language.value = "0";
+  language.fire("change", { target: language });
+  const translation = first.get("reader-translation");
+  translation.value = "0";
+  translation.fire("change", { target: translation });
+  const visibility = first.get("reader-visibility");
+  visibility.value = "always";
+  visibility.fire("change", { target: visibility });
+  first.get("reader-size-up").fire("click");
+  const measure = first.get("reader-measure");
+  measure.value = "58ch";
+  measure.fire("change", { target: measure });
+  first.get("reader-focus").fire("click");
+  assert.equal(store.getItem("eigetsu-dialogue-reader-language"), "0");
+  assert.equal(store.getItem("eigetsu-dialogue-reader-translation"), "0");
+  assert.equal(store.getItem("eigetsu-dialogue-reader-reveal"), "always");
+  assert.equal(store.getItem("eigetsu-dialogue-reader-size"), "18");
+  assert.equal(store.getItem("eigetsu-dialogue-reader-measure"), "58ch");
+  assert.equal(store.getItem("eigetsu-dialogue-reader-focus"), "on");
+  const second = createViewer({ storage: store });
+  const restored = second.sandbox.DialogueFatesr.state;
+  assert.equal(restored.readerLanguage, 0);
+  assert.equal(restored.readerTranslation, "0");
+  assert.equal(restored.readerReveal, "always");
+  assert.equal(restored.readerSize, 18);
+  assert.equal(restored.readerMeasure, "58ch");
+  assert.equal(restored.readerFocus, true);
+  assert.equal(second.get("reader-visibility").value, "always");
+  assert.equal(second.get("reader-focus").attributes["aria-pressed"], "true");
+  assert.equal(second.sandbox.document.documentElement.dataset.readerFocus, "true");
+});
+
+test("translation visibility offers on demand, always and hidden", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["原文"], ["translation"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerReveal = "always";
+  viewer.renderWindow();
+  let row = get("virtual-window").children[0];
+  assert.equal(row.classList.contains("revealed"), true);
+  assert.equal(byClass(row, "reader-reveal").attributes["aria-expanded"], "true");
+  assert.equal(byClass(row, "reader-secondary").textContent, "原文");
+  viewer.state.readerReveal = "hidden";
+  viewer.renderWindow();
+  row = get("virtual-window").children[0];
+  assert.equal(byClass(row, "reader-reveal"), undefined);
+  assert.equal(byClass(row, "reader-secondary"), undefined);
+  assert.ok(byClass(row, "reader-primary"));
+});
+
+test("an explicit translation preference offers exactly that language", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["原文"], ["English"], ["대사"], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 1;
+  viewer.state.readerTranslation = "2";
+  viewer.renderWindow();
+  let row = get("virtual-window").children[0];
+  assert.equal(byClass(row, "reader-reveal").textContent, "Show 한국어");
+  assert.equal(byClass(row, "reader-secondary").textContent, "대사");
+  viewer.state.readerTranslation = "0";
+  viewer.renderWindow();
+  row = get("virtual-window").children[0];
+  assert.equal(byClass(row, "reader-reveal").textContent, "Show 日本語");
+  // A language with no text anywhere offers no control.
+  viewer.state.readerTranslation = "4";
+  viewer.renderWindow();
+  assert.equal(byClass(get("virtual-window").children[0], "reader-reveal"), undefined);
+});
+
+test("one reading line drives section, percentage and contents highlight", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV00_1", "TEV00_2", "TEV01_1", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  get("result-list").clientHeight = 300;
+  get("result-list").scrollTop = 0;
+  viewer.updateReaderPosition();
+  assert.equal(get("reader-position-label").textContent, "TEV00");
+  assert.equal(get("reader-position-percent").textContent, "25% corpus");
+  assert.equal(get("reader-toc").children.find(entry => entry.dataset.value === "provisional:TEV00").attributes["aria-current"], "true");
+  // At the bottom, 100% corpus necessarily shows the final section.
+  get("result-list").scrollTop = 300;
+  viewer.updateReaderPosition();
+  assert.equal(get("reader-position-label").textContent, "Unclassified");
+  assert.equal(get("reader-position-percent").textContent, "100% corpus");
+  assert.equal(get("reader-toc").children.find(entry => entry.dataset.value === "unclassified").attributes["aria-current"], "true");
+  assert.match(get("reader-narrative").textContent, /verified narrative/);
+});
+
+test("the reading position survives a language change", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const lines = Array.from({ length: 10 }, (_, i) => "line " + i);
+  workers[0].fire("message", doneMessage(lines, { texts: [lines.map(l => l + " 原文"), lines.map(l => l + " en"), [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  get("result-list").clientHeight = 300;
+  get("result-list").scrollTop = 450;
+  assert.equal(viewer.readingLinePosition(), 3);
+  const language = get("reader-language");
+  language.value = "0";
+  language.fire("change", { target: language });
+  assert.equal(viewer.readingLinePosition(), 3);
+});
+
+test("the reading position survives a mode switch", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const lines = Array.from({ length: 10 }, (_, i) => "line " + i);
+  workers[0].fire("message", doneMessage(lines));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  get("result-list").clientHeight = 300;
+  get("result-list").scrollTop = 450;
+  viewer.updateReaderPosition();
+  viewer.setMode("research");
+  viewer.setMode("reader");
+  assert.equal(viewer.readingLinePosition(), 3);
+});
+
+test("the reading position is restored from the shared reading state", () => {
+  const store = storage();
+  const first = createViewer({ storage: store });
+  first.get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const lines = Array.from({ length: 10 }, (_, i) => "line " + i);
+  first.workers[0].fire("message", doneMessage(lines));
+  const viewer = first.sandbox.DialogueFatesr;
+  const identity = viewer.datasetIdentity();
+  assert.equal(identity.name, "fatesr-local");
+  assert.equal(identity.version, "x.bin-1");
+  viewer.setMode("reader");
+  first.get("result-list").clientHeight = 300;
+  first.get("result-list").scrollTop = 450;
+  viewer.updateReaderPosition();
+  assert.equal(viewer.state.lastLineId, "id/3");
+  viewer.saveReadingState();
+  // A reload of the same container restores the line, mode and real progress.
+  const second = createViewer({ storage: store });
+  second.get("result-list").clientHeight = 300;
+  second.get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  second.workers[0].fire("message", doneMessage(lines));
+  const restored = second.sandbox.DialogueFatesr;
+  assert.equal(restored.state.mode, "reader");
+  assert.equal(restored.readingLinePosition(), 3);
+  assert.equal(restored.state.lastLinePercent, 0.4);
+});
+
+test("verified speaker names are shown and nothing is shown without one", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/x.bin" },
+    associations: [
+      { kind: "speaker", id: "sp1", label: "Saber", rows: [0, 0], status: "verified" },
+      { kind: "speaker", id: "sp2", label: "Rider", rows: [1, 1], status: "strongly-supported" }
+    ]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1, "x.bin")), true);
+  viewer.setMode("reader");
+  viewer.applyFilters();
+  const rows = get("virtual-window").children;
+  assert.equal(byClass(rows[0], "reader-speaker").textContent, "Saber");
+  assert.equal(byClass(rows[1], "reader-speaker"), undefined);
+  assert.equal(byClass(rows[2], "reader-speaker"), undefined);
+});
+
+test("reader contents mirror the evidence and navigate the document", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV00_1", "TEV00_2", "ADV001_1", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/x.bin" },
+    associations: [
+      { kind: "chapter", id: "c1", label: "Chapter One", rows: [2, 2], status: "verified" },
+      { kind: "chapter", id: "c2", rows: [1, 1], status: "strongly-supported" }
+    ]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1, "x.bin")), true);
+  viewer.setMode("reader");
+  const toc = get("reader-toc");
+  const labels = toc.children.map(entry => entry.children[0].textContent);
+  assert.deepEqual(Array.from(labels), ["Chapter One", "c2 (candidate)", "TEV00", "Unclassified"]);
+  assert.equal(toc.children[0].children[1].textContent, "verified");
+  assert.equal(toc.children[1].children[1].textContent, "candidate");
+  // The chapter takes precedence over the line's provisional event prefix.
+  assert.equal(toc.children[2].children[2].textContent, "1");
+  get("result-list").clientHeight = 300;
+  toc.children[3].fire("click");
+  assert.equal(get("result-list").scrollTop, 3 * 150 - 8);
+  assert.equal(get("reader-position-label").textContent, "Unclassified");
+});
+
+test("reader keyboard navigation steps, jumps sections and toggles translations", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], {
+    eventIds: ["TEV00_1", "TEV00_2", "TEV01_1", "TEV01_2"],
+    texts: [["あ", "い", "う", "え"], ["A", "B", "C", "D"], [], [], []]
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  get("result-list").clientHeight = 300;
+  get("result-list").scrollTop = 0;
+  const press = key => viewer.readerKeydown({ key, target: {}, preventDefault() {} });
+  press("j");
+  assert.equal(viewer.readingLinePosition(), 1);
+  press("]");
+  assert.equal(viewer.readingLinePosition(), 2);
+  press("k");
+  assert.equal(viewer.readingLinePosition(), 1);
+  press("t");
+  const row = get("virtual-window").children.find(child => child.dataset.index === "1");
+  assert.equal(row.classList.contains("revealed"), true);
+  press("g");
+  assert.equal(get("reader-toc").children[0].focused, true);
+});
+
+test("reader virtualizes a large corpus", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const lines = Array.from({ length: 5000 }, (_, i) => "line " + i);
+  workers[0].fire("message", doneMessage(lines));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.applyFilters();
+  const rows = get("virtual-window").children;
+  assert.ok(rows.length > 0);
+  assert.ok(rows.length < 100);
+  assert.equal(get("virtual-spacer").style.height, 5000 * 150 + "px");
+});
+
+test("reader keeps long and multiline text whole", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const long = "長".repeat(4000) + "\\nsecond line";
+  workers[0].fire("message", doneMessage([long]));
+  sandbox.DialogueFatesr.setMode("reader");
+  sandbox.DialogueFatesr.state.readerLanguage = 0;
+  sandbox.DialogueFatesr.applyFilters();
+  const row = get("virtual-window").children[0];
+  assert.equal(byClass(row, "reader-primary").textContent, long);
+});
+
+test("reader handles every language and missing text", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["原文"], ["English"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  for (const [index, expected] of [[0, "原文"], [1, "English"]]) {
+    viewer.state.readerLanguage = index;
+    viewer.applyFilters();
+    assert.equal(byClass(get("virtual-window").children[0], "reader-primary").textContent, expected);
+  }
+  for (const index of [2, 3, 4]) {
+    viewer.state.readerLanguage = index;
+    viewer.applyFilters();
+    const primary = byClass(get("virtual-window").children[0], "reader-primary");
+    assert.equal(primary.textContent, "(no text in this language)");
+    assert.equal(primary.classList.contains("missing"), true);
+  }
+  // The default English reading language falls back when a dataset lacks it.
+  viewer.state.languages = ["ja", "ko"];
+  viewer.state.readerLanguage = 1;
+  assert.equal(viewer.readerPrimary(), 0);
+});
+
+test("measured row heights include the list gap (none in reader)", () => {
+  const { workers, sandbox } = createViewer({ rowHeight: 100 });
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.renderWindow();
+  assert.equal(viewer.metricPrefix(1), 112);
+  viewer.setMode("reader");
+  viewer.renderWindow();
+  assert.equal(viewer.metricPrefix(1), 100);
+});
+
+test("the narrow-screen reader keeps its controls and touch targets", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
+  assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.reader-contents-button \{ display: inline-flex; \}/);
+  assert.match(css, /@media \(pointer: coarse\) \{ \.reader-reveal \{ min-height: 40px;/);
 });
 
 test("story entries keep provisional groups separate from mapped chapters", () => {

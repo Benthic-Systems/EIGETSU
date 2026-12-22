@@ -15,7 +15,12 @@
     remember: "eigetsu-dialogue-remember",
     hosted: "eigetsu-dialogue-hosted-base",
     mode: "eigetsu-dialogue-mode",
-    readerLanguage: "eigetsu-dialogue-reader-language"
+    readerLanguage: "eigetsu-dialogue-reader-language",
+    readerTranslation: "eigetsu-dialogue-reader-translation",
+    readerReveal: "eigetsu-dialogue-reader-reveal",
+    readerSize: "eigetsu-dialogue-reader-size",
+    readerMeasure: "eigetsu-dialogue-reader-measure",
+    readerFocus: "eigetsu-dialogue-reader-focus"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
@@ -25,7 +30,11 @@
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
-    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1
+    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1,
+    // Reader presentation and navigation. Preferences are mode-specific
+    // state; the position line is part of the shared reading state.
+    readerTranslation: "auto", readerReveal: "demand", readerSize: 17, readerMeasure: "68ch", readerFocus: false,
+    readerAnchor: null, lastLinePercent: 0
   };
 
   // ---- Preferences -------------------------------------------------------
@@ -70,7 +79,7 @@
   const MODES = ["story", "reader", "research"];
   const MODE_NOTES = {
     story: "Navigate the derived groupings - provisional unless a verified mapping is loaded.",
-    reader: "One language at a time; reveal a line's translation on hover or tap.",
+    reader: "Continuous reading: one primary language, translations on demand, and corpus progress.",
     research: "The complete multilingual viewer: search, filters, statistics and identifiers."
   };
   let storyEntries = null;
@@ -93,10 +102,18 @@
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
     setSourceLabel(!!(hosted && hosted.manifest));
     if (mode === "story") syncStorySelection();
-    // Reader rows and research rows have different heights: re-measure.
+    if ($("mobile-filter-label")) $("mobile-filter-label").textContent = mode === "reader" ? "Contents and Settings" : "Filters and Settings";
+    if ($("results-heading")) $("results-heading").textContent = mode === "reader" ? "Reading" : "Dialogue lines";
+    if (mode === "reader") renderReaderToc();
+    // Reader rows and research rows have different heights: re-measure and
+    // keep the reader's anchor line in place across the switch.
     if (previous !== mode) {
+      const anchor = previous === "reader" ? captureReaderAnchor() : null;
+      if (anchor) state.readerAnchor = anchor.index;
       metricReset(state.filtered.length);
       renderWindow();
+      if (mode === "reader" && state.readerAnchor !== null) restoreReaderAnchor({ index: state.readerAnchor, atEnd: false });
+      updateReaderPosition();
       saveReadingState();
     }
   }
@@ -219,47 +236,412 @@
     updateStoryHeading(state.chapter);
   }
 
-  // ---- Reader mode (preliminary) -----------------------------------------
-  // One primary language at a time; a line's translation is revealed on
-  // hover of its control or by tapping it. The final reading layout is a
-  // separate design brief.
+  // ---- Reader mode -------------------------------------------------------
+  // One continuous reading document over the ordered lines: a primary
+  // language, translation reveals (on demand, always or hidden), a contents
+  // rail and a position bar whose section, TOC highlight and corpus
+  // percentage all come from one reading line.
   const LANGUAGE_ORDER = ["ja", "en", "ko", "zh-Hans", "zh-Hant"];
   const LANGUAGE_SHORT = { ja: "日本語", en: "English", ko: "한국어", "zh-Hans": "简体中文", "zh-Hant": "繁體中文" };
+  const READER_SIZES = [15, 16, 17, 18, 19, 20, 21];
+  const READER_MEASURES = ["58ch", "68ch", "74ch"];
+  const REVEAL_MODES = ["demand", "always", "hidden"];
   const revealedTranslations = new Set();
+  let readerCatalog = null;
+  let readerTocButtons = new Map();
+  let readingSaveTimer = null;
 
   function readerPrimary() {
     const value = state.readerLanguage;
-    return Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+    const index = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+    // A language the dataset does not carry falls back to English, then
+    // Japanese, so the column is never empty just because of a stale choice.
+    const present = tag => !state.languages.length || state.languages.includes(tag);
+    if (present(LANGUAGE_ORDER[index])) return index;
+    if (present("en")) return 1;
+    if (present("ja")) return 0;
+    return index;
   }
 
-  function translationFor(index, primary) {
-    // English first, then Japanese, then any other language - never the primary.
-    const order = [1, 0, 2, 3, 4].filter(language => language !== primary);
+  function translationFor(index, primary = readerPrimary()) {
+    // Auto offers English first, then Japanese, then any other language;
+    // an explicit preference offers exactly that language. Never the primary.
+    const order = state.readerTranslation === "auto" ? [1, 0, 2, 3, 4] : [Number(state.readerTranslation)];
     for (const language of order) {
+      if (!Number.isInteger(language) || language < 0 || language >= LANGUAGE_ORDER.length) continue;
+      if (language === primary) continue;
       const text = (state.texts[language] && state.texts[language][index]) || "";
       if (!isPlaceholderText(text)) return { language, text };
     }
     return null;
   }
 
-  function renderReaderRow(index) {
+  // The primary section of a line uses the same evidence-graded association
+  // list as Story and Research: a verified labelled entry first, then a
+  // strongly supported candidate, then the provisional event-ID group, then
+  // Unclassified. New association kinds flow in without a Reader change.
+  function primarySection(index) {
+    const navigable = navigableAssociations(index);
+    const verified = navigable.find(a => a.status === "verified" && a.label);
+    if (verified) return { key: verified.kind + ":" + verified.id, label: verified.label, chip: "verified", note: "" };
+    const candidate = navigable.find(a => a.status === "strongly-supported");
+    if (candidate) {
+      return { key: candidate.kind + ":" + candidate.id, label: candidate.id + " (candidate)", chip: "candidate", note: "Strongly supported - not a verified chapter." };
+    }
+    const major = majorOf(state.eventIds[index]);
+    if (major) return { key: "provisional:" + major, label: major, chip: "provisional", note: "Provisional event group from event-ID prefixes - not a verified chapter." };
+    return { key: "unclassified", label: "Unclassified", chip: "unknown", note: "No verified or candidate association." };
+  }
+
+  // Every verified speaker label attached to the line. Anything below
+  // verified is never shown as a speaker.
+  function verifiedSpeakers(index) {
+    return lineAssociations(index)
+      .filter(a => a.kind === "speaker" && a.status === "verified" && a.label)
+      .map(a => a.label);
+  }
+
+  function evidenceChip(level) {
+    return element("span", "evidence-chip " + level, level === "unknown" ? "unclassified" : level);
+  }
+
+  function readerSectionCatalog() {
+    if (readerCatalog) return readerCatalog;
+    const order = [];
+    const byKey = new Map();
+    const add = (key, label, chip, note) => {
+      if (!byKey.has(key)) { byKey.set(key, { value: key, label, chip, note, count: 0 }); order.push(key); }
+      return byKey.get(key);
+    };
+    const entries = chapterEntries();
+    for (const entry of entries.chapters) add(entry.value, entry.label, "verified", "");
+    for (const entry of entries.candidates) add(entry.value, entry.label, "candidate", "Strongly supported - not a verified chapter.");
+    for (const entry of entries.provisional) add(entry.value, entry.label, "provisional", "Provisional event group from event-ID prefixes - not a verified chapter.");
+    add("unclassified", "Unclassified", "unknown", "No verified or candidate association.");
+    for (let i = 0; i < state.ids.length; i++) {
+      const section = primarySection(i);
+      add(section.key, section.label, section.chip, section.note).count++;
+    }
+    readerCatalog = order.map(key => byKey.get(key));
+    return readerCatalog;
+  }
+
+  function renderReaderToc() {
+    const root = $("reader-toc");
+    if (!root) return;
+    readerTocButtons = new Map();
+    root.replaceChildren();
+    if (!state.ids.length) {
+      root.append(element("p", "field-note", "Open your game folder to build the contents."));
+      return;
+    }
+    for (const entry of readerSectionCatalog()) {
+      if (!entry.count) continue;
+      const button = element("button", "reader-toc-entry");
+      button.type = "button";
+      button.dataset.value = entry.value;
+      button.append(element("span", "reader-toc-label", entry.label), evidenceChip(entry.chip), element("span", "reader-toc-count", number(entry.count)));
+      button.addEventListener("click", () => goToReaderSection(entry.value));
+      readerTocButtons.set(entry.value, button);
+      root.append(button);
+    }
+  }
+
+  function updateReaderTocCurrent(key) {
+    for (const [value, button] of readerTocButtons) button.setAttribute("aria-current", String(value === key));
+  }
+
+  function goToReaderSection(value) {
+    const position = state.filtered.findIndex(index => primarySection(index).key === value);
+    if (position < 0) { toast("That section is not among the current lines."); return; }
+    scrollToRowTop(position);
+    updateReaderPosition();
+  }
+
+  // ---- Reading position ---------------------------------------------------
+  // The line at the viewport's reading anchor (35% of the list height) is the
+  // single source of truth; at the end of the list the last line is the
+  // position, so 100% always matches the final section. The percentage is the
+  // line's place in the corpus - reading position, never verified narrative
+  // completion (which needs a verified story sequence or chapter set).
+  function readerAnchorOffset() {
+    return Math.round(($("result-list").clientHeight || 600) * 0.35);
+  }
+
+  function readingLinePosition() {
+    const total = state.filtered.length;
+    if (!total) return -1;
+    const scroller = $("result-list");
+    const scrollTop = scroller.scrollTop || 0;
+    const height = metricPrefix(metrics.count);
+    const max = Math.max(0, height - (scroller.clientHeight || 0));
+    if (max <= 0 || scrollTop >= max - 2) return total - 1;
+    const position = metricIndexAt(scrollTop + readerAnchorOffset());
+    return Math.max(0, Math.min(total - 1, position));
+  }
+
+  function captureReaderAnchor() {
+    const position = readingLinePosition();
+    if (position < 0) return null;
+    const scroller = $("result-list");
+    const max = Math.max(0, metricPrefix(metrics.count) - (scroller.clientHeight || 0));
+    return { index: state.filtered[position], atEnd: max <= 0 || (scroller.scrollTop || 0) >= max - 2 };
+  }
+
+  // Sets scrollTop so a filtered position sits at the reading anchor. Row
+  // heights are measured as they render, so a few passes converge on the
+  // exact position instead of trusting the initial estimates.
+  function scrollToReaderPosition(position, offset = readerAnchorOffset()) {
+    const scroller = $("result-list");
+    for (let pass = 0; pass < 6; pass++) {
+      scroller.scrollTop = Math.max(0, metricPrefix(position) - offset);
+      renderWindow();
+      if (readingLinePosition() === position) break;
+    }
+  }
+
+  // Puts a row at the top of the list (used by contents navigation), correcting
+  // the estimate drift over a few measured passes.
+  function scrollToRowTop(position, margin = 8) {
+    const scroller = $("result-list");
+    for (let pass = 0; pass < 4; pass++) {
+      scroller.scrollTop = Math.max(0, metricPrefix(position) - margin);
+      renderWindow();
+    }
+  }
+
+  function restoreReaderAnchor(anchor) {
+    if (!anchor || anchor.index === undefined) return;
+    const position = state.filtered.indexOf(anchor.index);
+    if (position < 0) return;
+    if (anchor.atEnd) {
+      const scroller = $("result-list");
+      scroller.scrollTop = Math.max(0, metricPrefix(metrics.count) - (scroller.clientHeight || 0));
+      renderWindow();
+    } else {
+      scrollToReaderPosition(position);
+    }
+    updateReaderPosition();
+  }
+
+  // Re-renders that change row heights keep the line at the anchor in place.
+  function withReaderAnchor(action) {
+    const anchor = state.mode === "reader" ? captureReaderAnchor() : null;
+    action();
+    if (anchor) restoreReaderAnchor(anchor);
+  }
+
+  function narrativeLabel() {
+    return associations.mapping
+      ? "verified narrative: chapter labels only - not measured"
+      : "verified narrative: none loaded";
+  }
+
+  function updateReaderPosition() {
+    if (state.mode !== "reader") return;
+    const position = readingLinePosition();
+    if (position < 0) {
+      $("reader-position-label").textContent = "No lines";
+      $("reader-position-percent").textContent = "0% corpus";
+      $("reader-position-line").textContent = "Line 0 of 0";
+      $("reader-narrative").textContent = narrativeLabel();
+      return;
+    }
+    const index = state.filtered[position];
+    const section = primarySection(index);
+    const percent = state.ids.length ? ((index + 1) / state.ids.length) * 100 : 0;
+    $("reader-position-label").textContent = section.label;
+    const chip = $("reader-position-chip");
+    chip.className = "evidence-chip " + section.chip;
+    chip.textContent = section.chip === "unknown" ? "unclassified" : section.chip;
+    $("reader-progress-fill").style.width = Math.min(100, percent).toFixed(2) + "%";
+    $("reader-position-percent").textContent = Math.round(percent) + "% corpus";
+    $("reader-position-line").textContent = "Line " + number(position + 1) + " of " + number(state.filtered.length);
+    $("reader-narrative").textContent = narrativeLabel();
+    updateReaderTocCurrent(section.key);
+    state.readerAnchor = index;
+    state.lastLineId = state.ids[index];
+    state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
+    scheduleReadingSave();
+  }
+
+  function scheduleReadingSave() {
+    if (readingSaveTimer) clearTimeout(readingSaveTimer);
+    readingSaveTimer = setTimeout(() => { readingSaveTimer = null; saveReadingState(); }, 350);
+  }
+
+  // ---- Reader keyboard and navigation ------------------------------------
+  function stepReading(delta) {
+    const position = readingLinePosition();
+    if (position < 0) return;
+    const next = Math.max(0, Math.min(state.filtered.length - 1, position + delta));
+    scrollToReaderPosition(next);
+    updateReaderPosition();
+  }
+
+  function jumpReaderSection(direction) {
+    const position = readingLinePosition();
+    if (position < 0) return;
+    const current = primarySection(state.filtered[position]).key;
+    let target = -1;
+    if (direction > 0) {
+      for (let p = position + 1; p < state.filtered.length; p++) {
+        if (primarySection(state.filtered[p]).key !== current) { target = p; break; }
+      }
+    } else {
+      for (let p = position - 1; p >= 0; p--) {
+        const key = primarySection(state.filtered[p]).key;
+        if (key !== current) {
+          let start = p;
+          while (start > 0 && primarySection(state.filtered[start - 1]).key === key) start--;
+          target = start;
+          break;
+        }
+      }
+    }
+    if (target < 0) return;
+    scrollToRowTop(target);
+    updateReaderPosition();
+  }
+
+  function toggleReadingLineTranslation() {
+    const position = readingLinePosition();
+    if (position < 0) return;
+    const index = state.filtered[position];
+    const row = [...($("virtual-window").children || [])]
+      .find(child => child.dataset && child.dataset.index === String(index));
+    const control = row && [...(row.children || [])]
+      .find(child => String(child.className || "").split(" ").includes("reader-reveal"));
+    if (control && typeof control.click === "function") { control.click(); return; }
+    if (revealedTranslations.has(index)) revealedTranslations.delete(index);
+    else revealedTranslations.add(index);
+    renderWindow();
+    updateReaderPosition();
+  }
+
+  function showReaderContents() {
+    if (state.readerFocus) {
+      state.readerFocus = false;
+      writePreference(PREFERENCES.readerFocus, "off");
+      applyReaderPreferences();
+      metricReset(state.filtered.length);
+      renderWindow();
+      updateReaderPosition();
+    }
+    const narrow = typeof innerWidth === "number" && innerWidth < 901;
+    if (narrow) {
+      if ($("sidebar")) $("sidebar").classList.add("is-open");
+      if ($("mobile-filter-toggle")) $("mobile-filter-toggle").setAttribute("aria-expanded", "true");
+    }
+    const first = [...($("reader-toc").children || [])]
+      .find(child => String(child.className || "").includes("reader-toc-entry"));
+    if (first && typeof first.focus === "function") first.focus();
+    else toast("The contents are empty until dialogue is loaded.");
+  }
+
+  function readerKeydown(event) {
+    if (state.mode !== "reader") return;
+    const target = event.target || {};
+    const tag = (target.tagName || "").toUpperCase();
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(tag) || target.isContentEditable) return;
+    const prevent = () => { if (event.preventDefault) event.preventDefault(); };
+    const key = event.key;
+    if (key === "j" || key === "ArrowDown") { prevent(); stepReading(1); }
+    else if (key === "k" || key === "ArrowUp") { prevent(); stepReading(-1); }
+    else if (key === "]") { prevent(); jumpReaderSection(1); }
+    else if (key === "[") { prevent(); jumpReaderSection(-1); }
+    else if (key === "t") { prevent(); toggleReadingLineTranslation(); }
+    else if (key === "g") { prevent(); showReaderContents(); }
+  }
+
+  // ---- Reader preferences ------------------------------------------------
+  function applyReaderPreferences() {
+    const root = document.documentElement;
+    if (root && root.style && typeof root.style.setProperty === "function") {
+      root.style.setProperty("--reader-size", state.readerSize + "px");
+      root.style.setProperty("--reader-measure", state.readerMeasure);
+    }
+    if (root && root.dataset) root.dataset.readerFocus = state.readerFocus ? "true" : "false";
+    const set = (id, value) => { const node = $(id); if (node) node.value = value; };
+    set("reader-language", String(readerPrimary()));
+    set("reader-translation", state.readerTranslation);
+    set("reader-visibility", state.readerReveal);
+    set("reader-measure", state.readerMeasure);
+    const focus = $("reader-focus");
+    if (focus) focus.setAttribute("aria-pressed", String(state.readerFocus));
+    const down = $("reader-size-down"), up = $("reader-size-up");
+    if (down) down.disabled = state.readerSize <= READER_SIZES[0];
+    if (up) up.disabled = state.readerSize >= READER_SIZES[READER_SIZES.length - 1];
+  }
+
+  // Options for languages the loaded dataset does not carry are disabled;
+  // the visible selection falls back without overwriting the preference.
+  function updateReaderLanguageOptions() {
+    const select = $("reader-language");
+    if (!select) return;
+    const tags = state.languages.length ? state.languages : LANGUAGE_ORDER;
+    for (const option of select.children || []) {
+      const tag = LANGUAGE_ORDER[Number(option.value)];
+      if (tag) option.disabled = !tags.includes(tag);
+    }
+    select.value = String(readerPrimary());
+  }
+
+  function updateReaderMeta() {
+    const title = $("reader-title");
+    if (title) title.textContent = hosted.manifest ? hosted.manifest.dataset + " · Dialogue" : (state.sourceName ? "Fate/Samurai Remnant · Dialogue" : "Dialogue");
+    const chip = $("reader-source-chip");
+    if (chip) {
+      const kind = hosted.manifest && hosted.manifest.source ? hosted.manifest.source.kind : null;
+      chip.textContent = hosted.manifest ? "hosted" + (kind === "synthetic" ? " · synthetic" : "") : (state.sourceName ? "local" : "no source");
+    }
+    const total = $("reader-line-total");
+    if (total) total.textContent = number(state.ids.length) + " lines";
+    const order = $("reader-order-note");
+    if (order) order.textContent = state.sort === "event" ? "Event ID order (display only) - no verified story sequence" : "Resource order - no verified story sequence";
+  }
+
+  function renderReaderRow(index, position) {
     const primary = readerPrimary();
     const card = element("article", "reader-line virtual-row");
+    card.dataset.index = String(index);
+    // A section heading opens each run of lines that share the same section -
+    // a named section is never hidden silently.
+    const section = primarySection(index);
+    const previous = position > 0 ? primarySection(state.filtered[position - 1]) : null;
+    if (!previous || previous.key !== section.key) {
+      const head = element("header", "reader-section-head");
+      head.append(element("h2", "reader-section-title", section.label), evidenceChip(section.chip));
+      if (section.note) head.append(element("p", "reader-section-note", section.note));
+      card.append(head);
+    }
+    // Verified speaker labels only; no association means nothing is shown.
+    const speakers = verifiedSpeakers(index);
+    if (speakers.length) card.append(element("p", "reader-speaker", speakers.join(", ")));
     const text = (state.texts[primary] && state.texts[primary][index]) || "";
     const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
-    highlight(line, text || "(no text in this language)", searchQuery());
+    if (isPlaceholderText(text)) {
+      line.classList.add("missing");
+      line.textContent = "(no text in this language)";
+    } else {
+      highlight(line, text, searchQuery());
+    }
     card.append(line);
+    if (state.readerReveal === "hidden") return card;
     const translation = translationFor(index, primary);
     if (!translation) return card;
-    const open = revealedTranslations.has(index);
+    const id = "reader-translation-" + index;
+    const open = state.readerReveal === "always" || revealedTranslations.has(index);
     if (open) card.classList.add("revealed");
     const control = element("button", "reader-reveal");
     control.type = "button";
     let expanded = open;
     control.setAttribute("aria-expanded", String(expanded));
+    control.setAttribute("aria-controls", id);
     const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[translation.language]];
     control.textContent = label();
     const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""), translation.text);
+    secondary.id = id;
     control.addEventListener("click", () => {
       const next = !expanded;
       expanded = next;
@@ -267,11 +649,11 @@
       control.textContent = label();
       card.classList.toggle("revealed", next);
       if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
-      // The row height changed: keep the virtual index accurate. The Fenwick
-      // tree is indexed by filtered position, not by source-line index.
+      // The row height changed: keep the Fenwick index accurate at the
+      // filtered position, not the source-line index.
       const height = card.offsetHeight || 0;
-      const position = state.filtered.indexOf(index);
-      if (height > 0 && position >= 0) metricSet(position, height);
+      const at = state.filtered.indexOf(index);
+      if (height > 0 && at >= 0) metricSet(at, height + rowGap());
       const spacer = $("virtual-spacer");
       if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
     });
@@ -309,6 +691,11 @@
         renderStats(data.stats, data.timings);
         rebuildProvisional();
         applyFilters();
+        updateReaderMeta();
+        updateReaderLanguageOptions();
+        if (state.mode === "reader") renderReaderToc();
+        restoreReadingState();
+        updateReaderPosition();
         if ($("drop-zone")) $("drop-zone").hidden = true; // the source area collapses after loading
         toast("Loaded " + number(data.stats.lines) + " lines from " + number(data.stats.entries) + " resources");
       } else if (data.type === "error") {
@@ -439,6 +826,7 @@
       // are clamped below, not discarded. A range starting past the group is junk.
       if (maxRow < 0 || mapping.associations.some(a => a.from > maxRow)) mapping = null;
     }
+    readerCatalog = null;
     associations.mapping = mapping;
     associations.byLine = new Map();
     if (mapping) {
@@ -484,6 +872,7 @@
   }
 
   function rebuildProvisional() {
+    readerCatalog = null;
     state.provisional = new Map();
     for (const eventId of state.eventIds) {
       const major = majorOf(eventId);
@@ -654,6 +1043,7 @@
         if (!distinct.has(key)) distinct.set(key, association);
       }
     });
+    readerCatalog = null;
     associations.mapping = distinct.size ? { hosted: true, associations: [...distinct.values()] } : null;
     associations.byLine = byLine;
     refreshChapterOptions();
@@ -676,7 +1066,16 @@
   const readerApi = () => globalThis.DialogueReaderState || null;
 
   function datasetIdentity() {
-    return hosted.manifest ? { name: hosted.manifest.dataset, version: hosted.manifest.version } : null;
+    if (hosted.manifest) return { name: hosted.manifest.dataset, version: hosted.manifest.version };
+    // A local container is a dataset too: the container file name and size
+    // survive a reload (the folder itself is remembered separately), so the
+    // reading position can be restored for it as well.
+    if (state.sourceName) {
+      const base = String(state.sourceName).split(/[\\/]/).pop() || "container";
+      const clean = (base.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") || "container").slice(0, 48);
+      return { name: "fatesr-local", version: (clean + "-" + Number(state.sourceSize || 0)).slice(0, 64) };
+    }
+    return null;
   }
 
   function saveReadingState() {
@@ -685,11 +1084,13 @@
     if (!api || !dataset) return;
     try {
       const languages = state.languages.filter((tag, index) => state.enabled[index]);
+      const lineId = state.lastLineId || null;
       api.save(globalThis.localStorage, {
         ...api.empty(dataset, state.mode),
-        lineId: state.lastLineId || null,
+        lineId,
         filters: { query: state.query, chapter: state.chapter, coverage: state.coverage, languages },
-        progress: state.lastLineId ? { lineId: state.lastLineId, percent: 0, updated: new Date().toISOString() } : null
+        // Real progress from the reading line's corpus position, not a placeholder.
+        progress: lineId ? { lineId, percent: state.lastLinePercent || 0, updated: new Date().toISOString() } : null
       });
     } catch { /* reading state must never break the viewer */ }
   }
@@ -706,11 +1107,11 @@
   function restoreReadingState() {
     const api = readerApi();
     const dataset = datasetIdentity();
-    if (!api || !dataset) return;
+    if (!api || !dataset) return false;
     let storage;
-    try { storage = globalThis.localStorage; } catch { return; }
+    try { storage = globalThis.localStorage; } catch { return false; }
     const saved = api.load(storage, dataset);
-    if (!saved) return;
+    if (!saved) return false;
     state.query = saved.filters.query;
     if ($("search")) $("search").value = saved.filters.query;
     state.coverage = saved.filters.coverage;
@@ -719,12 +1120,32 @@
       state.chapter = saved.filters.chapter;
       $("chapter-filter").value = saved.filters.chapter;
     }
+    // Enabled languages hand off too: the record stores tags, not indices.
+    if (saved.filters.languages.length) {
+      const enabled = [false, false, false, false, false];
+      for (const tag of saved.filters.languages) {
+        const at = LANGUAGE_ORDER.indexOf(tag);
+        if (at >= 0) enabled[at] = true;
+      }
+      if (enabled.some(Boolean)) {
+        state.enabled = enabled;
+        document.querySelectorAll("[data-language]").forEach(box => { box.checked = !!state.enabled[Number(box.dataset.language)]; });
+      }
+    }
     state.lastLineId = saved.lineId;
+    state.lastLinePercent = saved.progress ? saved.progress.percent : 0;
     applyFilters();
     // Bring the saved line back into view when the filters still show it.
     const index = saved.lineId ? state.ids.indexOf(saved.lineId) : -1;
     const position = index >= 0 ? state.filtered.indexOf(index) : -1;
-    if (position >= 0) $("result-list").scrollTop = metricPrefix(position);
+    if (position >= 0) {
+      scrollToReaderPosition(position);
+      state.readerAnchor = index;
+    }
+    // Restoring a record also restores its mode (the record is the shared hand-off).
+    if (saved.mode && saved.mode !== state.mode) setMode(saved.mode, { persist: true });
+    updateReaderPosition();
+    return true;
   }
 
   function renderHostedStats(started) {
@@ -817,7 +1238,11 @@
         if (mapped) break;
       }
       if (!mapped) applyHostedAssociations(lines.associations);
+      updateReaderMeta();
+      updateReaderLanguageOptions();
+      if (state.mode === "reader") renderReaderToc();
       restoreReadingState();
+      updateReaderPosition();
       if ($("drop-zone")) $("drop-zone").hidden = true;
       hostedStatus("Hosted dataset loaded · " + result.manifest.dataset + " " + result.manifest.version +
         " · " + result.records.length + " lines · " + result.shardsLoaded + " of " + result.shardsTotal + " shards" +
@@ -898,6 +1323,7 @@
     $("result-list").scrollTop = 0;
     metricReset(filtered.length);
     renderWindow();
+    if (state.mode === "reader") updateReaderPosition();
   }
 
   // Normalizes like the search keys (NFKC then lowercase) while remembering
@@ -948,6 +1374,13 @@
   // offsets, the item at a scroll position and the total height are all
   // O(log n). Unmeasured rows use an estimate.
   const metrics = { count: 0, values: [], tree: [] };
+
+  // The grid gap between rows is part of each row's stride. Reader rows have
+  // no gap (their paragraph spacing is inside the row), the card layouts have
+  // the 12px gap.
+  function rowGap() {
+    return state.mode === "reader" ? 0 : 12;
+  }
 
   function metricReset(count) {
     metrics.count = count;
@@ -1014,11 +1447,13 @@
     for (let i = first; i < last; i++) fragment.append(renderRow(state.filtered[i], i));
     windowNode.replaceChildren(fragment);
     windowNode.style.transform = "translateY(" + offset + "px)";
-    // Measure what was rendered and correct the estimates.
+    // Measure what was rendered and correct the estimates. The gap between
+    // rows is included so a long list's offsets do not drift.
     const rows = windowNode.children || [];
+    const gap = rowGap();
     for (let k = 0; k < rows.length; k++) {
       const height = rows[k].offsetHeight || 0;
-      if (height > 0) metricSet(first + k, height);
+      if (height > 0) metricSet(first + k, height + gap);
     }
     spacer.style.height = metricPrefix(total) + "px";
   }
@@ -1036,7 +1471,7 @@
   }
 
   function renderRow(index, position) {
-    if (state.mode === "reader") return renderReaderRow(index);
+    if (state.mode === "reader") return renderReaderRow(index, position);
     const card = element("article", "line-card virtual-row");
     const header = element("div", "line-header");
     header.append(
@@ -1495,16 +1930,61 @@
         if (target && typeof target.focus === "function") target.focus();
       });
     }
-    if ($("reader-language")) {
-      $("reader-language").value = String(state.readerLanguage);
-      $("reader-language").addEventListener("change", event => {
-        const value = Number(event.target.value);
-        state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
-        writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
-        metricReset(state.filtered.length);
-        renderWindow();
-      });
-    }
+    // ---- Reader controls -------------------------------------------------
+    if ($("reader-language")) $("reader-language").addEventListener("change", event => {
+      const value = Number(event.target.value);
+      state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+      writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
+      revealedTranslations.clear();
+      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
+      updateReaderPosition();
+    });
+    if ($("reader-translation")) $("reader-translation").addEventListener("change", event => {
+      const value = event.target.value;
+      state.readerTranslation = value === "auto" ? "auto" : String(Number(value));
+      writePreference(PREFERENCES.readerTranslation, state.readerTranslation);
+      revealedTranslations.clear();
+      withReaderAnchor(() => renderWindow());
+      updateReaderPosition();
+    });
+    if ($("reader-visibility")) $("reader-visibility").addEventListener("change", event => {
+      if (!REVEAL_MODES.includes(event.target.value)) return;
+      state.readerReveal = event.target.value;
+      writePreference(PREFERENCES.readerReveal, state.readerReveal);
+      withReaderAnchor(() => renderWindow());
+      updateReaderPosition();
+    });
+    if ($("reader-measure")) $("reader-measure").addEventListener("change", event => {
+      if (!READER_MEASURES.includes(event.target.value)) return;
+      state.readerMeasure = event.target.value;
+      writePreference(PREFERENCES.readerMeasure, state.readerMeasure);
+      applyReaderPreferences();
+      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
+      updateReaderPosition();
+    });
+    const changeReaderSize = delta => {
+      const at = READER_SIZES.indexOf(state.readerSize);
+      const next = READER_SIZES[Math.max(0, Math.min(READER_SIZES.length - 1, (at < 0 ? 2 : at) + delta))];
+      if (next === state.readerSize) return;
+      state.readerSize = next;
+      writePreference(PREFERENCES.readerSize, String(next));
+      applyReaderPreferences();
+      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
+      updateReaderPosition();
+    };
+    if ($("reader-size-down")) $("reader-size-down").addEventListener("click", () => changeReaderSize(-1));
+    if ($("reader-size-up")) $("reader-size-up").addEventListener("click", () => changeReaderSize(1));
+    if ($("reader-focus")) $("reader-focus").addEventListener("click", () => {
+      state.readerFocus = !state.readerFocus;
+      writePreference(PREFERENCES.readerFocus, state.readerFocus ? "on" : "off");
+      applyReaderPreferences();
+      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
+      updateReaderPosition();
+    });
+    if ($("reader-contents")) $("reader-contents").addEventListener("click", () => {
+      showReaderContents();
+      $("reader-contents").setAttribute("aria-expanded", "true");
+    });
     if ($("group-filter")) $("group-filter").addEventListener("input", event => {
       state.groupFilter = event.target.value;
       applyFilters();
@@ -1516,6 +1996,7 @@
     if ($("sort-order")) $("sort-order").addEventListener("change", event => {
       state.sort = event.target.value;
       applyFilters();
+      updateReaderMeta();
     });
     if ($("chapter-filter")) $("chapter-filter").addEventListener("change", event => {
       state.chapter = event.target.value;
@@ -1570,7 +2051,8 @@
         renderWindow();
       });
     });
-    $("result-list").addEventListener("scroll", () => requestAnimationFrame(renderWindow), { passive: true });
+    $("result-list").addEventListener("scroll", () => requestAnimationFrame(() => { renderWindow(); updateReaderPosition(); }), { passive: true });
+    $("result-list").addEventListener("keydown", readerKeydown);
     $("result-list").addEventListener("click", event => {
       const button = event.target.closest("[data-expand]");
       if (button) openDetail(Number(button.dataset.expand));
@@ -1590,10 +2072,22 @@
   state.tech = readPreference(PREFERENCES.technical) === "on";
   const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
   if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
+  const storedTranslation = readPreference(PREFERENCES.readerTranslation);
+  if (storedTranslation === "auto") state.readerTranslation = "auto";
+  else if (storedTranslation !== null && Number.isInteger(Number(storedTranslation)) && Number(storedTranslation) >= 0 && Number(storedTranslation) < 5) state.readerTranslation = String(Number(storedTranslation));
+  const storedReveal = readPreference(PREFERENCES.readerReveal);
+  if (REVEAL_MODES.includes(storedReveal)) state.readerReveal = storedReveal;
+  const storedSize = Number(readPreference(PREFERENCES.readerSize));
+  if (READER_SIZES.includes(storedSize)) state.readerSize = storedSize;
+  const storedMeasure = readPreference(PREFERENCES.readerMeasure);
+  if (READER_MEASURES.includes(storedMeasure)) state.readerMeasure = storedMeasure;
+  state.readerFocus = readPreference(PREFERENCES.readerFocus) === "on";
   applyTheme(savedTheme());
   prefillHostedBase();
   metricReset(0);
   bindEvents();
+  applyReaderPreferences();
+  updateReaderMeta();
   setMode(readPreference(PREFERENCES.mode) || "research", { persist: false });
   renderStoryOutline(chapterEntries());
   renderWindow();
@@ -1603,7 +2097,10 @@
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder, applyTheme,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
-    readerPrimary, translationFor,
+    readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
+    renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
+    updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,
+    stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
   };
 })();

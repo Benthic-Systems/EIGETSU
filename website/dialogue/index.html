@@ -63,7 +63,7 @@
   <div class="workspace">
     <aside class="sidebar" id="sidebar" aria-label="Source options">
       <button class="mobile-filter-toggle" id="mobile-filter-toggle" type="button" aria-expanded="false" aria-controls="sidebar-content">
-        <svg class="icon"><use href="#i-layers"/></svg> Filters and Settings
+        <svg class="icon"><use href="#i-layers"/></svg> <span id="mobile-filter-label">Filters and Settings</span>
       </button>
       <div class="sidebar-inner" id="sidebar-content">
         <div class="section-kicker">Source</div>
@@ -89,6 +89,14 @@
           <div class="section-kicker">Story</div>
           <h2 class="sidebar-title">Outline</h2>
           <div id="story-outline" class="story-outline" aria-label="Story groupings"></div>
+        </div>
+
+        <div class="mode-panel" data-mode="reader">
+          <div class="sidebar-rule"></div>
+          <div class="section-kicker">Reader</div>
+          <h2 class="sidebar-title">Contents</h2>
+          <nav id="reader-toc" class="reader-toc" aria-label="Reader contents"></nav>
+          <p class="field-note">Sections mirror the evidence: verified chapters, candidates, provisional event groups and Unclassified.</p>
         </div>
 
         <div class="mode-panel" data-mode="research">
@@ -212,16 +220,67 @@
         </div>
 
         <div class="mode-panel" data-mode="reader" id="mode-reader" role="tabpanel" aria-labelledby="mode-tab-reader">
-          <div class="reader-bar">
-            <label class="field-label" for="reader-language">Reading language</label>
-            <select id="reader-language" class="compact">
-              <option value="0">Japanese · 原文</option>
-              <option value="1">English</option>
-              <option value="2">Korean</option>
-              <option value="3">Chinese · Simplified</option>
-              <option value="4">Chinese · Traditional</option>
-            </select>
-            <span class="field-note">Translations reveal on hover or tap.</span>
+          <header class="reader-doc-head">
+            <div class="reader-doc-title">
+              <p class="section-kicker">Continuous reading</p>
+              <h1 id="reader-title">Dialogue</h1>
+            </div>
+            <div class="reader-doc-meta">
+              <span class="evidence-chip source" id="reader-source-chip">no source</span>
+              <span id="reader-line-total">0 lines</span>
+              <span id="reader-order-note">Resource order - no verified story sequence</span>
+            </div>
+          </header>
+          <div class="reader-settings" role="group" aria-label="Reading settings">
+            <label class="reader-field" for="reader-language">Reading language
+              <select id="reader-language" class="compact">
+                <option value="0">Japanese · 原文</option>
+                <option value="1" selected>English</option>
+                <option value="2">Korean</option>
+                <option value="3">Chinese · Simplified</option>
+                <option value="4">Chinese · Traditional</option>
+              </select>
+            </label>
+            <label class="reader-field" for="reader-translation">Translation
+              <select id="reader-translation" class="compact">
+                <option value="auto" selected>Auto</option>
+                <option value="1">English</option>
+                <option value="0">日本語</option>
+                <option value="2">한국어</option>
+                <option value="3">简体中文</option>
+                <option value="4">繁體中文</option>
+              </select>
+            </label>
+            <label class="reader-field" for="reader-visibility">Translations
+              <select id="reader-visibility" class="compact">
+                <option value="demand" selected>On demand</option>
+                <option value="always">Always visible</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </label>
+            <span class="reader-field reader-size-field">
+              <span>Text size</span>
+              <button type="button" class="size-button" id="reader-size-down" aria-label="Smaller text">A−</button>
+              <button type="button" class="size-button" id="reader-size-up" aria-label="Larger text">A+</button>
+            </span>
+            <label class="reader-field" for="reader-measure">Measure
+              <select id="reader-measure" class="compact">
+                <option value="58ch">Narrow · 58</option>
+                <option value="68ch" selected>Standard · 68</option>
+                <option value="74ch">Wide · 74</option>
+              </select>
+            </label>
+            <button type="button" class="reader-focus-button" id="reader-focus" aria-pressed="false">Distraction-free</button>
+            <button type="button" class="reader-contents-button" id="reader-contents" aria-expanded="false">Contents</button>
+          </div>
+          <div class="reader-position">
+            <span class="reader-position-section"><span id="reader-position-label">All lines</span><span id="reader-position-chip" class="evidence-chip unknown">unclassified</span></span>
+            <span class="reader-progress-track" aria-hidden="true"><i id="reader-progress-fill"></i></span>
+            <span class="reader-position-metrics">
+              <span id="reader-position-percent" class="reader-corpus">0% corpus</span>
+              <span id="reader-position-line" class="reader-line-position">Line 0 of 0</span>
+              <span id="reader-narrative" class="reader-narrative" title="Corpus progress is reading position. Verified narrative completion needs a verified story sequence or chapter set; none is loaded.">verified narrative: none loaded</span>
+            </span>
           </div>
         </div>
 
@@ -258,7 +317,7 @@
             <div class="results-title"><h2 id="results-heading">Dialogue lines</h2><span id="result-count" class="count-badge" aria-live="polite">0</span></div>
             <div class="search-meta"><span id="search-time">0 ms search</span></div>
           </div>
-          <div id="result-list" class="result-list virtual">
+          <div id="result-list" class="result-list virtual" tabindex="0" role="region" aria-label="Dialogue lines">
             <div id="virtual-spacer" class="virtual-spacer"><div id="virtual-window" class="virtual-window"></div></div>
           </div>
           <div id="empty-state" class="empty-state">
