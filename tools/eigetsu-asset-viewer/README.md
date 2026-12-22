@@ -77,6 +77,25 @@ Index limits and unreadable archives can produce a partial saved index. The view
 
 The viewer also restores the last session by default: the last opened folder asset, the camera, the motion settings and the texture selection. **Restore the last session** turns that off and **Reset session** removes the saved session. Motion contents are never stored, so a motion loaded from a file must be loaded again to resume playback. Session data is metadata only and lives in the same browser database as the folder index. Folder selection requires directory input or a directory picker, Web Workers and, for compressed entries, `DecompressionStream`.
 
+## EFPL effect inspector
+
+`.efpl` is not one format: the same extension covers five unrelated data shapes (0x20-led, `_DVS`, zero-led, other and 0xFF filler). The viewer classifies each file and shows only fields that carry an evidence label - **Verified**, **Strongly supported**, **Hypothesis** or **Unknown** - so a value is never shown without saying how well it is known. The panel is read-only over the parsed bytes.
+
+| Field | What is shown | Evidence |
+|---|---|---|
+| Shape | 0x20-led / `_DVS` / zero-led / other / 0xFF filler | Verified shape rules (filler bytes, `_DVS` tag, 32,32 header, 16 zero bytes) |
+| 0x20-led count @8 | the u32 count | Strongly supported: the exact size law held in 60/60 surveyed files; the element-count reading is not proven |
+| 0x20-led size law | `16 + 4*count + 4156` versus the actual size | Verified arithmetic check; a violated file still opens read-only with a warning |
+| 0x20-led header float @12 | the float value and its hex word | Unknown meaning; it is always a small float and not a 32-bit id |
+| 0x20-led stream profile | float share, index-word share, +inf sentinel count, bit 30/31 shares | Verified counts; what the words mean is Unknown |
+| 0x20-led index window | min-max, distinct count, width and whether the window crosses `2^14-1` | Verified values; meaning Unknown |
+| 0x20-led fixed tail | 1039 u32 words (4156 B) | Length Verified in 60/60; internal structure Unknown and not guessed |
+| `_DVS` header | ASCII version, record count @8, `12 + count*20` size rule | Version Verified; record shape Strongly supported where the rule holds (the v1000 file has 4 trailing bytes, Unknown) |
+| `_DVS` record table | first three floats as a unit direction, direction length, non-increasing distance, packed word | Direction and distance Strongly supported; the packed low16 word is Unknown |
+| `_DVS` nesting | v2000 row sets are nested subsets of one global row list | Verified on the corpus (15/15 pairs); a corpus-level finding, not re-checked from one file |
+
+**What is not decoded:** the 0x20 stream grammar, the header float @12, the 4156-byte tail, the `_DVS` packed word, and any EFPL-to-resource reference (none was found against eight id spaces). No parameter names, pass lists, type tags or resource links are claimed, because none were decoded.
+
 ## Supported formats and limits
 
 - Sampler settings in the preview are viewer approximations. No filter, address mode, LOD or comparison state is recoverable from the static G1S/G1T files, so the viewer applies versioned defaults by texture role (`src/sampler-policy.js`) through WebGL sampler objects. Every default is an Approximation - Hypothesis, per-material overrides in the inspector are viewer settings, and the original engine sampler state is Unknown. The comparison function is an assumption (LESS, normalized depth).
