@@ -72,6 +72,16 @@
         <input type="file" id="folder-input" webkitdirectory multiple hidden>
 
         <div class="sidebar-rule"></div>
+        <div class="section-kicker">Hosted dialogue</div>
+        <p class="field-note">Browse a public dialogue dataset without game files. Text only - no audio or assets. Requests are anonymous and read-only; nothing is uploaded.</p>
+        <label class="field-label" for="hosted-base">API address</label>
+        <input id="hosted-base" type="url" inputmode="url" placeholder="https://…" autocomplete="off" spellcheck="false" maxlength="500">
+        <button type="button" class="side-action" id="load-hosted">Load hosted dialogue</button>
+        <label class="field-label" for="hosted-groups">Group range (optional)</label>
+        <input id="hosted-groups" type="text" inputmode="numeric" placeholder="e.g. 19436-19440" autocomplete="off" maxlength="40">
+        <p id="hosted-status" class="field-note" role="status" aria-live="polite">No hosted dataset loaded.</p>
+
+        <div class="sidebar-rule"></div>
         <div class="section-kicker">Languages</div>
         <div class="language-toggles">
           <label class="language-row"><input type="checkbox" data-language="0" checked><span>Japanese · 原文</span></label>
@@ -121,6 +131,7 @@
           <option value="dark">Dark</option>
         </select>
         <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
+        <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
 
         <details class="advanced" id="advanced-source">
           <summary>Open a single container</summary>
@@ -151,7 +162,7 @@
             <span>Memory</span><b id="stat-memory">-</b>
           </div>
         </div>
-        <p class="storage-note">Read directly from your game installation. Nothing is uploaded, and dialogue text is never stored. Only the folder identity is remembered, and you can forget it.</p>
+        <p class="storage-note">Read directly from your game installation, or from the public hosted dataset. Nothing is uploaded and dialogue text is never stored. Only the folder identity (local mode) and display preferences are remembered, and you can forget the folder.</p>
       </div>
     </aside>
 
@@ -166,7 +177,7 @@
         </div>
         <section class="hero">
           <div class="hero-copy">
-            <div class="eyebrow"><span></span> Local source</div>
+            <div class="eyebrow"><span></span> Research Mode · Local source</div>
             <h1>Dialogue from the game folder</h1>
             <p>Open your installation once and read every language side by side, without extracting or converting anything.</p>
           </div>
@@ -222,6 +233,8 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="arch-core.js"></script>
   <script src="game-folder.js"></script>
+  <script src="hosted-client.js"></script>
+  <script src="reading-state.js"></script>
   <script src="fatesr.js"></script>
 </body>
 </html>

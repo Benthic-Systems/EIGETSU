@@ -20,6 +20,22 @@ and `npm run build:website` followed by `npm run test:website` from that directo
 `website/viewer/` files with the source changes. The build includes the
 corresponding GPL source archive and copies only allowlisted files.
 
+## Dialogue viewer
+
+The dialogue viewer is served at `dialogue/` (the `fatesr.html` Research Mode
+page) with `dialogue/archive.html` for the import-based archive shell. Its
+source and tests live in `tools/dialogue-viewer/`. Rebuild the published copy
+and its synthetic demo API with:
+
+```sh
+node tools/dialogue-viewer/build-website.mjs
+```
+
+The public preview uses only the fictional sample collection from
+`demo.js`, exposed through a static demo API under `dialogue/demo-api/`. It
+never contains extracted game dialogue. A real hosted dataset is a separate,
+explicitly approved deployment.
+
 ## Image archive
 
 The archive page serves cataloged raster images from `archive/media/` on the

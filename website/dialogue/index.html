@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Dialogue Source Viewer · EIGETSU</title>
+  <script>
+    // Resolve the saved appearance before the first paint so the page never
+    // flashes the wrong theme. Preference: system | light | dark.
+    (function () {
+      try {
+        var preference = localStorage.getItem("eigetsu-dialogue-theme") || "system";
+        var dark = preference === "dark" ||
+          (preference === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme-preference", preference);
+      } catch (error) { /* storage may be blocked; the default light theme applies */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="fatesr.css">
+</head>
+<body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 17l9 5 9-5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true">
+        <path d="M5 8.5 19 12v23L5 31.5zM37 8.5 23 12v23l14-3.5z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="m9 15 7 1.8m-7 4 7 1.8m10-5.8 7-1.8m-7 7.6 7-1.8" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      </svg>
+      <div><strong>EIGETSU</strong><span>Dialogue source viewer</span></div>
+    </div>
+    <div class="top-actions">
+      <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
+      <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
+    </div>
+  </header>
+
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-overlay-card"><strong>Drop the game folder</strong><span>The dialogue container is found automatically.</span></div>
+  </div>
+
+  <div class="workspace">
+    <aside class="sidebar" id="sidebar" aria-label="Source options">
+      <button class="mobile-filter-toggle" id="mobile-filter-toggle" type="button" aria-expanded="false" aria-controls="sidebar-content">
+        <svg class="icon"><use href="#i-layers"/></svg> Filters and Settings
+      </button>
+      <div class="sidebar-inner" id="sidebar-content">
+        <div class="section-kicker">Source</div>
+        <h2 class="sidebar-title">Game folder</h2>
+        <div class="collection-card">
+          <div class="collection-icon"><svg class="icon"><use href="#i-layers"/></svg></div>
+          <div class="collection-info">
+            <strong id="source-name">No file loaded</strong>
+            <span id="source-size">Open your Fate/Samurai Remnant folder</span>
+          </div>
+        </div>
+        <div class="progress" id="progress" hidden><div class="progress-fill" id="progress-fill"></div></div>
+        <p id="folder-status" class="field-note" role="status" aria-live="polite">No game folder selected.</p>
+        <label class="check-row"><span>Remember this folder on this device</span><input type="checkbox" id="folder-remember" checked></label>
+        <div class="folder-actions">
+          <button type="button" class="side-action" id="reconnect-folder" hidden>Reconnect saved folder</button>
+          <button type="button" class="side-action forget-action" id="forget-folder" hidden>Forget saved folder</button>
+        </div>
+        <input type="file" id="folder-input" webkitdirectory multiple hidden>
+
+        <div class="sidebar-rule"></div>
+        <div class="section-kicker">Hosted dialogue</div>
+        <p class="field-note">Browse a public dialogue dataset without game files. Text only - no audio or assets. Requests are anonymous and read-only; nothing is uploaded.</p>
+        <label class="field-label" for="hosted-base">API address</label>
+        <input id="hosted-base" type="url" inputmode="url" placeholder="https://…" autocomplete="off" spellcheck="false" maxlength="500">
+        <button type="button" class="side-action" id="load-hosted">Load hosted dialogue</button>
+        <label class="field-label" for="hosted-groups">Group range (optional)</label>
+        <input id="hosted-groups" type="text" inputmode="numeric" placeholder="e.g. 19436-19440" autocomplete="off" maxlength="40">
+        <p id="hosted-status" class="field-note" role="status" aria-live="polite">No hosted dataset loaded.</p>
+
+        <div class="sidebar-rule"></div>
+        <div class="section-kicker">Languages</div>
+        <div class="language-toggles">
+          <label class="language-row"><input type="checkbox" data-language="0" checked><span>Japanese · 原文</span></label>
+          <label class="language-row"><input type="checkbox" data-language="1" checked><span>English</span></label>
+          <label class="language-row"><input type="checkbox" data-language="2"><span>Korean</span></label>
+          <label class="language-row"><input type="checkbox" data-language="3"><span>Chinese · Simplified</span></label>
+          <label class="language-row"><input type="checkbox" data-language="4"><span>Chinese · Traditional</span></label>
+        </div>
+
+        <div class="sidebar-rule"></div>
+        <label class="field-label" for="chapter-filter">Chapter</label>
+        <select id="chapter-filter" class="compact"><option value="">All lines</option></select>
+        <p id="mapping-status" class="field-note" hidden></p>
+
+        <details class="advanced" id="advanced-filters">
+          <summary>Filters</summary>
+          <label class="field-label" for="coverage-filter">Language coverage</label>
+          <select id="coverage-filter">
+            <option value="">All lines</option>
+            <option value="untranslated">Untranslated (English empty)</option>
+            <option value="translated">Translated</option>
+          </select>
+          <label class="field-label" for="group-filter">Resource group</label>
+          <input id="group-filter" type="text" inputmode="numeric" placeholder="e.g. 19436" maxlength="120">
+          <label class="field-label" for="language-filter">Language present</label>
+          <select id="language-filter" class="compact">
+            <option value="">Any language</option>
+            <option value="ja">Japanese</option>
+            <option value="en">English</option>
+            <option value="ko">Korean</option>
+            <option value="zh-Hans">Chinese · Simplified</option>
+            <option value="zh-Hant">Chinese · Traditional</option>
+          </select>
+          <label class="field-label" for="sort-order">Sort</label>
+          <select id="sort-order" class="compact">
+            <option value="resource">Original resource order</option>
+            <option value="event">Event ID</option>
+          </select>
+        </details>
+
+        <div class="sidebar-rule"></div>
+        <div class="section-kicker">Display</div>
+        <label class="field-label" for="theme-select">Appearance</label>
+        <select id="theme-select" class="compact">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <label class="check-row"><span>Show technical identifiers</span><input type="checkbox" id="tech-toggle"></label>
+        <button type="button" class="side-action" id="reset-reading-state">Reset reading state</button>
+
+        <details class="advanced" id="advanced-source">
+          <summary>Open a single container</summary>
+          <p class="field-note">For a lone .bin file. A single file is not remembered after a refresh - open the game folder to restore automatically.</p>
+          <button type="button" class="side-action" id="choose-file">Open .bin container…</button>
+          <input type="file" id="file-input" accept=".bin" hidden>
+        </details>
+
+        <details class="advanced" id="advanced-research">
+          <summary>Research associations</summary>
+          <p class="field-note">Groupings are derived from the loaded container automatically. An optional evidence-graded mapping can add verified chapter labels; unverified entries stay provisional.</p>
+          <button type="button" class="side-action" id="load-associations">Load association mapping…</button>
+          <input type="file" id="associations-input" accept=".json,application/json" hidden>
+        </details>
+
+        <div class="sidebar-rule"></div>
+        <div class="section-kicker">Session</div>
+        <div id="stats" hidden>
+          <div class="stat-grid">
+            <span>Resources</span><b id="stat-resources">0</b>
+            <span>Text tables</span><b id="stat-tables">0</b>
+            <span>Language groups</span><b id="stat-groups">0</b>
+            <span>Lines indexed</span><b id="stat-lines">0</b>
+            <span>Event IDs</span><b id="stat-events">0</b>
+            <span>Untranslated</span><b id="stat-untranslated">0</b>
+            <span>Load + parse</span><b id="stat-load">0 ms</b>
+            <span>Bytes read</span><b id="stat-read">0</b>
+            <span>Memory</span><b id="stat-memory">-</b>
+          </div>
+        </div>
+        <p class="storage-note">Read directly from your game installation, or from the public hosted dataset. Nothing is uploaded and dialogue text is never stored. Only the folder identity (local mode) and display preferences are remembered, and you can forget the folder.</p>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div class="main-inner">
+        <div id="restore-banner" class="restore-banner" hidden>
+          <div class="restore-copy"><strong id="restore-title">Saved game folder</strong><span id="restore-note"></span></div>
+          <div class="restore-actions">
+            <button type="button" class="button button-primary" id="restore-connect">Reconnect</button>
+            <button type="button" class="button button-outline" id="restore-forget">Forget</button>
+          </div>
+        </div>
+        <section class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow"><span></span> Research Mode · Local source</div>
+            <h1>Dialogue from the game folder</h1>
+            <p>Open your installation once and read every language side by side, without extracting or converting anything.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true"><span>台詞</span><i></i></div>
+        </section>
+
+        <button type="button" class="drop-zone" id="drop-zone">
+          <svg class="icon"><use href="#i-import"/></svg>
+          <strong>Drop the game folder here</strong>
+          <span>or use Open game folder · read locally, never uploaded</span>
+        </button>
+
+        <div class="search-box">
+          <svg class="icon search-icon"><use href="#i-search"/></svg>
+          <label class="sr-only" for="search">Search all languages</label>
+          <input id="search" type="search" placeholder="Search text or event ID…" autocomplete="off" maxlength="200">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+
+        <section class="results" aria-labelledby="results-heading">
+          <div class="results-header">
+            <div class="results-title"><h2 id="results-heading">Dialogue lines</h2><span id="result-count" class="count-badge" aria-live="polite">0</span></div>
+            <div class="search-meta"><span id="search-time">0 ms search</span></div>
+          </div>
+          <div id="result-list" class="result-list virtual">
+            <div id="virtual-spacer" class="virtual-spacer"><div id="virtual-window" class="virtual-window"></div></div>
+          </div>
+          <div id="empty-state" class="empty-state">
+            <strong>No lines loaded yet</strong>
+            <span>Open your Fate/Samurai Remnant game folder to browse its dialogue here.</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <div class="dialog-heading">
+      <div><div class="section-kicker">Full line</div><h2 id="detail-title">Line detail</h2></div>
+      <button type="button" class="close-button" id="close-detail" aria-label="Close detail">×</button>
+    </div>
+    <p class="dialog-intro" id="detail-id"></p>
+    <details class="tech-details" id="tech-panel">
+      <summary>Technical details</summary>
+      <dl id="tech-list"></dl>
+    </details>
+    <div class="section-kicker neighbor-heading">Neighboring entries · original order</div>
+    <div id="detail-neighbors" class="neighbor-list" aria-label="Neighboring lines"></div>
+    <div id="detail-body" class="detail-body"></div>
+    <div class="dialog-actions">
+      <button type="button" class="button button-outline" id="detail-copy">Copy line</button>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="arch-core.js"></script>
+  <script src="game-folder.js"></script>
+  <script>window.EIGETSU_HOSTED_BASE = "./demo-api";</script>
+  <script src="hosted-client.js"></script>
+  <script src="reading-state.js"></script>
+  <script src="fatesr.js"></script>
+</body>
+</html>
