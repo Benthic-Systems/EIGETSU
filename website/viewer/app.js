@@ -37,7 +37,8 @@ import {parseG1P,estimateG1PBytes} from "./g1p.js";
 import {parseG1COX,entryCollisionShapes,estimateG1COXBytes} from "./g1cox.js";
 import {parseKSCL,estimateKSCLBytes} from "./kscl.js";
 import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from "./motion-discovery.js";
-import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse} from "./folder-store.js";
+import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
+  sameArchiveFingerprints,sameLooseDatabases} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {stageAssignments,assignableTargets,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
@@ -1378,22 +1379,16 @@ function looseDatabaseIdentity(){
     path:entry.path,name:entry.name,size:entry.size??null,lastModified:entry.lastModified??null
   }));
 }
-function sameLooseDatabases(a,b){
-  const left=a??[],right=b??[],key=x=>JSON.stringify([x.path,x.name,x.size,x.lastModified]);
-  if(left.length!==right.length)return false;
-  const counts=new Map();
-  for(const x of left){const k=key(x);counts.set(k,(counts.get(k)??0)+1);}
-  for(const x of right){const k=key(x),n=counts.get(k)??0;if(!n)return false;counts.set(k,n-1);}
-  return true;
+// Duplicate object hashes resolve by first match, so the database scan ORDER
+// is part of the cache identity, not just the set of files.
+function databaseOrderIdentity(){
+  return folder.databases.map(entry=>entry.descriptor
+    ?[entry.path,entry.name,entry.descriptor.id,entry.descriptor.offset].join("|")
+    :[entry.path,entry.name,entry.size??"",entry.lastModified??""].join("|"));
 }
-function sameArchiveFingerprints(a,b){
+function sameDatabaseOrder(a,b){
   if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
-  const byPath=new Map(b.map(archive=>[archive.path,archive]));
-  for(const archive of a){
-    const other=byPath.get(archive.path);
-    if(!other||other.size!==archive.size||other.lastModified!==archive.lastModified)return false;
-  }
-  return true;
+  return a.every((value,index)=>value===b[index]);
 }
 async function restorePersistedObjectIndex(token){
   if(!folder.connected||!folder.archiveFingerprints)return null;
@@ -1402,9 +1397,15 @@ async function restorePersistedObjectIndex(token){
   if(token!==autoLinkToken)return null;
   // Stale data is never served: the version, folder identity and archive
   // fingerprints must all match the current selection.
-  if(!record||record.version!==OBJECT_INDEX_VERSION||record.folderName!==folder.name||
-      !sameArchiveFingerprints(record.archives,folder.archiveFingerprints)||
-      !sameLooseDatabases(record.looseDatabases,looseDatabaseIdentity()))return null;
+  // A malformed record is not a match: rebuild instead of throwing.
+  let matches=false;
+  try{
+    matches=!!record&&record.version===OBJECT_INDEX_VERSION&&record.folderName===folder.name&&
+      sameArchiveFingerprints(record.archives,folder.archiveFingerprints)&&
+      sameLooseDatabases(record.looseDatabases,looseDatabaseIdentity())&&
+      sameDatabaseOrder(record.databaseOrder,databaseOrderIdentity());
+  }catch{return null;}
+  if(!matches)return null;
   const index=restoreObjectIndex(record.index);
   if(!index)return null;
   autolinkStatus("Restored the object database index from this device.","ok");
@@ -1419,7 +1420,7 @@ async function persistObjectIndex(index){
   // Captured synchronously so a later folder change cannot relabel the record.
   const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
     archives:folder.archiveFingerprints,looseDatabases:looseDatabaseIdentity(),
-    index:serialized,savedAt:Date.now()};
+    databaseOrder:databaseOrderIdentity(),index:serialized,savedAt:Date.now()};
   const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority;
   try{
     if(JSON.stringify(record).length>OBJECT_INDEX_MAX_BYTES)return;
@@ -1481,7 +1482,9 @@ async function objectIndex(token){
   const status=$("autolink-status");if(status)status.dataset.objectIndex="indexed";
   // Keep the in-memory partial for this session, but never persist it: a later
   // successful build saves the complete index.
-  if(!failed)void persistObjectIndex(autoLinkIndex);
+  // A partial folder index can omit database entries: never persist it.
+  if(!failed&&folder.complete===true&&folder.finished===true&&!folder.indexing)
+    void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
 async function loadLinkedTexture(fileId,assets,token){

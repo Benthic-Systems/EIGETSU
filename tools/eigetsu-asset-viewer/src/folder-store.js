@@ -181,6 +181,42 @@ export function matchesFolderSnapshot(snapshot, name, entries, complete, archive
   return sameIndexEntries(snapshot.entries, entries);
 }
 
+// Cache-key comparisons shared with the viewer. A malformed record is simply
+// not a match (the caller rebuilds); these never throw.
+export function sameArchiveFingerprints(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const byPath = new Map();
+  for (const archive of b) {
+    if (!archive || typeof archive !== "object" || typeof archive.path !== "string") return false;
+    byPath.set(archive.path, archive);
+  }
+  for (const archive of a) {
+    if (!archive || typeof archive !== "object" || typeof archive.path !== "string") return false;
+    const other = byPath.get(archive.path);
+    if (!other || other.size !== archive.size || other.lastModified !== archive.lastModified) return false;
+  }
+  return true;
+}
+export function sameLooseDatabases(a, b) {
+  const left = a ?? [], right = b ?? [];
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+  const key = x => x && typeof x === "object" ? JSON.stringify([x.path, x.name, x.size, x.lastModified]) : null;
+  const counts = new Map();
+  for (const x of left) {
+    const k = key(x);
+    if (k === null) return false;
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  for (const x of right) {
+    const k = key(x);
+    if (k === null) return false;
+    const n = counts.get(k) ?? 0;
+    if (!n) return false;
+    counts.set(k, n - 1);
+  }
+  return true;
+}
+
 // Plan incremental reuse between a saved version 2 snapshot and a newly
 // selected folder listing. Listing files are the relevant files in traversal
 // order, and paths align with them. Archives are matched by relative path,

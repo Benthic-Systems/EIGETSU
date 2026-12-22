@@ -250,6 +250,21 @@ test("a saved object index is rejected on a version bump or invalid data",()=>{
   assert.equal(restoreObjectIndex(null),null);
 });
 
+test("serialization preserves duplicate-hash resolution order",()=>{
+  const first=parseKidsobjdb(database(record("IDOK",{object:H_TEX_A,typeInfo:CHAIN.typeTextureStatic,props:[
+    {type:4,name:CHAIN.texContext,values:[G1T_A]}]})));
+  const second=parseKidsobjdb(database(record("IDOK",{object:H_TEX_A,typeInfo:CHAIN.typeTextureStatic,props:[
+    {type:4,name:CHAIN.texContext,values:[G1T_B]}]})));
+  const build=payloads=>{const index=createObjectIndex(AUTOLINK_LIMITS);for(const payload of payloads)index.addPayload(payload);return index.finish();};
+  const order=index=>[...index.objectsByHash.get(H_TEX_A)].map(entry=>entry.props.get(CHAIN.texContext)[0]);
+  const fresh=build([first,second]);
+  assert.deepEqual(order(fresh),[G1T_A,G1T_B]);
+  assert.deepEqual(order(restoreObjectIndex(JSON.parse(JSON.stringify(serializeObjectIndex(fresh))))),
+    [G1T_A,G1T_B],"Restore keeps the scan order");
+  // The same set in the other order resolves the duplicate hash differently,
+  // so the order - not just the set - is what the cache must validate.
+  assert.deepEqual(order(build([second,first])),[G1T_B,G1T_A]);
+});
 test("the saved object index is bounded metadata only",()=>{
   const serialized=serializeObjectIndex(buildKidsobjdbIndex([modelDatabase()]));
   const plain=value=>value===null||["number","boolean","string"].includes(typeof value)||

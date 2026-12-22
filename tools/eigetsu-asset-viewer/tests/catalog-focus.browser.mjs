@@ -2418,6 +2418,18 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111111.g1m"'),"object index asset restored");
   await waitFor(async()=>{try{return await objectSource()==="restored";}catch{return false;}},"object index restored from storage");
   assert.equal(await readRevision(),revisionWithObjectIndex,"A restore does not rewrite the folder record");
+  // A saved index is rejected when its recorded database order differs: the
+  // object index resolves duplicate hashes by first match.
+  await evaluate(`(async()=>{
+    const m=await import("./folder-store.js"),store=m.createFolderStore();
+    const record=await store.loadObjectIndex();
+    const state=await store.state();
+    const result=await store.saveObjectIndex({...record,databaseOrder:[...record.databaseOrder].reverse()},state.revision);
+    if(!result.saved)throw Error("reverse seed failed");
+    return true;
+  })()`);
+  await navigateQuery("?databases=7");
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"reversed database order forces a rebuild");
   // Editing a loose database file invalidates the saved object index.
   await evaluate(`(async()=>{
     const root=await navigator.storage.getDirectory();
@@ -2539,6 +2551,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(folderSettled,"database folder reconnected after the switch test");
+
   // A changed archive invalidates the stored index and it is rebuilt.
   const kidsobjdbPayload2=Buffer.concat([kidsobjdbPayload,
     dokRecord("IDOK",{object:0xD0000005,typeInfo:CHAIN.typeModel,props:[{type:4,name:CHAIN.modelData,values:[0xDEADBEEF]}]})]);
@@ -2561,6 +2574,36 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Forget removes it with the folder data.
   await evaluate('document.querySelector("#folder-forget").click()');
   await waitFor(()=>evaluate('document.querySelector("#folder-storage-status").textContent.includes("removed")'),"forget after object index");
+  // A partial folder index never persists an object index.
+  await evaluate('delete document.querySelector("#autolink-status").dataset.objectIndex;true');
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Partial game",{create:true});
+    const put=async(name,bytes)=>{
+      const file=await dir.getFileHandle(name,{create:true});
+      const writer=await file.createWritable();
+      await writer.write(bytes);await writer.close();
+    };
+    await put("data.fdata",Uint8Array.from(atob(${JSON.stringify(databaseArchive.toString("base64"))}),c=>c.charCodeAt(0)));
+    await put("bad.fdata",Uint8Array.from([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]));
+    await put("partial.g1m",Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+    window.partialDir=dir;window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("models and textures")'),"partial folder indexed");
+  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("partial.g1m")).click()');
+  await waitFor(async()=>{try{return await objectSource()==="indexed";}catch{return false;}},"object index built for the partial folder");
+  await delay(400);
+  assert.notEqual((await readObjectIndex())?.folderName,"Partial game","A partial folder index is never persisted");
+  // Reconnect the database folder for the sections that follow.
+  await evaluate(`(async()=>{
+    const root=await navigator.storage.getDirectory();
+    const dir=await root.getDirectoryHandle("Database game");
+    window.showDirectoryPicker=async()=>dir;
+    document.querySelector("#folder-choose").click();return true;
+  })()`);
+  await waitFor(folderSettled,"database folder reconnected after the partial test");
+
   assert.equal(await readObjectIndex(),null,"Forget removes the object index");
   // A save started before Forget cannot recreate the object index: it is held
   // at its IDB open while Forget runs, then released.

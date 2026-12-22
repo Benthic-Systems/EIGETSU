@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore,matchesFolderSnapshot,planFolderReuse,readSessionRecord} from "../src/folder-store.js";
+import {folderSnapshot,readFolderSnapshot,folderPermission,collectFolderFiles,createFolderStore,matchesFolderSnapshot,planFolderReuse,readSessionRecord,
+  sameArchiveFingerprints,sameLooseDatabases} from "../src/folder-store.js";
 
 const entry={key:"archive-1",name:"0x12345678.g1m",ext:"g1m",path:"Game/data.fdata",fileId:"12345678"};
 test("saved snapshots contain only bounded index metadata",()=>{
@@ -375,4 +376,19 @@ test("session records are validated and keep only bounded metadata",()=>{
     {...record,texture:{...record.texture,surface:{...record.texture.surface,fileId:"bad"}}},
     {...record,panel:{width:-1,height:2}},{...record,savedAt:-1}])
     assert.equal(readSessionRecord(bad),null);
+});
+
+test("saved-index cache comparisons reject malformed records instead of throwing",()=>{
+  const archive={path:"Game/data.fdata",size:1,lastModified:2};
+  const database={path:"Game/a.ktid",name:"a.ktid",size:3,lastModified:4};
+  assert.equal(sameArchiveFingerprints([archive],[archive]),true);
+  assert.equal(sameLooseDatabases([database],[{...database}]),true);
+  for(const bad of [null,{},42,"x",[]]){
+    assert.equal(sameArchiveFingerprints([bad],[archive]),false);
+    assert.equal(sameLooseDatabases([bad],[database]),false);
+    assert.equal(sameArchiveFingerprints([archive],[bad]),false);
+    assert.equal(sameLooseDatabases([database],[bad]),false);
+  }
+  assert.equal(sameArchiveFingerprints([archive,archive],[archive]),false);
+  assert.equal(sameLooseDatabases([database],[database,database]),false);
 });
