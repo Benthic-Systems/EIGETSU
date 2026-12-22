@@ -354,14 +354,23 @@
         </div>
         <div class="bind-wrap" id="kscl-wrap" hidden>
           <p id="kscl-summary" class="bind-summary"></p>
+          <div class="kscl-toolbar">
+            <label class="field">Layout preview
+              <select id="kscl-mode">
+                <option value="raw" selected>Raw offsets</option>
+                <option value="composed">Composed (Hypothesis)</option>
+              </select>
+            </label>
+          </div>
+          <canvas id="kscl-canvas" width="960" height="540" aria-label="KSCL 2D layout preview"></canvas>
           <div id="kscl-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KSCL node tree">
             <table class="bind-table">
-              <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Depth</th><th scope="col">Children</th><th scope="col">Size (w,h)</th></tr></thead>
+              <thead><tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Depth</th><th scope="col">Parent</th><th scope="col">Children</th><th scope="col">Size (w,h)</th><th scope="col">Offset (x,y)</th><th scope="col">Rot (sin,cos)</th><th scope="col">Scale (x,y)</th><th scope="col">Anchor</th></tr></thead>
               <tbody id="kscl-rows"></tbody>
             </table>
           </div>
           <p id="kscl-evidence" class="field-note"></p>
-          <p class="field-note">Not interpreted: position-like words [1]/[2] and scale-like [7]-[9] (Hypothesis), word [11], word [12] low u16, word [13] high u16 and appended components (Unknown). No 2D layout preview is drawn.</p>
+          <p id="kscl-preview-note" class="field-note"></p>
         </div>
         <div class="bind-wrap" id="ktsr-wrap" hidden>
           <p id="ktsr-summary" class="bind-summary"></p>

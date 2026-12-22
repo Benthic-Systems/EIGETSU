@@ -80,7 +80,8 @@ export const modules = [
   {file: "g1mx.js", mime: JS, browser: true, test: "g1mx.test.mjs"},
   {file: "g1p.js", mime: JS, browser: true, test: "g1p.test.mjs"},
   {file: "g1cox.js", mime: JS, browser: true, test: "g1cox.test.mjs"},
-  {file: "kscl.js", mime: JS, browser: true, test: "kscl.test.mjs"}
+  {file: "kscl.js", mime: JS, browser: true, test: "kscl.test.mjs"},
+  {file: "kscl-layout.js", mime: JS, browser: true, test: "kscl-layout.test.mjs"}
 ];
 
 // Tests that span several modules, tooling or the whole viewer.
