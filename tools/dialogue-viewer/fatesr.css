@@ -373,7 +373,15 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 :root[data-mode="reader"][data-reader-focus="true"] .sidebar { display: none; }
 
 @media (max-width: 900px) {
-  :root[data-mode="reader"] .virtual { height: 60vh; }
+  /* One scroll surface on narrow screens too: the page is fixed and the
+     reading list scrolls; the contents stay in the drawer. */
+  :root[data-mode="reader"] body { height: 100dvh; overflow: hidden; }
+  :root[data-mode="reader"] .workspace { height: calc(100dvh - 118px); min-height: 0; }
+  :root[data-mode="reader"] .main-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  :root[data-mode="reader"] .main-inner { flex: 1 1 auto; min-height: 0; height: auto; overflow: hidden; padding-top: 8px; padding-bottom: 8px; }
+  :root[data-mode="reader"] .results { min-height: 0; }
+  :root[data-mode="reader"] .virtual { height: auto; flex: 1 1 0; min-height: 200px; }
+  :root[data-mode="reader"] .sidebar { flex: none; max-height: 100%; overflow-y: auto; }
   :root[data-mode="reader"] .virtual-window { max-width: none; }
   .reader-settings { position: static; }
   .reader-contents-button { display: inline-flex; }

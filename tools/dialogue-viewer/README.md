@@ -138,6 +138,13 @@ offers raw or readable text. Search matches both the raw text and the
 interpreted base text (so a query can span a control), while ruby readings stay
 searchable through the raw text. The layer is mode-independent and is the
 intended input for Story when that work resumes.
+
+Native ruby keeps each reading: when a reading is longer than its base, the
+browser widens that inline box instead of overlapping the neighbours (measured
+on the corpus: about 40% of spans, up to ~65px for long glosses).
+`ruby-overhang` is reported but has no effect in Brave, so the base text stays
+complete and the spacing is left as the browser lays it out rather than
+guessing a per-character reading.
 ### Hosted dialogue
 
 The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous: the client refuses base URLs with credentials, sends no cookies, and sets only the `accept` header and a `no-referrer` policy on each GET.

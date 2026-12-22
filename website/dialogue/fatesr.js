@@ -1826,6 +1826,7 @@
       const found = await api.locateInFolder(handle, savedFolder.index);
       if (found.file) {
         loadFile(found.file, savedFolder.index.containerPath);
+        hideRestore();
         folderStatus("Reconnected to the saved game folder.");
         // A moved or updated file is re-indexed under its new identity.
         if (found.changed) await saveFolder(handle, { path: savedFolder.index.containerPath, file: found.file });
@@ -1834,6 +1835,8 @@
       folderStatus("The saved container is no longer at its old path. Searching the folder again…");
       await connectHandle(handle);
     } catch (error) {
+      folderReselect = true;
+      updateRestoreAction();
       folderStatus("The saved folder is no longer available. Choose the game folder again.");
     }
   }
@@ -1877,15 +1880,18 @@
   async function saveIndexOnly(container, folderName) {
     if (!folderStore || !container || !container.file) return;
     if ($("folder-remember") && !$("folder-remember").checked) return;
+    // A handle belongs to the folder it was chosen for: never pair it with a
+    // different selection (the Asset Viewer requires the folder name to match).
+    const previous = savedFolder;
+    const handle = previous && previous.dir && previous.index.folderName === folderName ? previous.dir : null;
     const record = {
       version: 1,
-      folderName: (savedFolder && savedFolder.index.folderName) || folderName || "Game folder",
+      folderName: folderName || "Game folder",
       containerPath: container.path,
       size: container.file.size,
       lastModified: container.file.lastModified
     };
     try {
-      const handle = savedFolder && savedFolder.dir ? savedFolder.dir : null;
       const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
       if (!result.ok) { storageVersion = result.revision; return; }
       storageVersion = result.revision;
@@ -1916,16 +1922,23 @@
       const result = await api.discoverFromFiles(listing, { shouldContinue: () => attempt === connectAttempt });
       if (attempt !== connectAttempt) return;
       if ($("progress")) $("progress").hidden = true;
-      if (!result.container) { folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + "."); return; }
+      if (!result.container) {
+        folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + ".");
+        toast("No dialogue container was found in that folder");
+        return;
+      }
       hideRestore();
       folderStatus("Found the dialogue container: " + result.container.path);
       loadFile(result.container.file, result.container.path);
       await saveIndexOnly(result.container, folderName);
-      folderStatus("Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.");
+      if ($("folder-remember") && !$("folder-remember").checked) folderStatus("Loaded from the folder. Remembering is off, so it will not be restored next time.");
+      else if (savedFolder && savedFolder.dir) folderStatus("Loaded from the folder.");
+      else folderStatus("Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.");
     } catch (error) {
       if ($("progress")) $("progress").hidden = true;
       if (attempt !== connectAttempt) return;
       folderStatus("Could not read the folder: " + (error && error.message ? error.message : error));
+      toast("Could not read the folder");
     }
   }
 
