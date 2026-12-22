@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {INPUT_STREAM_MAP, planInputLayout} from "../src/input-layout.js";
+import {INPUT_STREAM_MAP, planInputLayout, wasmInputAttributes} from "../src/input-layout.js";
 
 const attribute = (name, index = 0, {register = 0, mask = "xyzw", usedMask = mask, componentType = 3} = {}) => ({
   name: "a_" + name.toLowerCase() + index, location: register,
@@ -117,4 +117,49 @@ test("duplicate semantics and malformed inputs throw", () => {
   assert.throws(() => planInputLayout(null, mesh()), /attribute metadata/);
   assert.throws(() => planInputLayout([attribute("POSITION")], {}), /decoded G1M submesh/);
   assert.throws(() => planInputLayout([{...attribute("POSITION"), location: -1}], mesh()), /no valid attribute location/);
+});
+
+test("WASM reflection inputs merge with the DXBC signature by location order", () => {
+  const inputs = [
+    {name: "", glslName: "a_1", type: "vec4", location: 1, builtin: null},
+    {name: "", glslName: "a_0", type: "vec4", location: 0, builtin: null}
+  ];
+  const elements = [
+    {name: "POSITION", index: 0, register: 0, mask: "xyzw", usedMask: "xyzw"},
+    {name: "TEXCOORD", index: 0, register: 1, mask: "xy", usedMask: "xyw"}
+  ];
+  const attributes = wasmInputAttributes(inputs, elements);
+  assert.deepEqual(attributes.map(a => [a.name, a.location, a.semantic, a.index]),
+    [["a_0", 0, "POSITION", 0], ["a_1", 1, "TEXCOORD", 0]]);
+  assert.deepEqual(attributes.map(a => a.componentType), [3, 3], "float types stay float");
+  assert.equal(attributes[1].mask, "xy");
+  assert.equal(attributes[1].usedMask, "xyw");
+  const plan = planInputLayout(attributes, mesh());
+  assert.deepEqual(plan.unmapped, []);
+  assert.deepEqual(plan.bindings.map(b => b.stream), ["positions", "uvs"]);
+});
+
+test("WASM reflection base types decide the integer binding, builtins are ignored", () => {
+  const inputs = [
+    {glslName: "a_0", type: "vec4", location: 0, builtin: null},
+    {glslName: "a_1", type: "uvec4", location: 1, builtin: null},
+    {glslName: "", type: "vec4", location: null, builtin: 0}
+  ];
+  const attributes = wasmInputAttributes(inputs, [
+    {name: "POSITION", index: 0, register: 0, mask: "xyzw", usedMask: "xyzw"},
+    {name: "BLENDINDICES", index: 0, register: 1, mask: "xyzw", usedMask: "xyzw"}
+  ]);
+  assert.equal(attributes[1].componentType, 1, "uvec4 is an unsigned integer input");
+  assert.equal(planInputLayout(attributes, skinned).bindings[1].integer, true);
+});
+
+test("WASM reflection pairing refuses a count mismatch instead of guessing", () => {
+  const inputs = [{glslName: "a_0", type: "vec4", location: 0, builtin: null}];
+  assert.throws(() => wasmInputAttributes(inputs, []), /cannot pair them by location order/);
+  assert.throws(() => wasmInputAttributes(inputs, [
+    {name: "POSITION"}, {name: "TEXCOORD"}
+  ]), /1 active vertex input but the DXBC signature declares 2/);
+  assert.throws(() => wasmInputAttributes([{glslName: "a_0", type: "mat4", location: 0, builtin: null}],
+    [{name: "POSITION"}]), /unsupported reflected input type/);
+  assert.throws(() => wasmInputAttributes(null, []), /reflection inputs/);
 });

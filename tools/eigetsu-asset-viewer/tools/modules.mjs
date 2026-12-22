@@ -127,6 +127,7 @@ export const sharedTests = [
   "privacy.test.mjs",
   "source-archive.test.mjs",
   "wasm-service.browser.mjs",
+  "wasm-translated-render.browser.mjs",
   "website.integration.mjs"
 ];
 
