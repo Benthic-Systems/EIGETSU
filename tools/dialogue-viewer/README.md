@@ -130,7 +130,7 @@ The viewer can also read a hosted dataset instead of a local game folder: enter 
 
 An optional **Group range** (for example `19436-19440`) streams only the shards covering that group range. The status line reports `N of M shards` and says that search covers the loaded lines only; container-bound mappings are skipped while a load is incomplete, so partial data never produces wrong associations.
 
-The shared reading state (`reading-state.js`, schema `eigetsu-reader-state/1`) keeps the selected line, mode and filters per dataset in localStorage so Story, Reader and Research modes can hand off to each other. It stores navigation metadata only - never dialogue text - and a **Reset reading state** button clears it. `docs/VIEWER-MODES.md` describes the three-mode architecture.
+The shared reading state (`reading-state.js`, schema `eigetsu-reader-state/1`) records the selected line, mode and filters per dataset in localStorage so a future handoff between Story, Reader and Research modes can restore them. Only Research Mode consumes it today; mode handoff, language restore and real progress percentages are open follow-ups (see `ROADMAP.md`). It stores navigation metadata only - never dialogue text - and a **Reset reading state** button clears it. `docs/VIEWER-MODES.md` describes the three-mode architecture.
 
 ### Website build
 

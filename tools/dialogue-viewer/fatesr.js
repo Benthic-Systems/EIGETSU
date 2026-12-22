@@ -91,12 +91,12 @@
     const note = $("mode-note");
     if (note) note.textContent = MODE_NOTES[mode];
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
+    setSourceLabel(!!(hosted && hosted.manifest));
     if (mode === "story") syncStorySelection();
     // Reader rows and research rows have different heights: re-measure.
     if (previous !== mode) {
       metricReset(state.filtered.length);
       renderWindow();
-      setSourceLabel(!!hosted.manifest);
       saveReadingState();
     }
   }
@@ -267,9 +267,11 @@
       control.textContent = label();
       card.classList.toggle("revealed", next);
       if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
-      // The row height changed: keep the virtual index accurate.
+      // The row height changed: keep the virtual index accurate. The Fenwick
+      // tree is indexed by filtered position, not by source-line index.
       const height = card.offsetHeight || 0;
-      if (height > 0) metricSet(index, height);
+      const position = state.filtered.indexOf(index);
+      if (height > 0 && position >= 0) metricSet(position, height);
       const spacer = $("virtual-spacer");
       if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
     });

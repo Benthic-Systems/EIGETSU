@@ -61,8 +61,14 @@ Rules:
 - Mode-specific state (auto-play, typography, column widths) lives separately
   and cannot corrupt navigation.
 - Switching modes preserves `lineId`, dataset identity and filters.
+- Current state: Research Mode saves and restores the record. Story and
+  Reader do not consume it yet; mode handoff, language restore and real
+  progress percentages are open follow-ups (see `ROADMAP.md`).
 
-## Story Mode (future)
+## Story Mode (preliminary)
+
+A preliminary outline browser exists today. The immersive interface below is
+the future design.
 
 Consumes the same records plus `ext["eigetsu/story"]` and `ext["eigetsu/media"]`
 references. A story step is a line with optional sequence, scene, branch and
@@ -73,7 +79,10 @@ supplies text and references only. A later phase may host verified media in a
 separate, explicitly approved media source; the dialogue dataset stays
 text-only either way.
 
-## Reader Mode (future)
+## Reader Mode (preliminary)
+
+A preliminary continuous reading layout exists today. The typographic reader
+described below is the future design.
 
 A continuous document over the ordered lines with adjustable typography.
 Translations are revealed per line on hover/tap; the language map means any
@@ -98,7 +107,7 @@ art or data is used.
 1. **Phase 1 (now)**: hosted read-only text API, dataset schema, Research Mode
    integration, local mode preserved, synthetic public tests.
 2. **Phase 2**: registries (scenes, speakers), mapping files, shared navigation
-   state across two modes, Reader Mode prototype.
+   state wired across modes, Reader Mode refinement.
 3. **Phase 3**: Story Mode shell with text-only sequencing and branches.
 4. **Later**: media references resolved from local files first (audio,
    backgrounds, characters), and eventually from an approved hosted media
