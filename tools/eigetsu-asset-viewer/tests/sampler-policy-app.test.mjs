@@ -247,13 +247,16 @@ test("an unassigned toon-only material reports the fallback texture's role",()=>
 test("material assignments survive a re-render of the same model",()=>{
   const {ui}=surfaceHarness();
   const model={id:"m"};
-  ui.recordMaterialAssignment(model,new Map([[0,ROLES.TOON_RAMP]]));
+  ui.recordMaterialAssignment(model,new Map([[0,ROLES.TOON_RAMP]]),[{material:0,itemId:"a",index:0}]);
   const kept=ui.materialAssignmentFor(model);
   assert.equal(kept.keep,true);
   assert.equal(kept.roles.get(0),ROLES.TOON_RAMP);
+  assert.equal(kept.surfaces.length,1,"export targets survive with the textures");
+  assert.equal(kept.surfaces[0].material,0);
   const other=ui.materialAssignmentFor({id:"other"});
   assert.equal(other.keep,false);
   assert.equal(other.roles.size,0);
+  assert.equal(other.surfaces.length,0);
 });
 
 test("the inspector reports the manual preview role, not the material default",()=>{
@@ -309,7 +312,7 @@ function autoHarness({fail = false, failDecode = false} = {}) {
     renderSamplerRows() { refreshCalls.push(1); }
   };
   const ui = runInNewContext(app.slice(autoStart, autoEnd) +
-    ";function recordMaterialAssignment(item,roles){autoMaterialRoles=roles instanceof Map?roles:new Map();};({autoAssignTextures,assigned:()=>autoMaterialRoles})", context);
+    ";function recordMaterialAssignment(item,roles){autoMaterialRoles=roles instanceof Map?roles:new Map();};({autoAssignTextures,assigned:()=>autoMaterialRoles,surfaces:()=>autoSurfaces})", context);
   return {ui, refreshCalls, roleUploads};
 }
 
@@ -326,6 +329,16 @@ test("a decode failure is not recorded as an assignment",()=>{
   ui.autoAssignTextures();
   assert.equal(ui.assigned().size,0);
   assert.equal(roleUploads.at(-1),0,"no role is uploaded for an undecoded texture");
+});
+
+test("only successful decodes become export targets",()=>{
+  const failed=autoHarness({failDecode:true});
+  failed.ui.autoAssignTextures();
+  assert.equal(failed.ui.surfaces().length,0,"a failed decode is not kept for Export");
+  const ok=autoHarness();
+  ok.ui.autoAssignTextures();
+  assert.equal(ok.ui.surfaces().length,1);
+  assert.equal(ok.ui.surfaces()[0].material,0);
 });
 
 test("a failed upload is not recorded as an assignment",()=>{

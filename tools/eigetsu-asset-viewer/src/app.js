@@ -1277,17 +1277,18 @@ let surfaceMode=null;
 let autoMaterialRoles=new Map();
 // Model whose material textures are still on the GPU, so a re-render of the
 // same model keeps them instead of falling back to the single preview texture.
-let materialTexturesModel=null;
-function recordMaterialAssignment(item, roles){
+let materialTexturesModel=null,materialSurfaces=[];
+function recordMaterialAssignment(item, roles, surfaces = []){
   materialTexturesModel=item??null;
   // Duck-typed so a Map from another realm (tests, workers) is accepted.
   autoMaterialRoles=roles&&typeof roles.get==="function"?roles:new Map();
+  materialSurfaces=Array.isArray(surfaces)?surfaces:[];
 }
-// A re-render of the same model can reuse its GPU textures and roles. Any
-// other model starts clean.
+// A re-render of the same model can reuse its GPU textures, roles and export
+// targets. Any other model starts clean.
 function materialAssignmentFor(item){
   const keep=!!item&&item===materialTexturesModel;
-  return {keep, roles:keep?autoMaterialRoles:new Map()};
+  return {keep, roles:keep?autoMaterialRoles:new Map(), surfaces:keep?materialSurfaces:[]};
 }
 // The role of the texture currently previewed by hand, or null when the
 // per-material automatic assignment (or no selection) is in effect.
@@ -1298,6 +1299,7 @@ function currentSurfaceRole(){return surfaceMode==="manual"&&surface?surfaceRole
 function clearSurfaceSelection(nextSurface=""){
   surface=nextSurface;surfaceIndex=-1;surfaceMode=null;surfaceRole=ROLES.UNKNOWN;
   recordMaterialAssignment(null,new Map());
+  autoSurfaces=[];
   viewport?.setMaterialTextures(new Map());
   renderSamplerRows();
 }
@@ -1370,30 +1372,32 @@ function markStageActive(){
 function autoAssignTextures(){
   if(!stageRows.length)return;
   const targets=assignableTargets(stageRows);
-  autoSurfaces=targets;
-  const last=targets.at(-1);
-  if(last)setSurface(last.itemId,last.index,null,"auto");
   // Upload every material's diffuse texture so the preview draws the model the
   // way the export does instead of one texture over every submesh.
-  const images=new Map(),roles=new Map(),rowIndex=stageAssignmentIndex(stageRows);
+  const images=new Map(),roles=new Map(),rowIndex=stageAssignmentIndex(stageRows),assignedTargets=[];
   for(const target of targets){
     const item=textureItem(target.itemId);
     if(!item)continue;
     let decoded=false;
     try{images.set(target.material,getTexture(item,target.index));decoded=true;}catch{ /* unsupported entries were filtered out */ }
     if(!decoded)continue;
+    assignedTargets.push(target);
     // The role comes from the bound stage's decoded usage field only; an
     // unmapped usage stays Unknown instead of being guessed.
     const row=rowIndex.get(target.material+":"+target.itemId+":"+target.index);
     const role=classifyTextureRole({usage:row?.stage?.type}).role;
     if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
   }
+  // The preview, the inspector and the export read the same successful list.
+  autoSurfaces=assignedTargets;
+  const last=assignedTargets.at(-1);
+  if(last)setSurface(last.itemId,last.index,null,"auto");
   let uploadError="";
   try{
     viewport?.setMaterialTextures(images);
     viewport?.setMaterialRoles(roles);
     // Only a completed upload counts as an assignment.
-    recordMaterialAssignment(previewModelItem??selected(),roles);
+    recordMaterialAssignment(previewModelItem??selected(),roles,assignedTargets);
   }catch(error){
     // Keep the app-side roles in step with the GPU: a failed upload leaves no
     // assignment behind.
@@ -2409,7 +2413,7 @@ function showModel(item){
     // restores their roles); any other model starts clean.
     const assignment=materialAssignmentFor(item);
     vp.setTexture(null);
-    if(assignment.keep)vp.setMaterialRoles(assignment.roles);
+    if(assignment.keep){autoSurfaces=assignment.surfaces;vp.setMaterialRoles(assignment.roles);}
     else{vp.setMaterialTextures(new Map());recordMaterialAssignment(null,new Map());}
     applySurface();
     vp.setCollisionShapes(collisionShapes);vp.setCollisionVisible($("collision-overlay").checked);
