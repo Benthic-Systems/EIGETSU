@@ -20,7 +20,7 @@ import {mergePersonalLabels} from "./model-labels.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
-import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection,sampleCameraTrack,CAMERA_CHANNEL_NAMES} from "./motion.js";
+import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection,sampleCameraTrack,motionBindFit,CAMERA_CHANNEL_NAMES} from "./motion.js";
 import {parseG1A} from "./g1a.js";
 import {parseG1E,estimateG1EBytes} from "./g1e.js";
 import {parseEFPL,estimateEFPLBytes,efplRows,dvsRecord,EFPL_UNKNOWN_NOTE} from "./efpl.js";
@@ -5980,7 +5980,17 @@ function applyMotionFrame(){
     if(!motionMatched)motionStatus(camera?"Camera motion sampled.":"No motion joints match this skeleton.");
     else if(blend&&blend.size===0)motionStatus("The second clip matches no skeleton joints; blending at "+percent+"% fades the primary motion toward the bind pose.");
     else if(blend)motionStatus("Motion blended: "+percent+"% of the second clip.");
-    else motionStatus("Motion sampled on matching skeleton joints.");
+    else{
+      // A shared global bone ID does not prove the motion belongs to this
+      // skeleton. Report the heuristic match count and, when the position
+      // tracks sit far outside the bind extent, say so instead of implying
+      // the pose is this character's animation.
+      const fit=motionBindFit(motion,item.data.skeleton,motionFrame);
+      const match="Motion sampled on "+final.size+" of "+motion.bones.length+" bone tracks (heuristic bone-ID match).";
+      motionStatus(fit?.likelyForeign
+        ? match+" Its translations do not fit this skeleton (median "+fmt(fit.medianDeviation)+" vs a "+fmt(fit.extent)+"-unit bind extent): it likely belongs to another character."
+        : match);
+    }
     if(!motionMatched&&motionPlaying&&!camera)stopMotion();
   }catch(error){stopMotion();motionStatus("Could not sample this motion: "+error.message);}
 }
