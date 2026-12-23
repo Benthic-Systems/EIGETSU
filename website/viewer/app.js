@@ -9,6 +9,7 @@ import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
+import {InFlight} from "./inflight.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
@@ -90,6 +91,11 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
 let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
+// One parsed G1T read per file ID for the current linking run: repeated chain
+// slots and the restored surface reuse it instead of reading the archive
+// again. It is cleared with the linked textures and on a folder change, so the
+// same parsed objects the items retain are never kept longer than the items.
+const g1tReads=new InFlight();
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
 // Resolved render-parts chains per folder generation and G1M file id. A
 // resolution is metadata only (u32 ids and counts), never payload bytes.
@@ -544,7 +550,7 @@ function resetFolder(){
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
-  linkedTextures=[];linkedBytes=0;
+  linkedTextures=[];linkedBytes=0;g1tReads.clear();
   motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryResults=[];
   renderMotionDiscovery();motionDiscoveryStatus("");
 }
@@ -739,17 +745,17 @@ async function restoreSurface(saved){
   // or reset while it is pending must neither store nor apply this texture.
   const generation=folderGeneration,authority=sessionAuthority;
   try{
-    const bytes=await readFolderEntryBytes(entry);
+    // Shares the automatic link's read when it already loaded this file.
+    const read=await sharedG1TRead(entry);
     if(generation!==folderGeneration||authority!==sessionAuthority)return null;
     // A link that finished during the read already owns this texture.
     const raced=linkedCopy();
     if(raced)return raced;
-    if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
-    const data=parseG1T(bytes);
-    const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
-      kind:"texture",data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,
+    if(linkedBytes+read.size>LINKED_TEXTURE_BUDGET)return null;
+    const item={id:"linked-"+(nextId++),name:entry.name,size:read.size,cost:read.size,
+      kind:"texture",data:read.data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,
       sourceKey:folderEntryIdentity(entry),linked:true};
-    linkedTextures.push(item);linkedBytes+=bytes.byteLength;
+    linkedTextures.push(item);linkedBytes+=read.size;
     return item;
   }catch{return null;}
 }
@@ -1546,6 +1552,7 @@ function autolinkStatus(message,state=""){
   if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning");
 }
 function clearLinkedTextures(){
+  g1tReads.clear();
   if(!linkedTextures.length&&!linkedBytes)return;
   linkedTextures=[];linkedBytes=0;
   surfaceOptions();
@@ -1702,22 +1709,35 @@ async function buildObjectIndex(token){
     void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
+// Read, inflate and parse one G1T. The result is shared by every consumer of
+// the same file ID in this linking run (see g1tReads).
+async function readG1T(entry){
+  const bytes=await readFolderEntryBytes(entry);
+  const data=parseG1T(bytes);
+  // Only the parsed data is kept: the raw bytes would otherwise be retained
+  // for every shared entry instead of being collected after the parse.
+  return {entry,data,size:bytes.byteLength};
+}
+function sharedG1TRead(entry){
+  const fileId=entry?.fileId;
+  if(!fileId)return readG1T(entry);
+  return g1tReads.run(fileId,()=>readG1T(entry));
+}
 async function loadLinkedTexture(fileId,assets,token){
   const entry=assets.get(fileId);
   if(!entry||entry.ext!=="g1t")return false;
   if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return false;
-  try{
-    const bytes=await readFolderEntryBytes(entry);
-    if(token!==autoLinkToken)return false;
-    if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return false;
-    const data=parseG1T(bytes);
-    linkedTextures.push({id:"linked-"+(nextId++),name:"0x"+fileId.toString(16).padStart(8,"0")+".g1t",
-      size:bytes.byteLength,cost:bytes.byteLength,kind:"texture",data,sha256:null,
-      fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,
-      sourceKey:folderEntryIdentity(entry),linked:true});
-    linkedBytes+=bytes.byteLength;
-    return true;
-  }catch{return false;}
+  let read;
+  try{read=await sharedG1TRead(entry);}catch{return false;}
+  // A superseded run never applies a shared result.
+  if(token!==autoLinkToken)return false;
+  if(linkedBytes+read.size>LINKED_TEXTURE_BUDGET)return false;
+  linkedTextures.push({id:"linked-"+(nextId++),name:"0x"+fileId.toString(16).padStart(8,"0")+".g1t",
+    size:read.size,cost:read.size,kind:"texture",data:read.data,sha256:null,
+    fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,
+    sourceKey:folderEntryIdentity(entry),linked:true});
+  linkedBytes+=read.size;
+  return true;
 }
 function retryAutoLink(){
   if(autoLinkEnabled&&selected()?.kind==="model")autoLinkRun=autoLinkModel(selected());
