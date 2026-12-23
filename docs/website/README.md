@@ -39,6 +39,7 @@ When documents disagree, the higher row wins:
 | `RESEARCH-PUBLICATION-STANDARD.md` | Publication metadata, status and evidence models, search, redaction, governance |
 | `PAGE-OWNERSHIP.md` | Who owns what, and the rules for adding, moving or retiring a page |
 | `DECISIONS.md` | D1-D10 as approved, the remaining legal/permission matters, and the institutional ERD reference |
+| `INTEGRATION-PLAN.md` | How the shared shell attaches to each of the five existing pages, its gates, tests and state checks |
 
 ## Implementation status
 
