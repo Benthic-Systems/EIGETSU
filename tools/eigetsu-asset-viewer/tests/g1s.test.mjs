@@ -36,7 +36,7 @@ test("G1S listing pages through every shader blob", () => {
   const node = (tag, text) => new Element(tag, text);
   const show = runInNewContext(app.slice(start, end) + "\nshowG1S", {
     $, node, document: {createTextNode: text => node("#text", text)},
-    fmt: String, size: String, details() {}, metrics() {},
+    fmt: String, size: String, details() {}, metrics() {}, updateResearchFieldCounts() {},
     wasmHost: {available: false, reason: "WASM shader translation is unavailable.", generation: 0,
       cancel() { return ++this.generation; }, service() { return null; }}
   });
@@ -397,7 +397,7 @@ test("G1S inspector lists index entries and shows the selected entry's programs"
   const node = (tag, text) => new Element(tag, text);
   const showG1S = runInNewContext(app.slice(start, end) + "\nshowG1S", {
     $, node, document: {createTextNode: text => node("#text", text)},
-    fmt: String, size: String, details() {}, metrics() {},
+    fmt: String, size: String, details() {}, metrics() {}, updateResearchFieldCounts() {},
     wasmHost: {available: false, reason: "WASM shader translation is unavailable.", generation: 0,
       cancel() { return ++this.generation; }, service() { return null; }}
   });

@@ -260,7 +260,7 @@
         </div>
         <div class="bind-wrap" id="g1s-wrap" hidden>
           <p id="g1s-summary" class="bind-summary"></p>
-          <div id="g1s-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1S shader-set inspector">
+          <div id="g1s-scroll" data-raw-fields="g1s" class="bind-scroll" tabindex="0" role="region" aria-label="G1S shader-set inspector">
             <p id="g1s-graph" class="bind-summary"></p>
             <p id="g1s-issues" class="bind-summary" hidden></p>
             <table class="bind-table">
@@ -279,7 +279,7 @@
         </div>
         <div class="bind-wrap" id="g1e-wrap" hidden>
           <p id="g1e-summary" class="bind-summary"></p>
-          <div id="g1e-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1E effect container listing">
+          <div id="g1e-scroll" data-raw-fields="g1e" class="bind-scroll" tabindex="0" role="region" aria-label="G1E effect container listing">
             <p id="g1e-matrix" class="bind-summary" hidden></p>
             <table class="bind-table">
               <caption class="bind-summary">Block chain</caption>
@@ -310,7 +310,7 @@
         </div>
         <div class="bind-wrap" id="swg-wrap" hidden>
           <p id="swg-summary" class="bind-summary"></p>
-          <div id="swg-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="SWG shader parameter records">
+          <div id="swg-scroll" data-raw-fields="swg" class="bind-scroll" tabindex="0" role="region" aria-label="SWG shader parameter records">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">ID</th><th scope="col">Code</th><th scope="col">Values (15 f32)</th><th scope="col">Tail</th></tr></thead>
               <tbody id="swg-rows"></tbody>
@@ -340,7 +340,7 @@
         <div class="bind-wrap" id="g1em-wrap" hidden>
           <p id="g1em-summary" class="bind-summary"></p>
           <p id="g1em-offsets" class="bind-summary"></p>
-          <div id="g1em-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1EM metadata entries">
+          <div id="g1em-scroll" data-raw-fields="g1em" class="bind-scroll" tabindex="0" role="region" aria-label="G1EM metadata entries">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Key</th><th scope="col">Value</th><th scope="col">Word</th><th scope="col">Note</th></tr></thead>
               <tbody id="g1em-rows"></tbody>
@@ -654,18 +654,70 @@
           </div>
         </section>
         <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
+        <div class="inspector-section" id="standard-shaders">
+          <h3>Shaders &amp; effects</h3>
+          <p class="field-note">The complete tables are the stage data view of a shader, effect or metadata asset. Each row links to the Research domain and remembers whether its raw fields are shown.</p>
+          <details class="raw-disclosure" id="standard-raw-g1s">
+            <summary>G1S shader set <span class="chip" id="g1s-field-count">0 fields</span></summary>
+            <p class="field-note">Graph, issues, index table, entry detail, DXBC programs and strings.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1s" data-raw-table="g1s"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1s">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-g1e">
+            <summary>G1E effect container <span class="chip" id="g1e-field-count">0 fields</span></summary>
+            <p class="field-note">Matrix, block chain and type records.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1e" data-raw-table="g1e"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1e">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-swg">
+            <summary>SWG shader parameters <span class="chip" id="swg-field-count">0 fields</span></summary>
+            <p class="field-note">15 f32 values and tail per record.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-swg" data-raw-table="swg"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="swg">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-g1em">
+            <summary>G1EM metadata <span class="chip" id="g1em-field-count">0 fields</span></summary>
+            <p class="field-note">Offsets and key/value table.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1em">0</span> fields)</button></p>
+          </details>
+        </div>
+
       </div>
       <section id="research-area" class="research-area" aria-labelledby="research-heading" hidden>
         <div class="research-divider" role="separator" aria-hidden="true"></div>
         <div class="section-heading research-heading">
           <div><p class="eyebrow">Research mode</p><h3 id="research-heading">Research domains</h3></div>
         </div>
-        <p class="field-note" id="research-note">Raw tables and evidence, grouped by domain. Every domain below is a placeholder: it states what it will hold and links back to where that data lives in Standard today. Nothing is migrated yet.</p>
+        <p class="field-note" id="research-note">Raw tables and evidence, grouped by domain. Shaders &amp; effects is migrated; the remaining domains are placeholders that state what they will hold and link back to where that data lives in Standard today.</p>
         <div class="research-domains">
-          <details class="research-domain" id="research-shaders" data-research-placeholder="shaders">
-            <summary>Shaders &amp; effects <span class="chip" data-status="planned">Placeholder</span></summary>
-            <p class="field-note">Will hold the G1S shader sets, SWG parameters, G1E effect containers and G1EM metadata tables.</p>
-            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+          <details class="research-domain" id="research-shaders" data-research-migrated="shaders">
+            <summary>Shaders &amp; effects <span class="chip" data-status="migrated">Migrated</span></summary>
+            <p class="field-note">G1S shader sets, SWG parameters, G1E effect containers and G1EM metadata tables. Their tables are the stage data view of a shader, effect or metadata asset; this domain collects their counts, raw-field preference and links. No surface is duplicated.</p>
+            <div class="research-hub-row" id="research-g1s-head">
+              <h4>G1S shader set</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-g1s" data-raw-table="g1s"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="g1s-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-g1s">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-g1e-head">
+              <h4>G1E effect container</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-g1e" data-raw-table="g1e"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="g1e-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-g1e">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-swg-head">
+              <h4>SWG shader parameters</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-swg" data-raw-table="swg"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="swg-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-swg">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-g1em-head">
+              <h4>G1EM metadata</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-g1em" data-raw-table="g1em"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="g1em-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-g1em">Show in Standard</button>
+            </div>
           </details>
           <details class="research-domain" id="research-groups" data-research-placeholder="groups">
             <summary>Groups &amp; objects <span class="chip" data-status="planned">Placeholder</span></summary>
