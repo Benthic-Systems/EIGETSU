@@ -2802,7 +2802,7 @@ function showModel(item){
     $("cull-button").setAttribute("aria-pressed",String(vp.cull));
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
-    vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null);
+    vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null,hasSkeleton?model.inverseBinds:null);
     updateModelMeshes(item,vp,false);
     // Re-rendering the same model keeps its uploaded material textures (and
     // restores their roles); any other model starts clean.

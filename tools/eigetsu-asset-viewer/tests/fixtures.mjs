@@ -40,7 +40,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,tangentOffset=null,uv1Offset=null}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,tangentOffset=null,uv1Offset=null,g1mm=null}={}) {
   if(clothStreams){
     positionType=3;
     normalOffset=16;
@@ -136,9 +136,16 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   ))));
   const sections=cat(vb,layout,ib,subs,extra),geo=b(48);geo.write("GM1G5400");geo.writeUInt32LE(48+sections.length,8);
   geo.writeUInt32LE(4+extra.length,44);
+  const mmChunk=(()=>{
+    if(!g1mm)return b(0);
+    const chunk=b(16+g1mm.length*64);
+    chunk.write("MM1G0020",0);chunk.writeUInt32LE(chunk.length,8);chunk.writeUInt32LE(g1mm.length,12);
+    g1mm.forEach((matrix,index)=>matrix.forEach((value,element)=>chunk.writeFloatLE(value,16+index*64+element*4)));
+    return chunk;
+  })();
   const header=b(24);header.write("_M1G9300");header.writeUInt32LE(24,12);
-  header.writeUInt32LE((skeleton?1:0)+1+(Array.isArray(coll)?coll.length:coll?1:0)+(Array.isArray(nuno)?nuno.length:nuno?1:0),20);
-  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion,jointOverrides):b(0),geo,sections,
+  header.writeUInt32LE((skeleton?1:0)+1+(g1mm?1:0)+(Array.isArray(coll)?coll.length:coll?1:0)+(Array.isArray(nuno)?nuno.length:nuno?1:0),20);
+  const out=cat(header,skeleton?skeletonSection(skeleton,mapping,skeletonVersion,jointOverrides):b(0),mmChunk,geo,sections,
     ...(coll?(Array.isArray(coll)?coll:[coll]):[]).map(c=>Buffer.from(c)),
     ...(nuno?(Array.isArray(nuno)?nuno:[nuno]):[]).map(c=>Buffer.from(c)));
   out.writeUInt32LE(out.length,8);return out;
