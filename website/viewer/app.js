@@ -6648,6 +6648,7 @@ function organizeModelControls(){
     for(const node of nodes)details.append(node);
   }
 }
+let inspectorTabSelect=null;
 function setupInspectorTabs(){
   const host=$("preview-inspector");
   if(!host)return;
@@ -6668,6 +6669,7 @@ function setupInspectorTabs(){
       if(active&&focus)tab.focus();
     }
   };
+  inspectorTabSelect=(name,focus=false)=>select(name,focus);
   for(const tab of tabs){
     tab.addEventListener("click",()=>select(tab.dataset.inspectorTab));
     tab.addEventListener("keydown",event=>{
@@ -6680,6 +6682,64 @@ function setupInspectorTabs(){
     });
   }
   select("overview");
+}
+// ---- Inspector mode (Standard / Research) ----
+// Presentation only: the mode discloses the research area and its badge; it
+// never changes decoding, rendering, exports or parser output. It is separate
+// from the workspace layout presets - the "Technical" preset is a layout, not
+// this mode.
+const INSPECTOR_MODE_KEY="eigetsu.inspector-mode.v1";
+const INSPECTOR_MODES=["standard","research"];
+let inspectorMode="standard";
+function readInspectorMode(){
+  try{return localStorage.getItem(INSPECTOR_MODE_KEY)==="research"?"research":"standard";}catch{return "standard";}
+}
+function saveInspectorMode(){try{localStorage.setItem(INSPECTOR_MODE_KEY,inspectorMode);}catch{}}
+function applyInspectorMode({focus=false}={}){
+  const research=inspectorMode==="research";
+  $("mode-standard").setAttribute("aria-checked",String(!research));
+  $("mode-research").setAttribute("aria-checked",String(research));
+  $("mode-standard").tabIndex=research?-1:0;
+  $("mode-research").tabIndex=research?0:-1;
+  $("research-area").hidden=!research;
+  $("mode-badge").hidden=!research;
+  document.querySelector(".inspector")?.classList.toggle("research-mode",research);
+  if(focus)$(research?"mode-research":"mode-standard").focus();
+}
+function setInspectorMode(mode,{focus=false,save=true}={}){
+  inspectorMode=mode==="research"?"research":"standard";
+  if(save)saveInspectorMode();
+  applyInspectorMode({focus});
+}
+function setupInspectorMode(){
+  const buttons=INSPECTOR_MODES.map(mode=>$(mode==="research"?"mode-research":"mode-standard"));
+  buttons.forEach((button,index)=>{
+    button.addEventListener("click",()=>setInspectorMode(INSPECTOR_MODES[index]));
+    // Radiogroup pattern: arrows move and select, Home/End jump.
+    button.addEventListener("keydown",event=>{
+      const next=event.key==="ArrowRight"||event.key==="ArrowDown"?(index+1)%buttons.length:
+        event.key==="ArrowLeft"||event.key==="ArrowUp"?(index+buttons.length-1)%buttons.length:
+        event.key==="Home"?0:event.key==="End"?buttons.length-1:null;
+      if(next===null)return;
+      event.preventDefault();
+      setInspectorMode(INSPECTOR_MODES[next],{focus:true});
+    });
+  });
+  // Placeholder backlinks open the Standard counterpart and focus it.
+  for(const link of document.querySelectorAll(".research-backlink"))
+    link.addEventListener("click",()=>{
+      inspectorTabSelect?.(link.dataset.standardTab||"overview",true);
+      const target=link.dataset.standardTarget?$(link.dataset.standardTarget):null;
+      if(!target)return;
+      const disclosure=target.closest("details");
+      if(disclosure)disclosure.open=true;
+      target.scrollIntoView?.({block:"start"});
+      const focusable=target.matches("summary,button,[href],[tabindex]")?target:
+        target.querySelector("summary,button,[href],[tabindex]")??target;
+      if(!focusable.hasAttribute("tabindex"))focusable.setAttribute("tabindex","-1");
+      focusable.focus?.({preventScroll:true});
+    });
+  setInspectorMode(readInspectorMode(),{save:false});
 }
 // The viewport canvas follows panel and window resizes (the renderer re-reads
 // its client size on the next draw).
@@ -6716,6 +6776,7 @@ function initWorkspaceShell(){
   setupFullscreen();
   setupViewportResize();
   setupInspectorTabs();
+  setupInspectorMode();
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
