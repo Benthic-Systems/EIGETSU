@@ -63,3 +63,10 @@ Nothing in this documentation authorizes a later phase. No page, URL, applicatio
 - Keep URLs in `PAGE-REGISTRY.md` and `SITEMAP.md` identical; the registry is the detailed record, the sitemap the overview.
 - Never record restricted research text, credentials or private paths here. Restricted work stays in private storage (D2).
 - Superseding a decision means a new MASTER record; it never means editing the old one.
+
+## Known follow-ups
+
+Tracked from the independent review of this documentation (2026-12-23). Neither blocks the architecture; each is handled in the phase noted.
+
+- [ ] Tighten the reachability rule in `SITEMAP.md` section 3 so the 404 page and the legacy redirect stub are explicitly exempt from "appears in the footer or hub" (Phase B, with shell and registry validation).
+- [ ] Give the interim licensing position a dedicated, validated flag instead of free-text `approval.reference` when the Phase C publication validator is built (D4).
