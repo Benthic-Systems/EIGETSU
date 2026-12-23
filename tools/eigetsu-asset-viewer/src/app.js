@@ -3145,6 +3145,7 @@ function showKidsobjdb(item){
   $("objdb-detail-summary").textContent="Select a record to decode its typed property table.";
   $("objdb-parent").textContent="";
   showObjdbStages(item);
+  updateResearchFieldCounts();
 }
 // Stage scene tree: named objects grouped by their sNNN stage token, with
 // per-object reference rows. Nothing is placed in 3D: transforms are Unknown.
@@ -3516,6 +3517,7 @@ function showOID(item){
     const row=node("tr"),cell=node("td","Showing the first "+fmt(OID_LIST_LIMIT)+" of "+fmt(entries.length)+" entries.","bind-more");
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 // Optional WASM shader translation (wasm-host.js). The modules are
 // configuration; without them the shader inspector keeps its metadata-only
@@ -4414,6 +4416,7 @@ function showGRP(item){
       node("td",fmt(r.q)),node("td",fmt(r.m)),node("td",fmt(r.q2)));
     $("grp-rows").append(row);
   },"This descriptor table has no records.");
+  updateResearchFieldCounts();
 }
 // SID (.133d2c3b) is a shader bind table: a 12-byte header
 // {u32 0, u32 strideWords, u32 count} then count records of strideWords u32
@@ -6750,7 +6753,7 @@ function setupInspectorMode(){
 // Per-table preference: hide a table's raw fields even in Research. Remembered
 // per browser like the layout and inspector-mode preferences.
 const RAW_FIELDS_KEY="eigetsu.raw-fields.v1";
-const RESEARCH_TABLES=["g1s","g1e","swg","g1em"];
+const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb"];
 let rawFields=null;
 function readRawFields(){
   try{const saved=JSON.parse(localStorage.getItem(RAW_FIELDS_KEY)||"null");return saved&&typeof saved==="object"?saved:{};}catch{return {};}

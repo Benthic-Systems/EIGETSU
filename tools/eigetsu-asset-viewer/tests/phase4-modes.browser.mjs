@@ -12,6 +12,13 @@ import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browse
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 // Every id of index.html at the Phase 4A base commit (c86514b).
+const FROZEN_GRP = {
+ "summary": "2 records · 2 distinct hashes · field meanings Unknown",
+ "rows": [
+  "00x3057221f12323",
+  "10x0000002a2542808"
+ ]
+};
 const FROZEN_G1S = {
  "summary": "Version 5000 · shader Unknown · permutation PB2-CAPTURE · 2 DXBC programs · grid 0×0×0×0×0×0×0×0 · metadata 136 bytes · 0 strings",
  "graph": "No index table in the metadata graph.",
@@ -34,7 +41,19 @@ const RESEARCH_IDS = ["research-g1s-head","research-g1e-head","research-swg-head
   "raw-fields-g1s","raw-fields-g1e","raw-fields-swg","raw-fields-g1em",
   "raw-fields-standard-g1s","raw-fields-standard-g1e","raw-fields-standard-swg","raw-fields-standard-g1em",
   "standard-shaders","standard-raw-g1s","standard-raw-g1e","standard-raw-swg","standard-raw-g1em",
-  "g1s-field-count","g1e-field-count","swg-field-count","g1em-field-count"];
+  "g1s-field-count","g1e-field-count","swg-field-count","g1em-field-count",
+  "research-grp-head","research-oid-head","research-objdb-head",
+  "raw-fields-grp","raw-fields-oid","raw-fields-objdb",
+  "raw-fields-standard-grp","raw-fields-standard-oid","raw-fields-standard-objdb",
+  "standard-raw-grp","standard-raw-oid","standard-raw-objdb",
+  "grp-field-count","oid-field-count","objdb-field-count"];
+// Synthetic GRP records (same builder as the GRP unit tests).
+const grpRecord = ({hash = 0, p = 0, n = 0, q = 0, reserved1 = 0, m = 0, q2 = q, reserved2 = 0} = {}) => {
+  const bytes = Buffer.alloc(32);
+  [hash, p, n, q, reserved1, m, q2, reserved2].forEach((value, i) => bytes.writeUInt32LE(value >>> 0, i * 4));
+  return bytes;
+};
+const grpBytes = Buffer.concat([grpRecord({hash: 0x3057221f, p: 1, n: 2, q: 3, m: 2}), grpRecord({hash: 0x2a, p: 2, n: 542, q: 8, reserved1: 7, m: 0})]);
 // Entirely synthetic G1S/DXBC bytes (the same builders as the G1S unit tests).
 const CHUNKS = [["RDEF", 16], ["ISGN", 8], ["OSGN", 4], ["SHEX", 12], ["STAT", 4]];
 function dxbc({stage = 1, chunks = CHUNKS} = {}) {
@@ -312,5 +331,36 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     assert.equal(await evaluate('document.querySelector("#g1s-scroll").hidden'),true,"the raw-fields choice is remembered");
     assert.equal(await evaluate('document.querySelector("#raw-fields-g1s").checked'),false);
     await evaluate('document.querySelector("#raw-fields-g1s").click();true');
+  });
+
+  await t.test("Groups & objects is migrated with real counts and cross-links",async()=>{
+    await reset("?modes=8");
+    await evaluate(`(() => {
+      const data = Uint8Array.from(atob(${JSON.stringify(grpBytes.toString("base64"))}), c => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([data], "0x88888888.grp"));
+      const input = document.querySelector("#file-input");
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change"));
+      return true;
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent === "0x88888888.grp"'),"GRP open");
+    await waitFor(()=>evaluate('document.querySelector("#grp-rows").children.length > 0'),"GRP rows");
+    const render=await evaluate(`({
+      summary: document.querySelector("#grp-summary").textContent,
+      rows: [...document.querySelectorAll("#grp-rows tr")].map(row => row.textContent)
+    })`);
+    assert.deepEqual(render,FROZEN_GRP,"the migrated GRP table renders the same rows as the control");
+    const fields=await evaluate('document.querySelector("#grp-wrap").querySelectorAll("tbody td, ol li").length');
+    assert.ok(fields>0);
+    assert.equal(await evaluate('document.querySelector("#grp-field-count").textContent'),fields+" field"+(fields===1?"":"s"));
+    await evaluate('document.querySelector("#standard-raw-grp .research-crosslink").click();true');
+    assert.equal(await checked(),"research","the cross-link switches to Research");
+    assert.equal(await evaluate('document.activeElement === document.querySelector("#research-groups summary")'),true,"focus moves to the domain");
+    await evaluate('document.querySelector("#raw-fields-grp").click();true');
+    assert.equal(await evaluate('document.querySelector("#grp-scroll").hidden'),true);
+    await navigate("?modes=9");
+    assert.equal(await evaluate('document.querySelector("#grp-scroll").hidden'),true,"the GRP raw-fields choice is remembered");
+    await evaluate('document.querySelector("#raw-fields-grp").click();true');
   });
 });

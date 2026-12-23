@@ -175,7 +175,7 @@
         </div>
         <div class="bind-wrap" id="objdb-wrap" hidden>
           <p id="objdb-summary" class="bind-summary"></p>
-          <div id="objdb-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="kidsobjdb object records">
+          <div id="objdb-scroll" data-raw-fields="objdb" class="bind-scroll" tabindex="0" role="region" aria-label="kidsobjdb object records">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Object</th><th scope="col">Type / Parent</th><th scope="col">Columns</th><th scope="col">Size</th><th scope="col">Name</th></tr></thead>
               <tbody id="objdb-rows"></tbody>
@@ -251,7 +251,7 @@
         </div>
         <div class="bind-wrap" id="oid-wrap" hidden>
           <p id="oid-summary" class="bind-summary"></p>
-          <div id="oid-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="OID object entries">
+          <div id="oid-scroll" data-raw-fields="oid" class="bind-scroll" tabindex="0" role="region" aria-label="OID object entries">
             <table class="bind-table">
               <thead><tr><th scope="col">Index</th><th scope="col">Object hash</th></tr></thead>
               <tbody id="oid-rows"></tbody>
@@ -291,7 +291,7 @@
         </div>
         <div class="bind-wrap" id="grp-wrap" hidden>
           <p id="grp-summary" class="bind-summary"></p>
-          <div id="grp-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="GRP group descriptor records">
+          <div id="grp-scroll" data-raw-fields="grp" class="bind-scroll" tabindex="0" role="region" aria-label="GRP group descriptor records">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Hash</th><th scope="col">p</th><th scope="col">n</th><th scope="col">q</th><th scope="col">m</th><th scope="col">q2</th></tr></thead>
               <tbody id="grp-rows"></tbody>
@@ -681,6 +681,24 @@
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
               <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1em">0</span> fields)</button></p>
           </details>
+          <details class="raw-disclosure" id="standard-raw-grp">
+            <summary>GRP descriptors <span class="chip" id="grp-field-count">0 fields</span></summary>
+            <p class="field-note">Group descriptor records.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-grp" data-raw-table="grp"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="grp">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-oid">
+            <summary>OID entries <span class="chip" id="oid-field-count">0 fields</span></summary>
+            <p class="field-note">Object table entries.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-oid" data-raw-table="oid"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="oid">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-objdb">
+            <summary>Object records <span class="chip" id="objdb-field-count">0 fields</span></summary>
+            <p class="field-note">kidsobjdb object records and their properties.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-objdb" data-raw-table="objdb"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="objdb">0</span> fields)</button></p>
+          </details>
         </div>
 
       </div>
@@ -722,6 +740,24 @@
           <details class="research-domain" id="research-groups" data-research-placeholder="groups">
             <summary>Groups &amp; objects <span class="chip" data-status="planned">Placeholder</span></summary>
             <p class="field-note">Will hold group descriptors, object tables, kidsobjdb records and the stage scene tree.</p>
+            <div class="research-hub-row" id="research-grp-head">
+              <h4>GRP descriptors</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-grp" data-raw-table="grp"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="grp-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-grp">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-oid-head">
+              <h4>OID entries</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-oid" data-raw-table="oid"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="oid-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-oid">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-objdb-head">
+              <h4>Object records</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-objdb" data-raw-table="objdb"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="objdb-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-objdb">Show in Standard</button>
+            </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
           <details class="research-domain" id="research-physics" data-research-placeholder="physics">
