@@ -1377,6 +1377,23 @@ test("Reader restores its exact offset and remembered line after a switch", () =
   // And the bar still reports the line that was being read.
   assert.equal(viewer.state.lastLineId, "id/3");
 });
+test("measured rows above the reading position correct the scroll offset", () => {
+  // Stub rows measure 100px + the 12px card gap, against the 150px estimate.
+  const { workers, get, sandbox } = createViewer({ rowHeight: 100 });
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(Array.from({ length: 60 }, (_, i) => "line " + i)));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  get("result-list").clientHeight = 300;
+  // A fresh metrics generation, as after entering an unmeasured region.
+  viewer.metricReset(viewer.state.filtered.length);
+  const estimate = viewer.metricPrefix(1);
+  get("result-list").scrollTop = 300;
+  viewer.renderWindow();
+  // The two rows above the reading line measure 112px instead of the
+  // estimate: the offset follows so the content under the viewport does not jump.
+  assert.equal(get("result-list").scrollTop, 300 - (estimate - 112) * 2);
+});
 test("switching modes never reloads or duplicates the corpus", () => {
   const { workers, sandbox } = createViewer();
   sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });

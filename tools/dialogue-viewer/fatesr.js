@@ -5,7 +5,6 @@
   "use strict";
 
   const $ = id => document.getElementById(id);
-  const OVERSCAN = 3;
   const ESTIMATED_ROW = 150;
   const PREFERENCES = {
     languages: "eigetsu-dialogue-languages",
@@ -1722,7 +1721,7 @@
   // Row heights are measured after rendering and kept in a Fenwick tree, so
   // offsets, the item at a scroll position and the total height are all
   // O(log n). Unmeasured rows use an estimate.
-  const metrics = { count: 0, values: [], tree: [], revision: 0 };
+  const metrics = { count: 0, values: [], tree: [] };
   // A mode's measured average height replaces the fixed estimate after the
   // first render, so unmeasured regions start closer to the truth.
   const estimates = { research: 0, story: 0, reader: 0 };
@@ -1741,7 +1740,6 @@
 
   function metricReset(count) {
     metrics.count = count;
-    metrics.revision++;
     const estimate = estimateForMode();
     metrics.values = new Array(count).fill(estimate);
     metrics.tree = new Array(count + 1).fill(0);
@@ -1839,10 +1837,12 @@
       measuredCount++;
       measuredSum += height + gap;
     }
+    if (measuredCount) estimates[state.mode] = Math.round(((estimates[state.mode] || ESTIMATED_ROW) + measuredSum / measuredCount) / 2);
+    // The spacer is updated before the correction, so the corrected offset is
+    // never clamped against the old scroll height.
+    spacer.style.height = metricPrefix(total) + "px";
     // Keep the content under the viewport still when rows above it change.
     if (correction) scroller.scrollTop = scrollTop + correction;
-    if (measuredCount) estimates[state.mode] = Math.round(((estimates[state.mode] || ESTIMATED_ROW) + measuredSum / measuredCount) / 2);
-    spacer.style.height = metricPrefix(total) + "px";
   }
 
   // ---- Rows --------------------------------------------------------------
