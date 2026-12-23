@@ -562,49 +562,112 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await evaluate('document.querySelector("#raw-fields-ktsr").click();true');
   });
 
-  // Every cross-link routes to its own section: the backlink opens the
-  // declared Standard tab and scrolls to that table's disclosure, and the
-  // Research view link opens the matching domain. Table-driven so an id change
-  // cannot silently misroute.
-  await t.test("every cross-link routes to its own section",async()=>{
+  // Every link of the three classes routes to its own destination: the
+  // Research view links open their domain and family hub row, the Show in
+  // Standard backlinks open their tab and raw disclosure, and the Show in
+  // stage links target their own Stage Data view. Table-driven, so an id
+  // change cannot silently misroute.
+  await t.test("every cross-link of all three classes routes to its own destination",async()=>{
     await reset("?modes=16");
     await evaluate('document.querySelector("#try-sample").click();true');
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"sample open for the link audit");
-    const audit=[
-      ["g1s","research-shaders","more"],["g1e","research-shaders","more"],["swg","research-shaders","more"],["g1em","research-shaders","more"],
-      ["grp","research-groups","more"],["oid","research-groups","more"],["objdb","research-groups","more"],
-      ["g1p","research-physics","more"],["g1cox","research-physics","more"],["g1co","research-physics","more"],["coll","research-physics","more"],
-      ["mtl","research-bindings","textures"],["texinfo","research-bindings","textures"],["bind","research-bindings","textures"],["kts","research-bindings","textures"],
-      ["ktsr","research-sound","more"]
+    // key, research domain, expected Standard tab, expected stage element.
+    const families=[
+      ["g1s","research-shaders","more","g1s-wrap"],["g1e","research-shaders","more","g1e-wrap"],
+      ["swg","research-shaders","more","swg-wrap"],["g1em","research-shaders","more","g1em-wrap"],
+      ["grp","research-groups","more","grp-wrap"],["oid","research-groups","more","oid-wrap"],
+      ["objdb","research-groups","more","objdb-wrap"],
+      ["g1p","research-physics","more","g1p-wrap"],["g1cox","research-physics","more","g1cox-wrap"],
+      ["g1co","research-physics","more","g1co-panel","inspector"],["coll","research-physics","more","coll-panel","inspector"],
+      ["mtl","research-bindings","textures","mtl-wrap"],["texinfo","research-bindings","textures","texinfo-wrap"],
+      ["bind","research-bindings","textures","bind-wrap"],["kts","research-bindings","textures","kts-wrap"],
+      ["ktsr","research-sound","more","ktsr-wrap"]
+    ];
+    // Domain-level backlinks that predate the family hub rows.
+    const domainLinks=[
+      ["#research-groups > .research-backlink","overview","research-disclosure"],
+      ["#research-physics > .research-backlink","overview","research-disclosure"],
+      ["#research-bindings > .research-backlink","textures","texture-assignment"],
+      ["#research-sound > .research-backlink","overview","research-disclosure"]
     ];
     const failures=[],contextBefore=await evaluate('document.querySelector("#asset-title").textContent');
-    for(const [key,domain,expectedTab] of audit){
-      const back=await evaluate(`(() => {
+    const assertContext=async key=>assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),contextBefore,"the asset context is preserved for "+key);
+    for(const [key,domain] of families){
+      const result=await evaluate(`(() => {
+        const link=document.querySelector(${JSON.stringify("#research-link-"+key)});
+        link.click();
+        const domain=document.querySelector(${JSON.stringify("#"+domain)}),hub=document.querySelector(${JSON.stringify("#research-"+key+"-head")});
+        return {declared:link.dataset.researchDomain,mode:document.querySelector("#mode-research").getAttribute("aria-checked"),
+          domainOpen:domain.open,hubInside:domain.contains(hub),focused:document.activeElement===domain.querySelector("summary")};
+      })()`);
+      if(result.declared!==domain||result.mode!=="true"||!result.domainOpen||!result.hubInside||!result.focused)
+        failures.push({key,kind:"research",expectedDomain:domain,...result});
+      await assertContext(key);
+    }
+    for(const [key,domain,expectedTab] of families){
+      const result=await evaluate(`(() => {
         document.querySelector("#mode-research").click();
-        const domain=document.querySelector(${JSON.stringify("#"+domain)});domain.open=true;
+        document.querySelector(${JSON.stringify("#"+domain)}).open=true;
         const link=document.querySelector(${JSON.stringify("#research-"+key+"-head .research-backlink")});
         const declaredTab=link.dataset.standardTab,declaredTarget=link.dataset.standardTarget;
         link.click();
-        const inspector=document.querySelector(".inspector");
-        const target=document.querySelector(${JSON.stringify("#standard-raw-"+key)});
-        const panel=document.querySelector("#inspector-panel-"+declaredTab);
-        const box=inspector.getBoundingClientRect(),rect=target?.getBoundingClientRect();
-        return {declaredTab,declaredTarget,targetFound:!!target,inPanel:!!panel&&panel.contains(target),
+        const panel=document.querySelector("#inspector-panel-"+declaredTab),target=document.querySelector("#"+declaredTarget);
+        const box=document.querySelector(".inspector").getBoundingClientRect(),rect=target?.getBoundingClientRect();
+        return {declaredTab,declaredTarget,inPanel:!!panel&&panel.contains(target),
           visible:!!rect&&rect.top>=box.top-1&&rect.top<box.bottom,
           focused:!!target&&document.activeElement===target.querySelector("summary")};
       })()`);
-      if(back.declaredTab!==expectedTab||back.declaredTarget!=="standard-raw-"+key||!back.targetFound||
-        !back.inPanel||!back.visible||!back.focused)failures.push({key,kind:"backlink",expectedTab,...back});
-      const cross=await evaluate(`(() => {
-        document.querySelector(${JSON.stringify("#research-link-"+key)}).click();
-        const domain=document.querySelector(${JSON.stringify("#"+domain)});
-        return {mode:document.querySelector("#mode-research").getAttribute("aria-checked"),open:domain.open,
-          focused:document.activeElement===domain.querySelector("summary"),
-          hubInside:domain.contains(document.querySelector(${JSON.stringify("#research-"+key+"-head")}))};
-      })()`);
-      if(cross.mode!=="true"||!cross.open||!cross.focused||!cross.hubInside)failures.push({key,kind:"crosslink",expectedDomain:domain,...cross});
-      assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),contextBefore,"the asset context is preserved for "+key);
+      if(result.declaredTab!==expectedTab||result.declaredTarget!=="standard-raw-"+key||!result.inPanel||!result.visible||!result.focused)
+        failures.push({key,kind:"standard",expectedTab,...result});
+      await assertContext(key);
     }
-    assert.deepEqual(failures,[],"every link routes to its own section");
+    for(const [selector,expectedTab,expectedTarget] of domainLinks){
+      const result=await evaluate(`(() => {
+        document.querySelector("#mode-research").click();
+        const link=document.querySelector(${JSON.stringify(selector)});
+        const declaredTab=link.dataset.standardTab,declaredTarget=link.dataset.standardTarget;
+        link.click();
+        const panel=document.querySelector("#inspector-panel-"+declaredTab),target=document.querySelector("#"+declaredTarget);
+        const box=document.querySelector(".inspector").getBoundingClientRect(),rect=target?.getBoundingClientRect();
+        return {declaredTab,declaredTarget,inPanel:!!panel&&panel.contains(target),
+          visible:!!rect&&rect.top>=box.top-1&&rect.top<box.bottom};
+      })()`);
+      if(result.declaredTab!==expectedTab||result.declaredTarget!==expectedTarget||!result.inPanel||!result.visible)
+        failures.push({selector,kind:"standard-domain",expectedTab,expectedTarget,...result});
+      await assertContext(selector);
+    }
+    for(const [key,,,expectedStage,stageKind="stage"] of families){
+      const result=await evaluate(`(() => {
+        const link=document.querySelector(${JSON.stringify("#research-"+key+"-head .research-stage-link")});
+        const targetId=link.dataset.stageTarget,target=document.querySelector("#"+targetId);
+        const where=target?(target.closest("#viewport")?"stage":target.closest("#preview-inspector")?"inspector":"elsewhere"):null;
+        return {targetId,declaredKind:link.dataset.stageKind??"stage",label:link.textContent,where};
+      })()`);
+      if(result.targetId!==expectedStage||result.where!==stageKind||result.declaredKind!==stageKind)
+        failures.push({key,kind:"stage",expectedStage,expectedWhere:stageKind,...result});
+      await assertContext(key);
+    }
+    assert.deepEqual(failures,[],"every link routes to its own destination");
   });
-});
+
+  // Focus destination of a Research view activation at desktop width.
+  await t.test("a Research view activation focuses a visible domain summary",async()=>{
+    await reset("?modes=17");
+    await evaluate('document.querySelector("#try-sample").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"sample open for the focus probe");
+    const probe=await evaluate(`(() => {
+      document.querySelector("#research-link-g1s").click();
+      const active=document.activeElement,summary=document.querySelector("#research-shaders summary");
+      const rect=active.getBoundingClientRect(),style=getComputedStyle(active);
+      return {tag:active.tagName,id:active.id,isSummary:active===summary,
+        visible:!!active.offsetParent&&rect.width>0&&rect.height>0,
+        focused:active.matches(":focus"),outline:style.outlineStyle+" "+style.outlineWidth+" "+style.outlineColor,
+        tabindex:summary.getAttribute("tabindex"),viewport:[innerWidth,innerHeight]};
+    })()`);
+    assert.deepEqual(probe.viewport,[1440,900],"the probe runs at desktop width");
+    assert.equal(probe.isSummary,true,"the domain summary is the focus destination: "+JSON.stringify(probe));
+    assert.equal(probe.visible,true,"the focused summary is visible: "+JSON.stringify(probe));
+    assert.equal(probe.focused,true,"the summary really has focus: "+JSON.stringify(probe));
+    assert.equal(probe.tabindex,"-1","the summary is explicitly focusable");
+    assert.notEqual(probe.outline.split(" ")[0],"none","a visible focus indication exists: "+probe.outline);
+  });});
