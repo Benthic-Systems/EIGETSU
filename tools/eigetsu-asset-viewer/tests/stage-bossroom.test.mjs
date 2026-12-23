@@ -11,6 +11,7 @@ import path from "node:path";
 import {parseG1M, parseG1T, parseKTID, parseKidsobjdb, decodeTexture} from "../src/formats.js";
 import {decodeBC7} from "../src/renderer.js";
 import {createObjectIndex} from "../src/autolink.js";
+import {modelGeometryBounds} from "../src/stage-placement.js";
 import {BOSS_ROOM_CLUSTER, BOSS_ROOM_DOCUMENTED, BOSS_ROOM_CASTLE_NOTE, BOSS_ROOM_EVIDENCE,
   bossRoomEvidenceText, bossRoomSummary, loadBossRoom, mergeBossRoomModels, transformPoint}
   from "../src/stage-bossroom.js";
@@ -69,6 +70,60 @@ test("merging remaps materials and places each part at its instance", () => {
   assert.deepEqual([...merged.materialImages.keys()].sort(), [0, 2]);
   assert.equal(merged.stats.vertices, 6);
   assert.equal(merged.stats.indices, 6);
+});
+
+test("every merged mesh indexes only its own vertex buffer", () => {
+  // The renderer uploads each mesh as its own vertex buffer and draws it on its
+  // own, so a merged mesh's indices must stay 0-based. A running global offset
+  // silently makes every mesh after the first fetch vertices past its buffer,
+  // which the GPU draws as stretched fragments (the s011 boss-room defect).
+  const triangle = vertices => ({submeshes: [{positions: new Float32Array(vertices),
+    normals: new Float32Array(vertices.length), uvs: new Float32Array(vertices.length / 3 * 2),
+    indices: Uint32Array.from({length: vertices.length / 3}, (_, i) => i), material: 0, hasUV: true}], materials: [{}]});
+  const merged = mergeBossRoomModels([
+    {name: "a", model: triangle([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      instance: {position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1]}, textures: new Map()},
+    {name: "b", model: triangle([5, 0, 0, 6, 0, 0, 5, 1, 0, 7, 0, 0]),
+      instance: {position: [100, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1]}, textures: new Map()}
+  ]);
+  assert.equal(merged.meshes.length, 2);
+  for (const mesh of merged.meshes) {
+    const vertexCount = mesh.positions.length / 3;
+    for (const index of mesh.indices) {
+      assert.ok(index < vertexCount, "mesh " + mesh.index + " indexes vertex " + index + " of " + vertexCount);
+    }
+  }
+  // The second mesh keeps its own 0-based triangle list, not the first mesh's count plus it.
+  assert.deepEqual([...merged.meshes[1].indices], [0, 1, 2, 3]);
+});
+
+// Independent 4x4 matrix product T*R*S for a quaternion read as (x, y, z, w).
+function matrixApply({position, quaternion, scale}, point) {
+  const [x, y, z, w] = quaternion;
+  const n = Math.hypot(x, y, z, w) || 1, qx = x / n, qy = y / n, qz = z / n, qw = w / n;
+  const r = [
+    1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy),
+    2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx),
+    2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)
+  ];
+  const scaled = [point[0] * scale[0], point[1] * scale[1], point[2] * scale[2]];
+  return [0, 1, 2].map(row =>
+    r[row * 3] * scaled[0] + r[row * 3 + 1] * scaled[1] + r[row * 3 + 2] * scaled[2] + position[row]);
+}
+
+test("transformPoint equals an independent T*R*S matrix product", () => {
+  const cases = [
+    {position: [10, -20, 30], quaternion: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: [2, 3, 4]},
+    {position: [-5, 2, 0.5], quaternion: [0.2, 0.3, 0.4, 0.5], scale: [1, 1, 1]},
+    {position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [-1, 2, 0.5]}
+  ];
+  for (const trs of cases) for (const point of [[1, 1, 1], [-3, 2, 0.5], [0, 0, 0]]) {
+    const expected = matrixApply(trs, point), actual = transformPoint(trs, point);
+    for (let i = 0; i < 3; i++) {
+      assert.ok(Math.abs(actual[i] - expected[i]) < 1e-4,
+        "component " + i + ": " + actual[i] + " != " + expected[i]);
+    }
+  }
 });
 
 test("a missing model fails the load instead of drawing a partial cluster", async () => {
@@ -163,4 +218,36 @@ test("the six real boss-room models and their textures load from the extraction"
   // Boss-room geometry sits around the placed origin, not at (0,0,0).
   const xs = result.merged.meshes.map(mesh => mesh.positions[0]);
   assert.ok(Math.min(...xs) > 1000);
+});
+
+test("each boss-room G1M's geometry bounds equal its s011 LocalMinMax", async t => {
+  // LocalMinMax (property 0x77D82803) of the six WorldPQ records, read from the
+  // s011 object database 000000018e10_e8498916.kidsobjdb: [minX, minY, minZ,
+  // maxX, maxY, maxZ]. Equal bounds mean the G1M positions and the stage
+  // placement fields are in the same unit and coordinate space (no axis swap,
+  // scale factor or bind-pose offset).
+  const LOCAL_MIN_MAX = {
+    "obj-s011-boss-01": [-632.7, -1205.3, -2410.9, 10703.7, 2146.9, 12551.7],
+    "obj-s011-boss-02": [-6626.6, -503.3, -7788.4, 18595.0, 1637.9, 19448.9],
+    "obj-s011-boss-rubble-01": [989.0, -99.3, 3634.4, 4450.2, 319.6, 11597.2],
+    "obj-s011-boss-ceil-01": [426.1, 1010.0, 2.4, 5629.9, 1612.5, 12309.8],
+    "obj-s011-boss-ceil-02": [5485.0, 991.7, 5742.7, 10711.6, 1076.3, 8624.5],
+    "obj-s011-rubble-wd-bk-m-01": [-284.9, -26.9, -256.3, 254.1, 175.2, 268.3]
+  };
+  if (!fs.existsSync(EXTRACTION)) {
+    t.skip("FateSR extraction not present at " + EXTRACTION + " (set FATESR_EXTRACTION to run this test).");
+    return;
+  }
+  const byExtension = extractionIndex(EXTRACTION);
+  for (const part of BOSS_ROOM_CLUSTER) {
+    const file = byExtension.get("g1m")?.get(part.g1mId >>> 0);
+    assert.ok(file, part.name + " G1M is in the extraction");
+    const bounds = modelGeometryBounds(parseG1M(fs.readFileSync(file)));
+    const expected = LOCAL_MIN_MAX[part.name];
+    assert.ok(bounds, part.name + " has geometry");
+    for (let i = 0; i < 6; i++) {
+      assert.ok(Math.abs(bounds[i] - expected[i]) < 0.1,
+        part.name + " component " + i + ": geometry " + bounds[i] + " vs LocalMinMax " + expected[i]);
+    }
+  }
 });
