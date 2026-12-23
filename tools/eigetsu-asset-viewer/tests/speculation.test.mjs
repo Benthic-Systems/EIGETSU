@@ -68,6 +68,19 @@ test("folder and scope changes abort units",async()=>{
   assert.equal(await scope,undefined);
 });
 
+test("an idle warm-up queued behind a linking run is aborted by its scope bump",async()=>{
+  const contexts=new SpeculationContexts();
+  const scheduler=new SpeculationScheduler({contexts,limit:1});
+  let release,started=false;
+  const blocker=scheduler.schedule(()=>new Promise(resolve=>{release=resolve;}),{priority:"foreground"});
+  const warm=scheduler.schedule(async valid=>{started=true;return valid()?"warm":"aborted";},{priority:"idle"});
+  await settle();
+  contexts.bumpScope(); // a model open starts a linking run
+  release();
+  await blocker;
+  assert.equal(await warm,undefined);
+  assert.equal(started,false,"the warm-up never starts after the linking run began");
+});
 test("the byte sub-cap reserves in-flight work",async()=>{
   const scheduler=new SpeculationScheduler({limit:4,maxBytes:10});
   const releases=[];

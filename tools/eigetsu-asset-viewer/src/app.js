@@ -1170,7 +1170,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
     folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();
-    if(folder.finished)void restoreSession();
+    if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}
     return;
   }
   if(plan&&!plan.newArchives.length){
@@ -1186,7 +1186,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     // already added. A saved loose movie waits for the .bin pass instead.
     const assetReady=!initialSession?.asset||folder.entries.some(entry=>
       entry.path===initialSession.asset.path&&entry.name===initialSession.asset.name);
-    const restoreNow=()=>{if(folder.finished)void restoreSession();};
+    const restoreNow=()=>{if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}};
     if(folder.finished)await saveCurrentFolder();
     retryAutoLink();
     // The retry rebuilds the linked textures with new ids and its final
@@ -1260,7 +1260,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
           if(generation!==folderGeneration)return;
           if(folder.finished)await saveCurrentFolder();
           retryAutoLink();
-          if(folder.finished)void restoreSession();
+          if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}
         })();
       }else if(m.type==="error"){
         folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
@@ -1648,7 +1648,8 @@ async function restorePersistedObjectIndex(token){
   if(!folder.connected||!folder.archiveFingerprints)return null;
   let record=null;
   try{record=await folderStore.loadObjectIndex();}catch{return null;}
-  if(token!==autoLinkToken)return null;
+  // null: an idle warm-up, which belongs to the folder, not to one linking run.
+  if(token!==null&&token!==autoLinkToken)return null;
   // Stale data is never served: the version, folder identity and archive
   // fingerprints must all match the current selection.
   // A malformed record is not a match: rebuild instead of throwing.
@@ -1812,6 +1813,26 @@ async function loadLinkedTexture(fileId,assets,token){
 function retryAutoLink(){
   if(autoLinkEnabled&&selected()?.kind==="model")autoLinkRun=autoLinkModel(selected());
 }
+// ---- Speculative prefetch use (Phase 2C item 3c) ----
+// Idle warm-up after the folder is ready: put the persisted object index in
+// memory so the first model open skips even the IndexedDB read. A cold database
+// is never scanned here - that scan belongs to the linking a model open starts,
+// and a background scan could supersede its token.
+function scheduleObjectIndexWarm(){
+  if(autoLinkIndex||objectIndexTask)return;
+  const context=speculationContexts.capture();
+  speculationScheduler.schedule(async valid=>{
+    if(!valid()||autoLinkIndex||objectIndexTask)return;
+    // The token is read when the read starts, not when it was scheduled: a
+    // selection that already happened is no reason to drop the warm-up. Only a
+    // run that starts during the read invalidates it, and that run restores
+    // the index itself.
+    const restored=await restorePersistedObjectIndex(null);
+    if(!valid()||!restored)return;
+    if(!autoLinkIndex)autoLinkIndex=restored;
+  },{priority:"idle",context}).catch(()=>{});
+}
+
 // ---- Texture assignment progress ----
 // Every state below is derived from the running autolink (token, resolution
 // result, loaded textures, failures). No timer invents progress; the only

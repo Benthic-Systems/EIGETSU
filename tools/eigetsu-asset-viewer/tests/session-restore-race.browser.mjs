@@ -587,4 +587,23 @@ test("A session restore never races the automatic texture link", {timeout:900000
     assert.deepEqual(state.surfaces,baselineB.surfaces,"Model B lists only its own textures");
     assert.deepEqual(state.stages,baselineB.stages,"Model B stage rows equal its clean baseline");
   });
+
+  // 15. After the folder reconnects, the persisted object index is warmed into
+  //     memory at idle even when no model is opened, so the first open skips
+  //     even the IndexedDB read. A cold database is never scanned here.
+  await t.test("the object index is warmed after the folder reconnects",async()=>{
+    await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off");true');
+    // First page: open the model once so a fresh object index is persisted.
+    await navigate("?race=warm-index-build");
+    await reconnectFolder();
+    await waitFor(folderSettled,"folder settled to build the object index");
+    await openRow(NAME_A);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex!==undefined'),"object index built");
+    // Second page: no model is opened; only the idle warm-up can restore it.
+    await navigate("?race=warm-index-restore");
+    await reconnectFolder();
+    await waitFor(folderSettled,"folder settled for the warm-up");
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex==="restored"'),"object index warmed");
+    assert.match(await evaluate('document.querySelector("#autolink-status").textContent'),/Restored the object database index from this device/);
+  });
 });
