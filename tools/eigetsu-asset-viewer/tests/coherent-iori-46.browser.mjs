@@ -8,6 +8,10 @@
 //   (b) rendered-output equivalence - rendering with the Coherent mask (#46
 //       hidden) produces the same pixels as the same mask with #46 forced
 //       visible, with a positive control proving the comparison is sensitive.
+//       Because #46 is fully occluded in the full model that comparison alone
+//       could pass for unrelated surfaces, so it is paired with an isolation
+//       probe: #46 alone and #44 alone each render a non-blank image and the two
+//       images are pixel-identical.
 // The private extraction is read in place and the test skips when absent.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -137,19 +141,34 @@ test("Iori #46: material content survives and the render is equivalent", {timeou
     "  const with46 = render(all.filter(mesh => !forcedVisible.has(source(mesh))));",
     "  const control = render(all.filter(mesh => source(mesh) !== 48));",
     "  const allVisible = render(all);",
-    "  let nonBackground = 0;",
-    "  for (let i = 0; i < allVisible.length; i += 4) if (allVisible[i] || allVisible[i+1] || allVisible[i+2]) nonBackground++;",
-    "  return {supported:true, glError:gl.getError(), nonBackground, hidden:[...plan.hidden].sort((a,b)=>a-b),",
-    "    mask_vs_forced46: compare(withMask, with46), control_vs_all: compare(control, allVisible)};",
+    "  const only = set => all.filter(mesh => set.has(source(mesh)));",
+    "  const render46 = render(only(new Set([46])));",
+    "  const render44 = render(only(new Set([44])));",
+    "  const nonBlank = pixels => {",
+    "    let n = 0;",
+    "    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] || pixels[i+1] || pixels[i+2]) n++;",
+    "    return n;",
+    "  };",
+    "  return {supported:true, glError:gl.getError(), nonBlankMask:nonBlank(withMask), nonBlankAll:nonBlank(allVisible),",
+    "    nonBlank46:nonBlank(render46), nonBlank44:nonBlank(render44), hidden:[...plan.hidden].sort((a,b)=>a-b),",
+    "    mask_vs_forced46: compare(withMask, with46), control_vs_all: compare(control, allVisible),",
+    "    isolation_46_vs_44: compare(render46, render44)};",
     "})()"
   ].join("\n");
   const result = await evaluate(pageExpression);
   assert.equal(result.supported, true, "WebGL2 is available");
   assert.equal(result.glError, 0);
   assert.deepEqual(result.hidden, [13, 29, 46], "the page computes the same Coherent plan");
-  assert.ok(result.nonBackground > 1000, "the model renders (non-blank)");
+  assert.ok(result.nonBlankMask > 1000, "the Coherent-mask render is non-blank");
   assert.equal(result.mask_vs_forced46.differing, 0,
     "the Coherent mask and the mask with #46 forced visible render identically");
+  // #46 is fully occluded in the full model, so the comparison above could pass
+  // for unrelated surfaces; the isolation probe keeps it non-vacuous.
+  assert.ok(result.nonBlank46 > 1000, "#46 alone renders a non-blank image");
+  assert.ok(result.nonBlank44 > 1000, "#44 alone renders a non-blank image");
+  assert.equal(result.isolation_46_vs_44.differing, 0,
+    "#46 alone and #44 alone render pixel-identically");
   assert.ok(result.control_vs_all.differing > 1000,
     "positive control: hiding a non-coincident submesh (#48) does change pixels");
+  assert.ok(result.control_vs_all.maxDelta > 100, "positive control changes more than dither noise");
 });
