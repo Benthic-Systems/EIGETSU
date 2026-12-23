@@ -47,8 +47,8 @@ Phase A is this documentation. The approved migration has seven phases; only Pha
 
 | Phase | Work | Status |
 |---|---|---|
-| A | Canonical architecture documentation | Prepared 2026-12-23 for MASTER review |
-| B | Shared navigation and page components | Not started - needs separate authorization |
+| A | Canonical architecture documentation | Merged 2026-12-23 (PR #118, `dae9fa7`) |
+| B | Shared navigation and page components | In progress - shared shell component delivered; page integration is Phase D (`INTEGRATION-PLAN.md`) |
 | C | Research section and publication infrastructure | Not started - needs separate authorization |
 | D | Explore integration and existing application links | Not started - needs separate authorization |
 | E | Dialogue Workbench relocation and redirect | Not started - needs separate authorization |
