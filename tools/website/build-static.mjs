@@ -10,6 +10,9 @@ import { renderFooter, renderHeader } from "./lib/site-shell.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const check = process.argv.includes("--check");
 const registry = JSON.parse(await readFile(resolve(root, "website/pages.json"), "utf8"));
+// GitHub Pages serves this document at the requested missing URL, so every
+// asset and link must be root-absolute rather than relative to that path.
+const basePath = new URL(registry.baseUrl).pathname.replace(/\/$/, "");
 
 const notFound = `<!doctype html>
 <html lang="en">
@@ -18,25 +21,25 @@ const notFound = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#EDE6DA">
   <meta name="robots" content="noindex">
-  <script src="./shared/theme/theme-boot.js"></script>
-  <link rel="icon" type="image/svg+xml" href="./shared/theme/favicon.svg">
-  <link rel="stylesheet" href="./shared/theme/tokens.css">
-  <link rel="stylesheet" href="./shared/theme/themes.css">
-  <link rel="stylesheet" href="./shared/theme/components.css">
-  <link rel="stylesheet" href="./shared/site/site-shell.css">
+  <script src="${basePath}/shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="${basePath}/shared/theme/favicon.svg">
+  <link rel="stylesheet" href="${basePath}/shared/theme/tokens.css">
+  <link rel="stylesheet" href="${basePath}/shared/theme/themes.css">
+  <link rel="stylesheet" href="${basePath}/shared/theme/components.css">
+  <link rel="stylesheet" href="${basePath}/shared/site/site-shell.css">
   <meta name="description" content="The page you requested does not exist. Browse EIGETSU's Explore, Research and About sections.">
   <title>Page not found · EIGETSU</title>
 </head>
 <body>
-${renderHeader({ section: null, base: "." })}
+${renderHeader({ section: null, base: basePath })}
 <main id="main" class="eigetsu-page-main">
   <h1>Page not found</h1>
   <p>The page you requested does not exist, or it has moved.</p>
-  <p>Try <a href="./">Explore</a>, <a href="./viewer/">the Asset Viewer</a>, <a href="./dialogue/">the Dialogue Viewer</a>, <a href="./archive/">the Image Archive</a> or the repository <a href="https://github.com/Benthic-Systems/EIGETSU">README</a>.</p>
+  <p>Try <a href="${basePath}/">Explore</a>, <a href="${basePath}/viewer/">the Asset Viewer</a>, <a href="${basePath}/dialogue/">the Dialogue Viewer</a>, <a href="${basePath}/archive/">the Image Archive</a> or the repository <a href="https://github.com/Benthic-Systems/EIGETSU">README</a>.</p>
 </main>
-${renderFooter({ base: "." })}
-<script type="module" src="./shared/theme/theme.js"></script>
-<script src="./shared/site/site-menu.js"></script>
+${renderFooter({ base: basePath })}
+<script type="module" src="${basePath}/shared/theme/theme.js"></script>
+<script src="${basePath}/shared/site/site-menu.js"></script>
 </body>
 </html>
 `;

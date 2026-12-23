@@ -106,7 +106,8 @@ test("the page registry is internally consistent", async () => {
     assert.ok(["explore", "research", "about", "global", "legacy"].includes(page.section), page.id);
     assert.ok(["live", "planned", "redirect", "retired"].includes(page.status), page.id);
     assert.ok(page.owner && page.source && page.title, page.id);
-    assert.match(page.title, /EIGETSU/, page.id);
+    if (page.id === "explore-home") assert.equal(page.title, "EIGETSU · Fate/Samurai Remnant Ecosystem");
+    else assert.match(page.title, /^[^·]+ · EIGETSU(?: Research)?$/, page.id);
   }
   const byId = new Map(registry.pages.map((page) => [page.id, page]));
   for (const page of registry.pages) {
@@ -118,6 +119,7 @@ test("the page registry is internally consistent", async () => {
   }
   for (const template of registry.templates) {
     assert.ok(ids.has(template.parent), `missing template parent ${template.parent}`);
+    assert.match(template.title, /^[^·]+ · EIGETSU(?: Research)?$/);
   }
 });
 test("the global static files match the registry", async () => {
@@ -131,7 +133,20 @@ test("the global static files match the registry", async () => {
   const robots = await readFile(new URL("../../../website/robots.txt", import.meta.url), "utf8");
   assert.ok(robots.includes("Sitemap: " + registry.baseUrl + "/sitemap.xml"));
   const notFound = await readFile(new URL("../../../website/404.html", import.meta.url), "utf8");
+  const basePath = new URL(registry.baseUrl).pathname.replace(/\/$/, "");
+  assert.ok(notFound.includes(basePath + "/shared/theme/tokens.css"));
+  assert.ok(notFound.includes(basePath + "/viewer/"));
+  assert.doesNotMatch(notFound, /(?:href|src)="\.\//);
   assert.match(notFound, /<meta name="robots" content="noindex">/);
   assert.match(notFound, /class="eigetsu-site-header/);
   assert.match(notFound, /class="eigetsu-site-footer"/);
+});
+
+test("the shell stylesheet uses no named colour values", async () => {
+  const css = await readFile(new URL("../../../website/shared/site/site-shell.css", import.meta.url), "utf8");
+  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(
+    withoutComments,
+    /\b(?:black|white|red|green|blue|yellow|orange|purple|pink|brown|gray|grey|silver|gold|navy|teal|maroon|olive|lime|aqua|fuchsia|cyan|magenta|beige|ivory|khaki|lavender|salmon|tan|violet|indigo)\b/i
+  );
 });
