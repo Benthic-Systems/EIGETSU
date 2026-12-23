@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   FOOTER_COLUMNS,
+  PRODUCTION_BASE,
   escapeHtml,
   href,
   renderBreadcrumbs,
@@ -80,15 +81,21 @@ test("labels are escaped", () => {
   assert.doesNotMatch(nav, /<script>/);
 });
 
-test("the shell stylesheet defines no raw colours", async () => {
+test("the shell sources define no raw colours", async () => {
   const css = await readFile(new URL("../../../website/shared/site/site-shell.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i);
   assert.doesNotMatch(css, /\b(?:rgb|rgba|hsl|hsla)\(/i);
+  for (const file of ["website/shared/site/site-menu.js", "tools/website/lib/site-shell.mjs"]) {
+    const source = await readFile(new URL("../../../" + file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /["'\`]#[0-9a-f]{3,8}["'\`]/i, file);
+    assert.doesNotMatch(source, /\b(?:rgb|rgba|hsl|hsla)\(/i, file);
+  }
 });
 
 test("the page registry is internally consistent", async () => {
   const registry = JSON.parse(await readFile(new URL("../../../website/pages.json", import.meta.url), "utf8"));
   assert.equal(registry.schemaVersion, 1);
+  assert.equal(registry.baseUrl, PRODUCTION_BASE);
   const ids = new Set();
   const urls = new Set();
   for (const page of registry.pages) {
@@ -99,12 +106,32 @@ test("the page registry is internally consistent", async () => {
     assert.ok(["explore", "research", "about", "global", "legacy"].includes(page.section), page.id);
     assert.ok(["live", "planned", "redirect", "retired"].includes(page.status), page.id);
     assert.ok(page.owner && page.source && page.title, page.id);
+    assert.match(page.title, /EIGETSU/, page.id);
   }
+  const byId = new Map(registry.pages.map((page) => [page.id, page]));
   for (const page of registry.pages) {
-    if (page.parent !== null) assert.ok(ids.has(page.parent), `missing parent ${page.parent}`);
+    if (page.parent !== null) {
+      assert.ok(ids.has(page.parent), `missing parent ${page.parent}`);
+      assert.equal(byId.get(page.parent).section, page.section, `parent section ${page.id}`);
+    }
     for (const legacy of page.redirects ?? []) assert.ok(urls.has(legacy), `missing redirect source ${legacy}`);
   }
   for (const template of registry.templates) {
     assert.ok(ids.has(template.parent), `missing template parent ${template.parent}`);
   }
+});
+test("the global static files match the registry", async () => {
+  const registry = JSON.parse(await readFile(new URL("../../../website/pages.json", import.meta.url), "utf8"));
+  const sitemap = await readFile(new URL("../../../website/sitemap.xml", import.meta.url), "utf8");
+  const publicPages = registry.pages.filter(
+    (page) => page.status === "live" && ["explore", "research", "about"].includes(page.section)
+  );
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(locs, publicPages.map((page) => registry.baseUrl + page.url));
+  const robots = await readFile(new URL("../../../website/robots.txt", import.meta.url), "utf8");
+  assert.ok(robots.includes("Sitemap: " + registry.baseUrl + "/sitemap.xml"));
+  const notFound = await readFile(new URL("../../../website/404.html", import.meta.url), "utf8");
+  assert.match(notFound, /<meta name="robots" content="noindex">/);
+  assert.match(notFound, /class="eigetsu-site-header/);
+  assert.match(notFound, /class="eigetsu-site-footer"/);
 });

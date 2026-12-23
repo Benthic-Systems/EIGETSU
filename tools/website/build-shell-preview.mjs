@@ -28,6 +28,7 @@ const html = `<!doctype html>
   <link rel="stylesheet" href="${assetBase}/shared/site/site-shell.css">
   <title>Shared shell preview · EIGETSU</title>
   <style>
+    body { margin: 0; }
     .demo-main { max-width: 72rem; margin-inline: auto; padding: 2rem clamp(1rem, 4vw, 2rem) 1rem; }
     .demo-main h1 { font-family: var(--eigetsu-font-display); font-weight: 400; }
     .demo-note { border: 1px solid var(--eigetsu-border-default); background: var(--eigetsu-surface-panel); border-radius: var(--eigetsu-radius-md); padding: 0.75rem 1rem; color: var(--eigetsu-text-secondary); }

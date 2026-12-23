@@ -210,3 +210,18 @@
 @media (pointer: coarse) {
   .eigetsu-site-footer__column a { min-height: 44px; }
 }
+/* ---- Document page body ---------------------------------------------- */
+.eigetsu-page-main {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 2.5rem clamp(1rem, 4vw, 2rem) 1rem;
+}
+.eigetsu-page-main h1 {
+  margin: 0 0 1rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 400;
+  line-height: 1.1;
+}
+.eigetsu-page-main p { max-width: 68ch; }
+.eigetsu-page-main a { color: var(--eigetsu-text-link); }

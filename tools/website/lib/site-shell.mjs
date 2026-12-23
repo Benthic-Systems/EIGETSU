@@ -115,13 +115,13 @@ export function renderHeader({ section = null, base = "." } = {}) {
   assertSection(section);
   const items = SECTIONS.map(({ id, label, path }) => {
     const current = id === section ? ' aria-current="page"' : "";
-    return `        <li><a href="${href(base, path)}"${current}>${label}</a></li>`;
+    return `        <li><a href="${escapeHtml(href(base, path))}"${current}>${label}</a></li>`;
   }).join("\n");
   return `<header class="eigetsu-site-header eigetsu-on-chrome">
   <a class="eigetsu-skip" href="#main">Skip to content</a>
   <div class="eigetsu-site-header__inner">
-    <a class="eigetsu-brand" href="${href(base)}" aria-label="EIGETSU home">
-      <img class="eigetsu-moon" src="${base}/shared/theme/moon.svg" alt="" width="34" height="34">
+    <a class="eigetsu-brand" href="${escapeHtml(href(base))}" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="${escapeHtml(base)}/shared/theme/moon.svg" alt="" width="34" height="34">
       <span class="eigetsu-wordmark">EIGETSU</span>
     </a>
     <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
@@ -142,7 +142,7 @@ export function renderFooter({ base = "." } = {}) {
   assertBase(base);
   const columns = FOOTER_COLUMNS.map(({ label, links }) => {
     const items = links
-      .map(({ label: linkLabel, path }) => `          <li><a href="${href(base, path)}">${escapeHtml(linkLabel)}</a></li>`)
+      .map(({ label: linkLabel, path }) => `          <li><a href="${escapeHtml(href(base, path))}">${escapeHtml(linkLabel)}</a></li>`)
       .join("\n");
     return `      <div class="eigetsu-site-footer__column">
         <h2 class="eigetsu-site-footer__heading">${label}</h2>
@@ -161,7 +161,7 @@ ${items}
 ${columns}
     </nav>
     <p class="eigetsu-site-footer__legal">
-      <a href="${href(base, "about/#licensing")}">Licensing and rights</a> ·
+      <a href="${escapeHtml(href(base, "about/#licensing"))}">Licensing and rights</a> ·
       <a href="${GITHUB_URL}">Source on GitHub</a>
     </p>
   </div>
@@ -189,7 +189,7 @@ export function renderBreadcrumbs(items, { base = "." } = {}) {
     if (item.path === undefined || item.path === null) {
       throw new TypeError(`non-current breadcrumb needs a path: ${item.label}`);
     }
-    return `    <li><a href="${href(base, item.path)}">${escapeHtml(item.label)}</a></li>`;
+    return `    <li><a href="${escapeHtml(href(base, item.path))}">${escapeHtml(item.label)}</a></li>`;
   }).join("\n");
   return `<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
   <ol>

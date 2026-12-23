@@ -140,9 +140,9 @@
       "title": "Page not found · EIGETSU",
       "section": "global",
       "parent": null,
-      "status": "planned",
+      "status": "live",
       "owner": "Website maintainers",
-      "source": "website/404.html (planned)"
+      "source": "tools/website/build-static.mjs -> website/404.html"
     },
     {
       "id": "legacy-workbench",

@@ -30,8 +30,8 @@
       setOpen(false);
       toggle.focus();
     }
-    toggle.addEventListener("keydown", closeOnEscape);
-    nav.addEventListener("keydown", closeOnEscape);
+    // While open, Escape closes from anywhere in the header (nav link or theme slot).
+    header.addEventListener("keydown", closeOnEscape);
 
     var media = window.matchMedia(WIDE);
     function sync() {
