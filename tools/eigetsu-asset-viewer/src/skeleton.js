@@ -32,6 +32,19 @@ export function bindPoseMap(skeleton) {
   }));
   return map;
 }
+// Choose the inverse bind matrix for one palette entry. Ordinary submeshes use
+// the matrix stored in G1MM, indexed by the palette entry's first field
+// (mappingId); cloth-solver palettes keep the derived inverse of the world bind
+// because their stored matrices match neither quaternion convention (Saber
+// 0/45 entries within 1e-2, median error ~1e2). Missing stored data also falls
+// back to the derived inverse.
+export function inverseBindFor(entry, meshType, derived, stored) {
+  if (meshType !== 1) {
+    const matrix = stored?.[entry?.mappingId];
+    if (matrix) return matrix;
+  }
+  return derived?.[entry?.joint] ?? null;
+}
 // Accept legacy rotation quaternions and partial TRS overrides.
 export function poseOverride(value) {
   if(!value)return null;

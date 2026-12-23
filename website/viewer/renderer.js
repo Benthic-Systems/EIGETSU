@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {computeNormals} from "./formats.js";
-import {IDENTITY,multiply,computeWorlds,bindTransforms} from "./skeleton.js";
+import {IDENTITY,multiply,computeWorlds,bindTransforms,inverseBindFor} from "./skeleton.js";
 import {rampRowV} from "./ramp.js";
 import {ROLES,resolveSamplerPolicy,samplerStateKey} from "./sampler-policy.js";
 import {glslUsesFlat,rotateLeading} from "./provoking.js";
@@ -295,7 +295,7 @@ export class ModelViewport {
       const center=[0,0,0],vertices=m.positions.length/3||1;
       for(let i=0;i<m.positions.length;i+=3){center[0]+=m.positions[i];center[1]+=m.positions[i+1];center[2]+=m.positions[i+2];}
       for(let i=0;i<3;i++)center[i]/=vertices;
-      return {vao,bufs,ib,lb:null,indices,count:indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex,center};
+      return {vao,bufs,ib,lb:null,indices,count:indices.length,color:m.color||[.72,.78,.82,1],index:m.index,hasUV:m.hasUV,skinned,material:m.material,paletteIndex:m.paletteIndex,meshType:m.meshType??0,center};
     } catch(error) {
       // A failed upload must not leave the VAO or its buffers on the GPU, nor
       // the half-built VAO bound.
@@ -508,14 +508,15 @@ export class ModelViewport {
   // Bind-pose skeleton from G1MS plus the joint palettes. Pose overrides are
   // local rotations keyed by local joint index; the inverse bind matrices come
   // from the bind pose, so an unposed skeleton produces identity skin matrices.
-  setSkeleton(skeleton,palettes) {
+  setSkeleton(skeleton,palettes,inverseBinds=null) {
     this.skeleton=null;this.palettes=null;this.pose=new Map();
-    this.bindWorlds=null;this.invBind=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
+    this.bindWorlds=null;this.invBind=null;this.inverseBinds=null;this.skinWorlds=null;this.skinMatrixCache=new Map();
     if(skeleton) {
       let bind;
       try {bind=bindTransforms(skeleton.joints);}
       catch {this.request();return false;}
       this.skeleton=skeleton;this.palettes=palettes??null;
+      this.inverseBinds=inverseBinds??null;
       this.bindWorlds=bind.worlds;this.invBind=bind.inverses;this.skinWorlds=bind.worlds;
     }
     this.request();return true;
@@ -545,15 +546,20 @@ export class ModelViewport {
   // One mat4 per palette slot: animated world * inverse bind.
   skinMatrixFor(mesh) {
     const worlds=this.skinWorlds??this.bindWorlds, entries=this.paletteEntries(mesh);
-    const cached=this.skinMatrixCache.get(mesh.paletteIndex);
+    const meshType=mesh.meshType??0;
+    // Cloth and ordinary meshes can never share a cached palette: their
+    // inverse binds come from different sources (G1MM vs the derived bind).
+    const cacheKey=(meshType===1?"cloth:":"ordinary:")+mesh.paletteIndex;
+    const cached=this.skinMatrixCache.get(cacheKey);
     if(cached)return cached;
     const count=Math.min(entries.length,MAX_BLEND_SLOTS),data=new Float32Array(count*16);
     for(let slot=0;slot<count;slot++){
       const entry=entries[slot];
       const local=entry.joint;
-      data.set(multiply(worlds?.[local]??IDENTITY,this.invBind?.[local]??IDENTITY),slot*16);
+      const inverseBind=inverseBindFor(entry,meshType,this.invBind,this.inverseBinds);
+      data.set(multiply(worlds?.[local]??IDENTITY,inverseBind??IDENTITY),slot*16);
     }
-    if(count)this.skinMatrixCache.set(mesh.paletteIndex,data);
+    if(count)this.skinMatrixCache.set(cacheKey,data);
     return data;
   }
   selectSubmesh(index) {

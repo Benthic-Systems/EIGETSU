@@ -850,6 +850,26 @@ function parseG1MSkeleton(v, chunk) {
   bindTransforms(joints);
   return {joints,mapping};
 }
+// G1MM (MM1G chunk): one u32 count followed by count 4x4 column-major float
+// matrices. The first u32 of a G1MG palette entry indexes this array. For
+// ordinary palettes the matrix equals inverse(world bind) under the stored
+// (raw) quaternion convention - F006 146/146 within 2e-5, Saber 928/1,048 -
+// while cloth-solver palettes match neither convention (Saber 0/45). Callers
+// must therefore keep the derived inverse bind for cloth.
+function parseG1MM(v, chunk) {
+  const start=chunk.start, end=chunk.end;
+  span(v,start,16,end);
+  const count=limited(u32(v,start+12,end),65536,"Inverse bind matrix count");
+  span(v,start+16,count*64,end);
+  const matrices=[];
+  for(let i=0;i<count;i++) {
+    const m=new Float32Array(16);
+    for(let k=0;k<16;k++)m[k]=v.getFloat32(start+16+i*64+k*4,true);
+    if(!m.every(Number.isFinite))throw new Error("Non-finite inverse bind matrix.");
+    matrices.push(m);
+  }
+  return {version:tag(v,start+4).split("").reverse().join(""),count,matrices};
+}
 // A G1MG palette section contains a list of variable-length palettes. Each
 // submesh selects one palette, and its vertex indices address slots in that list.
 function parseG1MPalettes(v, s) {
@@ -1024,7 +1044,7 @@ export function parseG1M(input) {
   if(tag(v,0)!=="_M1G") throw new Error("Expected a little-endian PC G1M file.");
   const end=u32(v,8), first=u32(v,12), count=limited(u32(v,20),4096,"Chunk count");
   if(end>v.byteLength || first<24 || first>=end) throw new Error("Invalid G1M header.");
-  let p=first, geometry=null, skeletonChunk=null, multipleSkeletons=false, chunkNames=[], collChunk=null, nunoChunk=null, extraCollChunks=0, extraNunoChunks=0;
+  let p=first, geometry=null, skeletonChunk=null, multipleSkeletons=false, chunkNames=[], collChunk=null, nunoChunk=null, extraCollChunks=0, extraNunoChunks=0, inverseBindChunk=null, extraInverseBindChunks=0;
   for(let i=0;i<count;i++) {
     span(v,p,12,end);
     const name=tag(v,p), size=u32(v,p+8,end);
@@ -1043,6 +1063,8 @@ export function parseG1M(input) {
       if(collChunk) extraCollChunks++; else collChunk={start:p,end:p+size};
     } else if(name==="ONUN") {
       if(nunoChunk) extraNunoChunks++; else nunoChunk={start:p,end:p+size};
+    } else if(name==="MM1G") {
+      if(inverseBindChunk) extraInverseBindChunks++; else inverseBindChunk={start:p,end:p+size};
     }
     p+=size;
   }
@@ -1083,6 +1105,8 @@ export function parseG1M(input) {
   if(multipleSkeletons)warnings.push("Multiple G1MS chunks are unsupported; skinning is disabled.");
   if(extraCollChunks)warnings.push("Multiple G1M COLL chunks are unsupported; only the first is previewed.");
   if(extraNunoChunks)warnings.push("Multiple G1M NUNO chunks are unsupported; only the first is previewed.");
+  const inverseBinds=inverseBindChunk?optional("G1MM",()=>parseG1MM(v,inverseBindChunk)):null;
+  if(extraInverseBindChunks)warnings.push("Multiple G1MM chunks are unsupported; only the first is used.");
   const skeleton=!multipleSkeletons && skeletonChunk?optional("G1MS",()=>parseG1MSkeleton(v,skeletonChunk)):null;
   // The COLL (LLOC) and NUNO (ONUN) chunks are optional previews: a malformed
   // one becomes a warning and never blocks geometry. Both resolve bone ids
@@ -1410,7 +1434,7 @@ export function parseG1M(input) {
   }
   if(ignoredBindings)warnings.push(ignoredBindings+" submesh material binding"+(ignoredBindings===1?" was":"s were")+" out of range and ignored.");
   if(!submeshes.length && !clothSubmeshes.length) throw new Error("No supported static geometry found.");
-  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,clothSubmeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,coll,nuno,
+  return {kind:"model",version:tag(v,4).split("").reverse().join(""),submeshes,clothSubmeshes,chunkNames,warnings,skeleton,palettes,materials,textureStages,materialCount,materialParams,coll,nuno,inverseBinds,
     materialBindings:materialBindings.length?materialBindings:null,meshGroups:meshGroups?.length?meshGroups:null};
 }
 
