@@ -38,6 +38,7 @@ export const modules = [
   {file: "texture-slices.js", mime: JS, browser: true, test: "texture-slices.test.mjs"},
   {file: "texture-cache.js", mime: JS, browser: true, test: "texture-cache.test.mjs"},
   {file: "inflight.js", mime: JS, browser: true, test: "inflight.test.mjs"},
+  {file: "speculation.js", mime: JS, browser: true, test: "speculation.test.mjs"},
   {file: "joints.js", mime: JS, browser: true, test: "joints.test.mjs"},
   {file: "motion.js", mime: JS, browser: true, test: "motion-blend.test.mjs"},
   {file: "g2a.js", mime: JS, browser: true, test: "g2a.test.mjs"},

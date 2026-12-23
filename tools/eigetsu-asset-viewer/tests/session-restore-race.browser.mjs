@@ -513,8 +513,10 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await waitFor(()=>evaluate("window.heldReads.length>0"),"held loose-file read");
     const held=await evaluate(`({status:document.querySelector("#folder-status").textContent,
       indexing:document.querySelector("#status-indexing").textContent})`);
-    assert.match(held.status,/^Reading loose files… 0 \/ 1$/);
-    assert.match(held.indexing,/^Preparing 0% \(0 \/ 1\)$/);
+    // The pass now runs beside archive indexing / the restore, so the footer
+    // carries its count while the folder status shows the newer phase.
+    assert.match(held.indexing,/^Preparing 0 \/ 1$/);
+    assert.match(held.status,/Found|Reused|Reading loose files/);
     await release();
     await waitFor(folderSettled,"folder settled after the loose pass");
   });
@@ -569,5 +571,20 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"session restored before shared reads");
     const counts=await evaluate("window.__readCounts||{}");
     assert.equal(counts["0x33333333.g1t"],1,"A texture referenced by two chain slots is read once: "+JSON.stringify(counts));
+  });
+
+  // 14. A read-ahead that finishes after another model was selected must not
+  //     commit into that model's state.
+  await t.test("a superseded object-database read-ahead cannot update another model",async()=>{
+    await rewriteRaceFile("data.fdata",databaseArchive.toString("base64"));
+    await startRace("superseded-readahead","data.fdata");
+    await waitFor(()=>evaluate("window.heldReads.length>0"),"held object database read");
+    await openRow(NAME_B);
+    await delay(200);
+    await release();
+    await delay(700);
+    const state=await capture();
+    assert.deepEqual(state.surfaces,baselineB.surfaces,"Model B lists only its own textures");
+    assert.deepEqual(state.stages,baselineB.stages,"Model B stage rows equal its clean baseline");
   });
 });
