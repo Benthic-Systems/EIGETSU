@@ -771,3 +771,6 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
 .research-domain summary{cursor:pointer;font-weight:650;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .research-domain[open] summary{margin-bottom:8px}
 .research-backlink{width:auto}
+
+/* Research domain summaries receive programmatic focus from cross-links. */
+.research-domain summary:focus{outline:2px solid var(--focus, currentColor);outline-offset:2px}
