@@ -70,6 +70,22 @@ test("deliberate and unusual readings are preserved exactly", () => {
     }
   }
 });
+test("MASTER's exact furigana and control examples are preserved", () => {
+  // 我が妻よ is deliberately read わたしのたいせつなきみ: never substitute a
+  // conventional kanji reading.
+  const gloss = format.parseText("^8D我が妻よ^8E~わたしのたいせつなきみ~……");
+  assert.deepEqual(gloss.ruby.map(span => [span.base, span.reading]), [["我が妻よ", "わたしのたいせつなきみ"]]);
+  assert.equal(format.readable(gloss, "base"), "我が妻よ……");
+  assert.equal(format.readable(gloss, "reading"), "わたしのたいせつなきみ……");
+  assert.equal(format.reconstruct(gloss), "^8D我が妻よ^8E~わたしのたいせつなきみ~……");
+  // The reported controls keep their exact raw source as unnamed markers.
+  for (const raw of ["^50ごめん。", "^78No, get off me! Please!^81", "^78Mother! MOTHER!!^81", "^83……こらー！^8C", "^83...Hey!^8C"]) {
+    const document = format.parseText(raw);
+    assert.equal(format.reconstruct(document), raw);
+    assert.ok(document.commands.length > 0, raw);
+    assert.ok(document.commands.every(command => command.name === null), raw);
+  }
+});
 test("adjacent ruby spans stay separate and sequential", () => {
   const document = format.parseText("^8Dソ^8E~・~^8Dレ^8E~・~");
   assert.equal(document.ruby.length, 2);

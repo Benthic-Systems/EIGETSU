@@ -395,6 +395,16 @@
     return element("span", "evidence-chip " + level, level === "unknown" ? "unclassified" : level);
   }
 
+  let sectionKeys = null;
+
+  // The chapter key of a line, cached for the filter pass (it only depends on
+  // the loaded data and mapping, invalidated with the catalog).
+  function sectionKeyAt(index) {
+    if (!sectionKeys || sectionKeys.length !== state.ids.length) sectionKeys = new Array(state.ids.length).fill(undefined);
+    if (sectionKeys[index] === undefined) sectionKeys[index] = primarySection(index).key;
+    return sectionKeys[index];
+  }
+
   function readerSectionCatalog() {
     if (readerCatalog) return readerCatalog;
     const order = [];
@@ -1128,6 +1138,7 @@
     }
     readerCatalog = null;
     storyEntryKeys = null;
+    sectionKeys = null;
     associations.mapping = mapping;
     associations.byLine = new Map();
     if (mapping) {
@@ -1176,6 +1187,7 @@
   function rebuildProvisional() {
     readerCatalog = null;
     storyEntryKeys = null;
+    sectionKeys = null;
     state.provisional = new Map();
     for (const eventId of state.eventIds) {
       const major = majorOf(eventId);
@@ -1348,6 +1360,7 @@
     });
     readerCatalog = null;
     storyEntryKeys = null;
+    sectionKeys = null;
     associations.mapping = distinct.size ? { hosted: true, associations: [...distinct.values()] } : null;
     associations.byLine = byLine;
     refreshChapterOptions();
@@ -1639,7 +1652,7 @@
       if (state.coverage === "untranslated" && (isPlaceholderText(ja[i]) || translated)) continue;
       if (state.coverage === "translated" && !translated) continue;
       if (state.chapter && state.mode !== "reader" && !matchesChapter(i)) continue;
-      if (chapterScope && primarySection(i).key !== chapterScope) continue;
+      if (chapterScope && sectionKeyAt(i) !== chapterScope) continue;
       filtered.push(i);
     }
     // Sorting is a display choice only: it never changes line text or which
@@ -1709,7 +1722,11 @@
   // Row heights are measured after rendering and kept in a Fenwick tree, so
   // offsets, the item at a scroll position and the total height are all
   // O(log n). Unmeasured rows use an estimate.
-  const metrics = { count: 0, values: [], tree: [] };
+  const metrics = { count: 0, values: [], tree: [], revision: 0 };
+  // A mode's measured average height replaces the fixed estimate after the
+  // first render, so unmeasured regions start closer to the truth.
+  const estimates = { research: 0, story: 0, reader: 0 };
+
 
   // The grid gap between rows is part of each row's stride. Reader rows have
   // no gap (their paragraph spacing is inside the row), the card layouts have
@@ -1718,9 +1735,15 @@
     return state.mode === "reader" ? 0 : 12;
   }
 
+  function estimateForMode() {
+    return estimates[state.mode] || ESTIMATED_ROW;
+  }
+
   function metricReset(count) {
     metrics.count = count;
-    metrics.values = new Array(count).fill(ESTIMATED_ROW);
+    metrics.revision++;
+    const estimate = estimateForMode();
+    metrics.values = new Array(count).fill(estimate);
     metrics.tree = new Array(count + 1).fill(0);
     for (let i = 1; i <= count; i++) {
       metrics.tree[i] += metrics.values[i - 1];
@@ -1758,6 +1781,11 @@
     return Math.min(metrics.count - 1, position);
   }
 
+  // Overscan is a pixel buffer (about half a viewport), bounded in rows so the
+  // DOM and memory stay bounded - not a blind increase of the row count.
+  const OVERSCAN_PX = 360;
+  const MAX_OVERSCAN = 12;
+
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
@@ -1773,12 +1801,24 @@
     scroller.hidden = false;
     $("empty-state").hidden = true;
     const scrollTop = scroller.scrollTop || 0;
-    const first = Math.max(0, metricIndexAt(scrollTop) - OVERSCAN);
-    const offset = metricPrefix(first);
     const viewport = scroller.clientHeight || 600;
-    let last = first;
-    while (last < total && metricPrefix(last) - offset < viewport + OVERSCAN * ESTIMATED_ROW) last++;
-    if (last === first) last = first + 1;
+    const visible = metricIndexAt(scrollTop);
+    const estimate = estimateForMode();
+    // Half a viewport of buffer above and below, bounded in rows.
+    let first = visible;
+    let buffer = 0;
+    while (first > 0 && visible - first < MAX_OVERSCAN && buffer < OVERSCAN_PX) {
+      buffer += metrics.values[first - 1] || estimate;
+      first--;
+    }
+    let last = visible;
+    let covered = 0;
+    while (last < total && covered < viewport + OVERSCAN_PX) {
+      covered += metrics.values[last] || estimate;
+      last++;
+    }
+    if (last <= visible) last = Math.min(total, visible + 1);
+    const offset = metricPrefix(first);
     const fragment = document.createDocumentFragment();
     for (let i = first; i < last; i++) fragment.append(renderRow(state.filtered[i], i));
     windowNode.replaceChildren(fragment);
@@ -1787,10 +1827,21 @@
     // rows is included so a long list's offsets do not drift.
     const rows = windowNode.children || [];
     const gap = rowGap();
+    let correction = 0;
+    let measuredCount = 0;
+    let measuredSum = 0;
     for (let k = 0; k < rows.length; k++) {
       const height = rows[k].offsetHeight || 0;
-      if (height > 0) metricSet(first + k, height + gap);
+      if (height <= 0) continue;
+      const index = first + k;
+      const previous = metrics.values[index] || estimate;
+      if (metricSet(index, height + gap) && index < visible) correction += (height + gap) - previous;
+      measuredCount++;
+      measuredSum += height + gap;
     }
+    // Keep the content under the viewport still when rows above it change.
+    if (correction) scroller.scrollTop = scrollTop + correction;
+    if (measuredCount) estimates[state.mode] = Math.round(((estimates[state.mode] || ESTIMATED_ROW) + measuredSum / measuredCount) / 2);
     spacer.style.height = metricPrefix(total) + "px";
   }
 
@@ -2418,6 +2469,16 @@
     if ($("text-view-rendered")) $("text-view-rendered").addEventListener("click", () => setTextView("rendered"));
     if ($("text-view-raw")) $("text-view-raw").addEventListener("click", () => setTextView("raw"));
     syncTextView();
+    // Bundled fonts may settle after the first measurement: re-measure once
+    // they are ready, keeping the reading line.
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+      document.fonts.ready.then(() => {
+        const anchor = captureReaderAnchor();
+        metricReset(state.filtered.length);
+        renderWindow();
+        if (anchor) restoreReaderAnchor(anchor);
+      }).catch(() => {});
+    }
     if ($("tech-toggle")) {
       $("tech-toggle").checked = state.tech;
       $("tech-toggle").addEventListener("change", event => {
@@ -2576,7 +2637,12 @@
         renderWindow();
       });
     });
-    $("result-list").addEventListener("scroll", () => requestAnimationFrame(() => { renderWindow(); updateReaderPosition(); }), { passive: true });
+    // One render per frame, however many scroll events arrive.
+    let scrollFrame = 0;
+    $("result-list").addEventListener("scroll", () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; renderWindow(); updateReaderPosition(); });
+    }, { passive: true });
     $("result-list").addEventListener("keydown", readerKeydown);
     $("result-list").addEventListener("click", event => {
       const nav = event.target.closest("[data-nav]");

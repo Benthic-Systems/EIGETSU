@@ -1501,6 +1501,32 @@ test("reloading restores the Reader chapter of the saved line", () => {
   assert.equal(restored.state.readerChapter, "provisional:TEV01");
   assert.equal(restored.state.filtered.join(","), "2,3");
 });
+test("the reported controls render as markers and the exact text stays recoverable", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const ja = ["^50ごめん。", "^8D我が妻よ^8E~わたしのたいせつなきみ~……", "^83……こらー！^8C"];
+  const en = ["^78No, get off me! Please!^81", "^78Mother! MOTHER!!^81", "^83...Hey!^8C"];
+  workers[0].fire("message", doneMessage(["a", "b", "c"], { texts: [ja, en, [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  // Rendered Research view: unverified controls are inspectable markers.
+  const firstRow = get("virtual-window").children[0];
+  const jaCell = firstRow.children[1].children[0];
+  const marker = (jaCell.children[1].children || []).find(child => String(child.className || "").includes("text-control"));
+  assert.equal(marker.textContent, "^50");
+  assert.equal(marker.dataset.code, "50");
+  // Raw view returns the exact stored string.
+  get("text-view-raw").fire("click");
+  assert.equal(get("virtual-window").children[0].children[1].children[0].children[1].textContent, "^50ごめん。");
+  get("text-view-rendered").fire("click");
+  // The intentional reading is rendered as ruby, unmodified.
+  const rubyRow = get("virtual-window").children[1];
+  const ruby = byTag(rubyRow.children[1].children[0].children[1], "ruby");
+  assert.equal(ruby.textContent, "我が妻よ");
+  assert.equal(byTag(ruby, "rt").textContent, "わたしのたいせつなきみ");
+  // English controls stay markers too, and raw copy keeps the source.
+  assert.match(viewer.detailText(0, "raw"), /\^50ごめん。/);
+  assert.doesNotMatch(viewer.detailText(0, "readable"), /\^/);
+});
 test("story entries keep provisional groups separate from mapped chapters", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
