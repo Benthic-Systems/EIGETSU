@@ -59,6 +59,7 @@ import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeReco
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
 import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
+import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
 
@@ -5211,6 +5212,7 @@ function buildMeshGroups(item){
   for(const [action,label,title] of [
     ["default","Default","Show the groups named by the model's render-parts Hi set. This is an Inferred default (render-parts Hi set), not the game default."],
     ["all","All","Show every mesh group."],
+    ["coherent",COHERENT_LABEL,COHERENT_HINT],
     ["custom","Custom","Restore the last manual group and submesh selection, or keep the current one when none was made."],
     ["reset","Reset","Re-apply the inferred Default after manual changes."]]){
     const button=document.createElement("button");button.type="button";
@@ -5257,6 +5259,22 @@ function buildMeshGroups(item){
     for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
     renderGroups();syncListControls();applyMeshVisibilityAction();
   }
+  // Coherent (heuristic): hide submeshes that duplicate another surface at the
+  // same depth, keeping at least one surface per bone region. It reads only measured
+  // structure (vertex proximity, bone-set containment, material rows) and is
+  // never presented as a game-defined default; see coherent-preset.js.
+  function applyCoherentPreset(){
+    const plan=coherentPlan(item?.data,meshGroupState);
+    meshGroupIsolates.delete(item);
+    submeshHidden.clear();
+    for(const source of plan.hidden)submeshHidden.add(source);
+    for(const row of meshGroupState){
+      const on=row.synthetic||[...row.indices].some(index=>!submeshHidden.has(index));
+      row.checked=on;checks.set(row.key,on);
+    }
+    renderGroups();syncListControls();applyMeshVisibilityAction();
+    setModelState(nextModelState(view.modelState,"coherent"),coherentSummary(plan));
+  }
   async function chooseModelState(action){
     if(!MODEL_STATE_ACTIONS.includes(action))return;
     // Any later choice or manual edit invalidates a pending resolution.
@@ -5264,6 +5282,7 @@ function buildMeshGroups(item){
     const previous={state:view.modelState,notice:view.modelStateNotice};
     const target=nextModelState(view.modelState,action);
     if(target==="all"){setAllGroups();setModelState("all");return;}
+    if(target==="coherent"){applyCoherentPreset();return;}
     if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
     // Default and Reset both resolve the chain; Reset ignores the cache.
     setModelState("default",RESOLVING_NOTICE);
