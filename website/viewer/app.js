@@ -3694,6 +3694,7 @@ function showG1S(item){
   }
   $("g1s-strings").textContent=data.metadataStrings.length?
     data.metadataStrings.join(" · ")+(data.metadataStringsTruncated?" · …":""):"No printable metadata strings.";
+  updateResearchFieldCounts();
 }
 function floatText(n){
   if(!Number.isFinite(n))return String(n);
@@ -3774,6 +3775,7 @@ function showG1E(item){
     });
   }
   if(!types.childNodes.length)types.append(node("li","No canonical records were found in this effect container.","bind-more"));
+  updateResearchFieldCounts();
 }
 const TEXINFO_PAGE_SIZE=100;
 const uvText=n=>Number.isFinite(n)?String(Number(n.toFixed(6))):String(n);
@@ -4467,6 +4469,7 @@ function showSWG(item){
       node("td",r.floats.map(floatText).join(", ")),node("td",r.trailing));
     $("swg-rows").append(row);
   },"This shader parameter table has no records.");
+  updateResearchFieldCounts();
 }
 // EFPL is a heterogeneous payload: the extension covers five unrelated data
 // shapes. The panel shows the evidence-labelled inspection from efpl.js
@@ -4552,6 +4555,7 @@ function showG1EM(item){
     const row=node("tr"),cell=node("td","This entry table is empty.","bind-more");
     cell.colSpan=5;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 // RIGBIN is a BGIR header and a table of 16-byte float4 records. The size
 // field is the verified length rule; the float4 reading is Strongly supported
@@ -6728,6 +6732,7 @@ function setupInspectorMode(){
   // Placeholder backlinks open the Standard counterpart and focus it.
   for(const link of document.querySelectorAll(".research-backlink"))
     link.addEventListener("click",()=>{
+      if(inspectorMode!=="standard")setInspectorMode("standard");
       inspectorTabSelect?.(link.dataset.standardTab||"overview",true);
       const target=link.dataset.standardTarget?$(link.dataset.standardTarget):null;
       if(!target)return;
@@ -6740,6 +6745,68 @@ function setupInspectorMode(){
       focusable.focus?.({preventScroll:true});
     });
   setInspectorMode(readInspectorMode(),{save:false});
+}
+// ---- Research raw fields (Phase 4B) ----
+// Per-table preference: hide a table's raw fields even in Research. Remembered
+// per browser like the layout and inspector-mode preferences.
+const RAW_FIELDS_KEY="eigetsu.raw-fields.v1";
+const RESEARCH_TABLES=["g1s","g1e","swg","g1em"];
+let rawFields=null;
+function readRawFields(){
+  try{const saved=JSON.parse(localStorage.getItem(RAW_FIELDS_KEY)||"null");return saved&&typeof saved==="object"?saved:{};}catch{return {};}
+}
+function saveRawFields(){try{localStorage.setItem(RAW_FIELDS_KEY,JSON.stringify(rawFields));}catch{}}
+function rawFieldsShown(table){return rawFields?.[table]!==false;}
+function applyRawFields(table){
+  const shown=rawFieldsShown(table);
+  for(const toggle of document.querySelectorAll('[data-raw-table="'+table+'"]'))toggle.checked=shown;
+  const region=document.querySelector('[data-raw-fields="'+table+'"]');
+  if(region)region.hidden=!shown;
+}
+function applyAllRawFields(){for(const table of RESEARCH_TABLES)applyRawFields(table);}
+function setRawFields(table,shown){
+  rawFields={...(rawFields??{}),[table]:shown};
+  saveRawFields();applyRawFields(table);
+}
+// The field count is the number of rendered data cells of a table family,
+// read from the DOM - never hardcoded.
+function researchTableFieldCount(table){
+  const wrap=$(table+"-wrap");
+  return wrap?wrap.querySelectorAll("tbody td, ol li").length:0;
+}
+function updateResearchFieldCounts(){
+  for(const table of RESEARCH_TABLES){
+    const count=researchTableFieldCount(table);
+    const chip=$(table+"-field-count");
+    if(chip)chip.textContent=fmt(count)+" field"+(count===1?"":"s");
+    for(const span of document.querySelectorAll('.research-field-count[data-count-for="'+table+'"]'))
+      span.textContent=fmt(count);
+  }
+}
+function setupResearchFields(){
+  rawFields=readRawFields();
+  for(const toggle of document.querySelectorAll(".raw-fields-toggle"))
+    toggle.addEventListener("change",()=>setRawFields(toggle.dataset.rawTable,toggle.checked));
+  // The domain row can bring the stage data view into view.
+  for(const link of document.querySelectorAll(".research-stage-link"))
+    link.addEventListener("click",()=>{
+      const target=$(link.dataset.stageTarget);
+      if(!target)return;
+      target.scrollIntoView?.({block:"start"});
+      target.querySelector("[tabindex]")?.focus?.({preventScroll:true});
+    });
+  // A raw disclosure's count link opens the matching research domain.
+  for(const link of document.querySelectorAll(".research-crosslink"))
+    link.addEventListener("click",()=>{
+      setInspectorMode("research");
+      const domain=$(link.dataset.researchDomain);
+      if(!domain)return;
+      domain.open=true;
+      domain.scrollIntoView?.({block:"start"});
+      domain.querySelector("summary")?.focus();
+    });
+  applyAllRawFields();
+  updateResearchFieldCounts();
 }
 // The viewport canvas follows panel and window resizes (the renderer re-reads
 // its client size on the next draw).
@@ -6777,6 +6844,7 @@ function initWorkspaceShell(){
   setupViewportResize();
   setupInspectorTabs();
   setupInspectorMode();
+  setupResearchFields();
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
