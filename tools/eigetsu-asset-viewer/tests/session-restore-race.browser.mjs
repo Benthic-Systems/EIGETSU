@@ -513,12 +513,16 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await waitFor(()=>evaluate("window.heldReads.length>0"),"held loose-file read");
     const held=await evaluate(`({status:document.querySelector("#folder-status").textContent,
       indexing:document.querySelector("#status-indexing").textContent})`);
-    // The pass now runs beside archive indexing / the restore, so the footer
-    // carries its count while the folder status shows the newer phase.
-    assert.match(held.indexing,/^Preparing 0 \/ 1$/);
-    assert.doesNotMatch(held.status,/^Choose your game/,"the folder status left its default text");
+    // The intermediate folder status may already name a later real phase (the
+    // reuse branch starts the session restore beside the .bin/.file pass), so
+    // only the counted pass and the settled result are asserted: the footer
+    // reports the pass with its real counts, and the folder status ends on the
+    // real index result instead of any intermediate string.
+    assert.match(held.indexing,/^Preparing 0 \/ 1$/,"the counted loose pass is visible while it runs");
     await release();
     await waitFor(folderSettled,"folder settled after the loose pass");
+    assert.match(await evaluate('document.querySelector("#folder-status").textContent'),
+      /Reused 2 archives; no archives changed|Found [\d,]+ models and textures/,"the folder status settles on the real index result");
   });
 
   // 10. The object index only depends on database archives: changing another
