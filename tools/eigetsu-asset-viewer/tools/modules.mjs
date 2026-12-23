@@ -127,6 +127,7 @@ export const sharedTests = [
   "movie.browser.mjs",
   "cloth-mesh.browser.mjs",
   "coherent-preset.browser.mjs",
+  "coherent-iori-46.browser.mjs",
   "stage-bossroom.browser.mjs",
   "explore-camera.browser.mjs",
   "explore-camera-defects.test.mjs",
