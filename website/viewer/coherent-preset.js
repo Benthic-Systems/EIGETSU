@@ -21,6 +21,14 @@
 //   3. Material rows. The inspector rows are material-tag families; a hide is
 //      refused when it would empty a row (that material family would lose its
 //      last visible submesh).
+//   4. Material content. A hide is refused when the kept surface does not carry
+//      the hidden surface's material content (the full G1M material record plus
+//      every parameter group bound to it) or when it would remove the last
+//      visible surface of a material. Structural overlap alone is not evidence
+//      of visual redundancy - layered decals, eyes, hair shells and clothing
+//      details occupy the same space with different content. Among coincident
+//      surfaces the keeper is preferred by material coverage, then triangle
+//      count, then source index.
 //
 // Determinism: every list is processed in a fixed order (submeshes by source
 // index, decisions by mean distance, then close fraction, source and keeper),
@@ -36,10 +44,11 @@
 
 export const COHERENT_LABEL = "Coherent (heuristic)";
 export const COHERENT_TAGLINE = "Heuristic - not a game-defined default";
-export const COHERENT_HINT = COHERENT_LABEL + ": hides submeshes that duplicate " +
+export const COHERENT_HINT = COHERENT_LABEL + ": proposes hiding submeshes that duplicate " +
   "another surface at the same depth (coincident or nested geometry), keeping at " +
-  "least one surface per bone region. It uses only measured structure - vertex proximity, " +
-  "bone-set containment and material rows - and does not claim to know which layer " +
+  "least one surface per bone region and per material, and lists the plan for " +
+  "confirmation before anything is hidden. It uses only measured structure - vertex proximity, " +
+  "bone-set containment, material rows and material content - and does not claim to know which layer " +
   "is clothing or body. " + COHERENT_TAGLINE + ".";
 
 export const COHERENT_THRESHOLDS = Object.freeze({
@@ -71,13 +80,44 @@ export function submeshJointSet(submesh, palettes) {
   return out;
 }
 
+// Material content of one material index: the full G1M material record plus
+// every parameter group bound to it. Texture slots are indices (G1M stores no
+// texture content), so two materials with identical records are identical
+// content even when their indices differ.
+const materialCaches = new WeakMap();
+export function materialSignature(model, materialIndex) {
+  let cache = materialCaches.get(model);
+  if (!cache) materialCaches.set(model, cache = new Map());
+  if (cache.has(materialIndex)) return cache.get(materialIndex);
+  const material = model?.materials?.[materialIndex] ?? null;
+  const groups = (model?.materialBindings ?? []).filter(binding => binding.material === materialIndex).map(binding => binding.group);
+  const params = groups.map(group => (model?.materialParams?.[group]?.params ?? []).map(param =>
+    [param.name, param.typeTag, param.unknown08, Array.from(param.values ?? [], byte => byte.toString(16).padStart(2, "0")).join("")]));
+  const signature = JSON.stringify({material, params});
+  cache.set(materialIndex, signature);
+  return signature;
+}
+
+// Keeper preference between two coincident surfaces: keep the one whose
+// material content covers the other's (same-material), then the larger
+// triangle count, then the lower source index. Deterministic.
+export function preferKeeper(a, b) {
+  const aInB = subset(a.materialSignatures, b.materialSignatures);
+  const bInA = subset(b.materialSignatures, a.materialSignatures);
+  if (aInB && !bInA) return b;
+  if (bInA && !aInB) return a;
+  if (a.triangles !== b.triangles) return a.triangles > b.triangles ? a : b;
+  return a.source <= b.source ? a : b;
+}
+
 function sourceRecords(model) {
   const records = new Map();
   for (const mesh of model?.submeshes ?? []) {
     const source = mesh.sourceIndex ?? mesh.index;
     let record = records.get(source);
     if (!record) {
-      record = {source, vertices: [], joints: new Set(), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]};
+      record = {source, vertices: [], joints: new Set(), box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity],
+        materials: new Set(), materialSignatures: new Set(), triangles: 0};
       records.set(source, record);
     }
     const positions = mesh.positions ?? [];
@@ -93,6 +133,10 @@ function sourceRecords(model) {
       if (z > record.box[5]) record.box[5] = z;
     }
     for (const joint of submeshJointSet(mesh, model?.palettes)) record.joints.add(joint);
+    const material = mesh.material ?? 0;
+    record.materials.add(material);
+    record.materialSignatures.add(materialSignature(model, material));
+    record.triangles += Math.floor((mesh.indices?.length ?? 0) / 3);
   }
   for (const record of records.values()) record.count = record.vertices.length / 3;
   return records;
@@ -194,7 +238,10 @@ function subset(a, b) {
 // rows: the inspector rows (meshGroupState in app.js), each with a key and the
 // source indices it lists. Synthetic rows participate like any other row for
 // the "never empty a row" guard.
-export function coherentPlan(model, rows = [], {budget = MAX_VERTEX_VISITS} = {}) {
+// Baseline implementation (before the 2026-12-23 material-aware remediation):
+// proximity only, both directions of every pair, keeper by mean distance. Kept
+// exported so the old behaviour stays reachable for comparison and tests.
+export function coherentPlanBaseline(model, rows = [], {budget = MAX_VERTEX_VISITS} = {}) {
   const closeDistance = COHERENT_THRESHOLDS.closeDistance;
   const records = sourceRecords(model);
   const sources = [...records.keys()].sort((a, b) => a - b);
@@ -279,6 +326,126 @@ export function coherentPlan(model, rows = [], {budget = MAX_VERTEX_VISITS} = {}
   };
 }
 
+// Coarse region of a source inside the model, for the preview only. Bands are
+// viewer-defined (not game data): <30% lower, <60% mid, <85% upper, else head.
+export function regionLabel(box, modelBox) {
+  const height = (modelBox?.[4] ?? 0) - (modelBox?.[1] ?? 0);
+  const center = (box[1] + box[4]) / 2;
+  const fraction = height > 0 ? (center - modelBox[1]) / height : 0;
+  const band = fraction < 0.3 ? "lower" : fraction < 0.6 ? "mid" : fraction < 0.85 ? "upper" : "head";
+  return band + " (" + Math.round(fraction * 100) + "%)";
+}
+
+// Material-aware plan (2026-12-23 remediation). Same proximity measurement as
+// the baseline, but each pair yields one decision with a preferred keeper, and
+// a hide is refused when the keeper does not carry the hidden surface's
+// material content or when it would remove the last visible surface of a
+// material. The bone and row fail-safes are unchanged.
+export function coherentPlan(model, rows = [], {budget = MAX_VERTEX_VISITS} = {}) {
+  const closeDistance = COHERENT_THRESHOLDS.closeDistance;
+  const records = sourceRecords(model);
+  const sources = [...records.keys()].sort((a, b) => a - b);
+  const rowsOfSource = new Map();
+  const rowMembers = new Map();
+  for (const row of rows ?? []) {
+    if (!row) continue;
+    let members = rowMembers.get(row.key);
+    if (!members) rowMembers.set(row.key, members = new Set());
+    for (const source of row.indices ?? []) {
+      if (!records.has(source)) continue;
+      members.add(source);
+      let list = rowsOfSource.get(source);
+      if (!list) rowsOfSource.set(source, list = []);
+      if (!list.includes(row.key)) list.push(row.key);
+    }
+  }
+
+  let work = 0, examinedPairs = 0, unexaminedPairs = 0;
+  const candidates = [];
+  for (let i = 0; i < sources.length; i++) for (let j = i + 1; j < sources.length; j++) {
+    const a = records.get(sources[i]), b = records.get(sources[j]);
+    if (!boxesOverlap(a.box, b.box, closeDistance)) continue;
+    if (work + a.count + b.count > budget) { unexaminedPairs++; continue; }
+    work += a.count + b.count;
+    examinedPairs++;
+    const ab = measure(a, b, closeDistance), ba = measure(b, a, closeDistance);
+    const abOk = ab.closeFraction >= COHERENT_THRESHOLDS.closeFraction && ab.meanDistance <= COHERENT_THRESHOLDS.meanDistance;
+    const baOk = ba.closeFraction >= COHERENT_THRESHOLDS.closeFraction && ba.meanDistance <= COHERENT_THRESHOLDS.meanDistance;
+    if (!abOk && !baOk) continue;
+    let source, keeper, closeFraction, meanDistance;
+    if (abOk && baOk) {
+      keeper = preferKeeper(a, b);
+      source = keeper === a ? b : a;
+      const metric = keeper === a ? ba : ab;
+      closeFraction = metric.closeFraction; meanDistance = metric.meanDistance;
+    } else if (abOk) { source = a; keeper = b; closeFraction = ab.closeFraction; meanDistance = ab.meanDistance; }
+    else { source = b; keeper = a; closeFraction = ba.closeFraction; meanDistance = ba.meanDistance; }
+    candidates.push({source: source.source, keeper: keeper.source, closeFraction, meanDistance});
+  }
+  candidates.sort((x, y) => x.meanDistance - y.meanDistance || y.closeFraction - x.closeFraction ||
+    x.source - y.source || x.keeper - y.keeper);
+
+  const visible = new Set(sources), hidden = new Set(), keepers = new Set(), applied = [], refused = [];
+  const jointCoverage = new Map();
+  for (const source of sources) for (const joint of records.get(source).joints)
+    jointCoverage.set(joint, (jointCoverage.get(joint) ?? 0) + 1);
+  const materialVisible = new Map();
+  for (const source of sources) for (const signature of records.get(source).materialSignatures)
+    materialVisible.set(signature, (materialVisible.get(signature) ?? 0) + 1);
+  const rowVisible = new Map([...rowMembers].map(([key, members]) => [key, members.size]));
+  const reasons = {region: 0, row: 0, keeper: 0, material: 0};
+  const modelBox = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const record of records.values()) for (let k = 0; k < 3; k++) {
+    modelBox[k] = Math.min(modelBox[k], record.box[k]);
+    modelBox[k + 3] = Math.max(modelBox[k + 3], record.box[k + 3]);
+  }
+  const decorate = entry => ({...entry,
+    materials: [...records.get(entry.source).materials].sort((a, b) => a - b),
+    keeperMaterials: [...records.get(entry.keeper).materials].sort((a, b) => a - b),
+    region: regionLabel(records.get(entry.source).box, modelBox)});
+  let skipped = 0;
+  for (const candidate of candidates) {
+    if (!visible.has(candidate.source)) continue;
+    if (!visible.has(candidate.keeper) || keepers.has(candidate.source)) { reasons.keeper++; skipped++; continue; }
+    const ownerRows = rowsOfSource.get(candidate.source) ?? [];
+    if (ownerRows.some(key => (rowVisible.get(key) ?? 0) <= 1)) { reasons.row++; skipped++; continue; }
+    if (!subset(records.get(candidate.source).joints, records.get(candidate.keeper).joints)) {
+      reasons.region++; skipped++; continue;
+    }
+    let safe = true;
+    for (const joint of records.get(candidate.source).joints)
+      if ((jointCoverage.get(joint) ?? 0) <= 1) { safe = false; break; }
+    if (!safe) { reasons.region++; skipped++; continue; }
+    // Material guard: structural overlap alone never justifies hiding a surface
+    // whose material content the keeper does not also carry, nor the last
+    // visible surface of a material.
+    let materialSafe = true;
+    for (const signature of records.get(candidate.source).materialSignatures) {
+      if (!records.get(candidate.keeper).materialSignatures.has(signature) || (materialVisible.get(signature) ?? 0) <= 1) {
+        materialSafe = false; break;
+      }
+    }
+    if (!materialSafe) { reasons.material++; refused.push({...decorate(candidate), reason: "material"}); skipped++; continue; }
+    visible.delete(candidate.source);
+    hidden.add(candidate.source);
+    keepers.add(candidate.keeper);
+    applied.push(decorate(candidate));
+    for (const joint of records.get(candidate.source).joints)
+      jointCoverage.set(joint, jointCoverage.get(joint) - 1);
+    for (const signature of records.get(candidate.source).materialSignatures)
+      materialVisible.set(signature, materialVisible.get(signature) - 1);
+    for (const key of ownerRows) rowVisible.set(key, rowVisible.get(key) - 1);
+  }
+
+  return {
+    hidden, applied, refused, pairs: candidates, skipped, reasons,
+    candidates: candidates.length, examinedPairs, unexaminedPairs, work, budget,
+    sources: sources.length, rowsTotal: rowMembers.size,
+    rowsKept: [...rowVisible.values()].filter(count => count > 0).length,
+    thresholds: COHERENT_THRESHOLDS
+  };
+}
+
 // One-line result for the state bar. Always carries the heuristic label and the
 // explicit "not a game-defined default" statement.
 export function coherentSummary(plan) {
@@ -288,6 +455,7 @@ export function coherentSummary(plan) {
     ? "hid " + hidden + " of " + total + " submesh(es) as duplicates of a kept surface"
     : "no duplicated surfaces found; nothing hidden");
   text += " \u00b7 " + (plan?.skipped ?? 0) + " duplicate decision(s) not applied (fail-safe)";
+  if (plan?.refused?.length) text += " \u00b7 " + plan.refused.length + " refused by the material guard";
   text += " \u00b7 " + (plan?.rowsKept ?? 0) + " of " + (plan?.rowsTotal ?? 0) + " group(s) still visible";
   if (plan?.unexaminedPairs) text += " \u00b7 " + plan.unexaminedPairs + " pair(s) not examined (work budget)";
   return text + ". " + COHERENT_TAGLINE + "; it makes no claim about which layer is clothing or body.";
