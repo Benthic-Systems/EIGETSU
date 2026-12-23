@@ -6669,8 +6669,11 @@ function setupInspectorTabs(){
   const host=$("preview-inspector");
   if(!host)return;
   organizeModelControls();
+  // The raw-data disclosures belong to their Standard tab's panel, after its
+  // primary controls, so a cross-link always scrolls inside the visible panel.
   for(const [name,ids] of Object.entries({overview:["inspector-overview","file-info-section"],
-    model:["model-controls"],textures:["texture-controls"],more:["collision-controls","cloth-coll-controls"]}))
+    model:["model-controls"],textures:["texture-controls","standard-bindings"],
+    more:["collision-controls","cloth-coll-controls","standard-shaders","standard-physics","standard-sound"]}))
     for(const id of ids){
       const element=$(id),panel=$("inspector-panel-"+name);
       if(element&&panel)panel.append(element);
