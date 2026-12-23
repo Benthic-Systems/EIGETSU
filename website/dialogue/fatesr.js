@@ -1838,7 +1838,10 @@
     let correction = 0;
     let measuredCount = 0;
     let measuredSum = 0;
-    const bounds = typeof scroller.getBoundingClientRect === "function" ? scroller.getBoundingClientRect() : null;
+    // The visible inline range: clientWidth excludes the scrollbar, so a
+    // shifted annotation never lands under it.
+    const scrollerRect = typeof scroller.getBoundingClientRect === "function" ? scroller.getBoundingClientRect() : null;
+    const bounds = scrollerRect ? { left: scrollerRect.left + (scroller.clientLeft || 0), right: scrollerRect.left + (scroller.clientLeft || 0) + (scroller.clientWidth || scrollerRect.width), width: scroller.clientWidth || scrollerRect.width } : null;
     const shifts = [];
     for (let k = 0; k < rows.length; k++) {
       const height = rows[k].offsetHeight || 0;
