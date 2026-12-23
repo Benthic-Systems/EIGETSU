@@ -14,7 +14,7 @@ The shared shell exists as a component (`website/shared/site/`, rendered by `too
 | PR | Scope | Effect on this plan |
 |---|---|---|
 | #105 (Dialogue Viewer: final Reader mode) | `tools/dialogue-viewer/**`, `website/dialogue/**` | `/dialogue/` and `/dialogue/archive.html` are frozen until it resolves |
-| #122 (Asset viewer: Phase 2C loading) | `tools/eigetsu-asset-viewer/**`, `website/viewer/**` | `/viewer/` is frozen until it resolves |
+| #122 (Asset viewer: Phase 2C loading) | `tools/eigetsu-asset-viewer/**`, `website/viewer/**` | **Merged 2026-12-23** - the viewer gate is clear; integration is still Phase D |
 
 The landing page and the Image Archive have no blocking PR.
 
