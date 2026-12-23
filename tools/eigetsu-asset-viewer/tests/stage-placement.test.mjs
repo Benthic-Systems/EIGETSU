@@ -57,6 +57,35 @@ test("TRS composition is T*R*S (Hypothesis) and order matters", () => {
   assert.deepEqual(defaults.missing, ["position", "quaternion", "scale"]);
 });
 
+// Independent 4x4 matrix product T*R*S for a quaternion read as (x, y, z, w).
+function matrixApply({position, quaternion, scale}, point) {
+  const [x, y, z, w] = quaternion;
+  const n = Math.hypot(x, y, z, w) || 1, qx = x / n, qy = y / n, qz = z / n, qw = w / n;
+  const r = [
+    1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy),
+    2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx),
+    2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)
+  ];
+  const scaled = [point[0] * scale[0], point[1] * scale[1], point[2] * scale[2]];
+  return [0, 1, 2].map(row =>
+    r[row * 3] * scaled[0] + r[row * 3 + 1] * scaled[1] + r[row * 3 + 2] * scaled[2] + position[row]);
+}
+
+test("transformTRSPoint equals an independent T*R*S matrix product", () => {
+  const cases = [
+    {position: [10, -20, 30], quaternion: quaternionY(90), scale: [2, 3, 4]},
+    {position: [-5, 2, 0.5], quaternion: [0.2, 0.3, 0.4, 0.5], scale: [1, 1, 1]},
+    {position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [-1, 2, 0.5]}
+  ];
+  for (const trs of cases) for (const point of [[1, 1, 1], [-3, 2, 0.5], [0, 0, 0]]) {
+    const expected = matrixApply(trs, point), actual = transformTRSPoint(trs, point);
+    for (let i = 0; i < 3; i++) {
+      assert.ok(Math.abs(actual[i] - expected[i]) < 1e-4,
+        "component " + i + ": " + actual[i] + " != " + expected[i]);
+    }
+  }
+});
+
 test("box corners transform with the instance TRS", () => {
   const identity = transformBox({position: [0, 0, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1]},
     [-1, -2, -3, 1, 2, 3]);
@@ -82,6 +111,19 @@ test("box corners transform with the instance TRS", () => {
     [-1, -2, -3, 1, 2, 3]);
   assert.deepEqual(moved.center, [100, 200, 300]);
   assert.deepEqual(moved.corners[0], [99, 198, 297]);
+});
+
+test("a 90-degree Y rotation swaps the box's x and z extents in world space", () => {
+  // Local box: x -1..4 (5 wide), y -2..5 (7 tall), z -3..6 (9 deep).
+  const box = transformBox({position: [0, 0, 0], quaternion: quaternionY(90), scale: [1, 1, 1]},
+    [-1, -2, -3, 4, 5, 6]);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const corner of box.corners) for (let i = 0; i < 3; i++) {
+    lo[i] = Math.min(lo[i], corner[i]); hi[i] = Math.max(hi[i], corner[i]);
+  }
+  // +90 about Y maps (x,y,z) to (z,y,-x): the world x extent is the local z
+  // extent (9) and the world z extent is the local x extent (5).
+  closeVector([hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], [9, 7, 5]);
 });
 
 test("instances group by parent and match with or without a file id", () => {

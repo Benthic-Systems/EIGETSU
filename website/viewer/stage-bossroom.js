@@ -168,9 +168,13 @@ export function mergeBossRoomModels(parts, {maxMeshes = 4096} = {}) {
           : [0, 1, 0];
         normals.set(n, i * 3);
       }
-      const offset = vertices;
-      const mergedIndices = new Uint32Array(sourceIndices.length);
-      for (let i = 0; i < sourceIndices.length; i++) mergedIndices[i] = sourceIndices[i] + offset;
+      // Every merged mesh is uploaded as its own vertex buffer and drawn on its
+      // own (renderer.js upload()), so its indices stay 0-based into that
+      // buffer. Adding the running vertex count here would index past the
+      // buffer of every mesh after the first: the GPU then fetches undefined
+      // vertices and the part draws as stretched fragments (the s011 boss-room
+      // visual defect).
+      const mergedIndices = new Uint32Array(sourceIndices);
       meshes.push({index: meshIndex++, positions: world, normals,
         uvs: submesh.uvs ?? new Float32Array(count * 2),
         indices: mergedIndices, material: materialBase + (submesh.material ?? 0),
