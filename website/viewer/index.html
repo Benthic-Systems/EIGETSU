@@ -485,7 +485,7 @@
             <button id="ktsr-save" class="secondary" type="button">Save Ogg</button>
           </div>
           <p id="ktsr-play-status" class="field-note" role="status"></p>
-          <div id="ktsr-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTSR sound bank entries">
+          <div id="ktsr-scroll" data-raw-fields="ktsr" class="bind-scroll" tabindex="0" role="region" aria-label="KTSR sound bank entries">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Offset</th><th scope="col">Bytes</th><th scope="col">Detail</th></tr></thead>
               <tbody id="ktsr-rows"></tbody>
@@ -756,6 +756,16 @@
               <button type="button" class="text-button research-crosslink" id="research-link-coll" aria-label="Research view for COLL sets" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="coll">0</span> fields)</button></p>
           </details>
         </div>
+        <div class="inspector-section" id="standard-sound">
+          <h3>Sound banks</h3>
+          <p class="field-note">The stage keeps the sound player and its entry table. The Research domain holds the full table with its raw fields.</p>
+          <details class="raw-disclosure" id="standard-raw-ktsr">
+            <summary>KTSR sound banks <span class="chip" id="ktsr-field-count">0 fields</span></summary>
+            <p class="field-note">Entry table, playback status and Ogg save notes.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-ktsr" data-raw-table="ktsr"></label>
+              <button type="button" class="text-button research-crosslink" id="research-link-ktsr" aria-label="Research view for KTSR sound banks" data-research-domain="research-sound">Research view (<span class="research-field-count" data-count-for="ktsr">0</span> fields)</button></p>
+          </details>
+        </div>
 
       </div>
       <section id="research-area" class="research-area" aria-labelledby="research-heading" hidden>
@@ -874,9 +884,15 @@
             </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="textures" data-standard-target="texture-assignment">Show in Standard</button>
           </details>
-          <details class="research-domain" id="research-sound" data-research-placeholder="sound">
-            <summary>Sound banks <span class="chip" data-status="planned">Placeholder</span></summary>
-            <p class="field-note">Will hold the KTSR sound-bank listings and their audio metadata.</p>
+          <details class="research-domain" id="research-sound" data-research-migrated="sound">
+            <summary>Sound banks <span class="chip" data-status="migrated">Migrated</span></summary>
+            <p class="field-note">KTSR sound-bank listings and their audio metadata. The table is the stage data view; this domain collects its count, raw-field preference and links.</p>
+            <div class="research-hub-row" id="research-ktsr-head">
+              <h4>KTSR sound banks</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-ktsr" data-raw-table="ktsr"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="ktsr-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-ktsr">Show in Standard</button>
+            </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
         </div>
