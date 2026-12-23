@@ -59,6 +59,7 @@ No particular technique or implementation is assumed in advance.
 - [Master roadmap](roadmap/MASTER-ROADMAP.md)
 - [Project registry](roadmap/PROJECT-REGISTRY.md)
 - [Research standards](research/README.md)
+- [Website architecture](docs/website/README.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Scope

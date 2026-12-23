@@ -18,6 +18,7 @@ Contributions are welcome when they include clear scope, reproducible evidence, 
 
 ## Code and documentation
 
+- Website changes: read the [website architecture](docs/website/README.md) and the [design system](website/shared/DESIGN-SYSTEM.md) before changing anything under `website/`.
 - Explain the problem being solved.
 - Include tests or validation steps where practical.
 - Update relevant documentation.
