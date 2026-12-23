@@ -1,0 +1,89 @@
+# EIGETSU Page Registry
+
+| Field | Value |
+|---|---|
+| Status | Canonical page inventory; reflects the approved architecture |
+| Date | 2026-12-23 |
+| Companion | `SITEMAP.md` (overview), `PAGE-OWNERSHIP.md` (roles and procedure), `WEBSITE-ARCHITECTURE.md` |
+
+## 1. Purpose
+
+This registry lists every public page and every non-page public resource, with its URL, title, section, parent, status, owner and source of truth. It is the detailed counterpart of `SITEMAP.md`.
+
+It is **not** `roadmap/PROJECT-REGISTRY.md`. That registry tracks projects; this one tracks what the website actually serves.
+
+Registration is inventory, not permission: a `planned` entry does not authorize building or publishing a page, and a `live` entry does not authorize changing one.
+
+## 2. Machine-readable form
+
+When the shared shell is implemented (phase B), this table is mirrored to `website/pages.json` so the build can validate the site. Until then, this Markdown table is canonical. The JSON contract:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | Stable kebab-case identifier, unique forever |
+| `url` | string | yes | Site-relative URL; directory pages end in `/` |
+| `title` | string | yes | Canonical `<title>` text |
+| `section` | `explore` \| `research` \| `about` \| `global` \| `legacy` | yes | Top-level area |
+| `parent` | string or null | yes | ID of the parent hub; null for a section root |
+| `status` | `live` \| `planned` \| `redirect` \| `retired` | yes | Target-architecture state |
+| `owner` | string | yes | Accountable maintainer role (`PAGE-OWNERSHIP.md`) |
+| `source` | string | yes | Hand-authored path or generating source |
+| `redirects` | array of strings | no | Legacy URLs that redirect to this page |
+
+Status meanings:
+
+- **live** - public at the listed URL.
+- **planned** - specified, not yet public at the listed URL.
+- **redirect** - a static redirect stub, not a content page.
+- **retired** - no longer served; the URL stays reserved forever and is never reused.
+
+## 3. Public pages
+
+| Page ID | URL | Title | Section | Parent | Status | Owner | Source |
+|---|---|---|---|---|---|---|---|
+| `explore-home` | `/` | EIGETSU · Fate/Samurai Remnant Ecosystem | explore | - | live | Website maintainers | `website/index.html` (hand-authored) |
+| `asset-viewer` | `/viewer/` | Asset Viewer · EIGETSU | explore | `explore-home` | live | Asset Viewer team | `tools/eigetsu-asset-viewer/src/` -> `website/viewer/` (generated) |
+| `dialogue-viewer` | `/dialogue/` | Dialogue Viewer · EIGETSU | explore | `explore-home` | live | Dialogue Viewer team | `tools/dialogue-viewer/` -> `website/dialogue/` (generated) |
+| `image-archive` | `/archive/` | Image Archive · EIGETSU | explore | `explore-home` | live | Image Archive maintainer | `website/archive/` (hand-authored + catalog) |
+| `research-home` | `/research/` | Research · EIGETSU | research | - | planned | Research documentation owner | `research/` + `tools/website/build-research.mjs` (planned) |
+| `research-computer-graphics` | `/research/computer-graphics/` | Computer Graphics · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
+| `research-dialogue-narrative` | `/research/dialogue-narrative/` | Dialogue and Narrative Research · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
+| `research-game-data-formats` | `/research/game-data-formats/` | Game Data and Formats · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
+| `research-community-modding` | `/research/community-modding/` | Community and Modding · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
+| `research-tools` | `/research/tools/` | Development Tools · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
+| `dialogue-workbench` | `/research/tools/dialogue-workbench/` | Dialogue Workbench · EIGETSU | research | `research-tools` | planned | Dialogue Viewer team | `tools/dialogue-viewer/build-website.cjs` |
+| `publications-index` | `/research/publications/` | Publications · EIGETSU Research | research | `research-home` | planned | Publications build owner | `research/publications/` + `build-research.mjs` |
+| `publication-detail` | `/research/publications/<publication-id>/` | `<Short title>` · EIGETSU Research | research | `publications-index` | planned | Author + Publications build owner | One page per public record |
+| `about` | `/about/` | About · EIGETSU | about | - | planned | Website maintainers; licensing text approved by MASTER | `website/about/index.html` (planned) |
+| `not-found` | `/404.html` | Page not found · EIGETSU | global | - | planned | Website maintainers | `website/404.html` (planned) |
+| `legacy-workbench` | `/dialogue/archive.html` | Dialogue Workbench has moved · EIGETSU | legacy | - | redirect | Dialogue Viewer team | Static redirect stub -> `dialogue-workbench` |
+
+Notes on the two Workbench rows:
+
+- The Workbench application is live today at `/dialogue/archive.html`. The move to `dialogue-workbench` is approved (with a permanent redirect) but not performed.
+- The old URL is never reused for other content, even after the redirect exists.
+
+Note on `publication-detail`: the URL uses the immutable publication ID (`R-YYYY-NNN` lowercased), never the title. One row covers the pattern; every published record gets exactly one page.
+
+## 4. Non-page public resources
+
+| Resource | URL / path | Status | Notes |
+|---|---|---|---|
+| Robots policy | `/robots.txt` | planned | Crawler etiquette only - never access control (see `URL-AND-METADATA-CONVENTIONS.md`) |
+| Sitemap | `/sitemap.xml` | planned | Generated from the registry; public pages only |
+| Search index | `/research/search-index.json` | planned | Generated from the public publication set only |
+| Redirect registry | `website/_redirects.json` | planned | Configuration, not deployed as a page |
+| Page registry data | `website/pages.json` | planned | Machine-readable mirror of this table (phase B) |
+| Synthetic dialogue data | `/dialogue/demo-api/*` | live | The only public dialogue dataset (D5) |
+| Viewer source archive | `/viewer/eigetsu-source.zip` | live | GPL source archive generated with the viewer |
+
+## 5. Registry rules
+
+1. Every generated public page has exactly one entry, and every `live` entry resolves in the built site. The build enforces this in phase B.
+2. `id` and `url` are unique and permanent. A retired URL stays recorded as `retired` or `redirect`; it is never reused for different content.
+3. `parent` must exist and belong to the same section, except for section roots and `global`/`legacy` entries.
+4. `title` follows the templates in `URL-AND-METADATA-CONVENTIONS.md`.
+5. Every page is reachable from a hub, the footer or another page. No orphans - the current `/dialogue/archive.html` orphan is the reason this rule exists.
+6. A redirect entry must point to a registered target, and the stub must carry a canonical link, `noindex, follow`, a meta refresh and a visible link.
+7. Changing a URL requires a MASTER-approved architecture change, a registry update, a redirect and a sitemap update - in that order.
+8. Restricted research records never appear here. A publication is registered only when it is in the public set (D1); restricted work has no URL.

@@ -11,4 +11,5 @@ The project’s vision, roadmap and research standards are maintained in their o
 ## Reference
 
 - [Research standards](../research/README.md). Explains how to record technical findings.
+- [Website architecture](website/README.md). Explains the Explore / Research / About structure, page registry, URL conventions and research publication standard.
 - [Visual QA](visual-qa/). Contains visual review material.
