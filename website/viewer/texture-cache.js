@@ -65,14 +65,25 @@ function itemIdentity(item) {
   if (!id) { id = nextItemIdentity++; itemIdentities.set(item, id); }
   return "item-" + id;
 }
+// Identity of one folder entry's bytes: its path and name plus either the
+// saved FData descriptor or the loose-file fingerprint. Automatic linking
+// stamps this on its items, so the same source keeps one identity across
+// models and re-opens instead of a per-item WeakMap identity.
+export function folderEntryIdentity(entry) {
+  if (!entry) return "";
+  return [entry.path, entry.name,
+    entry.descriptor
+      ? [entry.descriptor.offset, entry.descriptor.packed, entry.descriptor.raw,
+        entry.descriptor.id, entry.descriptor.type].join(":")
+      : (entry.size ?? "") + ":" + (entry.lastModified ?? "")].join("|");
+}
 export function textureCacheKey({folderName = "", entry = null, item = null, index = 0, slice = 0} = {}) {
+  // The folder is always part of the key, whichever source identity is used.
   const source = entry
-    ? [folderName, entry.path, entry.name,
-      entry.descriptor
-        ? [entry.descriptor.offset, entry.descriptor.packed, entry.descriptor.raw,
-          entry.descriptor.id, entry.descriptor.type].join(":")
-        : (entry.size ?? "") + ":" + (entry.lastModified ?? "")].join("|")
-    : ["nosource", folderName, item?.name ?? "", item?.size ?? "", item?.sha256 || itemIdentity(item)].join("|");
+    ? [folderName, folderEntryIdentity(entry)].join("|")
+    : item?.sourceKey
+      ? [folderName, item.sourceKey].join("|")
+      : ["nosource", folderName, item?.name ?? "", item?.size ?? "", item?.sha256 || itemIdentity(item)].join("|");
   return source + "|" + index + "|" + slice + "|v" + TEXTURE_CACHE_VERSION;
 }
 

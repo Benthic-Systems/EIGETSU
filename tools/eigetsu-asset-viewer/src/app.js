@@ -8,7 +8,9 @@ import {ExploreCamera,boxesFromShapes,boundsFromPositions} from "./explore-camer
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
-import {textureCache,textureCacheKey} from "./texture-cache.js";
+import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
+import {InFlight} from "./inflight.js";
+import {SpeculationContexts,SpeculationScheduler,SPECULATION_BYTES} from "./speculation.js";
 import {demoModel,demoTexture} from "./demo.js";
 import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
@@ -90,12 +92,28 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
 let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
+// One parsed G1T read per file ID for the current linking run: repeated chain
+// slots and the restored surface reuse it instead of reading the archive
+// again. It is cleared with the linked textures and on a folder change, so the
+// same parsed objects the items retain are never kept longer than the items.
+const g1tReads=new InFlight();
+// Cooperative speculation (see speculation.js): bounded background reads that
+// are abandoned when foreground input, a folder change, a new object-index run
+// or a new selection scope invalidates them. No speculative pixel decoding.
+const speculationContexts=new SpeculationContexts();
+const speculationScheduler=new SpeculationScheduler({contexts:speculationContexts,limit:2});
+for(const type of ["pointerdown","keydown","wheel","input"])
+  window.addEventListener(type,()=>speculationContexts.bumpForeground(),{capture:true,passive:true});
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
 // Resolved render-parts chains per folder generation and G1M file id. A
 // resolution is metadata only (u32 ids and counts), never payload bytes.
 const modelStateResolutions=new Map();
 const LINKED_TEXTURE_BUDGET=128*1024*1024;
 let folderRenderTimer=null,folderOpening=false;
+// Counted .file/.bin header pass while it runs ({done,total}), else null. The
+// workspace footer shows it so the pass stays honest even when it runs beside
+// archive indexing or a session restore.
+let looseProgress=null;
 const folderStore=createFolderStore();
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
@@ -534,7 +552,7 @@ function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
 }
 function resetFolder(){
-  folderGeneration++;stopFolderWorker();
+  folderGeneration++;speculationContexts.bumpFolder();looseProgress=null;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
   // Decoded textures and the BC7 decoder belong to the previous folder. The
   // cache is memory-only and is never persisted.
@@ -544,7 +562,7 @@ function resetFolder(){
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
-  linkedTextures=[];linkedBytes=0;
+  linkedTextures=[];linkedBytes=0;g1tReads.clear();
   motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryResults=[];
   renderMotionDiscovery();motionDiscoveryStatus("");
 }
@@ -739,16 +757,17 @@ async function restoreSurface(saved){
   // or reset while it is pending must neither store nor apply this texture.
   const generation=folderGeneration,authority=sessionAuthority;
   try{
-    const bytes=await readFolderEntryBytes(entry);
+    // Shares the automatic link's read when it already loaded this file.
+    const read=await sharedG1TRead(entry);
     if(generation!==folderGeneration||authority!==sessionAuthority)return null;
     // A link that finished during the read already owns this texture.
     const raced=linkedCopy();
     if(raced)return raced;
-    if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return null;
-    const data=parseG1T(bytes);
-    const item={id:"linked-"+(nextId++),name:entry.name,size:bytes.byteLength,cost:bytes.byteLength,
-      kind:"texture",data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,linked:true};
-    linkedTextures.push(item);linkedBytes+=bytes.byteLength;
+    if(linkedBytes+read.size>LINKED_TEXTURE_BUDGET)return null;
+    const item={id:"linked-"+(nextId++),name:entry.name,size:read.size,cost:read.size,
+      kind:"texture",data:read.data,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,
+      sourceKey:folderEntryIdentity(entry),linked:true};
+    linkedTextures.push(item);linkedBytes+=read.size;
     return item;
   }catch{return null;}
 }
@@ -1034,9 +1053,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   // leaving a stale status behind; both totals are known up front.
   const looseReadTotal=files.filter(f=>/\.(file|bin)$/i.test(f.name)).length;
   let looseRead=0;
+  if(looseReadTotal)looseProgress={done:0,total:looseReadTotal};
   const noteLooseRead=()=>{
     if(!looseReadTotal||generation!==folderGeneration)return;
     looseRead++;
+    if(looseProgress)looseProgress.done=looseRead;
+    // Only the loose phase owns the status; archive indexing or a reuse
+    // message may already have taken it over while a read finishes.
+    if(!(folder.status||"").startsWith("Reading loose files"))return;
     folder.status="Reading loose files… "+fmt(looseRead)+" / "+fmt(looseReadTotal);
     $("folder-status").textContent=folder.status;
   };
@@ -1113,25 +1137,40 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
       addFolderDatabase({...entry,key:"folder-"+generation+"-reused-db-"+(reusedDatabase++),fileIndex});
     }
     for(const {file} of plan.newLoose) await addLooseEntry(file);
-    for(const file of loose) if(/\.bin$/i.test(file.name)) await addLooseEntry(file);
     if(generation!==folderGeneration)return;
     folder.workerArchives=plan.newArchives.map(x=>x.file);
     folder.workerIndexMap=plan.newArchives.map(x=>x.index);
   }else{
-    for(const file of loose) await addLooseEntry(file);
+    for(const file of loose) if(!/\.bin$/i.test(file.name)) await addLooseEntry(file);
     if(generation!==folderGeneration)return;
     folder.workerArchives=folder.archives;
     folder.workerIndexMap=folder.archives.map((_,index)=>index);
   }
   if(generation!==folderGeneration)return;
+  // .bin movie classification reads loose headers only. It is independent of
+  // archive indexing and of the session restore, so it runs beside them
+  // instead of delaying both (measured: ~0.94 s per selection).
+  const binPass=(async()=>{
+    try{
+      for(const file of loose) if(/\.bin$/i.test(file.name)){
+        if(generation!==folderGeneration)return;
+        await addLooseEntry(file);
+      }
+    }finally{
+      looseProgress=null;
+      updateWorkspaceStatus();
+    }
+  })();
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
   const total=folder.archives.length;
   if(!total){
+    await binPass;
+    if(generation!==folderGeneration)return;
     folder.status=loose.length?"Found "+fmt(loose.length)+" loose asset, database and motion files. No FData archives were found."+(allLoose.length>loose.length?" Loose-file results reached the limit.":""):"No supported asset, database, motion or FData files found. Choose the game installation folder.";
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
     folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();
-    if(folder.finished)void restoreSession();
+    if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}
     return;
   }
   if(plan&&!plan.newArchives.length){
@@ -1143,6 +1182,11 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folder.status="Reused "+fmt(plan.reusedArchives)+" archives; no archives changed"+
       (removed?" ("+fmt(removed)+" removed)":"")+". Found "+fmt(folder.entries.length)+" models and textures.";
     folderStatus();scheduleFolderList();
+    // The saved asset is normally an archive entry that the reuse above has
+    // already added. A saved loose movie waits for the .bin pass instead.
+    const assetReady=!initialSession?.asset||folder.entries.some(entry=>
+      entry.path===initialSession.asset.path&&entry.name===initialSession.asset.name);
+    const restoreNow=()=>{if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}};
     if(folder.finished)await saveCurrentFolder();
     retryAutoLink();
     // The retry rebuilds the linked textures with new ids and its final
@@ -1157,10 +1201,16 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
         if(match)setSurface(match.id,keptSurfaceIndex);
       }).catch(()=>{});
     }
-    if(folder.finished)void restoreSession();
+    // The restore runs while the remaining loose files are classified.
+    if(assetReady)restoreNow();
+    await binPass;
+    if(generation!==folderGeneration)return;
+    if(!assetReady)restoreNow();
     return;
   }
   if(typeof Worker!=="function"||total>30000){
+    await binPass;
+    if(generation!==folderGeneration)return;
     folder.status=total>30000?"This folder exceeds the 30,000-archive limit.":"This browser cannot run the local indexer. Try a current Chrome, Edge or Firefox.";
     pendingFolderMessage(folder.name,"Indexing could not start.");
     folderStatus();return;
@@ -1202,9 +1252,16 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
           (m.truncated||allLoose.length>loose.length?" Results reached the index limit. Select a smaller folder for the rest.":"");
         folder.finished=folder.entries.length>0;
         folder.complete=!m.errors&&!m.truncated&&allLoose.length===loose.length;
-        folderStatus();scheduleFolderList();if(folder.finished)void saveCurrentFolder();
-        retryAutoLink();
-        if(folder.finished)void restoreSession();
+        folderStatus();scheduleFolderList();
+        // The remaining loose files are still being classified beside the
+        // worker; the follow-up work starts once both are done.
+        void (async()=>{
+          await binPass;
+          if(generation!==folderGeneration)return;
+          if(folder.finished)await saveCurrentFolder();
+          retryAutoLink();
+          if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}
+        })();
       }else if(m.type==="error"){
         folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
         pendingFolderMessage(folder.name,"Indexing stopped.");folderStatus();scheduleFolderList();
@@ -1284,10 +1341,22 @@ function folderAssetMap(){
   return indexFolderAssets([...folder.entries,...folder.databases]);
 }
 function option(value,label,disabled=false){const o=node("option",label);o.value=String(value);o.disabled=disabled;return o;}
+// Folder entries by key, rebuilt only when the folder or its entry count
+// changes: a texture lookup never scans the whole index.
+let folderEntryByKey=null,folderEntryByKeyGeneration=-1,folderEntryByKeyCount=-1;
+function folderEntryForKey(key){
+  const count=folder.entries.length+folder.databases.length;
+  if(folderEntryByKeyGeneration!==folderGeneration||folderEntryByKeyCount!==count){
+    folderEntryByKey=new Map();
+    for(const entry of folder.entries)folderEntryByKey.set(entry.key,entry);
+    for(const entry of folder.databases)if(!folderEntryByKey.has(entry.key))folderEntryByKey.set(entry.key,entry);
+    folderEntryByKeyGeneration=folderGeneration;folderEntryByKeyCount=count;
+  }
+  return folderEntryByKey.get(key)??null;
+}
 function getTexture(item,index,slice=0){
   if(item.demo)return item.data.image;
-  const entry=item.folderKey?
-    folder.entries.find(e=>e.key===item.folderKey)??folder.databases.find(e=>e.key===item.folderKey):null;
+  const entry=item.folderKey?folderEntryForKey(item.folderKey):null;
   const key=textureCacheKey({folderName:folder.name,entry,item,index,slice});
   const cached=textureCache.get(key);
   if(cached)return cached;
@@ -1533,6 +1602,7 @@ function autolinkStatus(message,state=""){
   if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning");
 }
 function clearLinkedTextures(){
+  g1tReads.clear();
   if(!linkedTextures.length&&!linkedBytes)return;
   linkedTextures=[];linkedBytes=0;
   surfaceOptions();
@@ -1578,7 +1648,8 @@ async function restorePersistedObjectIndex(token){
   if(!folder.connected||!folder.archiveFingerprints)return null;
   let record=null;
   try{record=await folderStore.loadObjectIndex();}catch{return null;}
-  if(token!==autoLinkToken)return null;
+  // null: an idle warm-up, which belongs to the folder, not to one linking run.
+  if(token!==null&&token!==autoLinkToken)return null;
   // Stale data is never served: the version, folder identity and archive
   // fingerprints must all match the current selection.
   // A malformed record is not a match: rebuild instead of throwing.
@@ -1650,19 +1721,39 @@ async function buildObjectIndex(token){
   autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
   report({done:0,total:entries.length});
   let files=0,bytes=0,stopped=false,failed=false;
-  for(const entry of entries){
+  // Bounded read-ahead: the next database payload is read while the current
+  // one is parsed. Reads are issued and committed in order, and a read that
+  // finishes after this run was superseded is never consumed (the speculation
+  // context carries the run's scope and the folder generation).
+  const context=speculationContexts.capture(),ahead=new Map();
+  let issued=0;
+  const fill=()=>{
+    while(ahead.size<2&&issued<entries.length){
+      const entry=entries[issued],position=issued++;
+      const expected=entry.descriptor?.raw??entry.file?.size??0;
+      ahead.set(position,speculationScheduler.schedule(async valid=>{
+        const data=await readFolderEntryBytes(entry);
+        return valid()?data:null;
+      },{priority:"foreground",bytes:Math.min(expected,SPECULATION_BYTES),context}).catch(()=>null));
+    }
+  };
+  for(let position=0;position<entries.length;position++){
+    const entry=entries[position];
     if(!live())return null;
     if(files>=cap.maxDatabaseFiles){builder.truncate("Object database file cap reached.");break;}
     const expected=entry.descriptor?.raw??entry.file?.size??0;
     if(bytes+expected>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
     // Charge attempted reads even when decompression or parsing fails.
     bytes+=expected;
+    fill();
+    const data=await ahead.get(position);
+    ahead.delete(position);
+    // Rechecked after the await on success and failure alike.
+    if(!live())return null;
+    if(!data){files++;failed=true;continue;}
+    bytes+=Math.max(0,data.byteLength-expected);
+    if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
     try{
-      const data=await readFolderEntryBytes(entry);
-      // Rechecked after the await on success and failure alike.
-      if(!live())return null;
-      bytes+=Math.max(0,data.byteLength-expected);
-      if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
       const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
       parseKidsobjdb(data,{maxRecords:cap.maxRecords,valuesHex:false,decodeValues:false,onRecord:record=>{
         if(!builder.addRecord(record,view)){stopped=true;throw AUTOLINK_STOP;}
@@ -1689,25 +1780,59 @@ async function buildObjectIndex(token){
     void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
+// Read, inflate and parse one G1T. The result is shared by every consumer of
+// the same file ID in this linking run (see g1tReads).
+async function readG1T(entry){
+  const bytes=await readFolderEntryBytes(entry);
+  const data=parseG1T(bytes);
+  // Only the parsed data is kept: the raw bytes would otherwise be retained
+  // for every shared entry instead of being collected after the parse.
+  return {entry,data,size:bytes.byteLength};
+}
+function sharedG1TRead(entry){
+  const fileId=entry?.fileId;
+  if(!fileId)return readG1T(entry);
+  return g1tReads.run(fileId,()=>readG1T(entry));
+}
 async function loadLinkedTexture(fileId,assets,token){
   const entry=assets.get(fileId);
   if(!entry||entry.ext!=="g1t")return false;
   if(linkedTextures.length>=AUTOLINK_LIMITS.maxG1T)return false;
-  try{
-    const bytes=await readFolderEntryBytes(entry);
-    if(token!==autoLinkToken)return false;
-    if(linkedBytes+bytes.byteLength>LINKED_TEXTURE_BUDGET)return false;
-    const data=parseG1T(bytes);
-    linkedTextures.push({id:"linked-"+(nextId++),name:"0x"+fileId.toString(16).padStart(8,"0")+".g1t",
-      size:bytes.byteLength,cost:bytes.byteLength,kind:"texture",data,sha256:null,
-      fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,linked:true});
-    linkedBytes+=bytes.byteLength;
-    return true;
-  }catch{return false;}
+  let read;
+  try{read=await sharedG1TRead(entry);}catch{return false;}
+  // A superseded run never applies a shared result.
+  if(token!==autoLinkToken)return false;
+  if(linkedBytes+read.size>LINKED_TEXTURE_BUDGET)return false;
+  linkedTextures.push({id:"linked-"+(nextId++),name:"0x"+fileId.toString(16).padStart(8,"0")+".g1t",
+    size:read.size,cost:read.size,kind:"texture",data:read.data,sha256:null,
+    fileId:fileId.toString(16).padStart(8,"0"),folderKey:null,
+    sourceKey:folderEntryIdentity(entry),linked:true});
+  linkedBytes+=read.size;
+  return true;
 }
 function retryAutoLink(){
   if(autoLinkEnabled&&selected()?.kind==="model")autoLinkRun=autoLinkModel(selected());
 }
+// ---- Speculative prefetch use (Phase 2C item 3c) ----
+// Idle warm-up after the folder is ready: put the persisted object index in
+// memory so the first model open skips even the IndexedDB read. A cold database
+// is never scanned here - that scan belongs to the linking a model open starts,
+// and a background scan could supersede its token.
+function scheduleObjectIndexWarm(){
+  if(autoLinkIndex||objectIndexTask)return;
+  const context=speculationContexts.capture();
+  speculationScheduler.schedule(async valid=>{
+    if(!valid()||autoLinkIndex||objectIndexTask)return;
+    // The token is read when the read starts, not when it was scheduled: a
+    // selection that already happened is no reason to drop the warm-up. Only a
+    // run that starts during the read invalidates it, and that run restores
+    // the index itself.
+    const restored=await restorePersistedObjectIndex(null);
+    if(!valid()||!restored)return;
+    if(!autoLinkIndex)autoLinkIndex=restored;
+  },{priority:"idle",context}).catch(()=>{});
+}
+
 // ---- Texture assignment progress ----
 // Every state below is derived from the running autolink (token, resolution
 // result, loaded textures, failures). No timer invents progress; the only
@@ -1793,6 +1918,8 @@ function updateIdentityBadge(item){
 async function autoLinkModel(item){
   if(!autoLinkEnabled||item.demo)return;
   const token=++autoLinkToken;
+  speculationContexts.bumpScope();
+  speculationContexts.bumpObjectIndex();
   // An early return below (no folder, no database, bad ID) must not leave the
   // previous run's indicator behind.
   hideTextureProgress();
@@ -6482,10 +6609,9 @@ function updateWorkspaceStatus(){
   }
   // The loose-file pass is index preparation, not a worker pass: it never
   // sets folder.indexing, but it is not "idle" either.
-  const preparing=/^Reading loose files/.test(folder.status||"");
   $("status-indexing").textContent=folder.indexing?
     "Indexing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
-    preparing?"Preparing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
+    looseProgress?"Preparing "+fmt(looseProgress.done)+" / "+fmt(looseProgress.total):
     folder.connected?"Indexing: idle":"Indexing: -";
   $("status-cache").textContent=saved?"Index saved · "+fmt(saved.entries.length)+" entries":"Index not saved";
 }

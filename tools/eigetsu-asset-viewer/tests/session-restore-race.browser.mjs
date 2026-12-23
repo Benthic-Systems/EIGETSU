@@ -124,7 +124,9 @@ const chainDatabase=dokDatabase(
   dokRecord("IDOK",{object:H_TEX_C,typeInfo:CHAIN.typeTextureStatic,props:[
     {type:4,name:CHAIN.texContext,values:[G1T_C]}]})
 );
-const bindTable=ktidTable({slot:0,object:H_TEX_A},{slot:1,object:H_TEX_B},{slot:2,object:H_TEX_C});
+// Slots 0 and 2 reference the same G1T: a real chain may repeat a texture,
+// and the positional list still needs one entry per slot.
+const bindTable=ktidTable({slot:0,object:H_TEX_A},{slot:1,object:H_TEX_B},{slot:2,object:H_TEX_A});
 const solid=(r,g,b)=>Buffer.from(Array(16).fill([r,g,b,255]).flat());
 const modelA=g1m({textureStages:3});
 const modelB=g1m({textureStages:2});
@@ -197,9 +199,12 @@ test("A session restore never races the automatic texture link", {timeout:900000
     };
     const heldNames=(new URLSearchParams(location.search).get("hold")||"").split(",").filter(Boolean);
     window.heldReads=[];
+    window.__readCounts={};
     window.releaseHeldReads=()=>{heldNames.length=0;for(const resolve of window.heldReads.splice(0))resolve();};
     Blob.prototype.arrayBuffer=async function(...args){
-      if(heldNames.includes(this.name??this.__sourceName))await new Promise(resolve=>window.heldReads.push(resolve));
+      const source=this.name??this.__sourceName;
+      if(source)window.__readCounts[source]=(window.__readCounts[source]||0)+1;
+      if(heldNames.includes(source))await new Promise(resolve=>window.heldReads.push(resolve));
       return nativeArrayBuffer.apply(this,args);
     };
   `});
@@ -508,8 +513,10 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await waitFor(()=>evaluate("window.heldReads.length>0"),"held loose-file read");
     const held=await evaluate(`({status:document.querySelector("#folder-status").textContent,
       indexing:document.querySelector("#status-indexing").textContent})`);
-    assert.match(held.status,/^Reading loose files… 0 \/ 1$/);
-    assert.match(held.indexing,/^Preparing 0% \(0 \/ 1\)$/);
+    // The pass now runs beside archive indexing / the restore, so the footer
+    // carries its count while the folder status shows the newer phase.
+    assert.match(held.indexing,/^Preparing 0 \/ 1$/);
+    assert.match(held.status,/Found|Reused|Reading loose files/);
     await release();
     await waitFor(folderSettled,"folder settled after the loose pass");
   });
@@ -540,5 +547,63 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await release();
     await delay(500);
     assert.equal(await evaluate('document.querySelector("#texture-progress").hidden'),true,"The superseded run does not update it again");
+  });
+
+  // 12. Re-opening a model hits the decoded cache: a linked texture's key is
+  //     its folder entry identity, not the transient library item.
+  await t.test("re-opening a model reuses decoded textures",async()=>{
+    await startRace("cache-reuse");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"session restored before cache reuse");
+    const stats=()=>evaluate('(async()=>{const m=await import("./texture-cache.js");return m.textureCache.stats();})()');
+    const before=await stats();
+    await openRow(NAME_B);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 0 textures")'),"model B linked");
+    await openRow(NAME_A);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"model A relinked");
+    const after=await stats();
+    assert.equal(after.misses-before.misses,0,"Every texture of the re-opened model is a cache hit");
+    assert.ok(after.hits-before.hits>0,"The chain's textures were served from the cache");
+  });
+
+  // 13. Two chain slots that reference the same G1T share one read.
+  await t.test("a repeated chain slot reads its texture once",async()=>{
+    await startRace("shared-reads");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"session restored before shared reads");
+    const counts=await evaluate("window.__readCounts||{}");
+    assert.equal(counts["0x33333333.g1t"],1,"A texture referenced by two chain slots is read once: "+JSON.stringify(counts));
+  });
+
+  // 14. A read-ahead that finishes after another model was selected must not
+  //     commit into that model's state.
+  await t.test("a superseded object-database read-ahead cannot update another model",async()=>{
+    await rewriteRaceFile("data.fdata",databaseArchive.toString("base64"));
+    await startRace("superseded-readahead","data.fdata");
+    await waitFor(()=>evaluate("window.heldReads.length>0"),"held object database read");
+    await openRow(NAME_B);
+    await delay(200);
+    await release();
+    await delay(700);
+    const state=await capture();
+    assert.deepEqual(state.surfaces,baselineB.surfaces,"Model B lists only its own textures");
+    assert.deepEqual(state.stages,baselineB.stages,"Model B stage rows equal its clean baseline");
+  });
+
+  // 15. After the folder reconnects, the persisted object index is warmed into
+  //     memory at idle even when no model is opened, so the first open skips
+  //     even the IndexedDB read. A cold database is never scanned here.
+  await t.test("the object index is warmed after the folder reconnects",async()=>{
+    await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off");true');
+    // First page: open the model once so a fresh object index is persisted.
+    await navigate("?race=warm-index-build");
+    await reconnectFolder();
+    await waitFor(folderSettled,"folder settled to build the object index");
+    await openRow(NAME_A);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex!==undefined'),"object index built");
+    // Second page: no model is opened; only the idle warm-up can restore it.
+    await navigate("?race=warm-index-restore");
+    await reconnectFolder();
+    await waitFor(folderSettled,"folder settled for the warm-up");
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").dataset.objectIndex==="restored"'),"object index warmed");
+    assert.match(await evaluate('document.querySelector("#autolink-status").textContent'),/Restored the object database index from this device/);
   });
 });
