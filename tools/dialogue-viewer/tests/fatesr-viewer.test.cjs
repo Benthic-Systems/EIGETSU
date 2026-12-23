@@ -1518,6 +1518,51 @@ test("reloading restores the Reader chapter of the saved line", () => {
   assert.equal(restored.state.readerChapter, "provisional:TEV01");
   assert.equal(restored.state.filtered.join(","), "2,3");
 });
+test("ruby keeps one base and one reading in every mode, never per character", () => {
+  const findTag = (node, tag) => {
+    if (String(node.tagName || "") === tag.toUpperCase()) return node;
+    for (const child of node.children || []) {
+      const found = findTag(child, tag);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const mode of ["research", "reader", "story"]) {
+    const { workers, get, sandbox } = createViewer();
+    get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+    workers[0].fire("message", doneMessage(["a"], { texts: [["^8D我が妻よ^8E~わたしのたいせつなきみ~……"], [], [], [], []], eventIds: ["TEV01_00_001"] }));
+    const viewer = sandbox.DialogueFatesr;
+    viewer.setMode(mode);
+    if (mode === "reader") {
+      get("reader-language").fire("change", { target: { value: "0" } });
+      viewer.selectReaderChapter("provisional:TEV01");
+    }
+    const ruby = findTag(get("virtual-window"), "ruby");
+    assert.ok(ruby, mode + ": ruby rendered");
+    assert.equal(ruby.className.includes("dialogue-ruby"), true, mode);
+    // The base is one text run, not one element per character.
+    assert.equal(ruby.textContent, "我が妻よ", mode);
+    assert.equal(ruby.children.length, 1, mode);
+    const rt = ruby.children[0];
+    assert.equal(rt.tagName, "RT", mode);
+    assert.equal(rt.textContent, "わたしのたいせつなきみ", mode);
+  }
+});
+
+test("the ruby annotation is laid out without stretching its base", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "fatesr.css"), "utf8");
+  const rubyRule = css.match(/\.dialogue-ruby\s*\{([^}]*)\}/);
+  assert.ok(rubyRule, ".dialogue-ruby rule");
+  assert.match(rubyRule[1], /position:\s*relative/);
+  assert.match(rubyRule[1], /white-space:\s*nowrap/);
+  const rtRule = css.match(/\.dialogue-ruby rt\s*\{([^}]*)\}/);
+  assert.ok(rtRule, ".dialogue-ruby rt rule");
+  // Out of flow: the reading must never size the base (Chromium's default
+  // space-around stretches 我が妻よ to 我 が 妻 よ).
+  for (const declaration of ["position: absolute", "left: 50%", "bottom: 100%", "transform: translateX(-50%)", "white-space: nowrap"]) {
+    assert.ok(rtRule[1].includes(declaration), declaration);
+  }
+});
 test("the reported controls render as markers and the exact text stays recoverable", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
