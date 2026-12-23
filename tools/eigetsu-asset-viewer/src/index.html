@@ -166,7 +166,7 @@
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
         <div class="bind-wrap" id="bind-wrap" hidden>
           <p id="bind-summary" class="bind-summary"></p>
-          <div id="bind-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTID bind records">
+          <div id="bind-scroll" data-raw-fields="bind" class="bind-scroll" tabindex="0" role="region" aria-label="KTID bind records">
             <table class="bind-table">
               <thead><tr><th scope="col">Slot</th><th scope="col">Object hash</th></tr></thead>
               <tbody id="bind-rows"></tbody>
@@ -394,7 +394,7 @@
         </div>
         <div class="bind-wrap" id="texinfo-wrap" hidden>
           <p id="texinfo-summary" class="bind-summary"></p>
-          <div id="texinfo-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="TEXINFO texture records">
+          <div id="texinfo-scroll" data-raw-fields="texinfo" class="bind-scroll" tabindex="0" role="region" aria-label="TEXINFO texture records">
             <table class="bind-table texinfo-table">
               <thead><tr><th scope="col">Name</th><th scope="col">Index</th><th scope="col">u0</th><th scope="col">v0</th><th scope="col">u1</th><th scope="col">v1</th><th scope="col">Flag</th></tr></thead>
               <tbody id="texinfo-rows"></tbody>
@@ -403,7 +403,7 @@
         </div>
         <div class="bind-wrap" id="mtl-wrap" hidden>
           <p id="mtl-summary" class="bind-summary"></p>
-          <div id="mtl-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="MTL material bindings">
+          <div id="mtl-scroll" data-raw-fields="mtl" class="bind-scroll" tabindex="0" role="region" aria-label="MTL material bindings">
             <table class="bind-table">
               <thead><tr><th scope="col">Material hash</th><th scope="col">Stages</th><th scope="col">Stage indices</th></tr></thead>
               <tbody id="mtl-rows"></tbody>
@@ -496,7 +496,7 @@
         <div class="bind-wrap" id="kts-wrap" hidden>
           <p id="kts-summary" class="bind-summary"></p>
           <p id="kts-join" class="bind-summary" hidden></p>
-          <div id="kts-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="KTS texture slot table">
+          <div id="kts-scroll" data-raw-fields="kts" class="bind-scroll" tabindex="0" role="region" aria-label="KTS texture slot table">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Index</th><th scope="col">a</th><th scope="col">b</th><th scope="col">c</th><th scope="col">Category</th><th scope="col">KTID object</th></tr></thead>
               <tbody id="kts-rows"></tbody>
@@ -652,6 +652,34 @@
             </details>
             <button id="retry-autolink" class="secondary" type="button" disabled>Retry automatic assignment</button>
           </div>
+          <div class="inspector-section" id="standard-bindings">
+            <h3>Bindings &amp; texture info</h3>
+            <p class="field-note">The complete tables are the stage data view of a binding or texture-info asset. Each row links to the Research domain and remembers whether its raw fields are shown.</p>
+            <details class="raw-disclosure" id="standard-raw-mtl">
+              <summary>MTL bindings <span class="chip" id="mtl-field-count">0 fields</span></summary>
+              <p class="field-note">Material binding records and trailing pairs.</p>
+              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-mtl" data-raw-table="mtl"></label>
+                <button type="button" class="text-button research-crosslink" id="research-link-mtl" aria-label="Research view for MTL bindings" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="mtl">0</span> fields)</button></p>
+            </details>
+            <details class="raw-disclosure" id="standard-raw-texinfo">
+              <summary>TEXINFO records <span class="chip" id="texinfo-field-count">0 fields</span></summary>
+              <p class="field-note">Texture info records.</p>
+              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-texinfo" data-raw-table="texinfo"></label>
+                <button type="button" class="text-button research-crosslink" id="research-link-texinfo" aria-label="Research view for TEXINFO records" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="texinfo">0</span> fields)</button></p>
+            </details>
+            <details class="raw-disclosure" id="standard-raw-bind">
+              <summary>KTID bind records <span class="chip" id="bind-field-count">0 fields</span></summary>
+              <p class="field-note">Texture bind table records.</p>
+              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-bind" data-raw-table="bind"></label>
+                <button type="button" class="text-button research-crosslink" id="research-link-bind" aria-label="Research view for KTID bind records" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="bind">0</span> fields)</button></p>
+            </details>
+            <details class="raw-disclosure" id="standard-raw-kts">
+              <summary>KTS slots <span class="chip" id="kts-field-count">0 fields</span></summary>
+              <p class="field-note">Texture slot records and their join.</p>
+              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-kts" data-raw-table="kts"></label>
+                <button type="button" class="text-button research-crosslink" id="research-link-kts" aria-label="Research view for KTS slots" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="kts">0</span> fields)</button></p>
+            </details>
+          </div>
         </section>
         <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
         <div class="inspector-section" id="standard-shaders">
@@ -661,43 +689,43 @@
             <summary>G1S shader set <span class="chip" id="g1s-field-count">0 fields</span></summary>
             <p class="field-note">Graph, issues, index table, entry detail, DXBC programs and strings.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1s" data-raw-table="g1s"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1s">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-g1s" aria-label="Research view for G1S shader set" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1s">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1e">
             <summary>G1E effect container <span class="chip" id="g1e-field-count">0 fields</span></summary>
             <p class="field-note">Matrix, block chain and type records.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1e" data-raw-table="g1e"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1e">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-g1e" aria-label="Research view for G1E effect container" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1e">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-swg">
             <summary>SWG shader parameters <span class="chip" id="swg-field-count">0 fields</span></summary>
             <p class="field-note">15 f32 values and tail per record.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-swg" data-raw-table="swg"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="swg">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-swg" aria-label="Research view for SWG shader parameters" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="swg">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1em">
             <summary>G1EM metadata <span class="chip" id="g1em-field-count">0 fields</span></summary>
             <p class="field-note">Offsets and key/value table.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1em">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-g1em" aria-label="Research view for G1EM metadata" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1em">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-grp">
             <summary>GRP descriptors <span class="chip" id="grp-field-count">0 fields</span></summary>
             <p class="field-note">Group descriptor records.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-grp" data-raw-table="grp"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="grp">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-grp" aria-label="Research view for GRP descriptors" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="grp">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-oid">
             <summary>OID entries <span class="chip" id="oid-field-count">0 fields</span></summary>
             <p class="field-note">Object table entries.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-oid" data-raw-table="oid"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="oid">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-oid" aria-label="Research view for OID entries" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="oid">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-objdb">
             <summary>Object records <span class="chip" id="objdb-field-count">0 fields</span></summary>
             <p class="field-note">kidsobjdb object records and their properties.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-objdb" data-raw-table="objdb"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="objdb">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-objdb" aria-label="Research view for Object records" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="objdb">0</span> fields)</button></p>
           </details>
         </div>
         <div class="inspector-section" id="standard-physics">
@@ -707,25 +735,25 @@
             <summary>G1P physics parameters <span class="chip" id="g1p-field-count">0 fields</span></summary>
             <p class="field-note">SP1G / EP1G / JP1G / GP1G tables and their note.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1p" data-raw-table="g1p"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1p">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-g1p" aria-label="Research view for G1P physics parameters" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1p">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1cox">
             <summary>G1COX compound collision <span class="chip" id="g1cox-field-count">0 fields</span></summary>
             <p class="field-note">Compound collision entries.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1cox" data-raw-table="g1cox"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1cox">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-g1cox" aria-label="Research view for G1COX compound collision" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1cox">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1co">
             <summary>G1CO collision shapes <span class="chip" id="g1co-field-count">0 fields</span></summary>
             <p class="field-note">Collision shape table and the G1CO view note.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1co" data-raw-table="g1co"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1co">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-g1co" aria-label="Research view for G1CO collision shapes" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1co">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-coll">
             <summary>COLL sets <span class="chip" id="coll-field-count">0 fields</span></summary>
             <p class="field-note">COLL collision sets.</p>
             <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-coll" data-raw-table="coll"></label>
-              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="coll">0</span> fields)</button></p>
+              <button type="button" class="text-button research-crosslink" id="research-link-coll" aria-label="Research view for COLL sets" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="coll">0</span> fields)</button></p>
           </details>
         </div>
 
@@ -817,9 +845,33 @@
             </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
-          <details class="research-domain" id="research-bindings" data-research-placeholder="bindings">
-            <summary>Bindings &amp; texture info <span class="chip" data-status="planned">Placeholder</span></summary>
-            <p class="field-note">Will hold MTL material bindings, TEXINFO records, KTID tables and KTS texture slots.</p>
+          <details class="research-domain" id="research-bindings" data-research-migrated="bindings">
+            <summary>Bindings &amp; texture info <span class="chip" data-status="migrated">Migrated</span></summary>
+            <p class="field-note">MTL material bindings, TEXINFO records, KTID tables and KTS texture slots. Their tables are the stage data view; this domain collects their counts, raw-field preference and links.</p>
+            <div class="research-hub-row" id="research-mtl-head">
+              <h4>MTL bindings</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-mtl" data-raw-table="mtl"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="mtl-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="textures" data-standard-target="standard-raw-mtl">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-texinfo-head">
+              <h4>TEXINFO records</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-texinfo" data-raw-table="texinfo"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="texinfo-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="textures" data-standard-target="standard-raw-texinfo">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-bind-head">
+              <h4>KTID bind records</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-bind" data-raw-table="bind"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="bind-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="textures" data-standard-target="standard-raw-bind">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-kts-head">
+              <h4>KTS slots</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-kts" data-raw-table="kts"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="kts-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="textures" data-standard-target="standard-raw-kts">Show in Standard</button>
+            </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="textures" data-standard-target="texture-assignment">Show in Standard</button>
           </details>
           <details class="research-domain" id="research-sound" data-research-placeholder="sound">

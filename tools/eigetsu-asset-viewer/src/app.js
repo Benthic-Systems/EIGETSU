@@ -2902,6 +2902,7 @@ function showKTID(item){
     const row=node("tr"),cell=node("td","Showing the first "+fmt(BIND_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more");
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 const OBJDB_PAGE_LIMIT=100;
 const hash8=n=>"0x"+n.toString(16).padStart(8,"0");
@@ -3828,6 +3829,7 @@ function showTexinfo(item){
     const row=node("tr"),cell=node("td","This texture info table has no records.","bind-more");
     cell.colSpan=7;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 const MTL_PAGE=100;
 function showMTL(item){
@@ -3867,6 +3869,7 @@ function showMTL(item){
     const p=readMTLPair(data,i),row=node("tr");
     row.append(node("td",p.group),node("td",fmt(p.first)),node("td","0x"+p.second.toString(16).padStart(8,"0")));host.append(row);
   },"No trailing pairs.");
+  updateResearchFieldCounts();
 }
 const fmtVector=vec=>vec.map(x=>fmt(x)).join(", ");
 function showG1CO(item){
@@ -4343,6 +4346,7 @@ function showKTS(item){
     candidates.length?"KTID object column unresolved: "+fmt(candidates.length)+" open KTID tables have "+fmt(records.length)+" entries.":
     "KTID object column unresolved: open a .ktid table with "+fmt(records.length)+" entries to join by count.";
   ktsPage=0;renderKTSRows(records,ktid);
+  updateResearchFieldCounts();
 }
 function renderKTSRows(records,ktid){
   const rows=$("kts-rows");rows.replaceChildren();
@@ -6757,7 +6761,7 @@ function setupInspectorMode(){
 // Per-table preference: hide a table's raw fields even in Research. Remembered
 // per browser like the layout and inspector-mode preferences.
 const RAW_FIELDS_KEY="eigetsu.raw-fields.v1";
-const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g1cox","g1co","coll"];
+const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g1cox","g1co","coll","mtl","texinfo","bind","kts"];
 let rawFields=null;
 function readRawFields(){
   try{const saved=JSON.parse(localStorage.getItem(RAW_FIELDS_KEY)||"null");return saved&&typeof saved==="object"?saved:{};}catch{return {};}

@@ -149,7 +149,7 @@ test("MTL viewer pages materials, stages and trailing pairs",async()=>{
   const elements=new Map(),node=(tag,text)=>new Element(tag,text);
   const $=id=>{if(!elements.has(id))elements.set(id,node(id));return elements.get(id);};
   const show=runInNewContext(app.slice(start,end)+"\nshowMTL",{
-    $,node,fmt:String,size:String,details(){},metrics(){},readMTLPair,
+    $,node,fmt:String,size:String,details(){},metrics(){},readMTLPair,updateResearchFieldCounts(){},
     document:{createTextNode:t=>node("#text",t)}
   });
   const view=new DataView(new ArrayBuffer(8*250));

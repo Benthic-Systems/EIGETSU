@@ -12,6 +12,13 @@ import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browse
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 // Every id of index.html at the Phase 4A base commit (c86514b).
+const FROZEN_KTID = {
+ "summary": "2 bind records · 2 unique slots · 2 unique object hashes",
+ "rows": [
+  "0x000000000x11111111",
+  "0x000000030x22222222"
+ ]
+};
 const FROZEN_G1P = {
  "summary": "0 part records · 0 joint-like records · 0 index records · record meanings mostly Unknown",
  "note": "SP1G word 1 = 1.401e-45 (0x00000001), a gravity-like value decoded as-is and left unnamed. Words are shown as hex, f32 and u32.",
@@ -78,7 +85,17 @@ const RESEARCH_IDS = ["research-g1s-head","research-g1e-head","research-swg-head
   "raw-fields-g1p","raw-fields-g1cox","raw-fields-g1co","raw-fields-coll",
   "raw-fields-standard-g1p","raw-fields-standard-g1cox","raw-fields-standard-g1co","raw-fields-standard-coll",
   "standard-physics","standard-raw-g1p","standard-raw-g1cox","standard-raw-g1co","standard-raw-coll",
-  "g1p-field-count","g1cox-field-count","g1co-field-count","coll-field-count"];
+  "g1p-field-count","g1cox-field-count","g1co-field-count","coll-field-count",
+  "research-mtl-head","research-texinfo-head","research-bind-head","research-kts-head",
+  "raw-fields-mtl","raw-fields-texinfo","raw-fields-bind","raw-fields-kts",
+  "raw-fields-standard-mtl","raw-fields-standard-texinfo","raw-fields-standard-bind","raw-fields-standard-kts",
+  "standard-bindings","standard-raw-mtl","standard-raw-texinfo","standard-raw-bind","standard-raw-kts",
+  "mtl-field-count","texinfo-field-count","bind-field-count","kts-field-count",
+  // Every Research view link has a stable id and an accessible name.
+  "research-link-g1s","research-link-g1e","research-link-swg","research-link-g1em",
+  "research-link-grp","research-link-oid","research-link-objdb",
+  "research-link-g1p","research-link-g1cox","research-link-g1co","research-link-coll",
+  "research-link-mtl","research-link-texinfo","research-link-bind","research-link-kts"];
 // Synthetic GRP records (same builder as the GRP unit tests).
 const grpRecord = ({hash = 0, p = 0, n = 0, q = 0, reserved1 = 0, m = 0, q2 = q, reserved2 = 0} = {}) => {
   const bytes = Buffer.alloc(32);
@@ -96,6 +113,12 @@ const g1pSections = cat(g1pSection("SP1G2000", cat(...Array.from({length: 12}, (
   g1pSection("EP1G2000", u32(0)), g1pSection("JP1G2000", u32(0)), g1pSection("GP1G0000", u32(0)));
 const g1pBytes = cat(g1pHead, Buffer.alloc((16 - g1pHead.length % 16) % 16), Buffer.from("_P1G0000"),
   u32(32 + g1pSections.length), u32(0x20), Buffer.alloc(16), g1pSections);
+// Synthetic KTID records {slot, object}.
+const ktidBytes = (() => {
+  const bytes = Buffer.alloc(16);
+  [[0, 0x11111111], [3, 0x22222222]].forEach(([slot, object], i) => { bytes.writeUInt32LE(slot, i * 8); bytes.writeUInt32LE(object, i * 8 + 4); });
+  return bytes;
+})();
 // Entirely synthetic G1S/DXBC bytes (the same builders as the G1S unit tests).
 const CHUNKS = [["RDEF", 16], ["ISGN", 8], ["OSGN", 4], ["SHEX", 12], ["STAT", 4]];
 function dxbc({stage = 1, chunks = CHUNKS} = {}) {
@@ -255,10 +278,10 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
       id:element.id, chip:element.querySelector("summary .chip")?.textContent??null,
       backlink:element.querySelector(".research-backlink")?.dataset.standardTab??null,
       text:element.textContent}))`);
-    assert.equal(placeholders.length,3,"three domains remain placeholders after 4B-3");
+    assert.equal(placeholders.length,2,"two domains remain placeholders after 4B-4");
     assert.deepEqual(placeholders.map(entry=>entry.id).sort(),
-      ["research-bindings","research-groups","research-sound"]);
-    for(const domain of ["research-shaders","research-physics"]){
+      ["research-groups","research-sound"]);
+    for(const domain of ["research-shaders","research-physics","research-bindings"]){
       assert.equal(await evaluate(`document.querySelector("#${domain}").dataset.researchMigrated`),domain.replace("research-",""));
       assert.equal(await evaluate(`document.querySelector("#${domain} summary .chip").textContent`),"Migrated");
     }
@@ -457,5 +480,38 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await navigate("?modes=11");
     assert.equal(await evaluate('document.querySelector("#g1p-scroll").hidden'),true,"the G1P raw-fields choice is remembered");
     await evaluate('document.querySelector("#raw-fields-g1p").click();true');
+  });
+
+  await t.test("Bindings & texture info is migrated and its cross-links are targetable",async()=>{
+    await reset("?modes=12");
+    await evaluate(`(() => {
+      const data = Uint8Array.from(atob(${JSON.stringify(ktidBytes.toString("base64"))}), c => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([data], "0x22222222.ktid"));
+      const input = document.querySelector("#file-input");
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change"));
+      return true;
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent === "0x22222222.ktid"'),"KTID open");
+    await waitFor(()=>evaluate('document.querySelector("#bind-rows").children.length > 0'),"KTID rows");
+    const render=await evaluate(`({
+      summary: document.querySelector("#bind-summary").textContent,
+      rows: [...document.querySelectorAll("#bind-rows tr")].map(row => row.textContent)
+    })`);
+    assert.deepEqual(render,FROZEN_KTID,"the migrated KTID table renders the same rows as the control");
+    const fields=await evaluate('document.querySelector("#bind-wrap").querySelectorAll("tbody td, ol li").length');
+    assert.ok(fields>0);
+    assert.equal(await evaluate('document.querySelector("#bind-field-count").textContent'),fields+" field"+(fields===1?"":"s"));
+    // The Research view link is independently targetable with an accessible name.
+    assert.equal(await evaluate('document.querySelector("#research-link-bind").getAttribute("aria-label")'),"Research view for KTID bind records");
+    await evaluate('document.querySelector("#research-link-bind").click();true');
+    assert.equal(await checked(),"research","the cross-link switches to Research");
+    assert.equal(await evaluate('document.activeElement === document.querySelector("#research-bindings summary")'),true,"focus moves to the domain");
+    await evaluate('document.querySelector("#raw-fields-bind").click();true');
+    assert.equal(await evaluate('document.querySelector("#bind-scroll").hidden'),true);
+    await navigate("?modes=13");
+    assert.equal(await evaluate('document.querySelector("#bind-scroll").hidden'),true,"the KTID raw-fields choice is remembered");
+    await evaluate('document.querySelector("#raw-fields-bind").click();true');
   });
 });
