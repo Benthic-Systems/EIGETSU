@@ -4,6 +4,7 @@ import {readKidsobjdbRecord,buildNameTable,resolveParentChain,referenceHops,read
 import {groupObjectsByStage,stageObjectRows,stageEvidenceText,stageModelFileId,stageDecodeProperties} from "./stage-tree.js";
 import {STAGE_PLACEMENT_PROPERTIES,collectDatabasePlacement,mergePlacementScans,findParentInstances,findObjectBounds,buildStagePlacement,stagePlacementSummary,stagePlacementEvidenceText,modelGeometryBounds} from "./stage-placement.js";
 import {BOSS_ROOM_DOCUMENTED,bossRoomEvidenceText,bossRoomSummary,loadBossRoom} from "./stage-bossroom.js";
+import {ExploreCamera,boxesFromShapes,boundsFromPositions} from "./explore-camera.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
@@ -3157,8 +3158,42 @@ function stagePlacementView(){
   try{
     stagePlacementViewport=new ModelViewport($("stage-placement-canvas"));
     stagePlacementViewport.grid=false;
+    // The free exploration camera is the standard navigation for the stage
+    // view; the orbit camera stays available in the same viewport.
+    stageExploreCamera=new ExploreCamera(stagePlacementViewport,{canvas:$("stage-placement-canvas")});
+    bindStageCameraControls();
   }catch(error){stagePlacementFailure=error?.message??String(error);stagePlacementViewport=null;}
   return stagePlacementViewport;
+}
+// ---- Stage camera controls (orbit / free-fly / walk) ----
+// Collision proxies are the boxes the view already loaded: placed instance
+// boxes and the merged boss-room mesh bounds. They are world-space, the same
+// space as the stage geometry, and the viewport normalizes them with its own
+// center/scale at collision time.
+let stageExploreCamera=null,stagePlacementBoxes=[],stageRealMeshBoxes=[];
+function refreshStageCollisionBoxes(){
+  stageExploreCamera?.setBoxes([...stagePlacementBoxes,...stageRealMeshBoxes]);
+}
+function syncStageCameraControls(){
+  if(!stageExploreCamera)return;
+  const mode=$("stage-camera-mode"),speed=$("stage-camera-speed"),look=$("stage-camera-sensitivity");
+  if(mode&&mode.value!==stageExploreCamera.mode)mode.value=stageExploreCamera.mode;
+  if(speed)speed.value=String(stageExploreCamera.speed);
+  if(look)look.value=String(stageExploreCamera.sensitivity);
+  const guide=$("stage-camera-guide");
+  if(guide)guide.textContent=stageExploreCamera.guideText();
+}
+function bindStageCameraControls(){
+  if(!stageExploreCamera)return;
+  stageExploreCamera.onChange=syncStageCameraControls;
+  $("stage-camera-mode")?.addEventListener("change",event=>stageExploreCamera?.setMode(event.target.value));
+  $("stage-camera-reset")?.addEventListener("click",()=>stageExploreCamera?.reset());
+  $("stage-camera-focus")?.addEventListener("click",()=>stageExploreCamera?.focus());
+  $("stage-camera-speed")?.addEventListener("input",event=>stageExploreCamera?.setSpeed(Number(event.target.value)));
+  $("stage-camera-sensitivity")?.addEventListener("input",event=>stageExploreCamera?.setSensitivity(Number(event.target.value)));
+  $("stage-camera-collision")?.addEventListener("change",event=>stageExploreCamera?.setCollision(event.target.checked));
+  $("stage-camera-noclip")?.addEventListener("change",event=>stageExploreCamera?.setNoclip(event.target.checked));
+  syncStageCameraControls();
 }
 function stagePlacementText(summary,evidence){
   const summaryNode=$("stage-placement-summary"),evidenceNode=$("stage-placement-evidence");
@@ -3237,6 +3272,8 @@ async function objdbStagePlacement(item,entry,namedProperties,objects,objectsByH
   if(!localMinMax&&bounds.bounds){localMinMax=bounds.bounds;boundsSource="LocalMinMax from the database scan (Verified local model AABB)";}
   const placement=buildStagePlacement({localMinMax,instances:instances.instances});
   const view=stagePlacementView();
+  stagePlacementBoxes=boxesFromShapes(placement.shapes);
+  refreshStageCollisionBoxes();
   if(view){
     try{
       view.setStageInstanceOverlay(placement.shapes);
@@ -3289,16 +3326,21 @@ async function loadStageRealMeshes(){
       if(generation!==folderGeneration)return false;
       if(!result.ok){
         view?.setModel([]);view?.setMaterialTextures(new Map());
+        stageRealMeshBoxes=[];refreshStageCollisionBoxes();
         stageRealMeshText(bossRoomSummary(result));
         return false;
       }
       view?.setModel(result.merged.meshes);
       view?.setMaterialTextures(result.merged.materialImages);
       view?.setStageInstanceVisible(!!$("stage-placement-toggle")?.checked);
+      // Each merged mesh's loaded geometry is a collision proxy for the room.
+      stageRealMeshBoxes=(result.merged?.meshes??[]).map(mesh=>boundsFromPositions(mesh.positions)).filter(Boolean);
+      refreshStageCollisionBoxes();
       stageRealMeshText(bossRoomSummary(result)+" Placed with the RDOK TRS (fields Verified; T*R*S and (x,y,z,w) Hypothesis; parent-relative vs absolute Unknown).");
       return true;
     }catch(error){
       stagePlacementView()?.setModel([]);stagePlacementView()?.setMaterialTextures(new Map());
+      stageRealMeshBoxes=[];refreshStageCollisionBoxes();
       stageRealMeshText("Real-mesh view failed: "+(error?.message??String(error)));
       return false;
     }finally{stageRealMeshTask=null;}
@@ -3313,6 +3355,7 @@ $("stage-real-mesh-toggle")?.addEventListener("change",async event=>{
     }
   }else{
     stagePlacementView()?.setModel([],{keepCamera:true});stagePlacementView()?.setMaterialTextures(new Map());
+    stageRealMeshBoxes=[];refreshStageCollisionBoxes();
     stageRealMeshText("Real-mesh view off.");
   }
 });
