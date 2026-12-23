@@ -63,7 +63,7 @@ test("free exploration camera: move, look, collide, reset and keep the scene", {
 
   const expression = `(async () => {
     const {ModelViewport} = await import("./renderer.js");
-    const {ExploreCamera,orbitEye,flyForward} = await import("./explore-camera.js");
+    const {ExploreCamera,orbitEye,flyForward,insideAnyBox} = await import("./explore-camera.js");
     const out = {};
     const canvas = document.createElement("canvas");
     canvas.width = 640; canvas.height = 480;
@@ -165,17 +165,42 @@ test("free exploration camera: move, look, collide, reset and keep the scene", {
     for (let i = 0; i < 60; i++) camera.update(.05);
     key("keyup", "w");
     out.noclipZ = view.fly.position[2];
-    // 8. Reset returns to the orbit view, focus frames the box.
+    // 8. Reset returns to the orbit view, focus frames the selection. The
+    // shader normalizes geometry around box.center, so the camera-space centre
+    // of the selection is the origin, not box.center itself.
     camera.reset();
     out.resetMatches = JSON.stringify(view.fly.position) === JSON.stringify(orbitEye(orbitState()));
     view.box = {center: [3, 0, 0], radius: 1, scale: 1};
     camera.focus();
-    const toCenter = [3 - view.fly.position[0], -view.fly.position[1], -view.fly.position[2]];
+    const toCenter = view.fly.position.map(value => -value);
     const distance = Math.hypot(...toCenter), forward = flyForward(view.fly.yaw, view.fly.pitch);
     out.focusDistance = distance;
     out.focusForward = [toCenter[0] / distance, toCenter[1] / distance, toCenter[2] / distance]
       .every((value, i) => Math.abs(value - forward[i]) < 1e-9);
-    // 9. Existing selection and bounding-box overlay controls still work.
+    // 9. One noclip state drives the checkbox and the N shortcut, and turning
+    // noclip off inside a volume pushes the camera out instead of trapping it.
+    const {applyStageCameraControls} = await import("./explore-camera.js");
+    view.box = {center: [0, 0, 0], scale: 1, radius: 1};
+    const controls = {mode: document.createElement("select"), speed: document.createElement("input"),
+      look: document.createElement("input"), collision: document.createElement("input"),
+      noclip: document.createElement("input"), guide: document.createElement("p")};
+    camera.setCollision(true);
+    camera.setNoclip(true);
+    applyStageCameraControls(camera, controls);
+    out.noclipChecked = controls.noclip.checked === true && camera.noclip === true;
+    key("keydown", "n");
+    applyStageCameraControls(camera, controls);
+    out.noclipAfterKey = camera.noclip === false && controls.noclip.checked === false;
+    camera.setNoclip(true);
+    view.setFlyCamera({position: [0, 0, 0], yaw: 0, pitch: 0, velocity: [0, 0, 0]});
+    camera.setBoxes([{min: [-.5, -.5, -.5], max: [.5, .5, .5]}]);
+    camera.setNoclip(false);
+    out.noclipInside = {noclip: camera.noclip, effective: camera.effectiveCollision(),
+      position: view.fly.position, inside: insideAnyBox(camera.boxes, view.fly.position),
+      resolve: camera.lastResolve, mode: camera.mode};
+    out.noclipInsideResolved = !insideAnyBox(camera.boxes, view.fly.position) && camera.lastResolve.pushed > 0;
+    out.noclipCollisionActive = camera.effectiveCollision();
+    // 10. Existing selection and bounding-box overlay controls still work.
     view.selectSubmesh(2);
     out.selected = view.selected;
     const selectedBox = view.box;
@@ -185,7 +210,10 @@ test("free exploration camera: move, look, collide, reset and keep the scene", {
     view.setStageInstanceVisible(false);
     out.boundingBox = view.stageInstance.count === 24 && view.stageInstanceVisible === false;
     view.setStageInstanceVisible(true);
-    // 10. The view still renders after all the mode changes.
+    // 11. The view still renders after all the mode changes.
+    view.box = {center: [3, 0, 0], scale: 1, radius: 1};
+    camera.setMode("orbit");
+    camera.reset();
     view.draw();
     out.renderedAfter = readback();
     camera.destroy();
@@ -207,7 +235,11 @@ test("free exploration camera: move, look, collide, reset and keep the scene", {
   assert.ok(result.noclipZ < -1, "noclip passes through the box: " + result.noclipZ);
   assert.equal(result.resetMatches, true, "reset returns to the orbit view");
   assert.ok(result.focusDistance > 0, "focus frames the box");
-  assert.equal(result.focusForward, true, "focus looks at the box centre");
+  assert.equal(result.focusForward, true, "focus looks at the selection centre");
+  assert.equal(result.noclipChecked, true, "the noclip checkbox starts from the camera state");
+  assert.equal(result.noclipAfterKey, true, "the N shortcut and the checkbox stay in sync");
+  assert.equal(result.noclipInsideResolved, true, "disabling noclip inside a volume pushes the camera out: " + JSON.stringify(result.noclipInside));
+  assert.equal(result.noclipCollisionActive, true, "collision is effective after noclip is turned off");
   assert.equal(result.selected, 2, "submesh selection still works");
   assert.equal(result.selectionRestored, true, "clearing the selection restores the full model box");
   assert.equal(result.boundingBox, true, "the stage instance bounding-box overlay still toggles");

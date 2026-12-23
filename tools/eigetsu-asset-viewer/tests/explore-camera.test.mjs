@@ -228,14 +228,15 @@ test("reset returns the free camera to the orbit view", () => {
 
 test("focus frames the current selection in free-fly", () => {
   const view = fakeViewport(), canvas = fakeCanvas(), camera = new ExploreCamera(view, {canvas, windowRef: null});
+  // The shader normalizes geometry around box.center, so the selection's
+  // centre in camera space is the origin, not box.center itself.
   view.box = {center: [3, 0, 0], radius: 1, scale: 1};
   camera.setMode(CAMERA_MODES.FLY);
   assert.equal(camera.focus(), true);
   const forward = flyForward(view.fly.yaw, view.fly.pitch);
-  const toCenter = [3 - view.fly.position[0], -view.fly.position[1], -view.fly.position[2]];
+  const toCenter = view.fly.position.map(value => -value);
   const distance = Math.hypot(...toCenter);
   assert.ok(close(distance, view.fitDistance(), 1e-9), "looks at the centre from the fitted distance");
-  assert.ok(close(distance, view.fitDistance()));
   assert.ok(close(toCenter[0] / distance, forward[0], 1e-9));
   assert.ok(close(toCenter[1] / distance, forward[1], 1e-9));
   assert.ok(close(toCenter[2] / distance, forward[2], 1e-9));

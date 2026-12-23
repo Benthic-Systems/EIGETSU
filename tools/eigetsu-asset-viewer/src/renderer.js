@@ -5,7 +5,7 @@ import {rampRowV} from "./ramp.js";
 import {ROLES,resolveSamplerPolicy,samplerStateKey} from "./sampler-policy.js";
 import {glslUsesFlat,rotateLeading} from "./provoking.js";
 import {planInputLayout} from "./input-layout.js";
-import {CAMERA_MODES,EXPLORE_DEFAULTS,orbitEye,flyForward,lookDelta} from "./explore-camera.js";
+import {CAMERA_MODES,EXPLORE_DEFAULTS,orbitEye,flyForward,lookDelta,fitFocusDistance,focusPose} from "./explore-camera.js";
 export {computeWorlds} from "./skeleton.js";
 
 // Packed byte indices address palette slots 0, 3, ... 255.
@@ -482,8 +482,12 @@ export class ModelViewport {
     if(!overlay)return false;
     const {min,max}=overlay.bounds;
     const center=min.map((x,i)=>(x+max[i])/2);
-    const scale=2/(Math.max(...max.map((x,i)=>x-min[i]))||1);
-    this.box={center,scale};this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];
+    const size=max.map((x,i)=>x-min[i]);
+    const scale=2/(Math.max(...size)||1);
+    // radius is in world units, like center: focus fits the sphere, so an
+    // overlay without it was framed at an arbitrary unit radius.
+    this.box={center,scale,radius:Math.hypot(...size)/2};
+    this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];
     if(this.fly)this.resetFlyFromOrbit();
     this.request();return true;
   }
@@ -700,14 +704,10 @@ export class ModelViewport {
   setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
   // Frame the model by fitting its bounding sphere with a small margin for the
   // actual canvas aspect. Reset view and double-click use the same rule.
-  fitDistance() {
-    const radius = (this.box?.radius ?? 1) * (this.box?.scale ?? 1);
+  fitDistance(radius = (this.box?.radius ?? 1) * (this.box?.scale ?? 1)) {
     const aspect = this.canvas?.clientWidth && this.canvas?.clientHeight
       ? this.canvas.clientWidth / this.canvas.clientHeight : 1;
-    const halfFov = Math.PI / 8;
-    const vertical = radius / Math.sin(halfFov);
-    const horizontal = radius / Math.sin(Math.atan(Math.tan(halfFov) * Math.max(aspect, 0.2)));
-    return Math.max(.35, Math.min(35, Math.max(vertical, horizontal) * 1.08));
+    return fitFocusDistance(radius, aspect);
   }
   reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];
     if(this.fly)this.resetFlyFromOrbit();
@@ -761,16 +761,44 @@ export class ModelViewport {
       yaw:this.yaw,pitch:this.pitch,velocity:[0,0,0]};
     return this.fly;
   }
-  // Frame the current selection (a selected submesh, else the whole model or
-  // overlay) in either camera. Orbit keeps its angle; the free camera looks at
-  // the same centre from the fitted distance.
-  focusCamera() {
-    if(this.cameraMode!==CAMERA_MODES.ORBIT&&this.fly) {
-      const center=this.box?.center??[0,0,0],distance=this.fitDistance(),forward=flyForward(this.fly.yaw,this.fly.pitch);
-      this.fly.position=[center[0]-forward[0]*distance,center[1]-forward[1]*distance,center[2]-forward[2]*distance];
+  // Apply one framing pose in the camera's normalized space: orbit moves its
+  // pivot and distance, free-fly keeps yaw/pitch and backs away along the view
+  // direction. The scene is never modified.
+  applyFocusPose(center,radius) {
+    const aspect=this.canvas?.clientWidth&&this.canvas?.clientHeight
+      ? this.canvas.clientWidth/this.canvas.clientHeight : 1;
+    const distance=fitFocusDistance(radius,aspect);
+    if(this.cameraMode===CAMERA_MODES.ORBIT){this.pan=[...center];this.distance=distance;}
+    else if(this.fly){
+      const forward=flyForward(this.fly.yaw,this.fly.pitch);
+      this.fly.position=center.map((value,i)=>value-forward[i]*distance);
       this.fly.velocity=[0,0,0];
-    } else {this.distance=this.fitDistance();this.pan=[0,0,0];}
+    } else return false;
     this.request();return true;
+  }
+  // Frame the current selection (a selected submesh, else the whole model or
+  // overlay) in either camera. Geometry is normalized around box.center, so
+  // the selection's camera-space centre is the origin and its radius is the
+  // stored bounding-sphere radius times the view scale.
+  focusCamera() {
+    const box=this.box;
+    if(!box)return false;
+    return this.applyFocusPose([0,0,0],(box.radius??1)*(box.scale??1));
+  }
+  // Frame a world-space AABB (rotation and scale already baked into its
+  // corners by the caller). Returns false when the bounds cannot be resolved.
+  focusBounds(bounds) {
+    const valid=bounds&&Array.isArray(bounds.min)&&Array.isArray(bounds.max)&&
+      bounds.min.length===3&&bounds.max.length===3&&
+      [...bounds.min,...bounds.max].every(Number.isFinite)&&
+      bounds.min.every((value,i)=>value<=bounds.max[i]);
+    if(!valid)return false;
+    const aspect=this.canvas?.clientWidth&&this.canvas?.clientHeight
+      ? this.canvas.clientWidth/this.canvas.clientHeight : 1;
+    const exploring=this.cameraMode!==CAMERA_MODES.ORBIT&&!!this.fly;
+    const pose=focusPose({bounds,transform:this.box??{},yaw:exploring?this.fly.yaw:this.yaw,
+      pitch:exploring?this.fly.pitch:this.pitch,mode:this.cameraMode,aspect});
+    return pose?this.applyFocusPose(pose.center,pose.radius):false;
   }
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
