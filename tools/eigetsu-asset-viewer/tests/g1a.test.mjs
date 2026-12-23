@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
+import {existsSync, readFileSync} from "node:fs";
+import {basename, join} from "node:path";
 import {parseG1A, normalizeQuaternion} from "../src/g1a.js";
 import {sampleTrack, samplePose, estimateMotionBytes, ROTATION, POSITION, SCALE,
   CAMERA, cameraUp, sampleCameraTrack} from "../src/motion.js";
@@ -282,8 +284,8 @@ test("G1A bounds opaque work independently of mapped tracks", () => {
     knownBlock.copy(file, knownStart);
     return file;
   };
-  const m = parseG1A(crafted(65));
-  assert.equal(m.unknownBlocks.length, 65);
+  const m = parseG1A(crafted(80));
+  assert.equal(m.unknownBlocks.length, 80);
   assert.equal(m.bones.length, 1);
   assert.equal(m.bones[0].tracks.length, 1);
   assert.ok(m.unknownBlocks.every(block => block.components === null));
@@ -291,10 +293,10 @@ test("G1A bounds opaque work independently of mapped tracks", () => {
   // limit while the mapped block remains available.
   const dataOffset = huge.readUInt32LE(0x40 + 8) * 16;
   for (let i = 0; i < 4096; i++) huge.writeFloatLE(0, 0x40 + dataOffset + 4096 * 16 + i * 4);
-  const valid = parseG1A(crafted(65));
+  const valid = parseG1A(crafted(80));
   assert.equal(valid.bones[0].tracks.length, 1);
   assert.ok(valid.unknownBlocks[0].components);
-  assert.equal(valid.unknownBlocks[64].components, null);
+  assert.equal(valid.unknownBlocks[79].components, null);
 });
 
 test("G1A normalizes raw quaternions when sampling", () => {
@@ -388,19 +390,28 @@ test("G1A preserves fractional frame boundaries and samples short intervals", ()
   assert.ok(Math.abs(sampleTrack(position, m.length, 1)[0] - 5) < 1e-6);
 });
 
-test("G1A bounds total decoded keys when directory entries alias", () => {
+test("G1A bounds aliased decoding with the decoded-byte budget", () => {
   const times = Array.from({length: 4096}, (_, i) => i / 4095);
   const c = constant(0, times);
   const original = buildG1A({bones: [{boneId: 0, opcode: 2, channels: [[c, c, c, c]]}]});
-  const count = 17, blockStart = align16(0x34 + count * 8);
-  const header = Buffer.alloc(blockStart);
-  original.copy(header, 0, 0, 0x34);
-  header.writeUInt16LE(count, 0x30);
-  for (let i = 0; i < count; i++) {
-    header.writeUInt32LE(i, 0x34 + 8 * i);
-    header.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
-  }
-  assert.throws(() => parseG1A(cat(header, original.subarray(0x40))), /total key limit/);
+  const aliases = count => {
+    const blockStart = align16(0x34 + count * 8);
+    const header = Buffer.alloc(blockStart);
+    original.copy(header, 0, 0, 0x34);
+    header.writeUInt16LE(count, 0x30);
+    for (let i = 0; i < count; i++) {
+      header.writeUInt32LE(i, 0x34 + 8 * i);
+      header.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
+    }
+    return cat(header, original.subarray(0x40));
+  };
+  // 18 aliases x 4 components x 4096 keys = 294,912 keys: above the old
+  // 262,144 key cap but below the byte budget, so it decodes now.
+  const m = parseG1A(aliases(18));
+  assert.equal(m.bones.length, 18);
+  // 20 aliases = 327,680 keys x 320 bytes > 96 MiB: the byte budget rejects it
+  // before the secondary 524,288-key guard is spent.
+  assert.throws(() => parseG1A(aliases(20)), /decoded-byte budget/);
 });
 
 // Camera blocks: opcode 102 in a dataType-1 payload. All fixtures are synthetic.
@@ -538,3 +549,26 @@ test("Malformed camera aliases cannot exhaust the skeletal decoding budget", () 
   assert.equal(motion.bones.length,1);
   assert.equal(motion.bones[0].tracks.length,1);
 });
+
+
+// ---- Real corpus: read the private extraction in place, skip when absent ----
+const CORPUS = process.env.EIGETSU_G1A_CORPUS ?? "E:\\FateSR-Private-Extraction-f2daff3\\payloads";
+const REAL_MOTIONS = [
+  // First file over the old 262,144-key cap (278,619 keys): 1001 bones, all op-6.
+  {file: join(CORPUS, "b6e28c40", "0x839e96b5", "0000007f9080_c2b92eaa.g1a"),
+   bones: 1001, tracks: 3003, keys: 278619},
+  // Second file over the old cap (274,536 keys): 1000 bones, all op-6.
+  {file: join(CORPUS, "b6e28c40", "0x839e96b5", "000000c52060_855e67e8.g1a"),
+   bones: 1000, tracks: 3000, keys: 274536}
+];
+for (const real of REAL_MOTIONS) {
+  test(`real corpus: ${basename(real.file)} decodes completely under the byte budget`,
+    {skip: !existsSync(real.file) ? "extraction not present" : false, timeout: 120000}, () => {
+      const m = parseG1A(readFileSync(real.file));
+      assert.equal(m.bones.length, real.bones);
+      let tracks = 0, keys = 0;
+      for (const bone of m.bones) for (const track of bone.tracks) { tracks++; keys += track.keyCount; }
+      assert.equal(tracks, real.tracks);
+      assert.equal(keys, real.keys);
+    });
+}
