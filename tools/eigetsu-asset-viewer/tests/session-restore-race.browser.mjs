@@ -124,7 +124,9 @@ const chainDatabase=dokDatabase(
   dokRecord("IDOK",{object:H_TEX_C,typeInfo:CHAIN.typeTextureStatic,props:[
     {type:4,name:CHAIN.texContext,values:[G1T_C]}]})
 );
-const bindTable=ktidTable({slot:0,object:H_TEX_A},{slot:1,object:H_TEX_B},{slot:2,object:H_TEX_C});
+// Slots 0 and 2 reference the same G1T: a real chain may repeat a texture,
+// and the positional list still needs one entry per slot.
+const bindTable=ktidTable({slot:0,object:H_TEX_A},{slot:1,object:H_TEX_B},{slot:2,object:H_TEX_A});
 const solid=(r,g,b)=>Buffer.from(Array(16).fill([r,g,b,255]).flat());
 const modelA=g1m({textureStages:3});
 const modelB=g1m({textureStages:2});
@@ -197,9 +199,12 @@ test("A session restore never races the automatic texture link", {timeout:900000
     };
     const heldNames=(new URLSearchParams(location.search).get("hold")||"").split(",").filter(Boolean);
     window.heldReads=[];
+    window.__readCounts={};
     window.releaseHeldReads=()=>{heldNames.length=0;for(const resolve of window.heldReads.splice(0))resolve();};
     Blob.prototype.arrayBuffer=async function(...args){
-      if(heldNames.includes(this.name??this.__sourceName))await new Promise(resolve=>window.heldReads.push(resolve));
+      const source=this.name??this.__sourceName;
+      if(source)window.__readCounts[source]=(window.__readCounts[source]||0)+1;
+      if(heldNames.includes(source))await new Promise(resolve=>window.heldReads.push(resolve));
       return nativeArrayBuffer.apply(this,args);
     };
   `});
@@ -556,5 +561,13 @@ test("A session restore never races the automatic texture link", {timeout:900000
     const after=await stats();
     assert.equal(after.misses-before.misses,0,"Every texture of the re-opened model is a cache hit");
     assert.ok(after.hits-before.hits>0,"The chain's textures were served from the cache");
+  });
+
+  // 13. Two chain slots that reference the same G1T share one read.
+  await t.test("a repeated chain slot reads its texture once",async()=>{
+    await startRace("shared-reads");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"session restored before shared reads");
+    const counts=await evaluate("window.__readCounts||{}");
+    assert.equal(counts["0x33333333.g1t"],1,"A texture referenced by two chain slots is read once: "+JSON.stringify(counts));
   });
 });
