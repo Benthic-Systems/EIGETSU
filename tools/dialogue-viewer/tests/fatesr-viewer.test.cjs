@@ -1641,8 +1641,9 @@ test("story entries keep provisional groups separate from mapped chapters", () =
   assert.equal(entries.chapters[0].label, "Chapter One");
   assert.equal(entries.chapters[0].count, 2);
   assert.equal(entries.unclassified.count, 1);
-  // The two TEV00 lines now belong to the verified chapter, not the provisional group.
-  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 0);
+  // The two TEV00 lines now belong to the verified chapter: the group has
+  // nothing left and is no longer listed.
+  assert.equal(entries.provisional.find(entry => entry.label === "TEV00"), undefined);
 });
 
 test("selecting a story grouping filters the lines and syncs the chapter select", () => {
@@ -1877,13 +1878,16 @@ test("Story and Reader agree on the canonical chapter set", () => {
     schemaVersion: 1,
     source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
     associations: [
+      { kind: "chapter", id: "c0", rows: [0, 0], status: "strongly-supported" },
       { kind: "chapter", id: "c1", label: "One", rows: [0, 0], status: "verified" },
       { kind: "chapter", id: "c2", label: "Two", rows: [0, 0], status: "verified" }
     ]
   };
   assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
-  // The line with two chapter associations belongs to both, primary first.
-  assert.deepEqual([...viewer.sectionKeysAt(0)], ["chapter:c1", "chapter:c2"]);
+  // The line belongs to every chapter association; the mapping lists a
+  // candidate first, but the set keeps the primary (verified) one first.
+  assert.deepEqual([...viewer.sectionKeysAt(0)], ["chapter:c1", "chapter:c0", "chapter:c2"]);
+  assert.equal(viewer.primarySection(0).key, "chapter:c1");
   const entries = viewer.chapterEntries();
   assert.equal(entries.chapters.find(entry => entry.value === "chapter:c1").count, 1);
   assert.equal(entries.chapters.find(entry => entry.value === "chapter:c2").count, 1);
@@ -1996,6 +2000,17 @@ test("neighbor previews are interpreted, enabled-language and grapheme-safe", ()
   const sample = neighbors[1].children[1].textContent;
   assert.ok(sample.endsWith("…"));
   assert.ok([...sample].slice(0, -1).every(character => character === "😀"));
+});
+
+test("contents navigation in focus mode re-measures instead of throwing", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerFocus = true;
+  assert.doesNotThrow(() => get("reader-contents").fire("click"));
+  assert.equal(viewer.state.readerFocus, false);
 });
 
 test("the row gap follows the stylesheet when computed styles exist", () => {

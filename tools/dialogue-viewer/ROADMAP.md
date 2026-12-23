@@ -135,6 +135,18 @@ separate design briefs and MASTER's visual approval.
 - Resolved: the virtual window's grid gap is part of the Fenwick metrics
   (measured stride), and it is now read from the stylesheet instead of a
   second hard-coded constant.
+- Language identity is positional (PA-12): the five-member order is strongly
+  supported, not verified per run, the slots are not script-validated in the
+  browser, and the language list exists in several modules.
+- Event association is a 32-bit hash lookup over every non-pointer word of
+  every table (PA-15). No collision has been observed; a collision would
+  attach a wrong event ID, so it must be measured across the corpus before
+  the lookup is changed.
+- Accessibility (PA-16): virtualized rows expose no set size or position, and
+  every control marker is a tab stop.
+- An annotation's measured vertical headroom is applied to its paragraph, so
+  it protects the paragraph's first visual line; a tall reading on a later
+  wrapped line has no reserved headroom (no visible overlap was reproduced).
 
 ## Follow-ups - PR #99 review (for the final Story and Reader design)
 

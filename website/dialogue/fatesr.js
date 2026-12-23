@@ -232,15 +232,18 @@
     if (!state.ids.length) return entries;
     const { counts, unclassified } = associationCounts();
     for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
+      const count = counts.get("provisional:" + major) || 0;
+      // A group whose every line is now a verified chapter has nothing left.
+      if (!count) continue;
       entries.provisional.push({
-        value: "provisional:" + major, label: major, count: counts.get("provisional:" + major) || 0,
+        value: "provisional:" + major, label: major, count,
         note: "Provisional event grouping from event-ID prefixes - not a verified chapter."
       });
     }
     if (state.provisional.size || associations.mapping) {
       entries.unclassified = {
         value: "unclassified", label: "Unclassified", count: unclassified,
-        note: "Lines without a verified or candidate association."
+        note: "Lines without any association - no chapter, candidate or provisional event group."
       };
     }
     if (associations.mapping) {
@@ -323,7 +326,7 @@
     addSection("Chapters", "Verified chapters from the loaded association mapping.", storyEntries.chapters);
     addSection("Candidates", "Strongly supported, not verified.", storyEntries.candidates);
     addSection("Provisional event groupings", "Derived from event-ID prefixes - not verified chapters.", storyEntries.provisional);
-    addSection("Unclassified", "Lines without a verified or candidate association.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
+    addSection("Unclassified", "Lines without any association - no chapter, candidate or provisional event group.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
     updateStoryHeading(state.chapter);
   }
 
@@ -416,6 +419,11 @@
       if (!keys.length) {
         const major = majorOf(state.eventIds[index]);
         keys.push(major ? "provisional:" + major : "unclassified");
+      } else {
+        // The Reader labels the line with its primary association: keep it first.
+        const primary = primarySection(index).key;
+        const at = keys.indexOf(primary);
+        if (at > 0) keys.unshift(...keys.splice(at, 1));
       }
       sectionKeys[index] = keys;
     }
@@ -550,11 +558,11 @@
   // visibility, identifiers, resize) changes row heights: re-measure the
   // whole list and keep the Reader's reading line in place, instead of
   // trusting a mix of old and new heights.
-  function invalidateMetrics() {
-    const anchor = state.mode === "reader" ? captureReaderAnchor() : null;
+  function invalidateMetrics(anchor = undefined) {
+    const keep = anchor !== undefined ? anchor : state.mode === "reader" ? captureReaderAnchor() : null;
     metricReset(state.filtered.length);
     renderWindow();
-    if (anchor) restoreReaderAnchor(anchor);
+    if (keep) restoreReaderAnchor(keep);
     if (state.mode === "reader") updateReaderPosition();
   }
 
@@ -657,8 +665,7 @@
       state.readerFocus = false;
       writePreference(PREFERENCES.readerFocus, "off");
       applyReaderPreferences();
-      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
-      updateReaderPosition();
+      invalidateMetrics();
     }
     const narrow = typeof innerWidth === "number" && innerWidth < 901;
     if (narrow) {
@@ -1128,6 +1135,9 @@
     if (hosted.manifest) clearHosted();
     state.sourceSize = file.size;
     state.sourceName = file.name;
+    // The dataset is known now: never write one container's chapter
+    // positions under another's key.
+    reloadChapterPositions();
     clearReveal();
     resetModePositions();
     $("progress").hidden = false;
@@ -1635,6 +1645,8 @@
       state.sourceSize = 0;
       state.sourceName = "";
       hosted.manifest = result.manifest;
+      // Chapter positions are per dataset: swap in the hosted dataset's own.
+      reloadChapterPositions();
       hosted.requests = result.requests;
       hosted.bytes = result.bytes;
       hosted.hashesVerified = result.hashesVerified;
@@ -2848,10 +2860,13 @@
       if (button) openDetail(Number(button.dataset.neighbor));
     });
     // A resize reflows every row: debounce, then re-measure the whole list.
+    // The viewport height has already changed when the event fires, so the
+    // reading line is the last known anchor, not a fresh computation.
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
+      const anchor = state.mode === "reader" && state.readerAnchor !== null ? { index: state.readerAnchor } : null;
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(invalidateMetrics, 120);
+      resizeTimer = setTimeout(() => invalidateMetrics(anchor), 120);
     });
     setInterval(updateMemory, 2000);
   }

@@ -2,7 +2,9 @@
 
 Every inline control the stored dialogue uses: `^` followed by exactly two
 hexadecimal digits. Counts are occurrences per language slot (one container,
-five slots: ja, en, ko, zh-Hans, zh-Hant), from the full-corpus audit
+five slots: ja, en, ko, zh-Hans, zh-Hant); twelve single-member tables also
+occur and their 6 ruby occurrences are counted as "other" in the Languages
+column. From the full-corpus audit
 (ERD-2026-051, 2026-12-23) which reproduced the earlier independently
 reviewed study exactly: 26,252 carets, 52 codes, 0 carets without two hex
 digits.
@@ -20,60 +22,60 @@ its exact `^XX` text, with the registry note in its tooltip; none is dropped
 or guessed to be punctuation. The reading is content: it is never normalized,
 shortened or substituted.
 
-| Code | Count (ja/en/ko/zh-Hans/zh-Hant) | Structure | Grade | Rendering |
-|---|---|---|---|---|
-| ^8D | 6003 (2398/0/964/1319/1316) | Ruby open: ^8D base ^8E ~ reading ~; balanced, never nested | Structure Verified; function Strongly supported | ruby |
-| ^8E | 6003 (2398/0/964/1319/1316) | Ruby close (same span as ^8D) | Structure Verified; function Strongly supported | ruby |
-| ^50 | 5466 (2584/419/2463/0/0) | Pause token at a phrase boundary; the ja/ko/en form of ^4F | Strongly supported | marker |
-| ^4F | 5362 (0/0/0/2773/2589) | Chinese-slot form of ^50 (same groups and lines) | Strongly supported | marker |
-| ^8C | 655 (131/131/131/131/131) | Whole-line wrapper close for ^83/^84 | Unknown | marker |
-| ^83 | 640 (128/128/128/128/128) | Whole-line wrapper open | Unknown | marker |
-| ^1B | 504 (103/99/101/101/100) | Line-start marker before pause/punctuation | Unknown | marker |
-| ^52 | 413 (109/3/107/91/103) | Speech-beat marker; best reading pause/timing variant, ellipsis-like; English localizes it as dots | Hypothesis | marker |
-| ^A8 | 268 (54/53/53/54/54) | Inline UI button glyph in help text | Strongly supported | marker |
-| ^51 | 166 (0/0/0/78/88) | Chinese-slot marker; substitutes ^52/^50/ellipsis | Unknown | marker |
-| ^78 | 109 (0/109/0/0/0) | English emphasis span open (pairs with ^81) | Strongly supported | marker |
-| ^81 | 109 (0/109/0/0/0) | English emphasis span close | Strongly supported | marker |
-| ^1C | 101 (20/20/20/20/21) | Line-start marker before ellipsis/exclamation | Unknown | marker |
-| ^17 | 75 (15/15/15/15/15) | Immediately before a numeric value | Unknown | marker |
-| ^B7 | 33 (6/9/6/6/6) | Trails help paragraphs | Unknown | marker |
-| ^35 | 20 (4/4/4/4/4) | Inline UI glyph | Strongly supported | marker |
-| ^45 | 20 (4/4/4/4/4) | Inline UI glyph | Strongly supported | marker |
-| ^34 | 15 (3/3/3/3/3) | Inline UI glyph | Strongly supported | marker |
-| ^44 | 15 (3/3/3/3/3) | Inline UI glyph | Strongly supported | marker |
-| ^46 | 15 (3/3/3/3/3) | Inline UI glyph | Strongly supported | marker |
-| ^49 | 15 (3/3/3/3/3) | Inline UI glyph (first of the ^49^4A^4B^4C combo) | Strongly supported | marker |
-| ^4A | 15 (3/3/3/3/3) | Inline UI glyph (second of the combo) | Strongly supported | marker |
-| ^4B | 15 (3/3/3/3/3) | Inline UI glyph (third of the combo) | Strongly supported | marker |
-| ^4C | 15 (3/3/3/3/3) | Inline UI glyph (fourth of the combo) | Strongly supported | marker |
-| ^77 | 15 (3/3/3/3/3) | Inline span close for ^65/^66 | Unknown | marker |
-| ^84 | 15 (3/3/3/3/3) | Whole-line wrapper open | Unknown | marker |
-| ^AE | 14 (3/2/3/3/3) | Inline glyph | Unknown | marker |
-| ^03 | 10 (2/2/2/2/2) | Inline UI glyph | Strongly supported | marker |
-| ^04 | 10 (2/2/2/2/2) | Inline UI glyph | Strongly supported | marker |
-| ^12 | 10 (2/2/2/2/2) | Inline UI glyph | Strongly supported | marker |
-| ^33 | 10 (2/2/2/2/2) | Inline UI glyph | Strongly supported | marker |
-| ^47 | 10 (2/2/2/2/2) | Inline UI glyph | Strongly supported | marker |
-| ^66 | 10 (2/2/2/2/2) | Inline span open | Unknown | marker |
-| ^5F | 9 (2/1/2/2/2) | Inline UI glyph | Strongly supported | marker |
-| ^AD | 9 (2/1/2/2/2) | Inline glyph | Unknown | marker |
-| ^07 | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^0C | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^15 | 5 (1/1/1/1/1) | Standalone glyph | Unknown | marker |
-| ^18 | 5 (1/1/1/1/1) | Standalone glyph | Unknown | marker |
-| ^1F | 5 (1/1/1/1/1) | Standalone glyph | Unknown | marker |
-| ^3B | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^3D | 5 (1/1/1/1/1) | Standalone glyph | Unknown | marker |
-| ^3E | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^3F | 5 (1/1/1/1/1) | Standalone glyph | Unknown | marker |
-| ^41 | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^5C | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^5E | 5 (1/1/1/1/1) | Inline UI glyph | Strongly supported | marker |
-| ^65 | 5 (1/1/1/1/1) | Inline span open | Unknown | marker |
-| ^B3 | 5 (1/1/1/1/1) | Standalone glyph | Unknown | marker |
-| ^55 | 4 (1/0/1/1/1) | Marker before ！ | Unknown | marker |
-| ^53 | 2 (0/0/0/1/1) | Chinese-slot counterpart of ^54 | Unknown | marker |
-| ^54 | 2 (1/0/1/0/0) | Marker before 。 | Unknown | marker |
+| Code | Count (ja/en/ko/zh-Hans/zh-Hant) | Languages | Structure | Grade | Rendering |
+|---|---|---|---|---|---|
+| ^8D | 6003 (2398/0/964/1319/1316) | ja ko zh-Hans zh-Hant (+6 other) | Ruby open: ^8D base ^8E ~ reading ~; balanced, never nested | Structure Verified; function Strongly supported | ruby |
+| ^8E | 6003 (2398/0/964/1319/1316) | ja ko zh-Hans zh-Hant (+6 other) | Ruby close (same span as ^8D) | Structure Verified; function Strongly supported | ruby |
+| ^50 | 5466 (2584/419/2463/0/0) | ja en ko | Pause token at a phrase boundary; the ja/ko/en form of ^4F | Strongly supported | marker |
+| ^4F | 5362 (0/0/0/2773/2589) | zh-Hans zh-Hant | Chinese-slot form of ^50 (same groups and lines) | Strongly supported | marker |
+| ^8C | 655 (131/131/131/131/131) | all five | Whole-line wrapper close for ^83/^84 | Unknown | marker |
+| ^83 | 640 (128/128/128/128/128) | all five | Whole-line wrapper open | Unknown | marker |
+| ^1B | 504 (103/99/101/101/100) | all five | Line-start marker before pause/punctuation | Unknown | marker |
+| ^52 | 413 (109/3/107/91/103) | all five | Speech-beat marker; best reading pause/timing variant, ellipsis-like; English localizes it as dots | Hypothesis | marker |
+| ^A8 | 268 (54/53/53/54/54) | all five | Inline UI button glyph in help text | Strongly supported | marker |
+| ^51 | 166 (0/0/0/78/88) | zh-Hans zh-Hant | Chinese-slot marker; substitutes ^52/^50/ellipsis | Unknown | marker |
+| ^78 | 109 (0/109/0/0/0) | en | English emphasis span open (pairs with ^81) | Strongly supported | marker |
+| ^81 | 109 (0/109/0/0/0) | en | English emphasis span close | Strongly supported | marker |
+| ^1C | 101 (20/20/20/20/21) | all five | Line-start marker before ellipsis/exclamation | Unknown | marker |
+| ^17 | 75 (15/15/15/15/15) | all five | Immediately before a numeric value | Unknown | marker |
+| ^B7 | 33 (6/9/6/6/6) | all five | Trails help paragraphs | Unknown | marker |
+| ^35 | 20 (4/4/4/4/4) | all five | Inline UI glyph | Strongly supported | marker |
+| ^45 | 20 (4/4/4/4/4) | all five | Inline UI glyph | Strongly supported | marker |
+| ^34 | 15 (3/3/3/3/3) | all five | Inline UI glyph | Strongly supported | marker |
+| ^44 | 15 (3/3/3/3/3) | all five | Inline UI glyph | Strongly supported | marker |
+| ^46 | 15 (3/3/3/3/3) | all five | Inline UI glyph | Strongly supported | marker |
+| ^49 | 15 (3/3/3/3/3) | all five | Inline UI glyph (first of the ^49^4A^4B^4C combo) | Strongly supported | marker |
+| ^4A | 15 (3/3/3/3/3) | all five | Inline UI glyph (second of the combo) | Strongly supported | marker |
+| ^4B | 15 (3/3/3/3/3) | all five | Inline UI glyph (third of the combo) | Strongly supported | marker |
+| ^4C | 15 (3/3/3/3/3) | all five | Inline UI glyph (fourth of the combo) | Strongly supported | marker |
+| ^77 | 15 (3/3/3/3/3) | all five | Inline span close for ^65/^66 | Unknown | marker |
+| ^84 | 15 (3/3/3/3/3) | all five | Whole-line wrapper open | Unknown | marker |
+| ^AE | 14 (3/2/3/3/3) | all five | Inline glyph | Unknown | marker |
+| ^03 | 10 (2/2/2/2/2) | all five | Inline UI glyph | Strongly supported | marker |
+| ^04 | 10 (2/2/2/2/2) | all five | Inline UI glyph | Strongly supported | marker |
+| ^12 | 10 (2/2/2/2/2) | all five | Inline UI glyph | Strongly supported | marker |
+| ^33 | 10 (2/2/2/2/2) | all five | Inline UI glyph | Strongly supported | marker |
+| ^47 | 10 (2/2/2/2/2) | all five | Inline UI glyph | Strongly supported | marker |
+| ^66 | 10 (2/2/2/2/2) | all five | Inline span open | Unknown | marker |
+| ^5F | 9 (2/1/2/2/2) | all five | Inline UI glyph | Strongly supported | marker |
+| ^AD | 9 (2/1/2/2/2) | all five | Inline glyph | Unknown | marker |
+| ^07 | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^0C | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^15 | 5 (1/1/1/1/1) | all five | Standalone glyph | Unknown | marker |
+| ^18 | 5 (1/1/1/1/1) | all five | Standalone glyph | Unknown | marker |
+| ^1F | 5 (1/1/1/1/1) | all five | Standalone glyph | Unknown | marker |
+| ^3B | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^3D | 5 (1/1/1/1/1) | all five | Standalone glyph | Unknown | marker |
+| ^3E | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^3F | 5 (1/1/1/1/1) | all five | Standalone glyph | Unknown | marker |
+| ^41 | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^5C | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^5E | 5 (1/1/1/1/1) | all five | Inline UI glyph | Strongly supported | marker |
+| ^65 | 5 (1/1/1/1/1) | all five | Inline span open | Unknown | marker |
+| ^B3 | 5 (1/1/1/1/1) | all five | Standalone glyph | Unknown | marker |
+| ^55 | 4 (1/0/1/1/1) | ja ko zh-Hans zh-Hant | Marker before ！ | Unknown | marker |
+| ^53 | 2 (0/0/0/1/1) | zh-Hans zh-Hant | Chinese-slot counterpart of ^54 | Unknown | marker |
+| ^54 | 2 (1/0/1/0/0) | ja ko | Marker before 。 | Unknown | marker |
 
 Language-specific behaviour worth knowing: ^4F/^51/^53 occur only in the
 Chinese slots; ^78/^81 only in English; English has no ruby at all.
