@@ -2,6 +2,7 @@
 // Shared motion track model for the G2A and G1A decoders: cubic segment
 // sampling and G1MS pose resolution. Containers, timing units and rotation
 // encodings stay in the format modules.
+import {computeWorlds} from "./skeleton.js";
 export const ROTATION = 0, POSITION = 1, SCALE = 2;
 // A camera track is not a skeletal channel. It carries the nine G1A opcode-102
 // components (eye xyz, at xyz, roll, fov, aperture) as one multi-axis track, so
@@ -201,6 +202,42 @@ export function blendPoses(first, second, weight, base = null) {
     out.set(key, entry);
   }
   return out;
+}
+
+// Diagnostic fit between a sampled motion and a skeleton's bind pose.
+// Position tracks carry local bone translations, so a motion authored for the
+// same rig stays near the skeleton's bind translations. A motion from another
+// rig can still share global bone IDs - the overlap score is only a heuristic -
+// while its translations sit orders of magnitude away. The median is judged
+// against twice the bind world extent, so individual root or prop offsets do
+// not trip it. This is a report, never a hard gate.
+export function motionBindFit(motion, skeleton, frame) {
+  const mapping = skeleton?.mapping, joints = skeleton?.joints;
+  if (!motion?.bones || !mapping?.length || !joints?.length) return null;
+  const deviations = [];
+  for (const bone of motion.bones) {
+    const global = bone.boneId;
+    if (!Number.isInteger(global) || global < 0 || global >= mapping.length) continue;
+    const local = mapping[global];
+    if (local === 0xFFFF || !Number.isInteger(local) || local < 0 || local >= joints.length) continue;
+    for (const track of bone.tracks) {
+      if (track.channel !== POSITION) continue;
+      const value = sampleTrack(track, motion.length, frame);
+      if (!value.every(Number.isFinite)) continue;
+      const bind = joints[local].translation;
+      deviations.push(Math.hypot(value[0] - bind[0], value[1] - bind[1], value[2] - bind[2]));
+    }
+  }
+  if (!deviations.length) return null;
+  deviations.sort((a, b) => a - b);
+  const medianDeviation = deviations[Math.floor(deviations.length / 2)];
+  let extent = 0;
+  for (const world of computeWorlds(joints))
+    extent = Math.max(extent, Math.hypot(world[12], world[13], world[14]));
+  const limit = Math.max(1, extent * 2);
+  // Too few samples cannot separate a real mismatch from a prop offset.
+  return {samples: deviations.length, medianDeviation, extent, limit,
+    likelyForeign: deviations.length >= 8 && medianDeviation > limit};
 }
 
 // Resolve a motion onto a G1MS skeleton: global bone IDs index the
