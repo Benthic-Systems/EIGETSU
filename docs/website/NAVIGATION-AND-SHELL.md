@@ -57,6 +57,7 @@ The brand is always the moon plus **EIGETSU**. Page identity belongs in the page
 - Keyboard behaviour: Enter/Space toggles; Escape closes; focus returns to the toggle; links are reachable in DOM order.
 - It is a disclosure, not a modal: no focus trap.
 - The navigation is hidden until opened; no destination is removed.
+- **Reconciliation with `DESIGN-SYSTEM.md` 5.9:** the design system records the pre-migration landing header collapsing below 640 px with a Menu button controlling `#site-nav`. This shell standardises one disclosure for every page at 720 px controlling `#eigetsu-primary-nav`. The newer approved architecture takes precedence for the shared shell; `DESIGN-SYSTEM.md` 5.9 is updated in the shell phase with MASTER approval. Until the shell is implemented, the landing page keeps its current 640 px behaviour.
 
 ### 2.4 Theme control
 

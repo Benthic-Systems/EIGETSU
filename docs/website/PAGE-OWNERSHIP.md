@@ -38,7 +38,7 @@ This extends the ownership table in `website/shared/DESIGN-SYSTEM.md` section 9 
 |---|---|
 | **MASTER** | Final authority on identity, product scope, rights, public release and deployment |
 | **Architecture owner** (RULER / ERD) | This documentation, the shared shell specification, naming and URL conventions |
-| **Website shell maintainers** | Implementing and testing the shared header, footer and page shell |
+| **Website maintainers** | Implementing and testing the shared shell and the non-application pages |
 | **Asset Viewer team** | The Asset Viewer application and its generated website output |
 | **Dialogue Viewer team** | The Dialogue Viewer and the Dialogue Workbench build output |
 | **Image Archive maintainer** | The Image Archive page, catalog and hosted media |

@@ -143,7 +143,7 @@ All public copy uses **EIGETSU** as the project name. "FateSR Enhanced" is retir
 
 ### 7.3 Modes and section labels
 
-Story, Reader and Research are title-case modes of the Dialogue Viewer, not separate products. The section labels are exactly **Explore**, **Research** and **About**. The research category labels are exactly Computer Graphics, Dialogue and Narrative Research, Game Data and Formats, Community and Modding, Development Tools and Searchable Publications.
+Story, Reader and Research are title-case modes of the Dialogue Viewer, not separate products. The section labels are exactly **Explore**, **Research** and **About**. The research category labels are exactly Computer Graphics, Dialogue and Narrative Research, Game Data and Formats, Community and Modding and Development Tools. Searchable Publications is a separate research hub, not a taxonomy category.
 
 ## 8. What must not change
 

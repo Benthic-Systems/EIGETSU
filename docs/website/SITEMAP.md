@@ -8,7 +8,7 @@
 
 ## Executive summary
 
-The site is a flat set of five pages with no consistent parent. The target adds two real sections - Research and About - while keeping the four existing Explore tools at their current addresses and moving the Dialogue Workbench under Research with a permanent redirect.
+The site is a flat set of five pages with no consistent parent. The target adds two real sections - Research and About - while keeping the existing Explore pages (home, Asset Viewer, Dialogue Viewer and Image Archive) at their current addresses and moving the Dialogue Workbench under Research with a permanent redirect.
 
 ## 1. Current sitemap (implemented)
 
@@ -28,7 +28,7 @@ Verified against `main` at `43b4164` on 2026-12-23.
 
 There is no `robots.txt`, `sitemap.xml`, `404.html` or `CNAME`.
 
-Development-only HTML (not deployed): `tools/dialogue-viewer/index.html`, `tools/dialogue-viewer/fatesr.html`, `tools/eigetsu-asset-viewer/src/index.html`, `tools/eigetsu-asset-viewer/dist/index.html`, `docs/visual-qa/eigetsu-20261219/{preview,review}.html`.
+Development-only HTML (not deployed): `tools/dialogue-viewer/index.html`, `tools/dialogue-viewer/fatesr.html`, `tools/eigetsu-asset-viewer/src/index.html`, `docs/visual-qa/eigetsu-20261219/{preview,review}.html`.
 
 ## 2. Target sitemap (approved)
 
@@ -92,22 +92,23 @@ graph TD
 │ page content                                                         │
 │                                                                      │
 ├──────────────────────────────────────────────────────────────────────┤
-│ Explore          Research               About              Project   │
-│ Asset Viewer     Computer Graphics      Project Overview   GitHub    │
-│ Dialogue Viewer  Dialogue and Narrative Roadmap            README    │
-│ Image Archive    Game Data and Formats  Contributing                  │
+│ Explore          Research               About                        │
+│ Asset Viewer     Computer Graphics      Project Overview             │
+│ Dialogue Viewer  Dialogue and Narrative Roadmap                      │
+│ Image Archive    Game Data and Formats  Contributing                 │
 │                  Community and Modding  Credits and Acknowledgements │
 │                  Development Tools      Licensing                    │
 │                  Searchable Publications                             │
 │                                                                      │
 │ Community project for Fate/Samurai Remnant · Not affiliated with...  │
+│ Licensing and rights · Source on GitHub                              │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
 ## 3. Rules encoded by this sitemap
 
 - Exactly three top-level navigation entries.
-- Every public page has a parent hub and appears in the footer or hub.
+- Every public page has a parent hub - or is a section root, a global page or a legacy redirect - and appears in the footer or hub.
 - The Dialogue Workbench is under Research > Development Tools, not Explore.
 - The Dialogue Viewer and the Dialogue Workbench stay separate applications.
 - Publication URLs are ID-based and permanent.

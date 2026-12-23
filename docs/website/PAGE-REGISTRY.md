@@ -58,6 +58,8 @@ Status meanings:
 | `not-found` | `/404.html` | Page not found · EIGETSU | global | - | planned | Website maintainers | `website/404.html` (planned) |
 | `legacy-workbench` | `/dialogue/archive.html` | Dialogue Workbench has moved · EIGETSU | legacy | - | redirect | Dialogue Viewer team | Static redirect stub -> `dialogue-workbench` |
 
+Titles are the canonical target titles. A `live` page may still carry its legacy title until its shell phase (for example the home page currently uses `EIGETSU — Fate/Samurai Remnant Ecosystem` with an em dash).
+
 Notes on the two Workbench rows:
 
 - The Workbench application is live today at `/dialogue/archive.html`. The move to `dialogue-workbench` is approved (with a permanent redirect) but not performed.

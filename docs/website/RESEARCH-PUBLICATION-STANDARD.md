@@ -85,7 +85,7 @@ Generated files are committed and checked in CI, matching the existing EIGETSU w
 | `keywords` | array of strings | no | Free-text search terms, max 20 |
 | `revisions` | array | yes | At least one `{version, date, summary, status?}`; newest first |
 | `approval` | object | conditional | Required for public status: `{by, date, reference}`; `by` must be `MASTER` |
-| `license` | string | conditional | Required for public status; an SPDX id or `project-default` |
+| `license` | string | conditional | Required for public status; an SPDX id or `project-default`. `project-default` is not licensing clearance (D4) |
 | `redactionReview` | object | conditional | Required when automated lint raises warnings: `{by, date, notes}` |
 | `restrictedReason` | string | conditional | Required for `restricted`; one of `permission`, `eula`, `privacy`, `credentials`, `offsets`, `legal`, `evidence`, `other` |
 | `sourceRef` | string | no | Pointer for material kept outside the public repository |
@@ -137,7 +137,7 @@ No record is authoritative merely because it is in this form; the record plus MA
 
 ```
 draft --(author submits)--> under-review
-under-review --(review passes + rights/redaction pass + MASTER approval)--> published
+under-review --(review passes + rights/redaction pass + licensing clearance or interim position + MASTER approval)--> published
 under-review --(cannot be released)--> restricted
 published --(newer publication replaces it)--> superseded
 restricted --(MASTER reopens with new evidence/permission)--> draft
@@ -278,6 +278,7 @@ Validation errors (the build fails):
 - Unknown category, tag pattern violation, duplicate tags.
 - `related` or reference IDs that do not exist or are not public.
 - Public status without `approval.by === "MASTER"`, `license` or `published` date.
+- Public status while licensing clearance is false, unless `approval.reference` records MASTER's interim licensing position. The build keeps one explicit clearance constant (initially false) until the D4 legal review is recorded as complete.
 - `superseded` without `supersededBy`; `restricted` without `restrictedReason`.
 - Missing body, raw HTML, disallowed link scheme.
 - Conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).
@@ -308,6 +309,7 @@ Determinism: records and index entries are sorted by ID; generated files contain
 Rules:
 
 - A record in Git is **not** authorization to publish. Status plus `approval` is.
+- Licensing gate (D4): while licensing is pending legal review, no real record reaches `published` unless MASTER records an interim position in `approval.reference`. `license: project-default` alone is not that approval; the build's clearance constant enforces this.
 - MASTER can reject, restrict or defer any candidate.
 - An approved publication can be withdrawn by MASTER: the status becomes `restricted` and the permanent URL becomes a withdrawal notice (5.4).
 - Reviews are recorded in the pull request or review record and linked from `approval.reference`.
@@ -360,4 +362,4 @@ Existing files keep their paths until a publication is created from them. A migr
 - The build is deterministic and `--check` passes in CI.
 - No backend, account, tracker or external service is introduced.
 - Independent review and MASTER's publication approvals are recorded.
-- D1-D5 are reflected: public set only, restricted storage, AA blocked, licensing pending, synthetic dataset retained.
+- D1-D5 are reflected: public set only, restricted storage, AA blocked, the licensing gate enforced while legal review is pending, synthetic dataset retained.
