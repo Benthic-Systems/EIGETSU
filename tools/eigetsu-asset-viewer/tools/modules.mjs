@@ -127,6 +127,7 @@ export const sharedTests = [
   "coherent-preset.browser.mjs",
   "stage-bossroom.browser.mjs",
   "explore-camera.browser.mjs",
+  "explore-camera-defects.test.mjs",
   "dxbc-fixtures.mjs",
   "fixtures.mjs",
   "texture-decode.test.mjs",

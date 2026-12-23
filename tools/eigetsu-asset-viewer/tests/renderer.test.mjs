@@ -55,7 +55,7 @@ test("standalone collision framing fits the overlay geometry",()=>{
   assert.equal(view.frameCollision(),false);
   view.collision={bounds:{min:[-1,-2,-3],max:[1,2,3]}};
   assert.equal(view.frameCollision(),true);
-  assert.deepEqual(view.box,{center:[0,0,0],scale:1/3});
+  assert.deepEqual(view.box,{center:[0,0,0],scale:1/3,radius:Math.hypot(2,4,6)/2});
   assert.equal(view.distance,4.25);assert.deepEqual(view.pan,[0,0,0]);
   assert.equal(view.yaw,.65);assert.equal(view.pitch,.32);
   assert.equal(requests,1);

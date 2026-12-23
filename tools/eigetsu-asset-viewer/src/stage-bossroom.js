@@ -146,9 +146,14 @@ export function transformPoint(instance, point) {
 // remapping its material indices into one global material space. Skinning is
 // dropped: a stage part is static and is drawn in its bind pose.
 export function mergeBossRoomModels(parts, {maxMeshes = 4096} = {}) {
-  const meshes = [], materialImages = new Map();
+  const meshes = [], materialImages = new Map(), partEntries = [];
   let materialBase = 0, meshIndex = 0, vertices = 0, indices = 0, skipped = 0, capped = 0;
-  for (const part of parts ?? []) {
+  for (const [partIndex, part] of (parts ?? []).entries()) {
+    // Each merged mesh keeps its source part, so a caller can resolve one
+    // placed object's bounds from the merged mesh data without re-parsing.
+    const partName = part?.name ?? "part-" + partIndex;
+    const partEntry = {index: partIndex, name: partName, worldpqId: part?.worldpqId ?? null, meshes: 0};
+    partEntries.push(partEntry);
     const submeshes = part?.model?.submeshes ?? [];
     for (const submesh of submeshes) {
       if (meshIndex >= maxMeshes) { capped++; continue; }
@@ -178,7 +183,9 @@ export function mergeBossRoomModels(parts, {maxMeshes = 4096} = {}) {
       meshes.push({index: meshIndex++, positions: world, normals,
         uvs: submesh.uvs ?? new Float32Array(count * 2),
         indices: mergedIndices, material: materialBase + (submesh.material ?? 0),
-        paletteIndex: 0, hasUV: submesh.hasUV !== false, leading: null});
+        paletteIndex: 0, hasUV: submesh.hasUV !== false, leading: null,
+        part: partName, partIndex});
+      partEntry.meshes++;
       vertices += count; indices += mergedIndices.length;
     }
     const images = part?.textures;
@@ -187,7 +194,8 @@ export function mergeBossRoomModels(parts, {maxMeshes = 4096} = {}) {
     }
     materialBase += part?.model?.materials?.length ?? 0;
   }
-  return {meshes, materialImages, stats: {models: parts?.length ?? 0, meshes: meshes.length,
+  return {meshes, materialImages, parts: partEntries.filter(entry => entry.meshes > 0),
+    stats: {models: parts?.length ?? 0, meshes: meshes.length,
     materials: materialBase, vertices, indices, skipped, capped}};
 }
 
@@ -291,7 +299,7 @@ export async function loadBossRoom({assetFor, readAsset, objectIndex, ktid, g1t,
       }
       if (image) { textures.set(material, image); resolved++; }
     }
-    loaded.push({name: part.name, model, instance: part.instance, textures});
+    loaded.push({name: part.name, worldpqId: part.worldpqId, model, instance: part.instance, textures});
     result.parts.push({name: part.name, materials: model.materials?.length ?? 0, diffuseResolved: resolved});
     result.stats.models++;
     result.stats.textures += resolved;

@@ -17,7 +17,7 @@ import {
   STAGE_PLACEMENT_PROPERTIES, collectDatabasePlacement, mergePlacementScans, findParentInstances,
   findObjectBounds, buildStagePlacement, stagePlacementSummary, stagePlacementEvidenceText, modelGeometryBounds
 } from "../src/stage-placement.js";
-import {ExploreCamera, boxesFromShapes, boundsFromPositions} from "../src/explore-camera.js";
+import {ExploreCamera, boxesFromShapes, boundsFromPositions, applyStageCameraControls} from "../src/explore-camera.js";
 
 const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
 const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
@@ -134,7 +134,7 @@ function harness(options = {}) {
     ModelViewport: FakeViewport,
     STAGE_PLACEMENT_PROPERTIES, collectDatabasePlacement, mergePlacementScans, findParentInstances,
     findObjectBounds, buildStagePlacement, stagePlacementSummary, stagePlacementEvidenceText, modelGeometryBounds,
-    ExploreCamera, boxesFromShapes, boundsFromPositions
+    ExploreCamera, boxesFromShapes, boundsFromPositions, applyStageCameraControls
   };
   const ui = runInNewContext(app.slice(start, end) + ";({showKidsobjdb, objdbSelect, objdbSelectStage, objdbStageDetail})", context);
   return {ui, $, calls, viewports, folder};
