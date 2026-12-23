@@ -111,6 +111,7 @@ export const sharedTests = [
   "sid-app.test.mjs",
   "kidsobjdb-app.test.mjs",
   "motion-bind-fit.test.mjs",
+  "skin-1w2j.test.mjs",
   "modules.test.mjs",
   "catalog-focus.browser.mjs",
   "session-restore-race.browser.mjs",

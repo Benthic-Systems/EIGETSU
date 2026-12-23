@@ -1215,6 +1215,25 @@ export function parseG1M(input) {
       // reported as unsupported instead of paired by guess.
       const mergeBlend=extraBlend && weightAttrs.length===2 && jointAttrs.length===2 &&
         contiguous(weightAttrs) && contiguous(jointAttrs);
+      // Some records carry one weight stream and several joint streams. The
+      // extra joint streams have no weights of their own: measured on the FSR
+      // corpus (2026-12-23: 2,140 non-zero entries across 53 ordinary records
+      // in 3 models) 98.5% of their slots are zero in Saber's 37 records,
+      // every non-zero entry is at slot 0, and none repeats a joint of layer 0.
+      // Where a same-rig file stores the second weights they are small tail
+      // influences (mean 0.044,
+      // max 0.16 of the vertex), so the honest reading is "the rest of the
+      // influence set, weights not stored here". A bind-pose test cannot tell
+      // the candidate readings apart (every convex reading is identical at
+      // bind) and the only reading it rejects is un-normalized weights, so no
+      // weight is invented for the extra streams: the skin uses weight layer 0
+      // with joint layer 0, renormalized below. Counter-observation: another
+      // same-rig file stores the same joint tail with zero weights, so the
+      // tail's content is not trusted per vertex. The ignored streams stay
+      // observable on the submesh record as ignoredJointLayers and
+      // ignoredJointEntries (non-zero joint bytes), never as silent data loss.
+      const jointOnlyExtra=extraBlend && !mergeBlend && weightAttrs.length===1 && jointAttrs.length>1 &&
+        contiguous(weightAttrs) && contiguous(jointAttrs);
       const vb=pos && buffers[pos.buffer];
       const posLayout=pos && vectorLayout(pos.type,3);
       if(!pos || !vb || !ib || !posLayout || ![3,4].includes(primitive) ||
@@ -1224,7 +1243,7 @@ export function parseG1M(input) {
       const maxFaces=primitive===3?ic:Math.max(0,ic-2)*3;
       renderedV+=vc;renderedI+=maxFaces;
       limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
-      if(extraBlend && !mergeBlend)warnings.push("Submesh " + subIndex + " has unsupported additional blend layers; skinning is disabled.");
+      if(extraBlend && !mergeBlend && !jointOnlyExtra)warnings.push("Submesh " + subIndex + " has unsupported additional blend layers; skinning is disabled.");
       // Weight attributes hold 1-4 float components per layer (type 2 is
       // three, type 3 is four); joint attributes are always four bytes.
       const weightWidth=attr=>{
@@ -1248,14 +1267,14 @@ export function parseG1M(input) {
       const rigidEntry=palettes?.[a[2]]?.[0];
       const validRigid=rigid && !!skeleton && !!rigidEntry && rigidEntry.joint<skeleton.joints.length;
       if(rigid && !validRigid)warnings.push("Submesh " + subIndex + " has an unavailable rigid palette; skinning is disabled.");
-      let weights=(rigid ? validRigid : (!extraBlend || mergeBlend) && validWeightLayout && validJointLayout && validExtraBlend) ? new Float32Array(vc*4) : null;
+      let weights=(rigid ? validRigid : (!extraBlend || mergeBlend || jointOnlyExtra) && validWeightLayout && validJointLayout && validExtraBlend) ? new Float32Array(vc*4) : null;
       let joints=weights ? new Uint8Array(vc*4) : null;
       const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
       // Optional streams are allocated only when the layout declares them;
       // the flags turn false when a vertex read fails.
       const tangents=tangent?new Float32Array(vc*4):null, uvs1=uv1?new Float32Array(vc*2):null;
       const present={normals:true,uv:true,tangent:!!tangent,uv1:!!uv1};
-      let ok=true, validWeights=true;
+      let ok=true, validWeights=true, extraJointEntries=0;
       for(let j=0;j<vc;j++) {
         const at=vb.at+(vs+j)*vb.stride+pos.offset;
         const xyz=readVector(v,at,posLayout,3);
@@ -1295,6 +1314,13 @@ export function parseG1M(input) {
             weights[j*4+k]=influence?influence.weight/sum:0;
             joints[j*4+k]=influence?influence.joint:0;
           }
+        }
+        // Joint-only extra layers are ignored for the skin but stay
+        // observable: count their non-zero entries for the submesh record.
+        if(jointOnlyExtra)for(const attr of jointAttrs.slice(1)) {
+          const jBuffer=buffers[attr.buffer];
+          if(!jBuffer)continue;
+          for(let k=0;k<4;k++)if(v.getUint8(jBuffer.at+(vs+j)*jBuffer.stride+attr.offset+k))extraJointEntries++;
         }
       }
       const hasNormals=present.normals, hasUV=present.uv, hasTangent=present.tangent, hasUV1=present.uv1;
@@ -1373,6 +1399,7 @@ export function parseG1M(input) {
         const record={index:subIndex,sourceIndex:i,positions,normals,uvs,tangents,hasTangent,uvs1,hasUV1,indices:faces,
           leading:primitive===3?null:leading.subarray(0,leadingWritten),hasUV,material:a[6],
           paletteIndex:a[2],meshType,externalID:externalIDOf.get(i)??null,
+          ignoredJointLayers:jointOnlyExtra?jointAttrs.length-1:0,ignoredJointEntries:extraJointEntries,
           cloth:meshType===1?readClothStreams(v,buffers,attrs,vs,vc):null,
           skin:weights||joints?{weights,joints}:null};
         // Cloth solver meshes are not drawable geometry (see the mesh-kind note
