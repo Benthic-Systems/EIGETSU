@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#EDE6DA">
+  <meta name="robots" content="noindex">
+  <script src="../../../website/shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../../../website/shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../../../website/shared/theme/tokens.css">
+  <link rel="stylesheet" href="../../../website/shared/theme/themes.css">
+  <link rel="stylesheet" href="../../../website/shared/theme/components.css">
+  <link rel="stylesheet" href="../../../website/shared/site/site-shell.css">
+  <title>Shared shell preview · EIGETSU</title>
+  <style>
+    .demo-main { max-width: 72rem; margin-inline: auto; padding: 2rem clamp(1rem, 4vw, 2rem) 1rem; }
+    .demo-main h1 { font-family: var(--eigetsu-font-display); font-weight: 400; }
+    .demo-note { border: 1px solid var(--eigetsu-border-default); background: var(--eigetsu-surface-panel); border-radius: var(--eigetsu-radius-md); padding: 0.75rem 1rem; color: var(--eigetsu-text-secondary); }
+    .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+    .demo-card { border: 1px solid var(--eigetsu-border-default); background: var(--eigetsu-surface-panel); border-radius: var(--eigetsu-radius-md); padding: 1rem; }
+    .demo-card h2 { margin-top: 0; font-size: 1.15rem; }
+  </style>
+</head>
+<body>
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="../../../website/" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="../../../website/shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="../../../website/" aria-current="page">Explore</a></li>
+        <li><a href="../../../website/research/">Research</a></li>
+        <li><a href="../../../website/about/">About</a></li>
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+    </div>
+  </div>
+</header>
+<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="../../../website/">Explore</a></li>
+    <li aria-current="page">Shared shell preview</li>
+  </ol>
+</nav>
+<main id="main" class="demo-main" tabindex="-1">
+  <h1>Shared shell preview</h1>
+  <p class="demo-note">Isolated prototype for Phase B. Sample content only; the shell links point at the target site paths and the page is not part of the deployed site.</p>
+  <div class="demo-grid">
+    <section class="demo-card">
+      <h2>Header</h2>
+      <p>Moon home mark, the three primary links and the existing theme control. Resize below 720 px to use the Menu disclosure.</p>
+    </section>
+    <section class="demo-card">
+      <h2>Breadcrumbs</h2>
+      <p>The trail mirrors the URL hierarchy and marks the current page without linking it.</p>
+    </section>
+    <section class="demo-card">
+      <h2>Footer</h2>
+      <p>Three link columns, the non-affiliation sentence and the licensing line.</p>
+    </section>
+  </div>
+</main>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../../../website/viewer/">Asset Viewer</a></li>
+          <li><a href="../../../website/dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../../../website/archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../../../website/research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../../../website/research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../../../website/research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../../../website/research/community-modding/">Community and Modding</a></li>
+          <li><a href="../../../website/research/tools/">Development Tools</a></li>
+          <li><a href="../../../website/research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../../../website/about/#overview">Project Overview</a></li>
+          <li><a href="../../../website/about/#roadmap">Roadmap</a></li>
+          <li><a href="../../../website/about/#contributing">Contributing</a></li>
+          <li><a href="../../../website/about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../../../website/about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../../../website/about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
+<script type="module" src="../../../website/shared/theme/theme.js"></script>
+<script src="../../../website/shared/site/site-menu.js"></script>
+</body>
+</html>

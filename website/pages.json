@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "baseUrl": "https://benthic-systems.github.io/EIGETSU",
+  "updated": "2026-12-23",
+  "pages": [
+    {
+      "id": "explore-home",
+      "url": "/",
+      "title": "EIGETSU · Fate/Samurai Remnant Ecosystem",
+      "section": "explore",
+      "parent": null,
+      "status": "live",
+      "owner": "Website maintainers",
+      "source": "website/index.html"
+    },
+    {
+      "id": "asset-viewer",
+      "url": "/viewer/",
+      "title": "Asset Viewer · EIGETSU",
+      "section": "explore",
+      "parent": "explore-home",
+      "status": "live",
+      "owner": "Asset Viewer team",
+      "source": "tools/eigetsu-asset-viewer/src/ -> website/viewer/ (build.mjs --website)"
+    },
+    {
+      "id": "dialogue-viewer",
+      "url": "/dialogue/",
+      "title": "Dialogue Viewer · EIGETSU",
+      "section": "explore",
+      "parent": "explore-home",
+      "status": "live",
+      "owner": "Dialogue Viewer team",
+      "source": "tools/dialogue-viewer/ -> website/dialogue/ (build-website.cjs)"
+    },
+    {
+      "id": "image-archive",
+      "url": "/archive/",
+      "title": "Image Archive · EIGETSU",
+      "section": "explore",
+      "parent": "explore-home",
+      "status": "live",
+      "owner": "Image Archive maintainer",
+      "source": "website/archive/"
+    },
+    {
+      "id": "research-home",
+      "url": "/research/",
+      "title": "Research · EIGETSU",
+      "section": "research",
+      "parent": null,
+      "status": "planned",
+      "owner": "Research documentation owner",
+      "source": "research/ + tools/website/build-research.mjs (planned)"
+    },
+    {
+      "id": "research-computer-graphics",
+      "url": "/research/computer-graphics/",
+      "title": "Computer Graphics · EIGETSU Research",
+      "section": "research",
+      "parent": "research-home",
+      "status": "planned",
+      "owner": "Research documentation owner",
+      "source": "research/taxonomy.json + generated hub (planned)"
+    },
+    {
+      "id": "research-dialogue-narrative",
+      "url": "/research/dialogue-narrative/",
+      "title": "Dialogue and Narrative Research · EIGETSU Research",
+      "section": "research",
+      "parent": "research-home",
+      "status": "planned",
+      "owner": "Research documentation owner",
+      "source": "research/taxonomy.json + generated hub (planned)"
+    },
+    {
+      "id": "research-game-data-formats",
+      "url": "/research/game-data-formats/",
+      "title": "Game Data and Formats · EIGETSU Research",
+      "section": "research",
+      "parent": "research-home",
+      "status": "planned",
+      "owner": "Research documentation owner",
+      "source": "research/taxonomy.json + generated hub (planned)"
+    },
+    {
+      "id": "research-community-modding",
+      "url": "/research/community-modding/",
+      "title": "Community and Modding · EIGETSU Research",
+      "section": "research",
+      "parent": "research-home",
+      "status": "planned",
+      "owner": "Research documentation owner",
+      "source": "research/taxonomy.json + generated hub (planned)"
+    },
+    {
+      "id": "research-tools",
+      "url": "/research/tools/",
+      "title": "Development Tools · EIGETSU Research",
+      "section": "research",
+      "parent": "research-home",
+      "status": "planned",
+      "owner": "Research documentation owner",
+      "source": "research/taxonomy.json + generated hub (planned)"
+    },
+    {
+      "id": "dialogue-workbench",
+      "url": "/research/tools/dialogue-workbench/",
+      "title": "Dialogue Workbench · EIGETSU",
+      "section": "research",
+      "parent": "research-tools",
+      "status": "planned",
+      "owner": "Dialogue Viewer team",
+      "source": "tools/dialogue-viewer/build-website.cjs",
+      "redirects": ["/dialogue/archive.html"]
+    },
+    {
+      "id": "publications-index",
+      "url": "/research/publications/",
+      "title": "Publications · EIGETSU Research",
+      "section": "research",
+      "parent": "research-home",
+      "status": "planned",
+      "owner": "Publications build owner",
+      "source": "research/publications/ + tools/website/build-research.mjs (planned)"
+    },
+    {
+      "id": "about",
+      "url": "/about/",
+      "title": "About · EIGETSU",
+      "section": "about",
+      "parent": null,
+      "status": "planned",
+      "owner": "Website maintainers; licensing text approved by MASTER",
+      "source": "website/about/index.html (planned)"
+    },
+    {
+      "id": "not-found",
+      "url": "/404.html",
+      "title": "Page not found · EIGETSU",
+      "section": "global",
+      "parent": null,
+      "status": "planned",
+      "owner": "Website maintainers",
+      "source": "website/404.html (planned)"
+    },
+    {
+      "id": "legacy-workbench",
+      "url": "/dialogue/archive.html",
+      "title": "Dialogue Workbench has moved · EIGETSU",
+      "section": "legacy",
+      "parent": null,
+      "status": "redirect",
+      "owner": "Dialogue Viewer team",
+      "source": "website/dialogue/archive.html (redirect stub, planned)"
+    }
+  ],
+  "templates": [
+    {
+      "id": "publication-detail",
+      "url": "/research/publications/<publication-id>/",
+      "title": "<Short title> · EIGETSU Research",
+      "section": "research",
+      "parent": "publications-index",
+      "status": "planned",
+      "owner": "Author + Publications build owner",
+      "source": "tools/website/build-research.mjs (planned)"
+    }
+  ]
+}

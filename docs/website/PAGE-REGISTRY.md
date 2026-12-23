@@ -30,6 +30,8 @@ When the shared shell is implemented (phase B), this table is mirrored to `websi
 | `source` | string | yes | Hand-authored path or generating source |
 | `redirects` | array of strings | no | Legacy URLs that redirect to this page |
 
+The publication detail URL is a pattern, so it is recorded in the registry's top-level `templates` array (`website/pages.json`) instead of a page row; the build validates each rendered publication against it.
+
 Status meanings:
 
 - **live** - public at the listed URL.
