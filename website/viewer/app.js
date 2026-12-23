@@ -3,6 +3,7 @@ import {parseG1T,parseG1M,estimateG1MPreviewBytes,parseKTID,parseKidsobjdb,parse
 import {readKidsobjdbRecord,buildNameTable,resolveParentChain,referenceHops,readG1SSetName,compactRecord,compactCount,findCompactRecord,byteArrayText,KIDSOBJDB_PROPERTY_NAMES,MAX_KIDSOBJDB_COMPACT_RECORDS} from "./kidsobjdb.js";
 import {groupObjectsByStage,stageObjectRows,stageEvidenceText,stageModelFileId,stageDecodeProperties} from "./stage-tree.js";
 import {STAGE_PLACEMENT_PROPERTIES,collectDatabasePlacement,mergePlacementScans,findParentInstances,findObjectBounds,buildStagePlacement,stagePlacementSummary,stagePlacementEvidenceText,modelGeometryBounds} from "./stage-placement.js";
+import {BOSS_ROOM_DOCUMENTED,bossRoomEvidenceText,bossRoomSummary,loadBossRoom} from "./stage-bossroom.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
@@ -3249,6 +3250,71 @@ async function objdbStagePlacement(item,entry,namedProperties,objects,objectsByH
 }
 $("stage-placement-toggle").addEventListener("change",()=>{
   stagePlacementViewport?.setStageInstanceVisible($("stage-placement-toggle").checked);
+});
+// ---- Real-geometry stage view (s011 boss-room cluster) ----
+// The AABB overlay above stays the verified-bounds view; this adds real G1M
+// meshes placed by the same RDOK TRS path. Bounded: exactly the cluster's six
+// models, six KTID tables, their G1T textures and one kidsobjdb database.
+let stageRealMeshTask=null;
+function stageRealMeshText(summary,evidence=bossRoomEvidenceText()){
+  const summaryNode=$("stage-real-mesh-summary"),evidenceNode=$("stage-real-mesh-evidence");
+  if(summaryNode)summaryNode.textContent=summary;
+  if(evidenceNode)evidenceNode.textContent=evidence;
+}
+async function loadStageRealMeshes(){
+  const view=stagePlacementView();
+  if(!folder.connected){stageRealMeshText("Open the game folder to load the real meshes.");return false;}
+  if(folder.indexing){stageRealMeshText("Waiting for the folder index before loading real meshes.");return false;}
+  if(stageRealMeshTask)return stageRealMeshTask;
+  const generation=folderGeneration,assets=folderAssetMap();
+  stageRealMeshText("Loading the boss-room cluster - 6 models, bounded to the cluster's files.","");
+  stageRealMeshTask=(async()=>{
+    try{
+      const index=createObjectIndex();
+      for(const name of BOSS_ROOM_DOCUMENTED.databaseFiles){
+        const hash=parseInt(name.split("_")[1].split(".")[0],16);
+        const entry=assets.get(hash);
+        if(!entry)throw new Error("Object database "+name+" is not in this folder.");
+        index.addPayload(parseKidsobjdb(await readFolderEntryBytes(entry)));
+      }
+      const result=await loadBossRoom({
+        assetFor:id=>assets.get(id>>>0)??null,
+        readAsset:async id=>{const entry=assets.get(id>>>0);return entry?await readFolderEntryBytes(entry):null;},
+        objectIndex:index.finish(),
+        ktid:fileId=>readKtidTable(fileId,assets,generation),
+        g1t:async fileId=>{const entry=assets.get(fileId>>>0);if(!entry)return null;return parseG1T(await readFolderEntryBytes(entry));},
+        decode:(data,entryIndex)=>{let image=decodeTexture(data,entryIndex,0);if(image.compressed)image=decodeBC7(image);return image;},
+        decodeBC7
+      });
+      if(generation!==folderGeneration)return false;
+      if(!result.ok){
+        view?.setModel([]);view?.setMaterialTextures(new Map());
+        stageRealMeshText(bossRoomSummary(result));
+        return false;
+      }
+      view?.setModel(result.merged.meshes);
+      view?.setMaterialTextures(result.merged.materialImages);
+      view?.setStageInstanceVisible(!!$("stage-placement-toggle")?.checked);
+      stageRealMeshText(bossRoomSummary(result)+" Placed with the RDOK TRS (fields Verified; T*R*S and (x,y,z,w) Hypothesis; parent-relative vs absolute Unknown).");
+      return true;
+    }catch(error){
+      stagePlacementView()?.setModel([]);stagePlacementView()?.setMaterialTextures(new Map());
+      stageRealMeshText("Real-mesh view failed: "+(error?.message??String(error)));
+      return false;
+    }finally{stageRealMeshTask=null;}
+  })();
+  return stageRealMeshTask;
+}
+$("stage-real-mesh-toggle")?.addEventListener("change",async event=>{
+  if(event.target.checked){
+    if(!await loadStageRealMeshes()){
+      event.target.checked=false;
+      stagePlacementView()?.setModel([]);stagePlacementView()?.setMaterialTextures(new Map());
+    }
+  }else{
+    stagePlacementView()?.setModel([],{keepCamera:true});stagePlacementView()?.setMaterialTextures(new Map());
+    stageRealMeshText("Real-mesh view off.");
+  }
 });
 const OID_LIST_LIMIT=2000;
 function showOID(item){
