@@ -425,7 +425,7 @@
         <div class="bind-wrap" id="g1p-wrap" hidden>
           <p id="g1p-summary" class="bind-summary"></p>
           <p id="g1p-note" class="bind-summary"></p>
-          <div id="g1p-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1P physics parameter records">
+          <div id="g1p-scroll" data-raw-fields="g1p" class="bind-scroll" tabindex="0" role="region" aria-label="G1P physics parameter records">
             <table class="bind-table" aria-label="SP1G global words">
               <caption class="bind-summary">SP1G global words</caption>
               <thead><tr><th scope="col">#</th><th scope="col">Hex</th><th scope="col">f32</th><th scope="col">u32</th></tr></thead>
@@ -450,7 +450,7 @@
         </div>
         <div class="bind-wrap" id="g1cox-wrap" hidden>
           <p id="g1cox-summary" class="bind-summary"></p>
-          <div id="g1cox-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1COX compound collision entries">
+          <div id="g1cox-scroll" data-raw-fields="g1cox" class="bind-scroll" tabindex="0" role="region" aria-label="G1COX compound collision entries">
             <table class="bind-table">
               <thead><tr><th scope="col">#</th><th scope="col">Inner</th><th scope="col">Span</th><th scope="col">Position</th><th scope="col">Quaternion</th></tr></thead>
               <tbody id="g1cox-rows"></tbody>
@@ -700,6 +700,34 @@
               <button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="objdb">0</span> fields)</button></p>
           </details>
         </div>
+        <div class="inspector-section" id="standard-physics">
+          <h3>Physics &amp; collision files</h3>
+          <p class="field-note">The complete tables are the stage data view of a physics or collision asset. Each row links to the Research domain and remembers whether its raw fields are shown.</p>
+          <details class="raw-disclosure" id="standard-raw-g1p">
+            <summary>G1P physics parameters <span class="chip" id="g1p-field-count">0 fields</span></summary>
+            <p class="field-note">SP1G / EP1G / JP1G / GP1G tables and their note.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1p" data-raw-table="g1p"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1p">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-g1cox">
+            <summary>G1COX compound collision <span class="chip" id="g1cox-field-count">0 fields</span></summary>
+            <p class="field-note">Compound collision entries.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1cox" data-raw-table="g1cox"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1cox">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-g1co">
+            <summary>G1CO collision shapes <span class="chip" id="g1co-field-count">0 fields</span></summary>
+            <p class="field-note">Collision shape table and the G1CO view note.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1co" data-raw-table="g1co"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1co">0</span> fields)</button></p>
+          </details>
+          <details class="raw-disclosure" id="standard-raw-coll">
+            <summary>COLL sets <span class="chip" id="coll-field-count">0 fields</span></summary>
+            <p class="field-note">COLL collision sets.</p>
+            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-coll" data-raw-table="coll"></label>
+              <button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="coll">0</span> fields)</button></p>
+          </details>
+        </div>
 
       </div>
       <section id="research-area" class="research-area" aria-labelledby="research-heading" hidden>
@@ -760,9 +788,33 @@
             </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
-          <details class="research-domain" id="research-physics" data-research-placeholder="physics">
-            <summary>Physics &amp; collision files <span class="chip" data-status="planned">Placeholder</span></summary>
-            <p class="field-note">Will hold G1P physics parameters, G1CO/G1COX collision listings and COLL sets.</p>
+          <details class="research-domain" id="research-physics" data-research-migrated="physics">
+            <summary>Physics &amp; collision files <span class="chip" data-status="migrated">Migrated</span></summary>
+            <p class="field-note">G1P physics parameters, G1CO/G1COX collision listings and COLL sets. Their tables are the stage data view; this domain collects their counts, raw-field preference and links.</p>
+            <div class="research-hub-row" id="research-g1p-head">
+              <h4>G1P physics parameters</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-g1p" data-raw-table="g1p"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="g1p-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-g1p">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-g1cox-head">
+              <h4>G1COX compound collision</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-g1cox" data-raw-table="g1cox"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="g1cox-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-g1cox">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-g1co-head">
+              <h4>G1CO collision shapes</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-g1co" data-raw-table="g1co"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="g1co-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-g1co">Show in Standard</button>
+            </div>
+            <div class="research-hub-row" id="research-coll-head">
+              <h4>COLL sets</h4>
+              <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-coll" data-raw-table="coll"></label>
+              <button type="button" class="text-button research-stage-link" data-stage-target="coll-wrap">Show in stage</button>
+              <button type="button" class="text-button research-backlink" data-standard-tab="more" data-standard-target="standard-raw-coll">Show in Standard</button>
+            </div>
             <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
           <details class="research-domain" id="research-bindings" data-research-placeholder="bindings">
@@ -785,7 +837,7 @@
           <summary>Research tables and evidence</summary>
         <div id="g1co-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
-          <div id="g1co-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
+          <div id="g1co-scroll" data-raw-fields="g1co" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
             <table class="bind-table">
               <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
               <tbody id="g1co-rows"></tbody>
@@ -794,7 +846,7 @@
         </div>
         <div id="coll-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
-          <div id="coll-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
+          <div id="coll-scroll" data-raw-fields="coll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
             <table class="bind-table">
               <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
               <tbody id="coll-rows"></tbody>
