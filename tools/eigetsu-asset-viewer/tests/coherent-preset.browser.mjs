@@ -89,7 +89,20 @@ test("the Coherent preset applies and the existing presets are unchanged", {time
   await openTrees();
   assert.deepEqual((await readSubmeshes()).map(row => row.checked), [true, true, true], "everything starts visible");
 
+  // Coherent is a preview first: nothing is hidden until the user confirms.
   await evaluate('document.querySelector("#mesh-state-coherent").click()');
+  assert.equal(await evaluate('document.querySelector("#coherent-preview").hidden'), false, "the preview opens");
+  assert.match(await evaluate('document.querySelector("#coherent-preview").textContent'), /Nothing is hidden yet/);
+  assert.match(await evaluate('document.querySelector("#coherent-preview").textContent'), /Heuristic - not a game-defined default/);
+  await openTrees();
+  assert.deepEqual((await readSubmeshes()).map(row => row.checked), [true, true, true],
+    "the preview hides nothing");
+  await evaluate('document.querySelector("#coherent-preview-cancel").click()');
+  assert.equal(await evaluate('document.querySelector("#coherent-preview").hidden'), true);
+  assert.deepEqual((await readSubmeshes()).map(row => row.checked), [true, true, true],
+    "cancel leaves visibility untouched");
+  await evaluate('document.querySelector("#mesh-state-coherent").click()');
+  await evaluate('document.querySelector("#coherent-preview-apply").click()');
   assert.equal(await evaluate('document.querySelector("#mesh-state-coherent").getAttribute("aria-pressed")'), "true");
   const status = await evaluate('document.querySelector("#mesh-state-status").textContent');
   assert.match(status, /Coherent \(heuristic\): hid 1 of 3/);
@@ -97,8 +110,10 @@ test("the Coherent preset applies and the existing presets are unchanged", {time
   assert.match(await evaluate('document.querySelector("#mesh-state-coherent").title'), /Heuristic - not a game-defined default/);
   assert.deepEqual(await readRows(), [true, true], "no row is emptied");
   await openTrees();
-  assert.deepEqual((await readSubmeshes()).map(row => row.checked), [false, true, true],
-    "the duplicated submesh is hidden, its keeper and the other row stay visible");
+  // Rows are listed per group: group A holds #0 and #2, group B holds #1, so the
+  // second DOM row is submesh #2 - the one hidden; keeper #0 and #1 stay visible.
+  assert.deepEqual((await readSubmeshes()).map(row => row.checked), [true, false, true],
+    "one duplicate is hidden; the preferred keeper (#0) and the other row stay visible");
 
   // Existing presets still work after the new one.
   await evaluate('document.querySelector("#mesh-group-actions").children[0].click()');
@@ -115,6 +130,7 @@ test("the Coherent preset applies and the existing presets are unchanged", {time
   assert.equal(await evaluate('document.querySelector("#mesh-state-all").getAttribute("aria-pressed")'), "true",
     "Default still falls back to All without a folder");
   await evaluate('document.querySelector("#mesh-state-coherent").click()');
+  await evaluate('document.querySelector("#coherent-preview-apply").click()');
   await openTrees();
   const box = await send("Runtime.evaluate", {expression:'document.querySelectorAll(".mesh-submesh-row input")[1]'});
   await send("Runtime.callFunctionOn", {objectId:box.result.objectId, functionDeclaration:"function(){ this.click(); }", returnByValue:true});

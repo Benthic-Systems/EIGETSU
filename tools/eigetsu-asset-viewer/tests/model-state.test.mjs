@@ -177,6 +177,21 @@ test("the selector keeps Default, All, Custom and Reset and adds Coherent", () =
   assert.equal(nextModelState("coherent", "unknown"), "coherent");
 });
 
+test("preset transitions stay independent and Reset returns to Default from every state", () => {
+  // Coherent is never sticky: All, Custom and Default all replace it.
+  assert.equal(nextModelState("coherent", "all"), "all");
+  assert.equal(nextModelState("coherent", "custom"), "custom");
+  assert.equal(nextModelState("coherent", "default"), "default");
+  // Reset is the Default action from every state (the app re-resolves the chain).
+  for (const state of ["all", "coherent", "custom", "default"])
+    assert.equal(nextModelState(state, "reset"), "default", state);
+  // Round trips do not remember the previous preset.
+  assert.equal(nextModelState(nextModelState("all", "coherent"), "all"), "all");
+  assert.equal(nextModelState(nextModelState("custom", "coherent"), "custom"), "custom");
+  // The Coherent preview writes nothing; only a manual edit turns it Custom.
+  assert.equal(nextModelState("coherent", "manual-edit"), "custom");
+});
+
 test("Default falls back to All with the reason, never silently", () => {
   const ok = modelStateOutcome("default", {ok: true});
   assert.equal(ok.state, "default");

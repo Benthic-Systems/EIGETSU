@@ -1324,12 +1324,22 @@ test("Coherent (heuristic) applies a duplicate mask and leaves the other presets
     palettes:[[{mappingId:0,physics:0,joint:0}]],
     meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0,2]},
       {name:"B",kind:0,list:1,ordinal:1,indices:[1]}]}};
-  const {ui,$,last,flush}=await meshGroupHarness(item);
+  const {ui,$,last,flush,written}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
+  const rememberedWrites=written.length;
   for(const id of ["mesh-state-default","mesh-state-all","mesh-state-coherent","mesh-state-custom","mesh-state-reset"])
     assert.ok($(id),"the "+id+" control is preserved");
   $("mesh-state-coherent").handlers.click();
-  assert.deepEqual(last(),[0],"one duplicated submesh is hidden");
+  assert.deepEqual(last(),[],"nothing is hidden before the preview is confirmed");
+  assert.equal(written.length,rememberedWrites,"opening the preview does not update the remembered selection");
+  assert.equal($("coherent-preview").hidden,false,"the preview is shown first");
+  $("coherent-preview-cancel").handlers.click();
+  assert.equal($("coherent-preview").hidden,true,"cancel closes the preview");
+  assert.deepEqual(last(),[],"cancel hides nothing");
+  $("mesh-state-coherent").handlers.click();
+  $("coherent-preview-apply").handlers.click();
+  assert.deepEqual(last(),[2],"one duplicated submesh is hidden after confirmation");
+  assert.equal(written.length,rememberedWrites,"applying Coherent does not update the remembered selection");
   assert.equal($("mesh-state-coherent").attrs["aria-pressed"],"true");
   assert.match($("mesh-state-status").textContent,/Heuristic - not a game-defined default/);
   assert.match($("mesh-state-status").textContent,/hid 1 of 3/);

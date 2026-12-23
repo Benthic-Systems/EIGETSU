@@ -63,7 +63,7 @@ import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeReco
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
 import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
-import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT} from "./coherent-preset.js";
+import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
 
@@ -5506,6 +5506,12 @@ function buildMeshGroups(item){
   }
   const stateStatus=node("p",undefined,"field-note mesh-state-status");stateStatus.id="mesh-state-status";
   stateStatus.setAttribute("role","status");
+  // Coherent preview: the plan is listed before anything is hidden, including
+  // the decisions the material guard refused. Nothing is applied until the
+  // user confirms; the preset stays an explicit heuristic choice.
+  const coherentPreview=node("div",undefined,"coherent-preview");coherentPreview.id="coherent-preview";
+  coherentPreview.hidden=true;coherentPreview.setAttribute("role","region");
+  coherentPreview.setAttribute("aria-label","Coherent (heuristic) preview");
 
   function setModelState(state,notice){
     view.modelState=state;view.modelStateNotice=notice??"";
@@ -5518,7 +5524,7 @@ function buildMeshGroups(item){
   // selection Custom restores, and is the only kind of change that updates
   // the "Remember last selection" preference.
   function markModelStateCustom({remember=true}={}){
-    view.stateRequest++;
+    view.stateRequest++;clearCoherentPreview();
     if(remember)rememberMeshSelection(item);
     view.customSelection={groups:new Set(meshGroupState.filter(row=>row.checked).map(row=>row.key)),
       submeshHidden:new Set(submeshHidden)};
@@ -5541,12 +5547,41 @@ function buildMeshGroups(item){
     for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
     renderGroups();syncListControls();applyMeshVisibilityAction();
   }
-  // Coherent (heuristic): hide submeshes that duplicate another surface at the
-  // same depth, keeping at least one surface per bone region. It reads only measured
-  // structure (vertex proximity, bone-set containment, material rows) and is
-  // never presented as a game-defined default; see coherent-preset.js.
-  function applyCoherentPreset(){
+  // Coherent (heuristic): propose hiding submeshes that duplicate another
+  // surface at the same depth, keeping at least one surface per bone region and
+  // per material. It reads only measured structure (vertex proximity, bone-set
+  // containment, material rows and material content) and is never presented as
+  // a game-defined default; see coherent-preset.js.
+  function clearCoherentPreview(){
+    coherentPreview.hidden=true;coherentPreview.replaceChildren();
+  }
+  function coherentPreviewRow(entry,refused){
+    const row=node("div",undefined,"coherent-preview-row"+(refused?" refused":""));
+    row.append(node("span","#"+entry.source+" \u2192 #"+entry.keeper,"coherent-preview-pair"));
+    row.append(node("span","material "+entry.materials.join("/")+" \u2192 "+entry.keeperMaterials.join("/"),"coherent-preview-material"));
+    row.append(node("span",entry.region,"coherent-preview-region"));
+    if(refused)row.append(node("span","refused: material content differs or would be lost","coherent-preview-reason"));
+    return row;
+  }
+  function showCoherentPreview(){
     const plan=coherentPlan(item?.data,meshGroupState);
+    coherentPreview.replaceChildren();
+    const head=node("p",undefined,"field-note");
+    head.textContent="Coherent (heuristic) preview: "+plan.hidden.size+" submesh(es) would be hidden, "+
+      plan.refused.length+" refused by the material guard. Nothing is hidden yet. "+COHERENT_TAGLINE+".";
+    const list=node("div",undefined,"coherent-preview-list");
+    for(const entry of plan.applied)list.append(coherentPreviewRow(entry,false));
+    for(const entry of plan.refused)list.append(coherentPreviewRow(entry,true));
+    const actions=node("div",undefined,"coherent-preview-actions");
+    const apply=node("button","Hide anyway","secondary");apply.type="button";apply.id="coherent-preview-apply";
+    const cancel=node("button","Cancel","secondary");cancel.type="button";cancel.id="coherent-preview-cancel";
+    apply.addEventListener("click",()=>applyCoherentPlan(plan));
+    cancel.addEventListener("click",()=>clearCoherentPreview());
+    actions.append(apply,cancel);
+    coherentPreview.append(head,list,actions);
+    coherentPreview.hidden=false;
+  }
+  function applyCoherentPlan(plan){
     meshGroupIsolates.delete(item);
     submeshHidden.clear();
     for(const source of plan.hidden)submeshHidden.add(source);
@@ -5554,17 +5589,19 @@ function buildMeshGroups(item){
       const on=row.synthetic||[...row.indices].some(index=>!submeshHidden.has(index));
       row.checked=on;checks.set(row.key,on);
     }
+    clearCoherentPreview();
     renderGroups();syncListControls();applyMeshVisibilityAction();
     setModelState(nextModelState(view.modelState,"coherent"),coherentSummary(plan));
   }
   async function chooseModelState(action){
     if(!MODEL_STATE_ACTIONS.includes(action))return;
+    clearCoherentPreview();
     // Any later choice or manual edit invalidates a pending resolution.
     const request=++view.stateRequest;
     const previous={state:view.modelState,notice:view.modelStateNotice};
     const target=nextModelState(view.modelState,action);
     if(target==="all"){setAllGroups();setModelState("all");return;}
-    if(target==="coherent"){applyCoherentPreset();return;}
+    if(target==="coherent"){showCoherentPreview();return;}
     if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
     // Default and Reset both resolve the chain; Reset ignores the cache.
     setModelState("default",RESOLVING_NOTICE);
@@ -5853,7 +5890,7 @@ function buildMeshGroups(item){
     }catch(error){if(generation===view.generation)reportStatus(error.message);}
   }
 
-  list.append(toolbar,stateBar,stateStatus,filters,listsBar,content,setsPanel);
+  list.append(toolbar,stateBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
   renderListControls();renderGroups();applyMeshGroups();
   void refreshSets();
 }
