@@ -1,0 +1,227 @@
+/* EIGETSU shared website shell.
+   Header, primary navigation, mobile disclosure, breadcrumbs and footer for
+   every page. Colours come only from the design-system semantic tokens in
+   website/shared/theme/ - this file defines no palette of its own. */
+
+.eigetsu-site-header,
+.eigetsu-site-header *,
+.eigetsu-site-footer,
+.eigetsu-site-footer * {
+  box-sizing: border-box;
+}
+
+/* ---- Header ---------------------------------------------------------- */
+.eigetsu-site-header {
+  background: var(--eigetsu-surface-chrome);
+  color: var(--eigetsu-text-on-chrome);
+  border-bottom: 1px solid var(--eigetsu-accent-warm);
+}
+.eigetsu-site-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 0.5rem clamp(1rem, 4vw, 2rem);
+  min-height: 64px;
+}
+.eigetsu-brand {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--eigetsu-radius-sm);
+}
+.eigetsu-wordmark {
+  font: 400 1.35rem/1 var(--eigetsu-font-display);
+  letter-spacing: 0.16em;
+}
+.eigetsu-primary-nav {
+  order: 2;
+  margin-inline-start: auto;
+}
+.eigetsu-primary-nav ul {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.4rem, 1.6vw, 1.25rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eigetsu-primary-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 0.1rem;
+  color: var(--eigetsu-chrome-muted);
+  font: 600 0.9rem/1 var(--eigetsu-font-body);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+.eigetsu-primary-nav a:hover { color: var(--eigetsu-text-on-chrome); }
+.eigetsu-primary-nav a[aria-current="page"] {
+  color: var(--eigetsu-text-on-chrome);
+  border-bottom-color: var(--eigetsu-accent-warm);
+}
+.eigetsu-theme-slot {
+  order: 3;
+  display: flex;
+  align-items: center;
+}
+.eigetsu-menu-toggle {
+  order: 4;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-pill);
+  background: transparent;
+  color: var(--eigetsu-chrome-muted);
+  font: 650 0.85rem/1 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.eigetsu-menu-toggle:hover { color: var(--eigetsu-text-on-chrome); }
+.eigetsu-menu-toggle[aria-expanded="true"] {
+  background: var(--eigetsu-chrome-action-fill);
+  color: var(--eigetsu-chrome-action-text);
+}
+
+/* ---- Mobile disclosure (progressive: hidden only once JS is ready) ---- */
+@media (max-width: 720px) {
+  .eigetsu-primary-nav {
+    order: 4;
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+  .eigetsu-theme-slot {
+    order: 2;
+    margin-inline-start: auto;
+  }
+  .eigetsu-menu-toggle { order: 3; }
+  .eigetsu-site-header[data-menu="ready"] .eigetsu-menu-toggle { display: inline-flex; }
+  .eigetsu-site-header[data-menu="ready"] .eigetsu-primary-nav { display: none; }
+  .eigetsu-site-header[data-menu="ready"] .eigetsu-primary-nav[data-open="true"] { display: block; }
+  .eigetsu-primary-nav ul {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .eigetsu-primary-nav a {
+    min-height: 44px;
+    border-bottom: 1px solid var(--eigetsu-border-subtle);
+  }
+}
+
+/* ---- Breadcrumbs ------------------------------------------------------ */
+.eigetsu-breadcrumbs {
+  max-width: 72rem;
+  margin: 1.25rem auto 0;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+  color: var(--eigetsu-text-secondary);
+  font: 500 0.85rem/1.5 var(--eigetsu-font-body);
+}
+.eigetsu-breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eigetsu-breadcrumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.eigetsu-breadcrumbs li + li::before {
+  content: "/";
+  color: var(--eigetsu-text-tertiary);
+}
+.eigetsu-breadcrumbs a {
+  color: var(--eigetsu-text-link);
+  text-decoration: none;
+}
+.eigetsu-breadcrumbs a:hover { text-decoration: underline; }
+.eigetsu-breadcrumbs [aria-current="page"] { color: var(--eigetsu-text-primary); }
+
+/* ---- Footer ----------------------------------------------------------- */
+.eigetsu-site-footer {
+  margin-top: 4rem;
+  border-top: 1px solid var(--eigetsu-border-subtle);
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-primary);
+}
+.eigetsu-site-footer__inner {
+  display: grid;
+  gap: 2rem;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 2.5rem clamp(1rem, 4vw, 2rem) 2rem;
+}
+.eigetsu-site-footer__about p {
+  margin: 0.25rem 0;
+  max-width: 48rem;
+  color: var(--eigetsu-text-secondary);
+}
+.eigetsu-site-footer__nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+.eigetsu-site-footer__heading {
+  margin: 0 0 0.5rem;
+  color: var(--eigetsu-text-secondary);
+  font: 650 0.8rem/1.2 var(--eigetsu-font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.eigetsu-site-footer__column ul {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eigetsu-site-footer__column a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--eigetsu-text-link);
+  text-decoration: none;
+}
+.eigetsu-site-footer__column a:hover { text-decoration: underline; }
+.eigetsu-site-footer__legal {
+  margin: 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--eigetsu-border-subtle);
+  color: var(--eigetsu-text-secondary);
+  font-size: 0.85rem;
+}
+@media (max-width: 720px) {
+  .eigetsu-site-footer__nav { grid-template-columns: 1fr; }
+}
+@media (pointer: coarse) {
+  .eigetsu-site-footer__column a { min-height: 44px; }
+}
+/* ---- Document page body ---------------------------------------------- */
+.eigetsu-page-main {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 2.5rem clamp(1rem, 4vw, 2rem) 1rem;
+}
+.eigetsu-page-main h1 {
+  margin: 0 0 1rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 400;
+  line-height: 1.1;
+}
+.eigetsu-page-main p { max-width: 68ch; }
+.eigetsu-page-main a { color: var(--eigetsu-text-link); }

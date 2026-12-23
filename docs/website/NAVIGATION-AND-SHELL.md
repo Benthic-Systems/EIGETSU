@@ -19,7 +19,7 @@ Markup examples use production base-path URLs (`/EIGETSU/...`) for clarity. In a
 
 ```html
 <header class="eigetsu-site-header">
-  <a class="eigetsu-skip-link" href="#main">Skip to content</a>
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
   <div class="eigetsu-site-header__inner">
     <a class="eigetsu-brand" href="/EIGETSU/" aria-label="EIGETSU home">
       <img class="eigetsu-moon" src="/EIGETSU/shared/theme/moon.svg" alt="" width="34" height="34">

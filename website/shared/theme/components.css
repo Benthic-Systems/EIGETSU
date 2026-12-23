@@ -70,6 +70,7 @@
 }
 @media (pointer: coarse) {
   .eigetsu-theme-control button { min-height: 44px; }
+  .eigetsu-theme-select { min-height: 44px; }
 }
 
 /* In dark chrome the control needs the chrome roles, not the content ones. */

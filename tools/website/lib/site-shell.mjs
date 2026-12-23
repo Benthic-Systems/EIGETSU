@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Shared shell fragments for the EIGETSU website.
+// Pure string functions: no filesystem, no DOM. Pages are rendered at build
+// time; nothing here runs in the browser.
+
+export const SITE_NAME = "EIGETSU";
+export const PRODUCTION_BASE = "https://benthic-systems.github.io/EIGETSU";
+export const GITHUB_URL = "https://github.com/Benthic-Systems/EIGETSU";
+
+export const SECTIONS = Object.freeze([
+  { id: "explore", label: "Explore", path: "" },
+  { id: "research", label: "Research", path: "research/" },
+  { id: "about", label: "About", path: "about/" },
+]);
+
+export const FOOTER_COLUMNS = Object.freeze([
+  {
+    label: "Explore",
+    links: [
+      { label: "Asset Viewer", path: "viewer/" },
+      { label: "Dialogue Viewer", path: "dialogue/" },
+      { label: "Image Archive", path: "archive/" },
+    ],
+  },
+  {
+    label: "Research",
+    links: [
+      { label: "Computer Graphics", path: "research/computer-graphics/" },
+      { label: "Dialogue and Narrative Research", path: "research/dialogue-narrative/" },
+      { label: "Game Data and Formats", path: "research/game-data-formats/" },
+      { label: "Community and Modding", path: "research/community-modding/" },
+      { label: "Development Tools", path: "research/tools/" },
+      { label: "Searchable Publications", path: "research/publications/" },
+    ],
+  },
+  {
+    label: "About",
+    links: [
+      { label: "Project Overview", path: "about/#overview" },
+      { label: "Roadmap", path: "about/#roadmap" },
+      { label: "Contributing", path: "about/#contributing" },
+      { label: "Credits and Acknowledgements", path: "about/#credits" },
+      { label: "Licensing", path: "about/#licensing" },
+    ],
+  },
+]);
+
+const THEME_CONTROL = `<div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+  <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+  <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+  <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+</div>
+<select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+  <option value="light">First Light</option>
+  <option value="dark">Last Light</option>
+  <option value="system">System theme</option>
+</select>`;
+
+function assertBase(base) {
+  if (typeof base !== "string" || base === "" || base.endsWith("/")) {
+    throw new TypeError("base must be a non-empty path prefix without a trailing slash");
+  }
+}
+
+function assertSection(section) {
+  if (section === null || section === undefined) return;
+  if (!SECTIONS.some((entry) => entry.id === section)) {
+    throw new TypeError(`unknown section: ${section}`);
+  }
+}
+
+function indent(text, spaces) {
+  const pad = " ".repeat(spaces);
+  return text
+    .split("\n")
+    .map((line) => (line ? pad + line : line))
+    .join("\n");
+}
+
+/** Relative prefix that reaches the site root from a page at `depth`. */
+export function siteBase(depth = 0) {
+  if (!Number.isInteger(depth) || depth < 0) {
+    throw new TypeError("depth must be a non-negative integer");
+  }
+  return depth === 0 ? "." : Array.from({ length: depth }, () => "..").join("/");
+}
+
+/** Site-relative link from `base` to `path` (no leading slash). */
+export function href(base, path = "") {
+  assertBase(base);
+  const clean = String(path).replace(/^\/+/, "");
+  return clean ? `${base}/${clean}` : `${base}/`;
+}
+
+export function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+export function renderThemeControl() {
+  return THEME_CONTROL;
+}
+
+/**
+ * Canonical site header.
+ * @param {{section?: "explore"|"research"|"about"|null, base?: string}} options
+ */
+export function renderHeader({ section = null, base = "." } = {}) {
+  assertBase(base);
+  assertSection(section);
+  const items = SECTIONS.map(({ id, label, path }) => {
+    const current = id === section ? ' aria-current="page"' : "";
+    return `        <li><a href="${escapeHtml(href(base, path))}"${current}>${label}</a></li>`;
+  }).join("\n");
+  return `<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="${escapeHtml(href(base))}" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="${escapeHtml(base)}/shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+${items}
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+${indent(THEME_CONTROL, 6)}
+    </div>
+  </div>
+</header>`;
+}
+
+/** Canonical site footer with the three link columns and the legal line. */
+export function renderFooter({ base = "." } = {}) {
+  assertBase(base);
+  const columns = FOOTER_COLUMNS.map(({ label, links }) => {
+    const items = links
+      .map(({ label: linkLabel, path }) => `          <li><a href="${escapeHtml(href(base, path))}">${escapeHtml(linkLabel)}</a></li>`)
+      .join("\n");
+    return `      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">${label}</h2>
+        <ul>
+${items}
+        </ul>
+      </div>`;
+  }).join("\n");
+  return `<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+${columns}
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="${escapeHtml(href(base, "about/#licensing"))}">Licensing and rights</a> ·
+      <a href="${GITHUB_URL}">Source on GitHub</a>
+    </p>
+  </div>
+</footer>`;
+}
+
+/**
+ * Breadcrumb trail. The last item is the current page and is never a link.
+ * @param {Array<{label: string, path?: string}>} items
+ * @param {{base?: string}} options
+ */
+export function renderBreadcrumbs(items, { base = "." } = {}) {
+  assertBase(base);
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new TypeError("breadcrumbs need at least one item");
+  }
+  const rows = items.map((item, index) => {
+    if (!item || typeof item.label !== "string" || item.label === "") {
+      throw new TypeError("every breadcrumb needs a label");
+    }
+    const last = index === items.length - 1;
+    if (last) {
+      return `    <li aria-current="page">${escapeHtml(item.label)}</li>`;
+    }
+    if (item.path === undefined || item.path === null) {
+      throw new TypeError(`non-current breadcrumb needs a path: ${item.label}`);
+    }
+    return `    <li><a href="${escapeHtml(href(base, item.path))}">${escapeHtml(item.label)}</a></li>`;
+  }).join("\n");
+  return `<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+${rows}
+  </ol>
+</nav>`;
+}
