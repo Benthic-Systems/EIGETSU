@@ -256,7 +256,7 @@ test("G1A keeps zero-key unknown descriptors opaque", () => {
   assert.ok(m.unknownBlocks[0].byteLength >= 16);
 });
 
-test("G1A bounds opaque work independently of mapped tracks", () => {
+test("G1A bounds opaque work with the shared decoded-byte budget", () => {
   // Rejected curves still consume the opaque work budget.
   const times = [0, ...Array(4095).fill(3)];
   const huge = buildG1A({duration: 1, bones: [
@@ -289,8 +289,8 @@ test("G1A bounds opaque work independently of mapped tracks", () => {
   assert.equal(m.bones.length, 1);
   assert.equal(m.bones[0].tracks.length, 1);
   assert.ok(m.unknownBlocks.every(block => block.components === null));
-  // Make the same aliased curve valid. Opaque decoding stops at its own
-  // limit while the mapped block remains available.
+  // Make the same aliased curve valid. Opaque decoding stops once the shared
+  // budget is spent while the mapped block, decoded first, remains available.
   const dataOffset = huge.readUInt32LE(0x40 + 8) * 16;
   for (let i = 0; i < 4096; i++) huge.writeFloatLE(0, 0x40 + dataOffset + 4096 * 16 + i * 4);
   const valid = parseG1A(crafted(80));
@@ -390,28 +390,42 @@ test("G1A preserves fractional frame boundaries and samples short intervals", ()
   assert.ok(Math.abs(sampleTrack(position, m.length, 1)[0] - 5) < 1e-6);
 });
 
-test("G1A bounds aliased decoding with the decoded-byte budget", () => {
+test("G1A admits exactly the calibrated decoded-key capacity", () => {
+  // 18 aliased 4x4096-key blocks = 294,912 keys, plus a final block of 4,681
+  // (1170+1170+1170+1171). 299,593 keys x 896 B = 268,435,328 B is the last
+  // total under the 256 MiB budget; one more key is rejected. This pins the
+  // charge and the budget together, so a recalibration must update both the
+  // documentation and this test. It is far above the old 262,144-key cap.
   const times = Array.from({length: 4096}, (_, i) => i / 4095);
   const c = constant(0, times);
   const original = buildG1A({bones: [{boneId: 0, opcode: 2, channels: [[c, c, c, c]]}]});
-  const aliases = count => {
-    const blockStart = align16(0x34 + count * 8);
-    const header = Buffer.alloc(blockStart);
-    original.copy(header, 0, 0, 0x34);
-    header.writeUInt16LE(count, 0x30);
-    for (let i = 0; i < count; i++) {
-      header.writeUInt32LE(i, 0x34 + 8 * i);
-      header.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
+  const partial = last => buildG1A({bones: [{boneId: 1, opcode: 2, channels: [
+    [constant(0, Array.from({length: 1170}, (_, i) => i / 1170))],
+    [constant(0, Array.from({length: 1170}, (_, i) => i / 1170))],
+    [constant(0, Array.from({length: 1170}, (_, i) => i / 1170))],
+    [constant(0, Array.from({length: last}, (_, i) => i / last))]
+  ]}]});
+  const combined = last => {
+    const count = 19, blockStart = align16(0x34 + count * 8);
+    const originalBlock = original.subarray(0x40);
+    const partialBlock = partial(last).subarray(0x40);
+    const partialStart = blockStart + originalBlock.length;
+    const file = Buffer.alloc(partialStart + partialBlock.length);
+    original.copy(file, 0, 0, 0x34);
+    file.writeUInt16LE(count, 0x30);
+    for (let i = 0; i < 18; i++) {
+      file.writeUInt32LE(i, 0x34 + 8 * i);
+      file.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
     }
-    return cat(header, original.subarray(0x40));
+    file.writeUInt32LE(1, 0x34 + 18 * 8);
+    file.writeUInt32LE((partialStart - 0x30) / 16, 0x38 + 18 * 8);
+    originalBlock.copy(file, blockStart);
+    partialBlock.copy(file, partialStart);
+    return file;
   };
-  // 18 aliases x 4 components x 4096 keys = 294,912 keys: above the old
-  // 262,144 key cap but below the byte budget, so it decodes now.
-  const m = parseG1A(aliases(18));
-  assert.equal(m.bones.length, 18);
-  // 20 aliases = 327,680 keys x 320 bytes > 96 MiB: the byte budget rejects it
-  // before the secondary 524,288-key guard is spent.
-  assert.throws(() => parseG1A(aliases(20)), /decoded-byte budget/);
+  const m = parseG1A(combined(1171));
+  assert.equal(m.bones.length, 19);
+  assert.throws(() => parseG1A(combined(1172)), /decoded-byte budget/);
 });
 
 // Camera blocks: opcode 102 in a dataType-1 payload. All fixtures are synthetic.
@@ -524,6 +538,9 @@ test("cameraUp rotates the reference up about the view axis by roll", () => {
 });
 
 
+// Skeletal blocks are decoded before camera and opaque ones, so a malformed
+// camera region cannot starve them even though every decoder now shares one
+// file-level byte budget.
 test("Malformed camera aliases cannot exhaust the skeletal decoding budget", () => {
   const source=buildG1A({dataType:1,bones:[
     {boneId:0,opcode:102,channels:cameraChannels()},
@@ -550,6 +567,39 @@ test("Malformed camera aliases cannot exhaust the skeletal decoding budget", () 
   assert.equal(motion.bones[0].tracks.length,1);
 });
 
+
+test("G1A shares one decoded-byte budget between camera and opaque blocks", () => {
+  // Eight camera aliases (8 x 9 x 4096 = 294,912 keys x 896 B) leave less than
+  // one 4096-key opaque curve. With per-category budgets the opaque block
+  // would have decoded from its own allowance; now it stays raw.
+  const times = Array.from({length: 4096}, (_, i) => i / 4095);
+  const camera = buildG1A({dataType: 1, bones: [
+    {boneId: 0, opcode: 102, channels: Array.from({length: 9}, () => [constant(0, times)])}
+  ]});
+  const opaque = buildG1A({bones: [
+    {boneId: 1, opcode: 8, channels: Array.from({length: 9}, () => [constant(0, times)])}
+  ]});
+  const count = 9, blockStart = align16(0x34 + count * 8);
+  const cameraBlock = camera.subarray(0x40), opaqueBlock = opaque.subarray(0x40);
+  const opaqueStart = blockStart + cameraBlock.length;
+  const file = Buffer.alloc(opaqueStart + opaqueBlock.length);
+  camera.copy(file, 0, 0, 0x34);
+  file.writeUInt8(1, 0x0C);
+  file.writeUInt16LE(count, 0x30);
+  for (let i = 0; i < 8; i++) {
+    file.writeUInt32LE(0, 0x34 + 8 * i);
+    file.writeUInt32LE((blockStart - 0x30) / 16, 0x38 + 8 * i);
+  }
+  file.writeUInt32LE(1, 0x34 + 8 * 8);
+  file.writeUInt32LE((opaqueStart - 0x30) / 16, 0x38 + 8 * 8);
+  cameraBlock.copy(file, blockStart);
+  opaqueBlock.copy(file, opaqueStart);
+  const m = parseG1A(file);
+  assert.equal(m.cameraTracks.length, 8);
+  assert.equal(m.unknownBlocks.length, 1);
+  assert.equal(m.unknownBlocks[0].descriptorCount, 9);
+  assert.equal(m.unknownBlocks[0].components, null);
+});
 
 // ---- Real corpus: read the private extraction in place, skip when absent ----
 const CORPUS = process.env.EIGETSU_G1A_CORPUS ?? "E:\\FateSR-Private-Extraction-f2daff3\\payloads";
