@@ -55,14 +55,15 @@ export function defaultStateHint() {
   return DEFAULT_STATE_LABEL + ": " + MODEL_STATE_EVIDENCE_TEXT + ".";
 }
 
-// Four selector entries: Default, All, Custom and Reset. Reset is an action
-// that lands on Default, so the applied state is always one of the other
-// three; a manual edit always moves the selector to Custom.
-export const MODEL_STATE_ACTIONS = Object.freeze(["default", "all", "custom", "reset"]);
-export const MODEL_STATES = Object.freeze(["default", "all", "custom"]);
+// Five selector entries: Default, All, Coherent (heuristic), Custom and
+// Reset. Reset is an action that lands on Default and Coherent is a
+// viewer-generated heuristic (see coherent-preset.js), so neither is a
+// recovered engine state; a manual edit always moves the selector to Custom.
+export const MODEL_STATE_ACTIONS = Object.freeze(["default", "all", "coherent", "custom", "reset"]);
+export const MODEL_STATES = Object.freeze(["default", "all", "coherent", "custom"]);
 export function nextModelState(current, action) {
   if (action === "reset" || action === "default") return "default";
-  if (action === "all" || action === "custom") return action;
+  if (action === "all" || action === "coherent" || action === "custom") return action;
   if (action === "manual-edit") return "custom";
   return MODEL_STATES.includes(current) ? current : "all";
 }

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {
-  MODEL_STATE_CHAIN, DEFAULT_STATE_LABEL, MODEL_STATE_EVIDENCE,
+  MODEL_STATE_CHAIN, DEFAULT_STATE_LABEL, MODEL_STATE_EVIDENCE, MODEL_STATE_ACTIONS,
   defaultStateHint, defaultStateSummary, modelStateOutcome, nextModelState,
   resolvePartsChain, grpPartRanges, validateGrpPartition, defaultVisibleKeys
 } from "../src/model-state.js";
@@ -159,7 +159,7 @@ test("Default keeps covered list-1 rows, merged tags and the synthetic row", () 
     "a submesh also claimed by a covered list-1 record is never hidden");
 });
 
-test("the selector has exactly Default, All, Custom and Reset", () => {
+test("the selector keeps Default, All, Custom and Reset and adds Coherent", () => {
   assert.equal(nextModelState("all", "default"), "default");
   assert.equal(nextModelState("default", "all"), "all");
   assert.equal(nextModelState("all", "custom"), "custom");
@@ -167,6 +167,14 @@ test("the selector has exactly Default, All, Custom and Reset", () => {
   assert.equal(nextModelState("custom", "reset"), "default");
   assert.equal(nextModelState("custom", "reset"), nextModelState("custom", "default"));
   assert.equal(nextModelState("all", "unknown"), "all");
+  // Coherent is an additional viewer heuristic; it never replaces an entry.
+  assert.deepEqual([...MODEL_STATE_ACTIONS], ["default", "all", "coherent", "custom", "reset"]);
+  assert.equal(nextModelState("default", "coherent"), "coherent");
+  assert.equal(nextModelState("coherent", "all"), "all");
+  assert.equal(nextModelState("coherent", "default"), "default");
+  assert.equal(nextModelState("coherent", "manual-edit"), "custom");
+  assert.equal(nextModelState("coherent", "custom"), "custom");
+  assert.equal(nextModelState("coherent", "unknown"), "coherent");
 });
 
 test("Default falls back to All with the reason, never silently", () => {

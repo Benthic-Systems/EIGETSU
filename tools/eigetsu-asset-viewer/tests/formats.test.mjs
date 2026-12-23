@@ -987,6 +987,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false,
   const node=(tag,text,cls)=>{const n=make();n.tag=tag;n.text=text;n.className=cls;return n;};
   const meshGroups=await import("../src/mesh-groups.js");
   const modelState=await import("../src/model-state.js");
+  const coherent=await import("../src/coherent-preset.js");
   const storeModule=await import("../src/mesh-group-store.js");
   const written=[];
   const store={...storeModule,
@@ -1001,7 +1002,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false,
     writeMeshGroupPref:async(key,value)=>{written.push([key,value]);}
   };
   const ctx={$,viewport,selected:()=>item,node,fmt:String,
-    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState,
+    document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState,...coherent,
     modelStateResolutions:new Map(),folderGeneration:1,autoLinkToken:0,folder:{connected:false},...extra};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
   const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
@@ -1309,6 +1310,41 @@ test("Custom keeps the current selection when nothing was edited",async()=>{
   $("mesh-state-custom").handlers.click();
   assert.deepEqual(last(),[]);
   assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true");
+});
+
+test("Coherent (heuristic) applies a duplicate mask and leaves the other presets intact",async()=>{
+  // Three coincident quads sharing one bone: sources 0 and 2 are one row,
+  // source 1 another. Source 0 duplicates source 1 and can be hidden while
+  // both rows keep a visible submesh.
+  const quad=[0,0,0,1,0,0,1,1,0,0,1,0];
+  const mesh=source=>({index:source,sourceIndex:source,material:0,paletteIndex:0,
+    positions:Float32Array.from(quad),normals:Float32Array.from([0,0,1,0,0,1,0,0,1,0,0,1]),
+    indices:new Uint16Array([0,1,2,0,2,3]),skin:null});
+  const item={kind:"model",data:{submeshes:[mesh(0),mesh(1),mesh(2)],
+    palettes:[[{mappingId:0,physics:0,joint:0}]],
+    meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0,2]},
+      {name:"B",kind:0,list:1,ordinal:1,indices:[1]}]}};
+  const {ui,$,last,flush}=await meshGroupHarness(item);
+  ui.buildMeshGroups(item);
+  for(const id of ["mesh-state-default","mesh-state-all","mesh-state-coherent","mesh-state-custom","mesh-state-reset"])
+    assert.ok($(id),"the "+id+" control is preserved");
+  $("mesh-state-coherent").handlers.click();
+  assert.deepEqual(last(),[0],"one duplicated submesh is hidden");
+  assert.equal($("mesh-state-coherent").attrs["aria-pressed"],"true");
+  assert.match($("mesh-state-status").textContent,/Heuristic - not a game-defined default/);
+  assert.match($("mesh-state-status").textContent,/hid 1 of 3/);
+  $("mesh-group-actions").children[0].handlers.click();
+  assert.deepEqual(last(),[],"All groups still restores every submesh");
+  $("mesh-group-actions").children[1].handlers.click();
+  assert.deepEqual(last(),[],"Main groups (heuristic) is unchanged");
+  $("mesh-state-default").handlers.click();await flush();
+  assert.match($("mesh-state-status").textContent,/Default unavailable/);
+  assert.equal($("mesh-state-all").attrs["aria-pressed"],"true","Default still falls back to All");
+  $("mesh-state-coherent").handlers.click();
+  const box=$("mesh-group-content").children[0].children[0].children[0];
+  box.checked=false;box.handlers.change();
+  assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true","a manual edit after Coherent is Custom");
+  assert.equal($("mesh-state-coherent").attrs["aria-pressed"],"false");
 });
 
 test("Default and All do not overwrite the last-selection preference",async()=>{
