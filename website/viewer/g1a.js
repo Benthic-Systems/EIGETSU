@@ -33,16 +33,18 @@ const KEY_BYTES = 20;
 const MAX_BONES = 4096;
 const MAX_TRACK_KEYS = 4096;
 // Shared offsets can otherwise expand a small file into unbounded curves.
-// Decoded motion memory, not source bytes, is the real constraint:
-// estimateMotionBytes accounts about 325 bytes per decoded key on the largest
-// real files, so each key is charged 320. The 96 MiB budget admits both 5.7 MB
-// corpus motions (about 90 MB estimated each) with headroom, and the 524,288
-// key count stays as a secondary guard so a malformed table cannot spend the
-// whole budget on many tiny keys.
+// Decoded motion memory, not source bytes, is the real constraint. The charge
+// is calibrated to retained heap - the memory the viewer keeps for the session -
+// measured in Node 24 after GC (--expose-gc): 580-586 bytes per decoded key on
+// the two largest corpus motions (278,619 and 274,536 keys) and 834 at worst
+// with disjoint component times and ten-axis tracks. Each key is charged 896,
+// the worst measurement plus about 7%. One 256 MiB budget is shared by the
+// skeletal, camera and opaque decoders, so the nominal per-file bound is the
+// actual one rather than three times it. It admits 299,593 keys - both corpus
+// motions fit with headroom - while a runaway table still fails safely.
 const MAX_DECODED_TRACKS = 32768;
-const MAX_DECODED_BYTES = 96 * 1024 * 1024;
-const KEY_DECODE_BYTES = 320;
-const MAX_DECODED_KEYS = 524288;
+const MAX_DECODED_BYTES = 256 * 1024 * 1024;
+const KEY_DECODE_BYTES = 896;
 const MAX_COEFFICIENT_CELLS = 4194304;
 const MAX_FRAMES = 0xFFFF;
 // Unknown-opcode blocks are kept opaque. The descriptor count is inferred only
@@ -91,8 +93,6 @@ function readCurve(v, block, keyCount, dataOffset, duration, length, budget) {
   if (++budget.tracks > MAX_DECODED_TRACKS) throw new Error("G1A exceeds the viewer total track limit.");
   if (keyCount === 0) return null;
   if (keyCount > MAX_TRACK_KEYS) throw new Error("G1A channel exceeds the viewer key limit.");
-  budget.keys += keyCount;
-  if (budget.keys > MAX_DECODED_KEYS) throw new Error("G1A exceeds the viewer total key limit.");
   budget.bytes += keyCount * KEY_DECODE_BYTES;
   if (budget.bytes > MAX_DECODED_BYTES) throw new Error("G1A exceeds the viewer decoded-byte budget.");
   const base = block + dataOffset * 16;
@@ -149,12 +149,10 @@ function readOpaqueComponents(v, block, end, descriptors, duration, budget) {
   for (const {keyCount, dataOffset} of descriptors) {
     if (keyCount === 0) { components.push({keyCount: 0, times: [], keys: []}); continue; }
     if (keyCount > MAX_TRACK_KEYS) return null;
-    // Charge every attempted curve, including rejected curves, to a separate
-    // cumulative budget. This bounds repeated malformed aliases without
-    // preventing mapped tracks from using their own decoding budget.
-    if (keyCount > MAX_DECODED_KEYS - budget.keys) return null;
+    // Charge every attempted curve, including rejected curves, to the same
+    // file budget as mapped and camera tracks. This bounds repeated malformed
+    // aliases without a second per-category allowance.
     if (keyCount * KEY_DECODE_BYTES > MAX_DECODED_BYTES - budget.bytes) return null;
-    budget.keys += keyCount;
     budget.bytes += keyCount * KEY_DECODE_BYTES;
     const base = block + dataOffset * 16;
     if (keyCount * KEY_BYTES > end - base) return null;
@@ -323,23 +321,16 @@ export function parseG1A(input) {
   const cameraTracks = [];
   const unknownBlocks = [];
   let skippedBlocks = 0;
-  const budget = {tracks: 0, keys: 0, cells: 0, bytes: 0};
-  // Camera attempts have their own bounded budget so malformed camera blocks
-  // cannot exhaust the skeletal decoder budget.
-  const cameraBudget = {tracks: 0, keys: 0, cells: 0, bytes: 0};
-  const opaqueBudget = {keys: 0, bytes: 0};
+  // One byte budget is shared by every decoder in the file: skeletal tracks,
+  // camera tracks and opaque raw keys all charge the same cumulative total.
+  const budget = {tracks: 0, cells: 0, bytes: 0};
+  // Skeletal blocks decode first so a malformed camera or opaque region
+  // cannot starve them of the shared budget. Within each category the entries
+  // keep directory order, so the output is unchanged by the two passes.
   for (const {boneId, block} of entries) {
     const opcode = u32(v, block);
     const layout = LAYOUTS.get(opcode);
-    if (!layout) {
-      if (dataType === CAMERA_DATA_TYPE && opcode === 102) {
-        const track = readCameraTrack(v, block, blockEnds.get(block), boneId, duration, length, cameraBudget);
-        if (track) { cameraTracks.push(track); continue; }
-      }
-      skippedBlocks++;
-      unknownBlocks.push(readOpaqueBlock(v, block, blockEnds.get(block), boneId, opcode, duration, opaqueBudget));
-      continue;
-    }
+    if (!layout) continue;
     const tracks = [];
     let cursor = block + 4;
     for (const {channel, components} of layout) {
@@ -352,6 +343,17 @@ export function parseG1A(input) {
       if (track) tracks.push(track);
     }
     bones.push({boneId, tracks});
+  }
+  // Camera attempts and opaque raw keys share what the skeletal pass left.
+  for (const {boneId, block} of entries) {
+    const opcode = u32(v, block);
+    if (LAYOUTS.has(opcode)) continue;
+    if (dataType === CAMERA_DATA_TYPE && opcode === 102) {
+      const track = readCameraTrack(v, block, blockEnds.get(block), boneId, duration, length, budget);
+      if (track) { cameraTracks.push(track); continue; }
+    }
+    skippedBlocks++;
+    unknownBlocks.push(readOpaqueBlock(v, block, blockEnds.get(block), boneId, opcode, duration, budget));
   }
   return {kind: "motion", format: "G1A", version, fps: FPS, length, duration, maxBone,
     bones, cameraTracks, skippedBlocks, unknownBlocks, rotationMode: "quaternion"};
