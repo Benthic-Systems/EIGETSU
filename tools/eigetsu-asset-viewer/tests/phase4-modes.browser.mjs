@@ -10,8 +10,17 @@ import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
+import {ktsrFixture} from "./fixtures.mjs";
 
 // Every id of index.html at the Phase 4A base commit (c86514b).
+const FROZEN_KTSR = {
+ "summary": "1 stream block · 3 Ogg pages · Ogg/Vorbis (capture headers XOR-obfuscated, recovered)",
+ "note": "The first 0x100 bytes of each stream are XOR-obfuscated and are recovered before playback or saving. Header packets may span pages. Bare KTSR: classified as an Ogg bank from the KOVS block at +0x60.",
+ "playStatus": "Entry 0: 1 channel · 48,000 Hz · blocksizes 256/2048.",
+ "rows": [
+  "00x60186 B3 pages · seq 0-2 · EOS · 1 ch · 48,000 Hz · 256/2048"
+ ]
+};
 const FROZEN_KTID = {
  "summary": "2 bind records · 2 unique slots · 2 unique object hashes",
  "rows": [
@@ -95,7 +104,9 @@ const RESEARCH_IDS = ["research-g1s-head","research-g1e-head","research-swg-head
   "research-link-g1s","research-link-g1e","research-link-swg","research-link-g1em",
   "research-link-grp","research-link-oid","research-link-objdb",
   "research-link-g1p","research-link-g1cox","research-link-g1co","research-link-coll",
-  "research-link-mtl","research-link-texinfo","research-link-bind","research-link-kts"];
+  "research-link-mtl","research-link-texinfo","research-link-bind","research-link-kts",
+  "research-ktsr-head","raw-fields-ktsr","raw-fields-standard-ktsr","standard-sound","standard-raw-ktsr",
+  "ktsr-field-count","research-link-ktsr"];
 // Synthetic GRP records (same builder as the GRP unit tests).
 const grpRecord = ({hash = 0, p = 0, n = 0, q = 0, reserved1 = 0, m = 0, q2 = q, reserved2 = 0} = {}) => {
   const bytes = Buffer.alloc(32);
@@ -278,10 +289,10 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
       id:element.id, chip:element.querySelector("summary .chip")?.textContent??null,
       backlink:element.querySelector(".research-backlink")?.dataset.standardTab??null,
       text:element.textContent}))`);
-    assert.equal(placeholders.length,2,"two domains remain placeholders after 4B-4");
+    assert.equal(placeholders.length,1,"one domain remains a placeholder after 4B-5");
     assert.deepEqual(placeholders.map(entry=>entry.id).sort(),
-      ["research-groups","research-sound"]);
-    for(const domain of ["research-shaders","research-physics","research-bindings"]){
+      ["research-groups"]);
+    for(const domain of ["research-shaders","research-physics","research-bindings","research-sound"]){
       assert.equal(await evaluate(`document.querySelector("#${domain}").dataset.researchMigrated`),domain.replace("research-",""));
       assert.equal(await evaluate(`document.querySelector("#${domain} summary .chip").textContent`),"Migrated");
     }
@@ -513,5 +524,43 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await navigate("?modes=13");
     assert.equal(await evaluate('document.querySelector("#bind-scroll").hidden'),true,"the KTID raw-fields choice is remembered");
     await evaluate('document.querySelector("#raw-fields-bind").click();true');
+  });
+
+  await t.test("Sound banks is migrated and the Research view focus is observable",async()=>{
+    await reset("?modes=14");
+    await evaluate(`(() => {
+      const data = Uint8Array.from(atob(${JSON.stringify(ktsrFixture(1).toString("base64"))}), c => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([data], "0x66666666.ktsr"));
+      const input = document.querySelector("#file-input");
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change"));
+      return true;
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent === "0x66666666.ktsr"'),"KTSR open");
+    await waitFor(()=>evaluate('document.querySelector("#ktsr-rows").children.length > 0'),"KTSR rows");
+    const render=await evaluate(`({
+      summary: document.querySelector("#ktsr-summary").textContent,
+      note: document.querySelector("#ktsr-note").textContent,
+      playStatus: document.querySelector("#ktsr-play-status").textContent,
+      rows: [...document.querySelectorAll("#ktsr-rows tr")].map(row => row.textContent)
+    })`);
+    assert.deepEqual(render,FROZEN_KTSR,"the migrated KTSR table renders the same rows as the control");
+    const fields=await evaluate('document.querySelector("#ktsr-wrap").querySelectorAll("tbody td, ol li").length');
+    assert.ok(fields>0);
+    assert.equal(await evaluate('document.querySelector("#ktsr-field-count").textContent'),fields+" field"+(fields===1?"":"s"));
+    // The Research view link is targetable and the focus result is observable.
+    assert.equal(await evaluate('document.querySelector("#research-link-ktsr").getAttribute("aria-label")'),"Research view for KTSR sound banks");
+    await evaluate('document.querySelector("#research-link-ktsr").click();true');
+    const focus=await evaluate(`(() => { const active=document.activeElement; return {
+      id: active.id || null, tag: active.tagName, text: (active.textContent || "").slice(0, 40),
+      isDomain: active === document.querySelector("#research-sound summary")}; })()`);
+    assert.equal(focus.isDomain,true,"focus moves to the domain summary: "+JSON.stringify(focus));
+    assert.equal(await checked(),"research","the cross-link switches to Research");
+    await evaluate('document.querySelector("#raw-fields-ktsr").click();true');
+    assert.equal(await evaluate('document.querySelector("#ktsr-scroll").hidden'),true);
+    await navigate("?modes=15");
+    assert.equal(await evaluate('document.querySelector("#ktsr-scroll").hidden'),true,"the KTSR raw-fields choice is remembered");
+    await evaluate('document.querySelector("#raw-fields-ktsr").click();true');
   });
 });

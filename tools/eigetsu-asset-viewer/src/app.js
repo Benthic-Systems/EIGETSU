@@ -4279,6 +4279,7 @@ function showKTSR(item){
   }
   if(bank.familyNote)$("ktsr-note").textContent+=" "+bank.familyNote;
   ktsrPage=0;renderKtsrRows(bank);
+  updateResearchFieldCounts();
 }
 function renderKtsrRows(bank){
   const ogg=bank.family==="ogg",rows=$("ktsr-rows");rows.replaceChildren();
@@ -6761,7 +6762,7 @@ function setupInspectorMode(){
 // Per-table preference: hide a table's raw fields even in Research. Remembered
 // per browser like the layout and inspector-mode preferences.
 const RAW_FIELDS_KEY="eigetsu.raw-fields.v1";
-const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g1cox","g1co","coll","mtl","texinfo","bind","kts"];
+const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g1cox","g1co","coll","mtl","texinfo","bind","kts","ktsr"];
 let rawFields=null;
 function readRawFields(){
   try{const saved=JSON.parse(localStorage.getItem(RAW_FIELDS_KEY)||"null");return saved&&typeof saved==="object"?saved:{};}catch{return {};}
@@ -6818,7 +6819,13 @@ function setupResearchFields(){
       if(!domain)return;
       domain.open=true;
       domain.scrollIntoView?.({block:"start"});
-      domain.querySelector("summary")?.focus();
+      // A summary is focusable in current browsers, but tabindex="-1" makes the
+      // programmatic focus explicit and observable in every engine.
+      const summary=domain.querySelector("summary");
+      if(summary){
+        if(!summary.hasAttribute("tabindex"))summary.setAttribute("tabindex","-1");
+        summary.focus();
+      }
     });
   applyAllRawFields();
   updateResearchFieldCounts();
