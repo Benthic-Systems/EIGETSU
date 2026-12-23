@@ -1564,26 +1564,30 @@ test("the ruby annotation is laid out without stretching its base", () => {
   // Out of flow: the reading must never size the base (Chromium's default
   // space-around stretches 我が妻よ to 我 が 妻 よ). The shift is the measured
   // clamp that keeps the annotation inside the clipping list.
-  for (const declaration of ["position: absolute", "left: 50%", "bottom: 100%", "translateX(calc(-50% + var(--ruby-shift, 0px)))", "white-space: nowrap"]) {
+  for (const declaration of ["position: absolute", "left: 50%", "bottom: 100%", "translateX(-50%)", "white-space: nowrap"]) {
     assert.ok(rtRule[1].includes(declaration), declaration);
   }
 });
 
-test("annotationShift keeps a centred reading inside the list", () => {
+test("annotationOverhang reserves the reading's inline room", () => {
   const { sandbox } = createViewer();
-  const shift = sandbox.DialogueFatesr.annotationShift;
-  const bounds = { left: 100, right: 500, width: 400 };
-  // Fully inside: no shift.
-  assert.equal(shift({ left: 200, right: 320, width: 120 }, bounds), 0);
-  // Overhanging the left edge: shifted right to the margin (0.1px precision).
-  assert.equal(shift({ left: 86.7, right: 213.5, width: 126.8 }, bounds).toFixed(1), "15.3");
-  // Overhanging the right edge: shifted left.
-  assert.equal(shift({ left: 400, right: 520, width: 120 }, bounds), -22);
-  // Hidden or empty boxes are ignored.
-  assert.equal(shift({ left: 0, right: 0, width: 0 }, bounds), 0);
-  assert.equal(shift(null, bounds), 0);
-  // A reading wider than the list prefers the left edge.
-  assert.equal(shift({ left: -80, right: 420, width: 500 }, bounds), 182);
+  const overhang = sandbox.DialogueFatesr.annotationOverhang;
+  // The returned object comes from the viewer's VM realm, so compare fields.
+  const check = (base, annotation, start, end) => {
+    const got = overhang(base, annotation);
+    assert.equal(+got.start.toFixed(1), start);
+    assert.equal(+got.end.toFixed(1), end);
+  };
+  const base = { left: 200, right: 268, width: 68 };
+  // A reading wider than the base reserves equal room on both sides.
+  check(base, { left: 170.4, right: 297.6, width: 127.2 }, 29.6, 29.6);
+  // A narrower reading needs no room.
+  check(base, { left: 210, right: 258, width: 48 }, 0, 0);
+  // Asymmetric overhang is reserved exactly.
+  check(base, { left: 190, right: 290, width: 100 }, 10, 22);
+  // Hidden or absent boxes reserve nothing.
+  check(base, { left: 0, right: 0, width: 0 }, 0, 0);
+  check(base, null, 0, 0);
 });
 test("the reported controls render as markers and the exact text stays recoverable", () => {
   const { workers, get, sandbox } = createViewer();

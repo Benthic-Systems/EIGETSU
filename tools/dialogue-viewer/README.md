@@ -148,12 +148,14 @@ centred and out of flow, so every base character keeps its natural advance.
 Chromium's default ruby alignment instead stretches the base to the
 annotation's width (我が妻よ becomes 我 が 妻 よ under a long reading). A reading
 longer than its base overhangs symmetrically - about 40% of corpus spans have a
-longer reading - and the base never breaks mid-word (`word-break:
+longer reading - so the base reserves that overhang as inline margins: the
+reading stays inside its own box, never clipped by the list and never painted
+over the neighbouring column. The base never breaks mid-word (`word-break:
 keep-all`; its inherited `pre-wrap` space handling is untouched), so wrapping
-cannot separate a reading from its base. Where the overhang would leave the scrolling list, a measured offset
-shifts the reading back inside. Verified in Brave at 1920, 900 and 480px: no
-stretched base (native ruby stretched up to 79.9px), annotation centred except
-for that edge offset, no missing readings and nothing outside the list. The
+cannot separate a reading from its base. Verified in Brave at 1920, 900 and
+480px in all three modes: no stretched base (native ruby stretched up to
+79.9px), annotation centred within 0.1px, no missing readings, no
+cross-column or cross-card leakage. The
 annotation remains real text for assistive technology; `ruby-overhang` is not
 supported by Brave, so the out-of-flow placement is used rather than guessing
 a per-character reading.

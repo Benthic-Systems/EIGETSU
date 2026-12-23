@@ -350,16 +350,16 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
    the markup contract). Overhang is inherent to a reading longer than its
    base and is preferred to any distortion. */
 .dialogue-ruby rt {
-  position: absolute; left: 50%; bottom: 100%;
-  /* Centred; shifted only as far as needed to stay inside the list, which
-     clips at its padding box (renderWindow sets --ruby-shift). */
-  transform: translateX(calc(-50% + var(--ruby-shift, 0px)));
+  position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
   white-space: nowrap;
   font-size: .68em; line-height: 1; font-weight: 400; color: var(--muted); letter-spacing: 0;
 }
 /* A ruby annotation is taller than its base: give those rows their headroom
    inside the measured height so nothing is clipped. */
 .reader-line:has(.dialogue-ruby) { padding-top: 4px; }
+/* Research and Story have the language label directly above the text, so the
+   annotation gets its own headroom instead of touching the label. */
+.line-card .line-text:has(ruby) { padding-top: 4px; }
 .line-text:has(ruby) { line-height: 1.9; }
 .text-control {
   display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px dotted var(--line);
