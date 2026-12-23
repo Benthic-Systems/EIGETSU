@@ -363,6 +363,15 @@ button.stage-row[aria-current="true"]{background:var(--selected);border-color:va
 #stage-placement{display:grid;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 #stage-placement-canvas{display:block;width:100%;height:260px;border:1px solid var(--line);border-radius:10px;background:var(--panel-raised);touch-action:none;cursor:grab}
 #stage-placement-canvas:active{cursor:grabbing}
+#stage-placement-canvas:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.stage-camera{display:grid;gap:6px;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.stage-camera-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.stage-camera-row label{display:flex;align-items:center;gap:6px}
+.stage-camera-row select{max-width:100%;padding:4px 6px;background:var(--viewer-sunken);color:var(--text);border:1px solid var(--line);border-radius:7px}
+.stage-camera-row input[type="range"]{width:88px;max-width:100%}
+.stage-camera-row .check-row{justify-content:flex-start;gap:6px;padding:0;color:var(--text);font-size:12px}
+.stage-camera-row .check-row input{width:15px;height:15px}
+#stage-camera-guide{margin:0}
 #stage-rows tr,#stage-object-rows tr{cursor:pointer}
 #stage-rows tr[aria-current="true"],#stage-object-rows tr[aria-current="true"]{background:var(--selected);box-shadow:inset 3px 0 var(--accent)}
 #stage-rows tr:focus-visible,#stage-object-rows tr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}

@@ -5,6 +5,7 @@ import {rampRowV} from "./ramp.js";
 import {ROLES,resolveSamplerPolicy,samplerStateKey} from "./sampler-policy.js";
 import {glslUsesFlat,rotateLeading} from "./provoking.js";
 import {planInputLayout} from "./input-layout.js";
+import {CAMERA_MODES,EXPLORE_DEFAULTS,orbitEye,flyForward,lookDelta} from "./explore-camera.js";
 export {computeWorlds} from "./skeleton.js";
 
 // Packed byte indices address palette slots 0, 3, ... 255.
@@ -251,6 +252,10 @@ export class ModelViewport {
     // Authored-camera override (G1A camera motion) plus the orbit snapshot
     // that is restored when it is cleared.
     this.cameraOverride=null;this.cameraSaved=null;
+    // Free exploration camera state (explore-camera.js). It is separate from
+    // the orbit fields, so a mode switch can never move the scene or change a
+    // model transform.
+    this.cameraMode=CAMERA_MODES.ORBIT;this.fly=null;this.flySensitivity=EXPLORE_DEFAULTS.lookSensitivity;
     this.cloth=null;this.clothVisible=true;this.nuno=null;this.nunoVisible=true;
     this.topology=null;this.topologyVisible=true;this.stageInstance=null;this.stageInstanceVisible=true;
     this.reset();this.bind();
@@ -479,6 +484,7 @@ export class ModelViewport {
     const center=min.map((x,i)=>(x+max[i])/2);
     const scale=2/(Math.max(...max.map((x,i)=>x-min[i]))||1);
     this.box={center,scale};this.yaw=.65;this.pitch=.32;this.distance=4.25;this.pan=[0,0,0];
+    if(this.fly)this.resetFlyFromOrbit();
     this.request();return true;
   }
   frameCollision() { return this.frameLineOverlay("collision"); }
@@ -703,7 +709,9 @@ export class ModelViewport {
     const horizontal = radius / Math.sin(Math.atan(Math.tan(halfFov) * Math.max(aspect, 0.2)));
     return Math.max(.35, Math.min(35, Math.max(vertical, horizontal) * 1.08));
   }
-  reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];this.request();}
+  reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];
+    if(this.fly)this.resetFlyFromOrbit();
+    this.request();}
   // Drive the viewport from an authored camera track (G1A opcode 102) instead
   // of the orbit. The orbit state is snapshotted once when an override first
   // becomes active and restored when it is cleared, so free orbit resumes
@@ -729,6 +737,41 @@ export class ModelViewport {
     }
     this.request();
   }
+  // ---- Free exploration camera (explore-camera.js) ----
+  // The orbit fields (yaw/pitch/distance/pan) are never written while a free
+  // camera is active, and a mode switch never touches the loaded scene: the
+  // meshes, textures, overlays and this.box stay exactly as they were.
+  setCameraMode(mode) {
+    this.cameraMode=mode===CAMERA_MODES.FLY||mode===CAMERA_MODES.WALK?mode:CAMERA_MODES.ORBIT;
+    this.request();return this.cameraMode;
+  }
+  setFlySensitivity(value) {
+    if(Number.isFinite(value)&&value>0)this.flySensitivity=value;
+    return this.flySensitivity;
+  }
+  // Replace the free camera state; null returns to orbit.
+  setFlyCamera(state) {
+    if(!state){this.fly=null;this.cameraMode=CAMERA_MODES.ORBIT;}
+    else this.fly={position:[...state.position],yaw:state.yaw,pitch:state.pitch,velocity:[...(state.velocity??[0,0,0])]};
+    this.request();return this.fly;
+  }
+  // Start the free camera where the orbit camera is.
+  resetFlyFromOrbit() {
+    this.fly={position:orbitEye({yaw:this.yaw,pitch:this.pitch,distance:this.distance,pan:this.pan}),
+      yaw:this.yaw,pitch:this.pitch,velocity:[0,0,0]};
+    return this.fly;
+  }
+  // Frame the current selection (a selected submesh, else the whole model or
+  // overlay) in either camera. Orbit keeps its angle; the free camera looks at
+  // the same centre from the fitted distance.
+  focusCamera() {
+    if(this.cameraMode!==CAMERA_MODES.ORBIT&&this.fly) {
+      const center=this.box?.center??[0,0,0],distance=this.fitDistance(),forward=flyForward(this.fly.yaw,this.fly.pitch);
+      this.fly.position=[center[0]-forward[0]*distance,center[1]-forward[1]*distance,center[2]-forward[2]*distance];
+      this.fly.velocity=[0,0,0];
+    } else {this.distance=this.fitDistance();this.pan=[0,0,0];}
+    this.request();return true;
+  }
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
@@ -747,11 +790,15 @@ export class ModelViewport {
       up=override.up??up;
       // Same guard as the reference viewer: keep the default 45 deg otherwise.
       if(override.fov>0.05&&override.fov<3)fov=override.fov;
+    } else if(this.cameraMode!==CAMERA_MODES.ORBIT&&this.fly) {
+      // Free exploration camera: the eye is its own position, outside the
+      // orbit pivot, and looks along its yaw/pitch.
+      eye=[...this.fly.position];
+      const forward=flyForward(this.fly.yaw,this.fly.pitch);
+      target=[eye[0]+forward[0],eye[1]+forward[1],eye[2]+forward[2]];
     } else {
-      const distance=this.distance/(this.demoFrame?Math.min(1,w/h):1);
-      const cp=Math.cos(this.pitch);
-      eye=[this.pan[0]+distance*Math.sin(this.yaw)*cp,
-        this.pan[1]+distance*Math.sin(this.pitch),this.pan[2]+distance*Math.cos(this.yaw)*cp];
+      eye=orbitEye({yaw:this.yaw,pitch:this.pitch,pan:this.pan,
+        distance:this.distance/(this.demoFrame?Math.min(1,w/h):1)});
     }
     // Authored cameras can sit far from the framed geometry; extend the far
     // plane with the view distance so the model stays visible. The clamp keeps
@@ -881,24 +928,37 @@ export class ModelViewport {
     });
     c.addEventListener("pointermove",e=>{
       const p=pointers.get(e.pointerId);if(!p)return;
+      const exploring=this.cameraMode!==CAMERA_MODES.ORBIT&&!!this.fly;
       if(pointers.size===2&&p.type==="touch"){
         const before=touchPair();p.x=e.clientX;p.y=e.clientY;
         const after=touchPair();
-        if(before.distance>0&&after.distance>0)
-          this.distance=Math.max(.35,Math.min(35,this.distance*before.distance/after.distance));
-        panBy(after.x-before.x,after.y-before.y);
+        // Pinch zoom and two-finger pan belong to the orbit camera; the free
+        // camera keeps its own state untouched.
+        if(!exploring){
+          if(before.distance>0&&after.distance>0)
+            this.distance=Math.max(.35,Math.min(35,this.distance*before.distance/after.distance));
+          panBy(after.x-before.x,after.y-before.y);
+        }
       }else{
         const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
-        if(p.pan||e.shiftKey)panBy(dx,dy);
+        if(exploring){
+          const look=lookDelta(this.fly.yaw,this.fly.pitch,dx,dy,this.flySensitivity);
+          this.fly.yaw=look.yaw;this.fly.pitch=look.pitch;
+        }else if(p.pan||e.shiftKey)panBy(dx,dy);
         else{this.yaw-=dx*.009;this.pitch=Math.max(-1.5,Math.min(1.5,this.pitch+dy*.009));}
       }
       this.request();
     });
     for(const name of ["pointerup","pointercancel","lostpointercapture"])
       c.addEventListener(name,e=>{pointers.delete(e.pointerId);});
-    c.addEventListener("wheel",e=>{e.preventDefault();this.distance=Math.max(.35,Math.min(35,this.distance*Math.exp(e.deltaY*.001)));this.request();},{passive:false});
+    c.addEventListener("wheel",e=>{e.preventDefault();
+      // In exploration the wheel adjusts the movement speed (explore-camera.js).
+      if(this.fly&&this.cameraMode!==CAMERA_MODES.ORBIT)return;
+      this.distance=Math.max(.35,Math.min(35,this.distance*Math.exp(e.deltaY*.001)));this.request();},{passive:false});
     c.addEventListener("dblclick",()=>this.reset());
     c.addEventListener("keydown",e=>{
+      // The free camera owns the keyboard while it is active.
+      if(this.fly&&this.cameraMode!==CAMERA_MODES.ORBIT)return;
       if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","-","f","F"].includes(e.key))e.preventDefault();else return;
       if(e.key==="f"||e.key==="F")this.reset();
       else if(e.key==="+")this.distance=Math.max(.35,this.distance*.9);

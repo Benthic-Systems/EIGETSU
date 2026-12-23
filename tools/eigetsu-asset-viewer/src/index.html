@@ -216,7 +216,28 @@
               <div id="stage-placement" hidden>
                 <p id="stage-placement-summary" class="bind-summary"></p>
                 <label class="check-row"><span>Instance placement overlay (inferred)</span><input type="checkbox" id="stage-placement-toggle" checked></label>
-                <canvas id="stage-placement-canvas" aria-label="Inferred stage instance placement. Drag to orbit, scroll to zoom, shift-drag to pan."></canvas>
+                <canvas id="stage-placement-canvas" tabindex="0" aria-label="Reconstructed stage view. Orbit by default; the camera controls switch to free-fly or walk exploration. Click the view, then W A S D moves, Q/E goes down and up, and dragging looks around."></canvas>
+                <div id="stage-camera" class="stage-camera">
+                  <div class="stage-camera-row">
+                    <label for="stage-camera-mode">Camera</label>
+                    <select id="stage-camera-mode">
+                      <option value="orbit">Orbit</option>
+                      <option value="fly">Free-fly</option>
+                      <option value="walk">Walk (first-person)</option>
+                    </select>
+                    <button type="button" id="stage-camera-reset">Reset</button>
+                    <button type="button" id="stage-camera-focus">Focus</button>
+                  </div>
+                  <div class="stage-camera-row">
+                    <label>Speed <input type="range" id="stage-camera-speed" min="0.05" max="8" step="0.05" value="1.2"></label>
+                    <label>Look <input type="range" id="stage-camera-sensitivity" min="0.2" max="3" step="0.1" value="1"></label>
+                  </div>
+                  <div class="stage-camera-row">
+                    <label class="check-row"><span>Camera collision</span><input type="checkbox" id="stage-camera-collision"></label>
+                    <label class="check-row"><span>Noclip</span><input type="checkbox" id="stage-camera-noclip" checked></label>
+                  </div>
+                  <p id="stage-camera-guide" class="field-note">Orbit: drag to orbit · scroll to zoom · Shift-drag to pan · double-click to reset.</p>
+                </div>
                 <p id="stage-placement-evidence" class="field-note"></p>
                 <div id="stage-real-mesh">
                   <p id="stage-real-mesh-summary" class="bind-summary">s011 boss-room cluster: not loaded.</p>

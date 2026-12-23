@@ -934,3 +934,30 @@ test("flat draw programs rotate uploaded indices while ordinary ones are untouch
   assert.deepEqual([...mesh.indices],[0,1,2,2,1,3],"the parsed mesh is never mutated");
   assert.equal(corrected.count,6);
 });
+test("the free camera draws from its own eye and leaves the orbit state alone",()=>{
+  const view=Object.create(ModelViewport.prototype),eyes=[],matrices=[],noop=()=>{};
+  view.gl={COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,
+    viewport:noop,clearColor:noop,clear:noop,enable:noop,disable:noop,useProgram:noop,
+    uniformMatrix4fv:(_,__,m)=>matrices.push([...m]),uniform1i:noop,uniform1f:noop,uniform4fv:noop,
+    uniform3fv:(loc,v)=>{if(loc==="uEye")eyes.push([...v]);},bindVertexArray:noop};
+  view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
+  Object.assign(view,{grid:false,wire:false,selected:-1,meshes:[],loc:{uEye:"uEye"},
+    box:{center:[0,0,0],scale:1,radius:1},pan:[1,2,3],yaw:.65,pitch:.32,distance:4,
+    cameraMode:"fly",fly:{position:[5,6,7],yaw:.1,pitch:-.2,velocity:[0,0,0]}});
+  const orbit={yaw:view.yaw,pitch:view.pitch,distance:view.distance,pan:[...view.pan]};
+  const original=globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio=1;
+    view.draw();
+    view.cameraMode="orbit";view.draw();
+  } finally {
+    if(original===undefined)delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio=original;
+  }
+  assert.deepEqual(eyes[0],[5,6,7],"the fly eye is the camera position, not the orbit pivot");
+  assert.notDeepEqual(eyes[0],eyes[1]);
+  assert.deepEqual({yaw:view.yaw,pitch:view.pitch,distance:view.distance,pan:view.pan},orbit,
+    "drawing in free-fly never writes the orbit state");
+  assert.deepEqual(view.fly,{position:[5,6,7],yaw:.1,pitch:-.2,velocity:[0,0,0]});
+  assert.notDeepEqual(matrices[0],matrices[1]);
+});
