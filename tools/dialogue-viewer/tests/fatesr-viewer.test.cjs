@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const dialogueFixtures = require("./dialogue-fixtures.cjs");
 
 // Minimal DOM stand-in so the real fatesr.js source can run in a VM.
 function stubElement() {
@@ -491,10 +492,12 @@ test("chapter groupings are derived from the loaded container", () => {
   // Rebuilding the options keeps the current selection.
   viewer.rebuildProvisional();
   assert.equal(viewer.state.chapter, "provisional:TEV0");
-  // Provisional groupings are navigation aids, not chapters.
+  // Provisional groupings are navigation aids, not chapters - but a line
+  // with one is not "unclassified" either: the canonical association set is
+  // shared with the Reader, so unclassified means no association at all.
   viewer.state.chapter = "unclassified";
   viewer.applyFilters();
-  assert.equal(get("result-count").textContent, "3");
+  assert.equal(get("result-count").textContent, "0");
 });
 
 test("the upload area collapses once a container is loaded", () => {
@@ -1625,7 +1628,8 @@ test("story entries keep provisional groups separate from mapped chapters", () =
   assert.equal(entries.chapters.length, 0);
   assert.equal(entries.provisional.map(entry => entry.label).join(","), "ADV001,TEV00");
   assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 2);
-  assert.equal(entries.unclassified.count, 4); // no association mapping is loaded
+  // A provisional group already classifies the line; only the null line is unclassified.
+  assert.equal(entries.unclassified.count, 1);
   const mapping = {
     schemaVersion: 1,
     source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
@@ -1636,8 +1640,9 @@ test("story entries keep provisional groups separate from mapped chapters", () =
   assert.equal(entries.chapters.length, 1);
   assert.equal(entries.chapters[0].label, "Chapter One");
   assert.equal(entries.chapters[0].count, 2);
-  assert.equal(entries.unclassified.count, 2);
-  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 2);
+  assert.equal(entries.unclassified.count, 1);
+  // The two TEV00 lines now belong to the verified chapter, not the provisional group.
+  assert.equal(entries.provisional.find(entry => entry.label === "TEV00").count, 0);
 });
 
 test("selecting a story grouping filters the lines and syncs the chapter select", () => {
@@ -1664,4 +1669,404 @@ test("selecting a story grouping filters the lines and syncs the chapter select"
   get("chapter-filter").fire("change", { target: { value: "" } });
   assert.equal(get("result-count").textContent, "3");
   assert.equal(tev.attributes["aria-pressed"], "false");
+});
+
+// ---- Consolidated cross-mode matrix -------------------------------------
+// One shared fixture set (dialogue-fixtures.cjs) drives all three modes: the
+// same source line must render the same ruby, the same inspectable markers
+// and the same visible text in Story, Reader and Research.
+
+// Visible text without annotation readings, control markers in order, and
+// base/reading pairs in order.
+function inspectRendering(node) {
+  const out = { text: "", codes: [], rubies: [] };
+  const visit = child => {
+    if (!child) return;
+    if (child.text !== undefined) { out.text += child.text; return; }
+    const classes = String(child.className || "").split(" ");
+    if (child.tagName === "RT") return;
+    if (classes.includes("text-control")) { out.codes.push(child.textContent); return; }
+    if (classes.includes("dialogue-ruby")) {
+      const rt = byTag(child, "rt");
+      out.rubies.push([child.textContent, rt ? rt.textContent : null]);
+      out.text += child.textContent;
+      return;
+    }
+    out.text += child.textContent || "";
+    for (const grandchild of child.children || []) visit(grandchild);
+  };
+  visit(node);
+  return out;
+}
+
+function loadFixtures() {
+  const context = createViewer();
+  context.get("file-input").fire("change", { target: { files: [{ name: "fixtures.bin", size: 1 }] } });
+  const texts = [[], [], [], [], []];
+  for (const fixture of dialogueFixtures.FIXTURES) {
+    for (let l = 0; l < dialogueFixtures.LANGUAGES.length; l++) texts[l].push(fixture.texts[l]);
+  }
+  context.workers[0].fire("message", doneMessage(dialogueFixtures.FIXTURES.map(fixture => fixture.id), { texts }));
+  context.get("result-list").clientHeight = 100000;
+  return context;
+}
+
+function fixtureRows(get) {
+  const rows = new Map();
+  for (const row of get("virtual-window").children) {
+    if (row.dataset && row.dataset.index !== undefined) rows.set(Number(row.dataset.index), row);
+  }
+  return rows;
+}
+
+function assertRendering(host, slot, where) {
+  const got = inspectRendering(host);
+  // A marker shows the exact raw representation, caret included.
+  for (const marker of got.codes) assert.match(marker, /^\^[0-9A-F]{2}$/, where + ": marker is a raw code");
+  assert.deepEqual(got.codes.map(marker => marker.slice(1)), slot.expected.codes, where + ": control markers");
+  assert.deepEqual(got.rubies, slot.expected.rubies, where + ": ruby pairs");
+  assert.equal(got.text, slot.expected.plain, where + ": visible text");
+}
+
+test("the shared fixture set covers every known control code", () => {
+  const covered = new Set();
+  for (const fixture of dialogueFixtures.FIXTURES) for (const code of fixture.covers) covered.add(code);
+  assert.deepEqual([...covered].sort(), dialogueFixtures.ALL_CODES);
+});
+
+test("every fixture renders the same in Research, Story and Reader", () => {
+  const { get, sandbox } = loadFixtures();
+  const viewer = sandbox.DialogueFatesr;
+  for (const mode of ["research", "story", "reader"]) {
+    viewer.setMode(mode);
+    viewer.state.enabled = [true, true, true, true, true];
+    if (mode === "reader") viewer.state.readerLanguage = 0;
+    viewer.applyFilters();
+    const rows = fixtureRows(get);
+    for (let f = 0; f < dialogueFixtures.FIXTURES.length; f++) {
+      const fixture = dialogueFixtures.FIXTURES[f];
+      const row = rows.get(f);
+      assert.ok(row, mode + ": " + fixture.id + " is rendered");
+      for (const slot of dialogueFixtures.slots(fixture)) {
+        if (mode === "reader" && slot.language !== 0) continue;
+        let host;
+        if (mode === "reader") host = byClass(row, "reader-primary");
+        else {
+          const body = byClass(row, "line-body");
+          host = byClass(body.children[slot.language], "line-text");
+        }
+        assertRendering(host, slot, mode + " " + fixture.id + " language " + slot.language);
+      }
+    }
+  }
+});
+
+test("the Reader renders every language slot of every fixture", () => {
+  const { get, sandbox } = loadFixtures();
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.enabled = [true, true, true, true, true];
+  for (let l = 0; l < dialogueFixtures.LANGUAGES.length; l++) {
+    viewer.state.readerLanguage = l;
+    viewer.applyFilters();
+    const rows = fixtureRows(get);
+    for (let f = 0; f < dialogueFixtures.FIXTURES.length; f++) {
+      const fixture = dialogueFixtures.FIXTURES[f];
+      const host = byClass(rows.get(f), "reader-primary");
+      const slot = dialogueFixtures.slots(fixture).find(entry => entry.language === l);
+      if (!slot) {
+        assert.match(textOf(host), /no text in this language/, fixture.id + " language " + l + " is a named placeholder");
+        continue;
+      }
+      assertRendering(host, slot, "reader " + fixture.id + " language " + l);
+    }
+  }
+});
+
+test("every fixture's raw text stays exactly recoverable", () => {
+  const { get, sandbox } = loadFixtures();
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.state.enabled = [true, true, true, true, true];
+  viewer.applyFilters();
+  // Rendered first: the stored strings are untouched by rendering.
+  for (let f = 0; f < dialogueFixtures.FIXTURES.length; f++) {
+    const fixture = dialogueFixtures.FIXTURES[f];
+    for (let l = 0; l < dialogueFixtures.LANGUAGES.length; l++) {
+      assert.equal(viewer.state.texts[l][f], fixture.texts[l], fixture.id + " language " + l + " is not modified");
+    }
+  }
+  // Raw view shows the exact stored characters, code for code.
+  get("text-view-raw").fire("click");
+  assert.equal(viewer.state.rendered, false);
+  let rows = fixtureRows(get);
+  for (let f = 0; f < dialogueFixtures.FIXTURES.length; f++) {
+    const fixture = dialogueFixtures.FIXTURES[f];
+    const body = byClass(rows.get(f), "line-body");
+    for (let l = 0; l < dialogueFixtures.LANGUAGES.length; l++) {
+      const host = byClass(body.children[l], "line-text");
+      if (!fixture.texts[l]) {
+        assert.equal(host.textContent, "(no text in this language)");
+        continue;
+      }
+      assert.equal(host.textContent, fixture.texts[l], fixture.id + " language " + l + " raw");
+    }
+  }
+  // The copy payloads: raw keeps every code, readable keeps no code and
+  // every reading.
+  for (let f = 0; f < dialogueFixtures.FIXTURES.length; f++) {
+    const fixture = dialogueFixtures.FIXTURES[f];
+    const raw = viewer.detailText(f, "raw");
+    const readable = viewer.detailText(f, "readable");
+    assert.doesNotMatch(readable, /\^/, fixture.id + " readable copy has no control code");
+    for (const slot of dialogueFixtures.slots(fixture)) {
+      assert.ok(raw.includes(slot.raw), fixture.id + " raw copy keeps language " + slot.language);
+      for (const [, reading] of slot.expected.rubies) {
+        if (reading) assert.ok(readable.includes(reading), fixture.id + " readable copy keeps the reading " + reading);
+      }
+    }
+  }
+});
+
+test("MASTER's 我が妻よ fixture keeps its exact pair in every mode", () => {
+  const { get, sandbox } = loadFixtures();
+  const viewer = sandbox.DialogueFatesr;
+  const index = dialogueFixtures.FIXTURES.findIndex(fixture => fixture.id === "master-wagatsuma");
+  assert.ok(index >= 0);
+  const pair = () => {
+    const rows = fixtureRows(get);
+    const row = rows.get(index);
+    let host;
+    if (viewer.state.mode === "reader") host = byClass(row, "reader-primary");
+    else host = byClass(byClass(row, "line-body").children[0], "line-text");
+    return inspectRendering(host).rubies;
+  };
+  for (const mode of ["research", "story", "reader"]) {
+    viewer.setMode(mode);
+    viewer.state.enabled = [true, true, true, true, true];
+    if (mode === "reader") viewer.state.readerLanguage = 0;
+    viewer.applyFilters();
+    assert.deepEqual(pair(), [["我が妻よ", "わたしのたいせつなきみ"]], mode);
+  }
+});
+
+// ---- Consolidated remediation regressions -------------------------------
+// One test per audit finding (ERD-2026-052), so each fix is pinned.
+
+test("a presentation change re-measures every row", () => {
+  const { workers, get, sandbox } = createViewer({ rowHeight: 100 });
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"]));
+  const viewer = sandbox.DialogueFatesr;
+  get("result-list").clientHeight = 1000;
+  viewer.renderWindow();
+  // A stale height (as after a resize) survives in the Fenwick tree.
+  viewer.metricSet(0, 500);
+  assert.equal(viewer.metricPrefix(3), 500 + 112 + 112);
+  // A presentation toggle now invalidates and re-measures every row.
+  get("tech-toggle").fire("change", { target: { checked: true } });
+  assert.equal(viewer.metricPrefix(3), 3 * 112);
+});
+
+test("Story and Reader agree on the canonical chapter set", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["TEV00_1", "TEV00_2", "ADV001_1", null] }));
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [0], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [
+      { kind: "chapter", id: "c1", label: "One", rows: [0, 0], status: "verified" },
+      { kind: "chapter", id: "c2", label: "Two", rows: [0, 0], status: "verified" }
+    ]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
+  // The line with two chapter associations belongs to both, primary first.
+  assert.deepEqual([...viewer.sectionKeysAt(0)], ["chapter:c1", "chapter:c2"]);
+  const entries = viewer.chapterEntries();
+  assert.equal(entries.chapters.find(entry => entry.value === "chapter:c1").count, 1);
+  assert.equal(entries.chapters.find(entry => entry.value === "chapter:c2").count, 1);
+  const catalog = viewer.readerSectionCatalog();
+  assert.equal(catalog.find(entry => entry.value === "chapter:c1").count, 1);
+  assert.equal(catalog.find(entry => entry.value === "chapter:c2").count, 1);
+  // The Story filter selects it for either chapter...
+  viewer.state.chapter = "chapter:c2";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+  // ... and the Reader scopes it into both chapters, not only its primary.
+  viewer.setMode("reader");
+  viewer.state.readerChapter = "chapter:c2";
+  viewer.applyFilters();
+  assert.ok(viewer.state.filtered.includes(0));
+});
+
+test("a bare-number slot is missing text in every mode, not dialogue", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["原文"], ["0"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.enabled = [true, true, false, false, false];
+  viewer.setMode("research");
+  viewer.applyFilters();
+  const englishCell = get("virtual-window").children[0].children[1].children[1];
+  assert.equal(byClass(englishCell, "line-text").textContent, "(no text in this language)");
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 1;
+  viewer.applyFilters();
+  assert.equal(byClass(get("virtual-window").children[0], "reader-primary").textContent, "(no text in this language)");
+});
+
+test("a search match spanning a control is marked on both sides", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], {
+    texts: [["すべてを^50等しく"], [""], [], [], []],
+    keys: ["すべてを^50等しく"],
+    plainKeys: ["すべてを等しく"]
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.state.enabled = [true, false, false, false, false];
+  viewer.state.query = "すべてを等しく";
+  viewer.applyFilters();
+  const cell = get("virtual-window").children[0].children[1].children[0];
+  const marks = [];
+  const walk = node => {
+    if (node.tagName === "MARK") marks.push(node.textContent);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(cell);
+  assert.deepEqual(marks, ["すべてを", "等しく"]);
+});
+
+test("a decomposed Hangul query is marked after composition", () => {
+  const { sandbox } = createViewer();
+  const viewer = sandbox.DialogueFatesr;
+  assert.equal(viewer.normalizeWithMap("\u1100\u1161").normalized, "가");
+  const parent = sandbox.document.createElement("p");
+  viewer.highlight(parent, "\u1100\u1161", "가");
+  assert.equal(parent.children[0].tagName, "MARK");
+  assert.equal(parent.children[0].textContent, "\u1100\u1161");
+});
+
+test("the Reader marks its translation and keeps markers focusable", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], {
+    texts: [["alpha ^50原文"], ["alpha beta"], [], [], []],
+    keys: ["alpha ^50原文\nalpha beta"],
+    plainKeys: ["alpha 原文\nalpha beta"]
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  viewer.state.query = "alpha";
+  viewer.applyFilters();
+  const row = get("virtual-window").children[0];
+  const primary = byClass(row, "reader-primary");
+  const marker = primary.children.find(child => String(child.className || "").includes("text-control"));
+  assert.equal(marker.attributes.tabindex, "0");
+  byClass(row, "reader-reveal").fire("click");
+  const secondary = byClass(row, "reader-secondary");
+  const marks = (secondary.children || []).filter(child => child.tagName === "MARK");
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].textContent, "alpha");
+});
+
+test("the Reader translation keeps stored whitespace", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
+  const rule = css.match(/\.reader-secondary\s*{([^}]*)}/);
+  assert.ok(rule);
+  for (const declaration of ["white-space: pre-wrap", "overflow-wrap: anywhere"]) {
+    assert.ok(rule[1].includes(declaration), declaration);
+  }
+});
+
+test("neighbor previews are interpreted, enabled-language and grapheme-safe", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const long = "😀".repeat(120);
+  workers[0].fire("message", doneMessage(["a", "b"], { texts: [["^8D鬼事^8E~おにごと~", long], ["", ""], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.enabled = [true, false, false, false, false];
+  viewer.openDetail(1);
+  const neighbors = get("detail-neighbors").children;
+  assert.equal(neighbors[0].children[1].textContent, "鬼事");
+  const sample = neighbors[1].children[1].textContent;
+  assert.ok(sample.endsWith("…"));
+  assert.ok([...sample].slice(0, -1).every(character => character === "😀"));
+});
+
+test("the row gap follows the stylesheet when computed styles exist", () => {
+  const { sandbox } = createViewer();
+  const viewer = sandbox.DialogueFatesr;
+  assert.equal(viewer.rowGap(), 12); // fallback without computed styles
+  sandbox.getComputedStyle = () => ({ rowGap: "20px" });
+  assert.equal(viewer.rowGap(), 20);
+});
+
+test("chapter positions are dataset-scoped and cleared by the reset action", () => {
+  const store = storage();
+  const { workers, get, sandbox } = createViewer({ storage: store });
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"]));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.chapterPositions["chapter:c1"] = "id/1";
+  viewer.saveChapterPositions();
+  const key = "eigetsu-dialogue-reader-chapters";
+  assert.deepEqual(JSON.parse(store.getItem(key)).datasets["fatesr-local@x.bin-1"], { "chapter:c1": "id/1" });
+  get("reset-reading-state").fire("click");
+  assert.deepEqual(Object.keys(viewer.chapterPositions), []);
+  assert.deepEqual(JSON.parse(store.getItem(key)).datasets["fatesr-local@x.bin-1"], {});
+});
+
+test("Story shows verified speakers and keeps the group as a fallback", () => {
+  const { workers, sandbox } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b"], { groupStarts: [7, 7] }));
+  const viewer = sandbox.DialogueFatesr;
+  const mapping = {
+    schemaVersion: 1,
+    source: { dialogueGroup: [7], containerBytes: 1, container: "ebc8c781/170b1e1e.bin" },
+    associations: [{ kind: "speaker", id: "s1", label: "Iori", rows: [0, 0], status: "verified" }]
+  };
+  assert.equal(viewer.applyAssociations(viewer.readAssociations(mapping, 1)), true);
+  viewer.setMode("story");
+  viewer.applyFilters();
+  const rows = sandbox.document.getElementById("virtual-window").children;
+  assert.equal(byClass(byClass(rows[0], "line-header"), "line-speaker").textContent, "Iori");
+  // Without a verified speaker the resource group is kept, never invented.
+  assert.equal(byClass(byClass(rows[1], "line-header"), "line-speaker").textContent, "Group 7");
+});
+
+test("annotation reservation measures overhang and headroom without shifting", () => {
+  const { sandbox } = createViewer();
+  const viewer = sandbox.DialogueFatesr;
+  const text = { style: {}, getBoundingClientRect: () => ({ top: 100, left: 0, right: 400, bottom: 130, width: 400, height: 30 }) };
+  const rt = { getBoundingClientRect: () => ({ top: 96, left: 170.4, right: 297.6, bottom: 108, width: 127.2, height: 12 }) };
+  const ruby = {
+    style: {},
+    getBoundingClientRect: () => ({ top: 108, left: 200, right: 268, bottom: 130, width: 68 }),
+    querySelector: () => rt,
+    closest: () => text
+  };
+  viewer.reserveAnnotations({ querySelectorAll: () => [ruby] });
+  assert.equal(ruby.style.marginInlineStart, "29.6px");
+  assert.equal(ruby.style.marginInlineEnd, "29.6px");
+  // The 12px reading has only 8px above the base: 4px more headroom.
+  assert.equal(text.style.paddingTop, "4.0px");
+});
+
+test("the search timing label covers filtering and rendering", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"]));
+  sandbox.DialogueFatesr.applyFilters();
+  assert.match(get("search-time").textContent, /ms filter \+ render$/);
+});
+
+test("the local page loads the Reading theme script it offers", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
+  assert.match(html, /<script src="reading-theme\.js"><\/script>/);
 });

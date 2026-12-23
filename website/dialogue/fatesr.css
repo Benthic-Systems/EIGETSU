@@ -326,6 +326,9 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .reader-secondary {
   display: none; margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--accent);
   color: var(--muted); font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.75;
+  /* The same text semantics as .line-text: stored newlines and runs of
+     spaces are content, and a long token still wraps. */
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
 }
 .reader-line.revealed .reader-secondary { display: block; }
 /* Desktop hover previews the translation as an overlay, so it never changes

@@ -25,6 +25,8 @@
     ja: "Japanese · 原文", en: "English", ko: "Korean",
     "zh-Hans": "Chinese · Simplified", "zh-Hant": "Chinese · Traditional"
   };
+  // One label for a slot without text, in every mode.
+  const MISSING_TEXT = "(no text in this language)";
   const state = {
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], plainKeys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
@@ -208,16 +210,16 @@
 
   // One pass over the loaded lines gives every navigable association and the
   // unclassified remainder their counts.
+  // Counts by the canonical association set (sectionKeysAt), so the outline,
+  // the chapter select, the Reader contents and the position bar describe the
+  // same sets. A line with two chapter associations counts in both chapters;
+  // primarySection records which one the Reader labels it with.
   function associationCounts() {
     const counts = new Map();
-    let unclassified = 0;
     for (let i = 0; i < state.ids.length; i++) {
-      const navigable = navigableAssociations(i);
-      if (!navigable.length) { unclassified++; continue; }
-      const keys = new Set(navigable.map(a => a.kind + ":" + a.id));
-      for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+      for (const key of sectionKeysAt(i)) counts.set(key, (counts.get(key) || 0) + 1);
     }
-    return { counts, unclassified };
+    return { counts, unclassified: counts.get("unclassified") || 0 };
   }
 
   // The grouping model behind both the chapter select and the story outline:
@@ -231,7 +233,7 @@
     const { counts, unclassified } = associationCounts();
     for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
       entries.provisional.push({
-        value: "provisional:" + major, label: major, count: state.provisional.get(major),
+        value: "provisional:" + major, label: major, count: counts.get("provisional:" + major) || 0,
         note: "Provisional event grouping from event-ID prefixes - not a verified chapter."
       });
     }
@@ -396,11 +398,27 @@
 
   let sectionKeys = null;
 
-  // The chapter key of a line, cached for the filter pass (it only depends on
-  // the loaded data and mapping, invalidated with the catalog).
-  function sectionKeyAt(index) {
+  // The canonical chapter-association set of a line, primary first: every
+  // navigable chapter it carries (a line that genuinely belongs to two
+  // chapters is not lost from either), else its provisional event group,
+  // else "unclassified". Every mode consumes this one set; primarySection
+  // names the first entry for the Reader's section label. Cached for the
+  // filter pass; invalidated with the catalog.
+  function sectionKeysAt(index) {
     if (!sectionKeys || sectionKeys.length !== state.ids.length) sectionKeys = new Array(state.ids.length).fill(undefined);
-    if (sectionKeys[index] === undefined) sectionKeys[index] = primarySection(index).key;
+    if (sectionKeys[index] === undefined) {
+      const keys = [];
+      const seen = new Set();
+      for (const association of navigableAssociations(index)) {
+        const key = association.kind + ":" + association.id;
+        if (!seen.has(key)) { seen.add(key); keys.push(key); }
+      }
+      if (!keys.length) {
+        const major = majorOf(state.eventIds[index]);
+        keys.push(major ? "provisional:" + major : "unclassified");
+      }
+      sectionKeys[index] = keys;
+    }
     return sectionKeys[index];
   }
 
@@ -419,7 +437,12 @@
     add("unclassified", "Unclassified", "unknown", "No verified or candidate association.");
     for (let i = 0; i < state.ids.length; i++) {
       const section = primarySection(i);
-      add(section.key, section.label, section.chip, section.note).count++;
+      for (const key of sectionKeysAt(i)) {
+        // Every key is normally listed already; the primary's label is the
+        // fallback for one that is not.
+        const entry = byKey.get(key) || add(key, key === section.key ? section.label : key, key === section.key ? section.chip : "verified", "");
+        entry.count++;
+      }
     }
     readerCatalog = order.map(key => byKey.get(key));
     return readerCatalog;
@@ -523,11 +546,16 @@
     updateReaderPosition();
   }
 
-  // Re-renders that change row heights keep the line at the anchor in place.
-  function withReaderAnchor(action) {
+  // A presentation change (language columns, text size, translation mode or
+  // visibility, identifiers, resize) changes row heights: re-measure the
+  // whole list and keep the Reader's reading line in place, instead of
+  // trusting a mix of old and new heights.
+  function invalidateMetrics() {
     const anchor = state.mode === "reader" ? captureReaderAnchor() : null;
-    action();
+    metricReset(state.filtered.length);
+    renderWindow();
     if (anchor) restoreReaderAnchor(anchor);
+    if (state.mode === "reader") updateReaderPosition();
   }
 
   function narrativeLabel() {
@@ -778,14 +806,24 @@
   const CHAPTER_POSITIONS_KEY = "eigetsu-dialogue-reader-chapters";
   let chapterPositions = {};
 
+  // Chapter positions are per dataset: the same chapter key in another
+  // container must not inherit a line ID that does not exist there. A legacy
+  // flat map (one dataset per install) is adopted for the current dataset.
+  function chapterDatasetKey() {
+    const dataset = datasetIdentity();
+    return dataset ? dataset.name + "@" + dataset.version : "unloaded";
+  }
+
   function loadChapterPositions() {
     try {
       const raw = localStorage.getItem(CHAPTER_POSITIONS_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const store = parsed.datasets && typeof parsed.datasets === "object" ? parsed.datasets[chapterDatasetKey()] : parsed;
+      if (!store || typeof store !== "object" || Array.isArray(store)) return {};
       const clean = {};
-      for (const [key, value] of Object.entries(parsed).slice(0, 200)) {
+      for (const [key, value] of Object.entries(store).slice(0, 200)) {
         if (typeof key === "string" && key.length <= 200 && typeof value === "string" && value.length <= 200) clean[key] = value;
       }
       return clean;
@@ -793,7 +831,21 @@
   }
 
   function saveChapterPositions() {
-    try { localStorage.setItem(CHAPTER_POSITIONS_KEY, JSON.stringify(chapterPositions)); } catch { /* blocked storage */ }
+    try {
+      const raw = localStorage.getItem(CHAPTER_POSITIONS_KEY);
+      let parsed = null;
+      try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = null; }
+      const datasets = parsed && typeof parsed === "object" && parsed.datasets && typeof parsed.datasets === "object" ? parsed.datasets : {};
+      datasets[chapterDatasetKey()] = chapterPositions;
+      localStorage.setItem(CHAPTER_POSITIONS_KEY, JSON.stringify({ datasets }));
+    } catch { /* blocked storage */ }
+  }
+
+  // Swaps in the current dataset's positions without replacing the object
+  // other code and the tests hold a reference to.
+  function reloadChapterPositions() {
+    for (const key of Object.keys(chapterPositions)) delete chapterPositions[key];
+    Object.assign(chapterPositions, loadChapterPositions());
   }
 
   function readerChapterEntries() {
@@ -884,9 +936,9 @@
     const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
     if (isPlaceholderText(text)) {
       line.classList.add("missing");
-      line.textContent = "(no text in this language)";
+      line.textContent = MISSING_TEXT;
     } else {
-      appendFormatted(line, text, searchQuery());
+      appendFormatted(line, text, searchQuery(), true);
     }
     card.append(line);
     if (state.readerReveal === "hidden") return card;
@@ -904,7 +956,7 @@
     control.textContent = label();
     const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""));
     secondary.id = id;
-    appendFormatted(secondary, translation.text);
+    appendFormatted(secondary, translation.text, searchQuery(), true);
     control.addEventListener("click", () => {
       const next = !expanded;
       expanded = next;
@@ -912,6 +964,9 @@
       control.textContent = label();
       card.classList.toggle("revealed", next);
       if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
+      // The revealed translation's annotations were measured while hidden;
+      // reserve their room now, before the row height is measured.
+      if (next) reserveAnnotations(card);
       // The row height changed: keep the Fenwick index accurate at the
       // filtered position, not the source-line index.
       const height = card.offsetHeight || 0;
@@ -950,6 +1005,8 @@
           ids: data.ids, groupStarts: data.groupStarts, lineNumbers: data.lineNumbers, eventIds: data.eventIds,
           texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages
         });
+        // Chapter positions belong to this dataset now.
+        reloadChapterPositions();
         $("progress").hidden = true;
         renderStats(data.stats, data.timings);
         rebuildProvisional();
@@ -988,6 +1045,32 @@
   // keeps the raw text.
   const textFormatApi = () => globalThis.DialogueTextFormat || null;
 
+  // Maps query matches over the interpreted text (ruby base, control codes
+  // omitted - the text the interpreted search key holds) back to [start, end)
+  // ranges inside each parsed segment, so a match spanning a control is
+  // marked on the visible text on both sides.
+  function segmentMatchRanges(segments, query) {
+    let plain = "";
+    const origin = [];
+    segments.forEach((segment, index) => {
+      const piece = segment.kind === "ruby" ? segment.base : segment.kind === "command" ? "" : segment.raw;
+      for (let at = 0; at < piece.length; at++) origin.push([index, at]);
+      plain += piece;
+    });
+    const ranges = new Map();
+    for (const [start, end] of matchRanges(plain, query)) {
+      for (let at = start; at < end; at++) {
+        const [index, offset] = origin[at];
+        if (!ranges.has(index)) ranges.set(index, []);
+        const list = ranges.get(index);
+        const last = list[list.length - 1];
+        if (last && last[1] === offset) last[1] = offset + 1;
+        else list.push([offset, offset + 1]);
+      }
+    }
+    return ranges;
+  }
+
   function appendFormatted(parent, text, query, focusable) {
     const api = textFormatApi();
     if (!api) { parent.textContent = text; return; }
@@ -1000,13 +1083,15 @@
       else parent.textContent = text;
       return;
     }
-    for (const segment of parsed.segments) {
+    const marked = query ? segmentMatchRanges(parsed.segments, query) : null;
+    parsed.segments.forEach((segment, index) => {
+      const ranges = marked && marked.get(index);
       if (segment.kind === "ruby") {
-        const ruby = element("ruby", "dialogue-ruby", query ? undefined : segment.base);
-        if (query) highlight(ruby, segment.base, query);
+        const ruby = element("ruby", "dialogue-ruby");
+        renderText(ruby, segment.base, ranges);
         if (segment.reading) {
-          const rt = element("rt", null, query ? undefined : segment.reading);
-          if (query) highlight(rt, segment.reading, query);
+          const rt = element("rt");
+          renderText(rt, segment.reading, query ? matchRanges(segment.reading, query) : null);
           ruby.append(rt);
         }
         parent.append(ruby);
@@ -1017,12 +1102,12 @@
         marker.setAttribute("aria-label", "control " + segment.raw + (segment.name ? " " + segment.name : ", meaning not verified"));
         if (focusable) marker.setAttribute("tabindex", "0");
         parent.append(marker);
-      } else if (query && segment.kind === "text") {
-        highlight(parent, segment.raw, query);
+      } else if (ranges && ranges.length) {
+        appendRanges(parent, segment.raw, ranges);
       } else {
         parent.append(document.createTextNode(segment.raw));
       }
-    }
+    });
   }
 
   const number = value => Number(value).toLocaleString("en-US");
@@ -1195,13 +1280,10 @@
     refreshChapterOptions();
   }
 
+  // A chapter filter selects exactly the lines whose canonical association
+  // set contains it - the same set the outline counts and the Reader scopes.
   function matchesChapter(index) {
-    if (state.chapter.startsWith("provisional:")) {
-      return majorOf(state.eventIds[index]) === state.chapter.slice("provisional:".length);
-    }
-    const navigable = navigableAssociations(index);
-    if (state.chapter === "unclassified") return navigable.length === 0;
-    return navigable.some(a => a.kind + ":" + a.id === state.chapter);
+    return sectionKeysAt(index).includes(state.chapter);
   }
 
   function refreshChapterOptions() {
@@ -1651,7 +1733,7 @@
       if (state.coverage === "untranslated" && (isPlaceholderText(ja[i]) || translated)) continue;
       if (state.coverage === "translated" && !translated) continue;
       if (state.chapter && state.mode !== "reader" && !matchesChapter(i)) continue;
-      if (chapterScope && sectionKeyAt(i) !== chapterScope) continue;
+      if (chapterScope && !sectionKeysAt(i).includes(chapterScope)) continue;
       filtered.push(i);
     }
     // Sorting is a display choice only: it never changes line text or which
@@ -1665,21 +1747,26 @@
       else filtered.push(state.reveal);
     }
     state.filtered = filtered;
-    state.searchMs = performance.now() - started;
-    $("search-time").textContent = state.searchMs.toFixed(1) + " ms search";
     $("result-count").textContent = number(filtered.length);
     $("result-list").scrollTop = 0;
     metricReset(filtered.length);
     renderWindow();
     if (state.mode === "reader") updateReaderPosition();
+    // Time the whole change: filtering, the height index and rendering.
+    state.searchMs = performance.now() - started;
+    $("search-time").textContent = state.searchMs.toFixed(1) + " ms filter + render";
   }
 
   // Normalizes like the search keys (NFKC then lowercase) while remembering
   // the original range of every produced character, so highlights are drawn
-  // on the untouched original string. Combining marks stay with their base
-  // character, so a half-width "ﾊﾞ" normalizes to "バ" as a whole, exactly as
-  // the whole-string search key does.
+  // on the untouched original string. A cluster stays together when a later
+  // code point could compose with it: combining marks with their base, and
+  // Hangul jamo with their syllable - so a cluster normalizes exactly as the
+  // whole string does, and key matches can always be marked.
   const COMBINING = /[\p{M}\uFF9E\uFF9F]/u;
+  const HANGUL_L = /[\u1100-\u115F\uA960-\uA97C]/u;
+  const HANGUL_V = /[\u1160-\u11A7]/u;
+  const HANGUL_T = /[\u11A8-\u11FF]/u;
 
   function normalizeWithMap(text) {
     let normalized = "";
@@ -1687,9 +1774,16 @@
     let at = 0;
     while (at < text.length) {
       const start = at;
-      at += text.codePointAt(at) > 0xffff ? 2 : 1;
-      while (at < text.length && COMBINING.test(String.fromCodePoint(text.codePointAt(at)))) {
-        at += text.codePointAt(at) > 0xffff ? 2 : 1;
+      const first = String.fromCodePoint(text.codePointAt(at));
+      at += first.length;
+      const hasL = HANGUL_L.test(first);
+      let hasV = false;
+      while (at < text.length) {
+        const next = String.fromCodePoint(text.codePointAt(at));
+        if (COMBINING.test(next)) { at += next.length; continue; }
+        if (hasL && !hasV && HANGUL_V.test(next)) { hasV = true; at += next.length; continue; }
+        if (hasL && hasV && HANGUL_T.test(next)) at += next.length;
+        break;
       }
       const piece = text.slice(start, at).normalize("NFKC").toLowerCase();
       for (let k = 0; k < piece.length; k++) spans.push([start, at]);
@@ -1698,23 +1792,44 @@
     return { normalized, spans };
   }
 
-  function highlight(parent, text, query) {
+  // Every [start, end) range where the normalized query matches, using the
+  // same whole-string normalization as the search keys.
+  function matchRanges(text, query) {
     const needle = query ? query.normalize("NFKC").toLowerCase() : "";
-    if (!needle) { parent.textContent = text; return; }
+    if (!needle) return [];
     const { normalized, spans } = normalizeWithMap(text);
-    let last = 0;
+    const ranges = [];
     let at = 0;
     let found = normalized.indexOf(needle, at);
     while (found >= 0) {
-      const start = spans[found][0];
-      const end = spans[found + needle.length - 1][1];
-      if (start > last) parent.append(document.createTextNode(text.slice(last, start)));
-      parent.append(element("mark", null, text.slice(start, end)));
-      last = end;
+      ranges.push([spans[found][0], spans[found + needle.length - 1][1]]);
       at = found + needle.length;
       found = normalized.indexOf(needle, at);
     }
-    parent.append(document.createTextNode(text.slice(last)));
+    return ranges;
+  }
+
+  // Appends text to a parent that may already have children, wrapping the
+  // given ranges in marks and leaving everything else untouched.
+  function appendRanges(parent, text, ranges) {
+    let last = 0;
+    for (const [start, end] of ranges || []) {
+      if (start > last) parent.append(document.createTextNode(text.slice(last, start)));
+      parent.append(element("mark", null, text.slice(start, end)));
+      last = end;
+    }
+    if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+  }
+
+  // A fresh parent: no ranges means the plain text, exactly as before.
+  function renderText(parent, text, ranges) {
+    if (!ranges || !ranges.length) { parent.textContent = text; return; }
+    appendRanges(parent, text, ranges);
+  }
+
+  function highlight(parent, text, query) {
+    if (!query) { parent.textContent = text; return; }
+    appendRanges(parent, text, matchRanges(text, query));
   }
 
   // ---- Variable-height virtual list -------------------------------------
@@ -1727,10 +1842,16 @@
   const estimates = { research: 0, story: 0, reader: 0 };
 
 
-  // The grid gap between rows is part of each row's stride. Reader rows have
-  // no gap (their paragraph spacing is inside the row), the card layouts have
-  // the 12px gap.
+  // The grid gap between rows is part of each row's stride. It is read from
+  // the stylesheet so a CSS change can never desync the measured heights;
+  // the per-mode constants are only a fallback for environments without
+  // computed styles (the test harness).
   function rowGap() {
+    const node = $("virtual-window");
+    if (node && typeof getComputedStyle === "function") {
+      const value = parseFloat(getComputedStyle(node).rowGap);
+      if (Number.isFinite(value)) return value;
+    }
     return state.mode === "reader" ? 0 : 12;
   }
 
@@ -1795,6 +1916,39 @@
     };
   }
 
+  // Reserves each annotation's overhang as inline margins (it is never
+  // shifted or clipped) and its vertical headroom when the reading is taller
+  // than the space above its base. Every box is read before anything is
+  // written, so the result does not depend on write order. Runs for the
+  // virtual window, a revealed translation and the detail dialog alike.
+  function reserveAnnotations(root) {
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    const reads = [];
+    const headroom = new Map();
+    for (const ruby of root.querySelectorAll(".dialogue-ruby")) {
+      const rt = typeof ruby.querySelector === "function" ? ruby.querySelector("rt") : null;
+      if (!rt || typeof rt.getBoundingClientRect !== "function" || typeof ruby.getBoundingClientRect !== "function") continue;
+      const rubyBox = ruby.getBoundingClientRect();
+      const rtBox = rt.getBoundingClientRect();
+      if (!rtBox.width && !rtBox.height) continue;
+      reads.push([ruby, annotationOverhang(rubyBox, rtBox)]);
+      const text = typeof ruby.closest === "function" ? ruby.closest(".line-text, .reader-primary, .reader-secondary") : null;
+      if (!text || typeof text.getBoundingClientRect !== "function") continue;
+      const textBox = text.getBoundingClientRect();
+      const base = typeof getComputedStyle === "function" ? parseFloat(getComputedStyle(text).paddingTop) || 0 : 0;
+      // Space already above the ruby box, then what the annotation still needs.
+      const needed = base + (rtBox.height - (rubyBox.top - textBox.top));
+      if (needed > (headroom.get(text) || 0)) headroom.set(text, needed);
+    }
+    for (const [ruby, overhang] of reads) {
+      ruby.style.marginInlineStart = overhang.start.toFixed(1) + "px";
+      ruby.style.marginInlineEnd = overhang.end.toFixed(1) + "px";
+    }
+    for (const [text, value] of headroom) {
+      if (value > 0) text.style.paddingTop = value.toFixed(1) + "px";
+    }
+  }
+
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
@@ -1836,23 +1990,9 @@
     // rows is included so a long list's offsets do not drift.
     const rows = windowNode.children || [];
     const gap = rowGap();
-    // Reserve each annotation's overhang as inline margins. Widths do not
-    // depend on the margins, so one read pass is enough; the height pass
-    // below then sees the final line breaking.
-    const reservations = [];
-    for (const row of rows) {
-      if (typeof row.querySelectorAll !== "function") continue;
-      for (const ruby of row.querySelectorAll(".dialogue-ruby")) {
-        const rt = ruby.querySelector("rt");
-        if (!rt || typeof rt.getBoundingClientRect !== "function") continue;
-        const overhang = annotationOverhang(ruby.getBoundingClientRect(), rt.getBoundingClientRect());
-        if (overhang.start || overhang.end) reservations.push([ruby, overhang]);
-      }
-    }
-    for (const [ruby, overhang] of reservations) {
-      ruby.style.marginInlineStart = overhang.start.toFixed(1) + "px";
-      ruby.style.marginInlineEnd = overhang.end.toFixed(1) + "px";
-    }
+    // Reserve each annotation's room before the height pass, so the measured
+    // height already includes the final line breaking.
+    reserveAnnotations(windowNode);
     let correction = 0;
     let measuredCount = 0;
     let measuredSum = 0;
@@ -1879,13 +2019,15 @@
     cell.append(element("span", "language-label", LABELS[state.languages[languageIndex]]));
     const text = element("p", "line-text");
     const value = (state.texts[languageIndex] && state.texts[languageIndex][index]) || "";
-    if (value.trim()) {
+    // The same predicate as the filters and the Reader: a bare number is a
+    // placeholder, not dialogue.
+    if (!isPlaceholderText(value)) {
       // One shared rendering for Story, Reader and Research: verified ruby is
       // rendered and unverified controls stay markers. Research alone offers
       // the Raw toggle; the raw string is never altered.
       if (state.mode === "research" && !state.rendered) highlight(text, value, state.query.trim());
       else appendFormatted(text, value, state.query.trim(), true);
-    } else { text.classList.add("missing"); text.textContent = "Untranslated placeholder"; }
+    } else { text.classList.add("missing"); text.textContent = MISSING_TEXT; }
     cell.append(text);
     return cell;
   }
@@ -1895,10 +2037,12 @@
     const card = element("article", "line-card virtual-row");
     card.dataset.index = String(index);
     const header = element("div", "line-header");
-    header.append(
-      element("span", "line-number", "#" + String(position + 1).padStart(5, "0")),
-      element("span", "line-speaker", "Group " + state.groupStarts[index])
-    );
+    header.append(element("span", "line-number", "#" + String(position + 1).padStart(5, "0")));
+    // Verified speakers are the canonical speaker association (the same one
+    // the Reader shows); without one the resource group is kept as a neutral
+    // fallback instead of pretending to be a name.
+    const speakers = verifiedSpeakers(index);
+    header.append(element("span", "line-speaker", speakers.length ? speakers.join(", ") : "Group " + state.groupStarts[index]));
     if (state.tech) {
       header.append(
         element("span", "line-meta", state.eventIds[index] || "line " + state.lineNumbers[index]),
@@ -1962,6 +2106,29 @@
     try { copied = document.execCommand("copy"); } catch (_) { /* the browser may block copying */ }
     area.remove();
     toast(copied ? "Line copied" : "Clipboard unavailable in this browser");
+  }
+
+  // A bounded preview for the neighbor list: the shared interpretation's
+  // base text over the enabled languages, truncated by grapheme so a control
+  // code or a surrogate pair is never cut in half.
+  function neighborSample(index) {
+    const api = textFormatApi();
+    let sample = "";
+    for (let l = 0; l < state.languages.length; l++) {
+      if (!state.enabled[l]) continue;
+      const value = (state.texts[l] && state.texts[l][index]) || "";
+      if (isPlaceholderText(value)) continue;
+      const readable = api ? api.readable(value, "base") : value;
+      if (readable.trim()) { sample = readable.trim(); break; }
+    }
+    if (!sample) return "No text";
+    let parts;
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      parts = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(sample)].map(part => part.segment);
+    } else {
+      parts = Array.from(sample);
+    }
+    return parts.length > 90 ? parts.slice(0, 90).join("") + "…" : sample;
   }
 
   function copyDetail(index, mode = "raw") {
@@ -2040,10 +2207,9 @@
         item.type = "button";
         item.dataset.neighbor = String(i);
         if (i === index) item.setAttribute("aria-current", "true");
-        const sample = state.texts[0][i].trim() || state.texts[1][i].trim() || "";
         item.append(
           element("span", "neighbor-position", "Line " + (i + 1) + (state.eventIds[i] ? " · " + state.eventIds[i] : "")),
-          element("span", "neighbor-text", sample ? (sample.length > 90 ? sample.slice(0, 90) + "…" : sample) : "No text")
+          element("span", "neighbor-text", neighborSample(i))
         );
         neighbors.append(item);
       }
@@ -2054,10 +2220,11 @@
     const dialog = $("detail-dialog");
     $("detail-copy").onclick = () => copyDetail(index);
     if ($("detail-copy-readable")) $("detail-copy-readable").onclick = () => copyDetail(index, "readable");
-    state.lastLineId = state.ids[index];
-    state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
-    saveReadingState();
+    // The shared reading position belongs to Reader navigation: inspecting a
+    // line here must not overwrite where the reader actually is.
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
+    // The dialog is only visible now, so this is the first measurable frame.
+    reserveAnnotations(body);
   }
 
   // ---- Game folder -------------------------------------------------------
@@ -2489,10 +2656,7 @@
       writePreference(PREFERENCES.preview, state.rendered ? "on" : "off");
       syncTextView();
       // Rows change height with the formatting: keep the reading line in place.
-      const anchor = captureReaderAnchor();
-      metricReset(state.filtered.length);
-      renderWindow();
-      if (anchor) restoreReaderAnchor(anchor);
+      invalidateMetrics();
     };
     if ($("text-view-rendered")) $("text-view-rendered").addEventListener("click", () => setTextView("rendered"));
     if ($("text-view-raw")) $("text-view-raw").addEventListener("click", () => setTextView("raw"));
@@ -2500,19 +2664,14 @@
     // Bundled fonts may settle after the first measurement: re-measure once
     // they are ready, keeping the reading line.
     if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
-      document.fonts.ready.then(() => {
-        const anchor = captureReaderAnchor();
-        metricReset(state.filtered.length);
-        renderWindow();
-        if (anchor) restoreReaderAnchor(anchor);
-      }).catch(() => {});
+      document.fonts.ready.then(() => invalidateMetrics()).catch(() => {});
     }
     if ($("tech-toggle")) {
       $("tech-toggle").checked = state.tech;
       $("tech-toggle").addEventListener("change", event => {
         state.tech = event.target.checked;
         writePreference(PREFERENCES.technical, state.tech ? "on" : "off");
-        renderWindow();
+        invalidateMetrics();
       });
     }
     for (const name of MODES) {
@@ -2539,31 +2698,27 @@
       state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
       writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
       revealedTranslations.clear();
-      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
-      updateReaderPosition();
+      invalidateMetrics();
     });
     if ($("reader-translation")) $("reader-translation").addEventListener("change", event => {
       const value = event.target.value;
       state.readerTranslation = value === "auto" ? "auto" : String(Number(value));
       writePreference(PREFERENCES.readerTranslation, state.readerTranslation);
       revealedTranslations.clear();
-      withReaderAnchor(() => renderWindow());
-      updateReaderPosition();
+      invalidateMetrics();
     });
     if ($("reader-visibility")) $("reader-visibility").addEventListener("change", event => {
       if (!REVEAL_MODES.includes(event.target.value)) return;
       state.readerReveal = event.target.value;
       writePreference(PREFERENCES.readerReveal, state.readerReveal);
-      withReaderAnchor(() => renderWindow());
-      updateReaderPosition();
+      invalidateMetrics();
     });
     if ($("reader-measure")) $("reader-measure").addEventListener("change", event => {
       if (!READER_MEASURES.includes(event.target.value)) return;
       state.readerMeasure = event.target.value;
       writePreference(PREFERENCES.readerMeasure, state.readerMeasure);
       applyReaderPreferences();
-      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
-      updateReaderPosition();
+      invalidateMetrics();
     });
     const changeReaderSize = delta => {
       const at = READER_SIZES.indexOf(state.readerSize);
@@ -2572,8 +2727,7 @@
       state.readerSize = next;
       writePreference(PREFERENCES.readerSize, String(next));
       applyReaderPreferences();
-      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
-      updateReaderPosition();
+      invalidateMetrics();
     };
     if ($("reader-size-down")) $("reader-size-down").addEventListener("click", () => changeReaderSize(-1));
     if ($("reader-size-up")) $("reader-size-up").addEventListener("click", () => changeReaderSize(1));
@@ -2581,8 +2735,7 @@
       state.readerFocus = !state.readerFocus;
       writePreference(PREFERENCES.readerFocus, state.readerFocus ? "on" : "off");
       applyReaderPreferences();
-      withReaderAnchor(() => { metricReset(state.filtered.length); renderWindow(); });
-      updateReaderPosition();
+      invalidateMetrics();
     });
     if ($("reader-prev-chapter")) $("reader-prev-chapter").addEventListener("click", () => stepReaderChapter(-1));
     if ($("reader-next-chapter")) $("reader-next-chapter").addEventListener("click", () => stepReaderChapter(1));
@@ -2632,6 +2785,11 @@
       try { cleared = api.clear(globalThis.localStorage, dataset); } catch { cleared = false; }
       if (!cleared) { toast("Reading state could not be cleared"); return; }
       state.lastLineId = null;
+      // Chapter positions and per-mode scroll snapshots are part of the
+      // reading state too.
+      for (const key of Object.keys(chapterPositions)) delete chapterPositions[key];
+      saveChapterPositions();
+      for (const snapshot of Object.values(savedModes)) { snapshot.scrollTop = 0; snapshot.anchor = null; }
       toast("Reading state cleared");
     });
     if ($("hosted-base")) {
@@ -2662,7 +2820,7 @@
         if (!state.enabled.some(Boolean)) { box.checked = true; state.enabled[Number(box.dataset.language)] = true; }
         writePreference(PREFERENCES.languages, JSON.stringify(state.enabled));
         clearReveal();
-        renderWindow();
+        invalidateMetrics();
       });
     });
     // One render per frame, however many scroll events arrive.
@@ -2689,7 +2847,12 @@
       const button = event.target.closest("[data-neighbor]");
       if (button) openDetail(Number(button.dataset.neighbor));
     });
-    window.addEventListener("resize", renderWindow);
+    // A resize reflows every row: debounce, then re-measure the whole list.
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(invalidateMetrics, 120);
+    });
     setInterval(updateMemory, 2000);
   }
 
@@ -2712,7 +2875,6 @@
   const storedMeasure = readPreference(PREFERENCES.readerMeasure);
   if (READER_MEASURES.includes(storedMeasure)) state.readerMeasure = storedMeasure;
   state.readerFocus = readPreference(PREFERENCES.readerFocus) === "on";
-  chapterPositions = loadChapterPositions();
   prefillHostedBase();
   metricReset(0);
   bindEvents();
@@ -2734,6 +2896,7 @@
     stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,
     readInContext, openInStory, inspectInResearch, selectReaderChapter, stepReaderChapter,
     readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
-    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW, annotationOverhang
+    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW, annotationOverhang,
+    rowGap, reserveAnnotations, saveChapterPositions, sectionKeysAt
   };
 })();

@@ -132,8 +132,9 @@ separate design briefs and MASTER's visual approval.
 - Accessibility: the sidebar mode panels are not associated with the mode
   tablist (only the main panels are tabpanels).
 - Pre-existing: the `/` key hint in the search box has no shortcut handler.
-- Pre-existing: the virtual window's 12px grid gap is not represented in the
-  Fenwick metrics, so offsets can drift on very long lists.
+- Resolved: the virtual window's grid gap is part of the Fenwick metrics
+  (measured stride), and it is now read from the stylesheet instead of a
+  second hard-coded constant.
 
 ## Follow-ups - PR #99 review (for the final Story and Reader design)
 

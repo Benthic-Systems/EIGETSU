@@ -26,13 +26,16 @@
   const SCHEMA = "eigetsu-text-format/1";
   const CODE = /^[0-9A-Fa-f]{2}$/;
 
-  // Evidence-graded registry. A name is present only when the code's role is
-  // Verified (ruby delimiters); everything else stays unnamed and unapplied.
+  // Evidence-graded registry (full audit: docs/CONTROLS.md). A name is
+  // present only when the code's role is Verified (ruby delimiters);
+  // everything else stays unnamed and unapplied as formatting.
   const REGISTRY = Object.freeze({
     "8D": { family: "ruby", name: "ruby-open", grade: "Verified", note: "Opens the ruby base; ^8E ~ reading ~ follows." },
     "8E": { family: "ruby", name: "ruby-close", grade: "Verified", note: "Closes the ruby base; the tilde reading follows." },
-    "50": { family: "pause", name: null, grade: "Strongly supported", note: "Pause or timing at a phrase boundary; exact effect unknown." },
+    "50": { family: "pause", name: null, grade: "Strongly supported", note: "Pause or timing at a phrase boundary; ja/ko/en form of ^4F; exact effect unknown." },
     "4F": { family: "pause", name: null, grade: "Strongly supported", note: "Chinese-slot form of ^50; exact effect unknown." },
+    "52": { family: "pause", name: null, grade: "Hypothesis", note: "Speech beat: English localizes it as dots; pause/timing variant is the best reading, exact effect unknown." },
+    "51": { family: "marker", name: null, grade: "Unknown", note: "Chinese-slot marker; substitutes ^52, ^50 or ellipsis; meaning unknown." },
     "78": { family: "emphasis", name: null, grade: "Strongly supported", note: "English-only emphasis span open; exact style unknown." },
     "81": { family: "emphasis", name: null, grade: "Strongly supported", note: "English-only emphasis span close." },
     "83": { family: "style", name: null, grade: "Unknown", note: "Whole-line wrapper open; meaning unknown." },
@@ -40,9 +43,45 @@
     "8C": { family: "style", name: null, grade: "Unknown", note: "Whole-line wrapper close; meaning unknown." },
     "1B": { family: "marker", name: null, grade: "Unknown", note: "Marker before pause or punctuation; meaning unknown." },
     "1C": { family: "marker", name: null, grade: "Unknown", note: "Marker before ellipsis; meaning unknown." },
-    "52": { family: "marker", name: null, grade: "Unknown", note: "Marker before punctuation or speech; meaning unknown." },
-    "51": { family: "marker", name: null, grade: "Unknown", note: "Chinese-slot marker; meaning unknown." },
-    "A8": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph in help text; which button is unknown." }
+    "A8": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph in help text; which button is unknown." },
+    "17": { family: "marker", name: null, grade: "Unknown", note: "Attached to a numeric value; meaning unknown." },
+    "53": { family: "marker", name: null, grade: "Unknown", note: "Chinese-slot counterpart of ^54; meaning unknown." },
+    "54": { family: "marker", name: null, grade: "Unknown", note: "Marker before punctuation; meaning unknown." },
+    "55": { family: "marker", name: null, grade: "Unknown", note: "Marker before punctuation; meaning unknown." },
+    "65": { family: "style", name: null, grade: "Unknown", note: "Inline span open; meaning unknown." },
+    "66": { family: "style", name: null, grade: "Unknown", note: "Inline span open; meaning unknown." },
+    "77": { family: "style", name: null, grade: "Unknown", note: "Inline span close; meaning unknown." },
+    "AE": { family: "glyph", name: null, grade: "Unknown", note: "Inline glyph; not identified." },
+    "AD": { family: "glyph", name: null, grade: "Unknown", note: "Inline glyph; not identified." },
+    "B3": { family: "glyph", name: null, grade: "Unknown", note: "Standalone glyph; not identified." },
+    "B7": { family: "glyph", name: null, grade: "Unknown", note: "Trails help paragraphs; not identified." },
+    "15": { family: "glyph", name: null, grade: "Unknown", note: "Standalone glyph; not identified." },
+    "18": { family: "glyph", name: null, grade: "Unknown", note: "Standalone glyph; not identified." },
+    "1F": { family: "glyph", name: null, grade: "Unknown", note: "Standalone glyph; not identified." },
+    "3D": { family: "glyph", name: null, grade: "Unknown", note: "Standalone glyph; not identified." },
+    "3F": { family: "glyph", name: null, grade: "Unknown", note: "Standalone glyph; not identified." },
+    "03": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "04": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "07": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "0C": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "12": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "33": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "34": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "35": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "3B": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "3E": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "41": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "44": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "45": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "46": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "47": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "49": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "4A": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "4B": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "4C": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "5C": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "5E": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." },
+    "5F": { family: "glyph", name: null, grade: "Strongly supported", note: "Inline UI button glyph; which button is unknown." }
   });
   const UNKNOWN = Object.freeze({ family: null, name: null, grade: "Unknown", note: "No verified meaning." });
 

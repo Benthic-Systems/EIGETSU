@@ -118,7 +118,7 @@ Measured baseline (Node 24, same shared code as the worker, verified install): o
 
 ### Viewer modes
 
-The page groups its tools into three modes that share one loaded container, one result list and one text layer, while each mode keeps its own searches, filters, settings, scroll position and navigation state; the choice is remembered across reloads. Cross-mode navigation is explicit: Research rows offer **Read in context** (Reader at that exact entry, in its chapter) and **Open in Story** when an established association exists, and Story rows offer **Inspect in Research**, which restores the Research session and shows the entry without changing its filters.
+The page groups its tools into three modes that share one loaded container, one result list and one text layer, while each mode keeps its own searches, filters, settings, scroll position and navigation state; the choice is remembered across reloads. All three modes also share one association model: a line belongs to every chapter association it carries (primary first), so the Story outline, the chapter filter, the Reader contents and the Reader scoping always describe the same sets. Cross-mode navigation is explicit: Research rows offer **Read in context** (Reader at that exact entry, in its chapter) and **Open in Story** when an established association exists, and Story rows offer **Inspect in Research**, which restores the Research session and shows the entry without changing its filters.
 
 - **Story** navigates the derived groupings: verified chapters and strongly supported candidates from a loaded association mapping, the provisional event-ID prefix groups and the unclassified remainder. Selecting a grouping filters the lines, and the heading always states that grouping's evidence level - a provisional group is never presented as a chapter. This is a preliminary foundation; the immersive visual-novel-style interface is a separate design brief.
 - **Reader** is the continuous reading document, chapter-scoped: it shows one evidence-graded chapter at a time (verified chapters, candidates, provisional event groups or Unclassified) with previous/next chapter navigation, its own remembered position per chapter, and a chapter-local progress bar. It keeps one primary language (English by default), a translation preference (Automatic, or one explicit language), and translations shown on demand, always or hidden. Its settings bar keeps the reading language, translation mode, text size (15-21px) and measure (58/68/74ch) adjustable while scrolling, and a distraction-free view hides the contents rail. The contents rail mirrors the evidence (verified chapters, candidates, provisional event groups, Unclassified), and the position bar derives the section label, the contents highlight and the chapter-local percentage from one reading line - the line at 35% of the viewport, clamped to the last line at the end. The percentage is reading progress within the chapter, never verified narrative completion (which needs a verified story sequence and is shown separately). Verified speaker labels appear above their lines; nothing is shown when no speaker association is verified. Keys: J/K or arrows step, [ and ] move between chapters, T toggles the line's translation, G shows the contents. Reader rows go through the same variable-height virtual list, so only the visible window is in the DOM.
@@ -132,7 +132,14 @@ string: every segment keeps its exact source and offsets, so the document
 reconstructs losslessly. The only structure verified in the corpus is ruby
 (`^8D base ^8E ~ reading ~`), rendered as native HTML ruby; every other code
 keeps its raw source and appears as a small, inspectable marker whose meaning
-is left unstated. Story, Reader and Research render the same interpretation by
+is left unstated. The complete registry - every code with its counts,
+structure, evidence grade and language behaviour - is in `docs/CONTROLS.md`;
+a grade is never promoted into rendering. `^52`, which MASTER associated with
+ellipses, is documented there: the English slot localizes it as dots (90 of
+109 aligned lines, and `^52。` as nine dots in 50/50), but it is never adjacent
+to a literal ellipsis and substitutes with the pause family across slots, so
+the best reading is a pause/timing variant (Hypothesis), not an ellipsis
+operation. Story, Reader and Research render the same interpretation by
 default; Research has a Rendered / Raw toggle so the stored characters are one
 click away, the detail panel lists each language's control codes, and copying
 offers raw or readable text. Search matches both the raw text and the
@@ -159,6 +166,7 @@ cross-column or cross-card leakage. The
 annotation remains real text for assistive technology; `ruby-overhang` is not
 supported by Brave, so the out-of-flow placement is used rather than guessing
 a per-character reading.
+
 ### Hosted dialogue
 
 The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous: the client refuses base URLs with credentials, sends no cookies, and sets only the `accept` header and a `no-referrer` policy on each GET.
