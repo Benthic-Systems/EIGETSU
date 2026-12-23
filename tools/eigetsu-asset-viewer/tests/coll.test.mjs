@@ -233,7 +233,7 @@ test("COLL panel renders usage aggregates, sets and Unknown-free rows",async()=>
     replaceChildren(...x){this.children=[...x];},append(...x){this.children.push(...x);}});
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   const makeNode=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text??"";n.className=cls??"";return n;};
-  const context={$,node:makeNode,fmt:String,document:{createTextNode:text=>({textContent:text})},collRows,nunoRows:()=>[]};
+  const context={$,node:makeNode,fmt:String,document:{createTextNode:text=>({textContent:text})},collRows,nunoRows:()=>[],updateResearchFieldCounts(){}};
   const render=runInNewContext(app.slice(start,end)+"\nrenderClothPanels",context);
   const coll=parseG1MColl(collFixture({sets:[{usage:1,entries:[{type:5},{type:6}]},{usage:3,entries:[{type:2}]}]}));
   render(coll,null);

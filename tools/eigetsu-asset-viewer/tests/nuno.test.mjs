@@ -382,7 +382,7 @@ test("NUNO panel lists sections and labels Unknown fields",async()=>{
     replaceChildren(...x){this.children=[...x];},append(...x){this.children.push(...x);}});
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   const makeNode=(tag,text,cls)=>{const n=element();n.tag=tag;n.textContent=text??"";n.className=cls??"";return n;};
-  const context={$,node:makeNode,fmt:String,document:{createTextNode:text=>({textContent:text})},collRows:()=>[],nunoRows};
+  const context={$,node:makeNode,fmt:String,document:{createTextNode:text=>({textContent:text})},collRows:()=>[],nunoRows,updateResearchFieldCounts(){}};
   const render=runInNewContext(app.slice(start,end)+"\nrenderClothPanels",context);
   const sub=cat(u16(1),u16(0),u32(2),u32(0),i32(1),i32(2),i32(3),i32(4),i32(5),Buffer.alloc(4));
   const nuno=parseG1MNuno(nunoFixture({sections:[{type:NUNO5,subs:[sub]}]}));

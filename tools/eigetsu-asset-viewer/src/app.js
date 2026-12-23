@@ -2389,6 +2389,7 @@ function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false,reconstructio
     if(!rows.length)tbody.append(emptyRow(2,"No NUNO sections in this chunk."));
     else if(rows.length>CLOTH_COLL_LIST_LIMIT)tbody.append(emptyRow(2,"Showing the first "+fmt(CLOTH_COLL_LIST_LIMIT)+" of "+fmt(rows.length)+" rows."));
   }
+  updateResearchFieldCounts();
 }
 function emptyRow(columns,text){
   const row=node("tr"),cell=node("td",text,"bind-more");
@@ -3928,6 +3929,7 @@ function showG1CO(item){
   }
   $("collision-controls").hidden=!collisionShapes;
   $("collision-source").textContent=collisionShapes?"Overlay from "+item.name+".":"";
+  updateResearchFieldCounts();
 }
 const LIST_PAGE=100;
 function pagedMore(host,total,colspan,label,append,empty){
@@ -4043,6 +4045,7 @@ function showG1P(item){
     $("g1p-gp-rows").append(row);
   },"This file has no GP1G records.");
   if(data.warnings.length)notice(data.warnings.join(" "));
+  updateResearchFieldCounts();
 }
 // G1COX is a list of transforms, each followed by an embedded OC1G collision
 // blob. The decoded shapes are placed by their entry transform and drawn with
@@ -4091,6 +4094,7 @@ function showG1COX(item){
   $("collision-controls").hidden=!collisionShapes;
   $("collision-source").textContent=collisionShapes?"Overlay from "+item.name+".":"";
   if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
+  updateResearchFieldCounts();
 }
 // KSCL is a node-tree inspector: the container, the type-8 node table and the
 // inline names are decoded, and the evidence-backed geometry words feed a
@@ -6753,7 +6757,7 @@ function setupInspectorMode(){
 // Per-table preference: hide a table's raw fields even in Research. Remembered
 // per browser like the layout and inspector-mode preferences.
 const RAW_FIELDS_KEY="eigetsu.raw-fields.v1";
-const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb"];
+const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g1cox","g1co","coll"];
 let rawFields=null;
 function readRawFields(){
   try{const saved=JSON.parse(localStorage.getItem(RAW_FIELDS_KEY)||"null");return saved&&typeof saved==="object"?saved:{};}catch{return {};}
@@ -6794,9 +6798,13 @@ function setupResearchFields(){
   for(const link of document.querySelectorAll(".research-stage-link"))
     link.addEventListener("click",()=>{
       const target=$(link.dataset.stageTarget);
-      if(!target)return;
+      // Nothing is shown for a table whose asset is not open: keep focus on
+      // the link instead of leaving it on an unrelated control.
+      if(!target||target.hidden)return;
       target.scrollIntoView?.({block:"start"});
-      target.querySelector("[tabindex]")?.focus?.({preventScroll:true});
+      const focusTarget=target.querySelector("[tabindex]")??target;
+      if(!focusTarget.hasAttribute("tabindex"))focusTarget.setAttribute("tabindex","-1");
+      focusTarget.focus?.({preventScroll:true});
     });
   // A raw disclosure's count link opens the matching research domain.
   for(const link of document.querySelectorAll(".research-crosslink"))

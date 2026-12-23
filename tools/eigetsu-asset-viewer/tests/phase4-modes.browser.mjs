@@ -12,6 +12,33 @@ import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browse
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 // Every id of index.html at the Phase 4A base commit (c86514b).
+const FROZEN_G1P = {
+ "summary": "0 part records · 0 joint-like records · 0 index records · record meanings mostly Unknown",
+ "note": "SP1G word 1 = 1.401e-45 (0x00000001), a gravity-like value decoded as-is and left unnamed. Words are shown as hex, f32 and u32.",
+ "sp": [
+  "00x0000000000",
+  "10x000000011.401e-451",
+  "20x000000022.803e-452",
+  "30x000000034.204e-453",
+  "40x000000045.605e-454",
+  "50x000000057.006e-455",
+  "60x000000068.408e-456",
+  "70x000000079.809e-457",
+  "80x000000081.121e-448",
+  "90x000000091.261e-449",
+  "100x0000000a1.401e-4410",
+  "110x0000000b1.541e-4411"
+ ],
+ "ep": [
+  "This file has no EP1G records."
+ ],
+ "jp": [
+  "This file has no JP1G records."
+ ],
+ "gp": [
+  "This file has no GP1G records."
+ ]
+};
 const FROZEN_GRP = {
  "summary": "2 records · 2 distinct hashes · field meanings Unknown",
  "rows": [
@@ -46,7 +73,12 @@ const RESEARCH_IDS = ["research-g1s-head","research-g1e-head","research-swg-head
   "raw-fields-grp","raw-fields-oid","raw-fields-objdb",
   "raw-fields-standard-grp","raw-fields-standard-oid","raw-fields-standard-objdb",
   "standard-raw-grp","standard-raw-oid","standard-raw-objdb",
-  "grp-field-count","oid-field-count","objdb-field-count"];
+  "grp-field-count","oid-field-count","objdb-field-count",
+  "research-g1p-head","research-g1cox-head","research-g1co-head","research-coll-head",
+  "raw-fields-g1p","raw-fields-g1cox","raw-fields-g1co","raw-fields-coll",
+  "raw-fields-standard-g1p","raw-fields-standard-g1cox","raw-fields-standard-g1co","raw-fields-standard-coll",
+  "standard-physics","standard-raw-g1p","standard-raw-g1cox","standard-raw-g1co","standard-raw-coll",
+  "g1p-field-count","g1cox-field-count","g1co-field-count","coll-field-count"];
 // Synthetic GRP records (same builder as the GRP unit tests).
 const grpRecord = ({hash = 0, p = 0, n = 0, q = 0, reserved1 = 0, m = 0, q2 = q, reserved2 = 0} = {}) => {
   const bytes = Buffer.alloc(32);
@@ -54,6 +86,16 @@ const grpRecord = ({hash = 0, p = 0, n = 0, q = 0, reserved1 = 0, m = 0, q2 = q,
   return bytes;
 };
 const grpBytes = Buffer.concat([grpRecord({hash: 0x3057221f, p: 1, n: 2, q: 3, m: 2}), grpRecord({hash: 0x2a, p: 2, n: 542, q: 8, reserved1: 7, m: 0})]);
+// Synthetic G1P payload (same layout as the G1P unit tests).
+const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
+const cat = (...parts) => Buffer.concat(parts.flat(Infinity));
+const g1pSection = (tag8, body) => cat(Buffer.from(tag8), u32(12 + body.length), body);
+const g1pPath = "test/obj.g1p";
+const g1pHead = cat(Buffer.from("P1GK"), u32(0x03030303), u32(16), u32(Buffer.from(g1pPath, "ascii").length), Buffer.from(g1pPath, "ascii"));
+const g1pSections = cat(g1pSection("SP1G2000", cat(...Array.from({length: 12}, (_, i) => u32(i)))),
+  g1pSection("EP1G2000", u32(0)), g1pSection("JP1G2000", u32(0)), g1pSection("GP1G0000", u32(0)));
+const g1pBytes = cat(g1pHead, Buffer.alloc((16 - g1pHead.length % 16) % 16), Buffer.from("_P1G0000"),
+  u32(32 + g1pSections.length), u32(0x20), Buffer.alloc(16), g1pSections);
 // Entirely synthetic G1S/DXBC bytes (the same builders as the G1S unit tests).
 const CHUNKS = [["RDEF", 16], ["ISGN", 8], ["OSGN", 4], ["SHEX", 12], ["STAT", 4]];
 function dxbc({stage = 1, chunks = CHUNKS} = {}) {
@@ -213,11 +255,13 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
       id:element.id, chip:element.querySelector("summary .chip")?.textContent??null,
       backlink:element.querySelector(".research-backlink")?.dataset.standardTab??null,
       text:element.textContent}))`);
-    assert.equal(placeholders.length,4,"four domains remain placeholders after 4B-1");
+    assert.equal(placeholders.length,3,"three domains remain placeholders after 4B-3");
     assert.deepEqual(placeholders.map(entry=>entry.id).sort(),
-      ["research-bindings","research-groups","research-physics","research-sound"]);
-    assert.equal(await evaluate('document.querySelector("#research-shaders").dataset.researchMigrated'),"shaders");
-    assert.equal(await evaluate('document.querySelector("#research-shaders summary .chip").textContent'),"Migrated");
+      ["research-bindings","research-groups","research-sound"]);
+    for(const domain of ["research-shaders","research-physics"]){
+      assert.equal(await evaluate(`document.querySelector("#${domain}").dataset.researchMigrated`),domain.replace("research-",""));
+      assert.equal(await evaluate(`document.querySelector("#${domain} summary .chip").textContent`),"Migrated");
+    }
     for(const placeholder of placeholders){
       assert.equal(placeholder.chip,"Placeholder",placeholder.id+" is labelled a placeholder");
       assert.ok(placeholder.backlink,placeholder.id+" links back to Standard");
@@ -362,5 +406,56 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await navigate("?modes=9");
     assert.equal(await evaluate('document.querySelector("#grp-scroll").hidden'),true,"the GRP raw-fields choice is remembered");
     await evaluate('document.querySelector("#raw-fields-grp").click();true');
+  });
+
+  await t.test("Physics & collision files is migrated with real counts and stage focus",async()=>{
+    await reset("?modes=10");
+    // An asset is open so the inspector (and its controls) is visible; the G1P
+    // table itself stays hidden until a physics asset is opened.
+    await evaluate('document.querySelector("#try-sample").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"sample open for physics");
+    await evaluate('document.querySelector("#mode-research").click();document.querySelector("#research-physics").open=true;true');
+    // With no physics asset open the stage link has nothing to show and must
+    // keep focus on itself (the observation LANCER's probe saw as a stray focus).
+    const stageLink='document.querySelector("#research-g1p-head .research-stage-link")';
+    await evaluate(stageLink+'.focus();'+stageLink+'.click();true');
+    assert.equal(await evaluate('document.activeElement === '+stageLink),true,"the stage link keeps focus when its table is not shown");
+    // Open a synthetic G1P asset.
+    await evaluate(`(() => {
+      const data = Uint8Array.from(atob(${JSON.stringify(g1pBytes.toString("base64"))}), c => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([data], "0x77777777.g1p"));
+      const input = document.querySelector("#file-input");
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change"));
+      return true;
+    })()`);
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent === "0x77777777.g1p"'),"G1P open");
+    await waitFor(()=>evaluate('document.querySelector("#g1p-sp-rows").children.length > 0'),"G1P rows");
+    const render=await evaluate(`({
+      summary: document.querySelector("#g1p-summary").textContent,
+      note: document.querySelector("#g1p-note").textContent,
+      sp: [...document.querySelectorAll("#g1p-sp-rows tr")].map(row => row.textContent),
+      ep: [...document.querySelectorAll("#g1p-ep-rows tr")].map(row => row.textContent),
+      jp: [...document.querySelectorAll("#g1p-jp-rows tr")].map(row => row.textContent),
+      gp: [...document.querySelectorAll("#g1p-gp-rows tr")].map(row => row.textContent)
+    })`);
+    assert.deepEqual(render,FROZEN_G1P,"the migrated G1P tables render the same rows as the control");
+    const fields=await evaluate('document.querySelector("#g1p-wrap").querySelectorAll("tbody td, ol li").length');
+    assert.ok(fields>0);
+    assert.equal(await evaluate('document.querySelector("#g1p-field-count").textContent'),fields+" field"+(fields===1?"":"s"));
+    // The stage link now focuses the open table.
+    await evaluate(stageLink+'.focus();'+stageLink+'.click();true');
+    assert.equal(await evaluate('document.activeElement.id'),"g1p-scroll","the stage link focuses the open table");
+    // Research view -> mode + domain focus.
+    await evaluate('document.querySelector("#standard-raw-g1p .research-crosslink").click();true');
+    assert.equal(await checked(),"research","the cross-link switches to Research");
+    assert.equal(await evaluate('document.activeElement === document.querySelector("#research-physics summary")'),true,"focus moves to the domain");
+    // Remembered raw-fields toggle.
+    await evaluate('document.querySelector("#raw-fields-g1p").click();true');
+    assert.equal(await evaluate('document.querySelector("#g1p-scroll").hidden'),true);
+    await navigate("?modes=11");
+    assert.equal(await evaluate('document.querySelector("#g1p-scroll").hidden'),true,"the G1P raw-fields choice is remembered");
+    await evaluate('document.querySelector("#raw-fields-g1p").click();true');
   });
 });

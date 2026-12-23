@@ -29,7 +29,7 @@ function harness(){
     frameCollision(){},setModel(m){models.push(m);}};
   const context={$,node,document:{createTextNode:t=>({text:String(t)}),createElement:tag=>node(tag)},
     details(){},metrics(){},fmt:String,fmtVector:v=>v.join(","),floatText:String,notice(){},
-    viewError(e){throw Error(e);},ensureViewport:()=>viewport,viewport,library:[],
+    viewError(e){throw Error(e);},ensureViewport:()=>viewport,viewport,library:[],updateResearchFieldCounts(){},
     size:n=>String(n)+" B",option:(value,label)=>{const o=element();o.value=String(value);o.textContent=label;return o;},
     parseG1M,estimateG1MPreviewBytes,entryCollisionShapes,sessionUsage:()=>0,MAX_SESSION:1000000,collisionShapes:null,collisionItemId:null,collisionModelId:null,
     showModel(item){models.push(item);}};
