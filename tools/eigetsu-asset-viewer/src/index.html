@@ -62,10 +62,11 @@
         <select id="layout-preset">
           <option value="balanced">Balanced</option>
           <option value="viewport">Viewport-focused</option>
-          <option value="research">Research-oriented</option>
+          <option value="research">Technical</option>
         </select>
       </label>
       <button id="layout-reset" class="icon-button" type="button" aria-label="Reset layout to Balanced" title="Reset layout">⟲</button>
+      <span id="mode-badge" class="mode-badge" hidden>Research</span>
       <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
       <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
       <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
@@ -621,6 +622,10 @@
       <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
       <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
       <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
+      <div id="mode-switch" class="mode-switch" role="radiogroup" aria-label="Inspector mode">
+        <button type="button" role="radio" id="mode-standard" aria-checked="true" tabindex="0">Standard</button>
+        <button type="button" role="radio" id="mode-research" aria-checked="false" tabindex="-1">Research</button>
+      </div>
       <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
         <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
         <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Meshes &amp; materials</button>
@@ -650,11 +655,45 @@
         </section>
         <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
       </div>
+      <section id="research-area" class="research-area" aria-labelledby="research-heading" hidden>
+        <div class="research-divider" role="separator" aria-hidden="true"></div>
+        <div class="section-heading research-heading">
+          <div><p class="eyebrow">Research mode</p><h3 id="research-heading">Research domains</h3></div>
+        </div>
+        <p class="field-note" id="research-note">Raw tables and evidence, grouped by domain. Every domain below is a placeholder: it states what it will hold and links back to where that data lives in Standard today. Nothing is migrated yet.</p>
+        <div class="research-domains">
+          <details class="research-domain" id="research-shaders" data-research-placeholder="shaders">
+            <summary>Shaders &amp; effects <span class="chip" data-status="planned">Placeholder</span></summary>
+            <p class="field-note">Will hold the G1S shader sets, SWG parameters, G1E effect containers and G1EM metadata tables.</p>
+            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+          </details>
+          <details class="research-domain" id="research-groups" data-research-placeholder="groups">
+            <summary>Groups &amp; objects <span class="chip" data-status="planned">Placeholder</span></summary>
+            <p class="field-note">Will hold group descriptors, object tables, kidsobjdb records and the stage scene tree.</p>
+            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+          </details>
+          <details class="research-domain" id="research-physics" data-research-placeholder="physics">
+            <summary>Physics &amp; collision files <span class="chip" data-status="planned">Placeholder</span></summary>
+            <p class="field-note">Will hold G1P physics parameters, G1CO/G1COX collision listings and COLL sets.</p>
+            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+          </details>
+          <details class="research-domain" id="research-bindings" data-research-placeholder="bindings">
+            <summary>Bindings &amp; texture info <span class="chip" data-status="planned">Placeholder</span></summary>
+            <p class="field-note">Will hold MTL material bindings, TEXINFO records, KTID tables and KTS texture slots.</p>
+            <button type="button" class="secondary research-backlink" data-standard-tab="textures" data-standard-target="texture-assignment">Show in Standard</button>
+          </details>
+          <details class="research-domain" id="research-sound" data-research-placeholder="sound">
+            <summary>Sound banks <span class="chip" data-status="planned">Placeholder</span></summary>
+            <p class="field-note">Will hold the KTSR sound-bank listings and their audio metadata.</p>
+            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+          </details>
+        </div>
+      </section>
       <div class="inspector-overview" id="inspector-overview">
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
         <div class="summary-grid" id="summary-grid"></div>
-        <details class="research-disclosure">
+        <details class="research-disclosure" id="research-disclosure">
           <summary>Research tables and evidence</summary>
         <div id="g1co-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>

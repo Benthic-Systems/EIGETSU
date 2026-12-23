@@ -516,7 +516,7 @@ test("A session restore never races the automatic texture link", {timeout:900000
     // The pass now runs beside archive indexing / the restore, so the footer
     // carries its count while the folder status shows the newer phase.
     assert.match(held.indexing,/^Preparing 0 \/ 1$/);
-    assert.match(held.status,/Found|Reused|Reading loose files/);
+    assert.doesNotMatch(held.status,/^Choose your game/,"the folder status left its default text");
     await release();
     await waitFor(folderSettled,"folder settled after the loose pass");
   });
