@@ -88,6 +88,14 @@ Potential projects:
 ## Stage 6: Community ecosystem
 
 - [ ] Public documentation site.
+  - [x] Phase A - canonical website architecture documentation (Explore / Research / About). Merged 2026-12-23 in PR #118 (`dae9fa7`); canonical docs at `docs/website/`.
+  - [ ] Phase B - shared navigation and page components.
+  - [ ] Phase C - Research section and publication infrastructure.
+  - [ ] Phase D - Explore integration and existing application links.
+  - [ ] Phase E - Dialogue Workbench relocation and redirect.
+  - [ ] Phase F - About page.
+  - [ ] Phase G - accessibility, regression testing and deployment verification.
+  - Phases B-G require separate MASTER authorization. Architecture: `docs/website/`.
 - [ ] Searchable mod catalogue or distribution integration.
 - [ ] Compatibility reporting and release feeds.
 - [ ] Contributor guidelines and review process.
