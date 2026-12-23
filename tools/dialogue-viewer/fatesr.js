@@ -1784,6 +1784,16 @@
   const OVERSCAN_PX = 360;
   const MAX_OVERSCAN = 12;
 
+  // Keeps a centred furigana annotation inside the visible inline range of
+  // its scroll container. Overhang is centred over the base, so a wide reading
+  // at a line start would otherwise be clipped by the list's padding box.
+  function annotationShift(box, bounds, margin = 2) {
+    if (!box || !box.width || !bounds || !bounds.width) return 0;
+    if (box.left < bounds.left + margin) return bounds.left + margin - box.left;
+    if (box.right > bounds.right - margin) return bounds.right - margin - box.right;
+    return 0;
+  }
+
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
@@ -1828,15 +1838,25 @@
     let correction = 0;
     let measuredCount = 0;
     let measuredSum = 0;
+    const bounds = typeof scroller.getBoundingClientRect === "function" ? scroller.getBoundingClientRect() : null;
+    const shifts = [];
     for (let k = 0; k < rows.length; k++) {
       const height = rows[k].offsetHeight || 0;
       if (height <= 0) continue;
+      // Annotation reads stay in the same read phase as the row heights.
+      if (bounds && typeof rows[k].querySelectorAll === "function") {
+        for (const rt of rows[k].querySelectorAll(".dialogue-ruby > rt")) {
+          const shift = annotationShift(rt.getBoundingClientRect(), bounds);
+          if (shift) shifts.push([rt, shift]);
+        }
+      }
       const index = first + k;
       const previous = metrics.values[index] || estimate;
       if (metricSet(index, height + gap) && index < visible) correction += (height + gap) - previous;
       measuredCount++;
       measuredSum += height + gap;
     }
+    for (const [rt, shift] of shifts) rt.style.setProperty("--ruby-shift", shift.toFixed(1) + "px");
     if (measuredCount) estimates[state.mode] = Math.round(((estimates[state.mode] || ESTIMATED_ROW) + measuredSum / measuredCount) / 2);
     // The spacer is updated before the correction, so the corrected offset is
     // never clamped against the old scroll height.
@@ -2706,6 +2726,6 @@
     stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,
     readInContext, openInStory, inspectInResearch, selectReaderChapter, stepReaderChapter,
     readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
-    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
+    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW, annotationShift
   };
 })();

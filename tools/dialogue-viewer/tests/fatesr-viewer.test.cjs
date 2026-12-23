@@ -1540,7 +1540,9 @@ test("ruby keeps one base and one reading in every mode, never per character", (
     const ruby = findTag(get("virtual-window"), "ruby");
     assert.ok(ruby, mode + ": ruby rendered");
     assert.equal(ruby.className.includes("dialogue-ruby"), true, mode);
-    // The base is one text run, not one element per character.
+    // The stub models the base as the ruby's own text; in the browser it is
+    // the ruby's single text child. Either way it is one run, never one
+    // element per character.
     assert.equal(ruby.textContent, "我が妻よ", mode);
     assert.equal(ruby.children.length, 1, mode);
     const rt = ruby.children[0];
@@ -1554,14 +1556,34 @@ test("the ruby annotation is laid out without stretching its base", () => {
   const rubyRule = css.match(/\.dialogue-ruby\s*\{([^}]*)\}/);
   assert.ok(rubyRule, ".dialogue-ruby rule");
   assert.match(rubyRule[1], /position:\s*relative/);
-  assert.match(rubyRule[1], /white-space:\s*nowrap/);
+  // The base keeps its inherited pre-wrap spaces but never breaks mid-word.
+  assert.match(rubyRule[1], /word-break:\s*keep-all/);
+  assert.match(rubyRule[1], /overflow-wrap:\s*normal/);
   const rtRule = css.match(/\.dialogue-ruby rt\s*\{([^}]*)\}/);
   assert.ok(rtRule, ".dialogue-ruby rt rule");
   // Out of flow: the reading must never size the base (Chromium's default
-  // space-around stretches 我が妻よ to 我 が 妻 よ).
-  for (const declaration of ["position: absolute", "left: 50%", "bottom: 100%", "transform: translateX(-50%)", "white-space: nowrap"]) {
+  // space-around stretches 我が妻よ to 我 が 妻 よ). The shift is the measured
+  // clamp that keeps the annotation inside the clipping list.
+  for (const declaration of ["position: absolute", "left: 50%", "bottom: 100%", "translateX(calc(-50% + var(--ruby-shift, 0px)))", "white-space: nowrap"]) {
     assert.ok(rtRule[1].includes(declaration), declaration);
   }
+});
+
+test("annotationShift keeps a centred reading inside the list", () => {
+  const { sandbox } = createViewer();
+  const shift = sandbox.DialogueFatesr.annotationShift;
+  const bounds = { left: 100, right: 500, width: 400 };
+  // Fully inside: no shift.
+  assert.equal(shift({ left: 200, right: 320, width: 120 }, bounds), 0);
+  // Overhanging the left edge: shifted right to the margin (0.1px precision).
+  assert.equal(shift({ left: 86.7, right: 213.5, width: 126.8 }, bounds).toFixed(1), "15.3");
+  // Overhanging the right edge: shifted left.
+  assert.equal(shift({ left: 400, right: 520, width: 120 }, bounds), -22);
+  // Hidden or empty boxes are ignored.
+  assert.equal(shift({ left: 0, right: 0, width: 0 }, bounds), 0);
+  assert.equal(shift(null, bounds), 0);
+  // A reading wider than the list prefers the left edge.
+  assert.equal(shift({ left: -80, right: 420, width: 500 }, bounds), 182);
 });
 test("the reported controls render as markers and the exact text stays recoverable", () => {
   const { workers, get, sandbox } = createViewer();

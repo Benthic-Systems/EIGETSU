@@ -341,15 +341,19 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 /* ---- Text interpretation: ruby and control markers --------------------- */
 /* Verified ruby uses native HTML ruby markup. Every unverified control stays a
    visible, inspectable marker - never silently removed. */
-.dialogue-ruby { ruby-position: over; position: relative; white-space: nowrap; }
+.dialogue-ruby { ruby-position: over; position: relative; word-break: keep-all; overflow-wrap: normal; }
 /* The annotation must never size the base. Chromium's default ruby-align
    (space-around) stretches every base character to the annotation's width -
    我 が 妻 よ under わたしのたいせつなきみ - which distorts the original text.
    Keeping the reading out of flow leaves the base at its natural advances
-   and centres the reading above it. Overhang is inherent to a reading longer
-   than its base and is preferred to any distortion. */
+   and centres the reading above it (ruby-position is inert for it, kept for
+   the markup contract). Overhang is inherent to a reading longer than its
+   base and is preferred to any distortion. */
 .dialogue-ruby rt {
-  position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 100%;
+  /* Centred; shifted only as far as needed to stay inside the list, which
+     clips at its padding box (renderWindow sets --ruby-shift). */
+  transform: translateX(calc(-50% + var(--ruby-shift, 0px)));
   white-space: nowrap;
   font-size: .68em; line-height: 1; font-weight: 400; color: var(--muted); letter-spacing: 0;
 }

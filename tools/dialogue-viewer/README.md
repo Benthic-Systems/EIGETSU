@@ -148,13 +148,15 @@ centred and out of flow, so every base character keeps its natural advance.
 Chromium's default ruby alignment instead stretches the base to the
 annotation's width (我が妻よ becomes 我 が 妻 よ under a long reading). A reading
 longer than its base overhangs symmetrically - about 40% of corpus spans have a
-longer reading - and the base is kept on one line, so wrapping can never
-separate a reading from its base. Verified in Brave at 1920, 900 and 480px: no
-stretched base (native ruby stretched up to 79.9px), annotation centred within
-0.1px, no missing readings and no clipping by the list. The annotation remains
-real text for assistive technology; `ruby-overhang` is not supported by Brave,
-so the out-of-flow placement is used rather than guessing a per-character
-reading.
+longer reading - and the base never breaks mid-word (`word-break: keep-all`,
+so its inherited spaces are kept), so wrapping cannot separate a reading from
+its base. Where the overhang would leave the scrolling list, a measured offset
+shifts the reading back inside. Verified in Brave at 1920, 900 and 480px: no
+stretched base (native ruby stretched up to 79.9px), annotation centred except
+for that edge offset, no missing readings and nothing outside the list. The
+annotation remains real text for assistive technology; `ruby-overhang` is not
+supported by Brave, so the out-of-flow placement is used rather than guessing
+a per-character reading.
 ### Hosted dialogue
 
 The viewer can also read a hosted dataset instead of a local game folder: enter an API base URL (or set `window.EIGETSU_HOSTED_BASE` before the scripts load) and press **Load hosted dialogue**. `hosted-client.js` fetches the manifest and only the declared shards, validates every record and shard size against the manifest, and verifies SHA-256 hashes when SubtleCrypto is available. Requests are anonymous: the client refuses base URLs with credentials, sends no cookies, and sets only the `accept` header and a `no-referrer` policy on each GET.
