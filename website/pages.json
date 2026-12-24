@@ -130,9 +130,9 @@
       "title": "About · EIGETSU",
       "section": "about",
       "parent": null,
-      "status": "planned",
+      "status": "live",
       "owner": "Website maintainers; licensing text approved by MASTER",
-      "source": "website/about/index.html (planned)"
+      "source": "tools/website/build-about.mjs + tools/website/templates/about-body.html -> website/about/index.html"
     },
     {
       "id": "not-found",

@@ -1,0 +1,143 @@
+  <meta name="description" content="How EIGETSU works: its philosophy, fan-facing tools, research standards, methodology, community guidance, acknowledgements and licensing position.">
+  <title>About · EIGETSU</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/about/">
+  <meta property="og:title" content="About · EIGETSU">
+  <meta property="og:description" content="How EIGETSU works: its philosophy, fan-facing tools, research standards, methodology, community guidance, acknowledgements and licensing position.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/about/">
+</head>
+<body>
+<!-- HEADER -->
+<!-- BREADCRUMBS -->
+<main id="main" class="eigetsu-about-main" tabindex="-1">
+  <div class="eigetsu-page-intro">
+    <p class="eigetsu-eyebrow">About</p>
+    <h1>About</h1>
+    <p class="eigetsu-lede">EIGETSU is an independent community project for the PC version of Fate/Samurai Remnant, bringing together fan-facing tools and documented technical research in one place.</p>
+  </div>
+
+  <nav class="eigetsu-toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <ol>
+      <li><a href="#overview">About EIGETSU</a></li>
+      <li><a href="#philosophy">Philosophy</a></li>
+      <li><a href="#explore">Explore</a></li>
+      <li><a href="#research">Research</a></li>
+      <li><a href="#methodology">Methodology</a></li>
+      <li><a href="#contributing">Community</a></li>
+      <li><a href="#credits">Acknowledgements</a></li>
+      <li><a href="#licensing">Licensing</a></li>
+    </ol>
+  </nav>
+
+  <section class="eigetsu-about-section" id="overview" aria-labelledby="overview-heading">
+    <h2 id="overview-heading">About EIGETSU</h2>
+    <div class="eigetsu-prose">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant. Its purpose is twofold: to offer practical, local tools for exploring a game people care about, and to record technical understanding in a form that can be checked, questioned and built upon.</p>
+      <p>The website is organised around three permanent sections. <strong>Explore</strong> holds the interactive applications. <strong>Research</strong> holds evidence-graded publications, categories and development tools. <strong>About</strong> explains the project's principles, methods and governance. The site is static, served on GitHub Pages, and uses no accounts, analytics, tracking or external search services.</p>
+      <p>EIGETSU is an independent fan project. It is not affiliated with, endorsed by, or sponsored by TYPE-MOON, Koei Tecmo, Marvelous, or any other rights holder. All game-related intellectual property remains the property of its respective owners.</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="philosophy" aria-labelledby="philosophy-heading">
+    <h2 id="philosophy-heading">Philosophy</h2>
+    <div class="eigetsu-prose">
+      <p>Three commitments shape the work: preservation, exploration and understanding. Preserving the original experience means treating the game's artistic direction with care and keeping enhancements reversible wherever practical. Exploration means giving people tools to inspect and learn without requiring them to trust a closed result. Understanding means writing down what was observed, how it was checked, and what remains uncertain.</p>
+      <p>Claims about game behaviour are labelled by the strength of their evidence rather than presented as settled fact. A hypothesis is recorded as a possibility; an unknown is left open. Speculation is not a substitute for a reproducible procedure, and a successful integration is not the same thing as a finished user-facing feature.</p>
+      <p>Work is designed around lawful, user-owned copies of the game. Proprietary game files and extracted copyrighted assets are not committed, distributed or published here. Interoperable formats and clear documentation are preferred over isolated solutions.</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="explore" aria-labelledby="explore-heading">
+    <h2 id="explore-heading">Explore</h2>
+    <div class="eigetsu-prose">
+      <p>Explore is the fan-facing side of EIGETSU: interactive applications that run locally in the browser. They are tools for inspection and reading, not research publications, and they are maintained as separate applications with their own scopes.</p>
+    </div>
+    <div class="eigetsu-card-grid">
+      <a class="eigetsu-tool-card" href="../viewer/">
+        <h3>Asset Viewer</h3>
+        <p>Inspects models, textures, materials and related resources from a game folder selected locally by the user. Folder selection stays on the user's machine.</p>
+      </a>
+      <a class="eigetsu-tool-card" href="../dialogue/">
+        <h3>Dialogue Viewer</h3>
+        <p>Reads and examines dialogue through three modes: Story, Reader and Research. Story mode remains on hold; the public preview uses a synthetic sample dataset, not extracted game dialogue.</p>
+      </a>
+      <a class="eigetsu-tool-card" href="../archive/">
+        <h3>Image Archive</h3>
+        <p>A searchable collection of catalogued raster images with source URLs in the catalogue. Images retain their respective owners' rights, stated here and in the licensing notice.</p>
+      </a>
+    </div>
+    <div class="eigetsu-prose">
+      <p>The hosted dialogue dataset used by the Dialogue Viewer's public demonstration is synthetic (decision D5). The Asset Viewer and the Image Archive remain distinct applications and may cross-link, but are not consolidated (decision D6).</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="research" aria-labelledby="research-heading">
+    <h2 id="research-heading">Research</h2>
+    <div class="eigetsu-prose">
+      <p>Research is the technical side of EIGETSU: investigations into rendering and performance, dialogue and narrative data, game containers and formats, community tooling, and development utilities. The <a href="../research/">Research hub</a> organises this work into five categories and links to <a href="../research/publications/">Searchable Publications</a>, where records carry permanent ID-based URLs, abstracts, revision history, and separate publication-status and evidence labels.</p>
+    </div>
+    <div class="eigetsu-callout" role="note">
+      <p><strong>Publication status today:</strong> the records currently served on the Research site are synthetic demonstration fixtures used to exercise the publication pipeline. They contain no actual EIGETSU research findings. Real technical research remains unpublished; draft, under-review and restricted records are never built or indexed.</p>
+    </div>
+    <div class="eigetsu-prose">
+      <p>Public release is a governed act, not a side effect of committing a file. A record becomes public only after technical and independent review, rights and redaction review, licensing clearance, and MASTER's approval. Restricted material is kept out of the public repository entirely.</p>
+    </div>
+    <h3 id="roadmap">Direction and roadmap</h3>
+    <div class="eigetsu-prose">
+      <p>The central roadmap describes intended direction for the wider ecosystem; items remain proposals until validated and formally scheduled, and it is not a promise of delivery. Project-local roadmaps keep technical detail. Work proceeds in independently testable stages, with priorities revised when evidence changes.</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="methodology" aria-labelledby="methodology-heading">
+    <h2 id="methodology-heading">Methodology</h2>
+    <div class="eigetsu-prose">
+      <p>Research distinguishes publication status from evidence quality. Status answers whether a record may be public; evidence answers how strongly its claims are supported. The two are never conflated.</p>
+    </div>
+    <ul class="eigetsu-about-terms">
+      <li><strong>Verified</strong><span>Reproduced or confirmed against primary evidence with a documented method.</span></li>
+      <li><strong>Strongly supported</strong><span>Multiple independent lines of evidence agree; some uncertainty remains.</span></li>
+      <li><strong>Hypothesis</strong><span>A plausible explanation stated as a possibility, not an established finding.</span></li>
+      <li><strong>Unknown</strong><span>Not determined; recorded explicitly as an open question.</span></li>
+    </ul>
+    <div class="eigetsu-prose">
+      <p>Reports are expected to state the question investigated, the game build and configuration, hardware and operating system, tool versions, reproduction steps, observations and sources, interpretation with alternative explanations, and limitations. Automated checks and manual review screen out private machine paths, credentials, executable offsets and EULA-sensitive details before anything can become public.</p>
+      <p>Only published and superseded records appear on the public site. A superseded record stays searchable and carries a notice pointing to its successor; a withdrawn record keeps its permanent URL as a notice without its body. Restricted work has no public URL and no search entry.</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="contributing" aria-labelledby="contributing-heading">
+    <h2 id="contributing-heading">Community</h2>
+    <div class="eigetsu-prose">
+      <p>Contributions are welcome when they have a clear scope, reproducible evidence and respect for the game's intellectual property. For substantial work, open an issue or discussion first; keep pull requests focused; describe the motivation, testing and any compatibility or rights implications.</p>
+      <p>Research contributions should separate observation from interpretation, record versions and reproduction steps, identify uncertainty and alternative explanations, and link primary sources where possible. Website changes should follow the published architecture and design system, and include validation where practical.</p>
+      <p>Do not include proprietary game files, extracted copyrighted assets, or other material you are not permitted to redistribute. Contributions are reviewed before they are merged; public research publication requires separate MASTER approval. The <a href="https://github.com/Benthic-Systems/EIGETSU">EIGETSU repository on GitHub</a> is the place to raise issues, proposals and pull requests. No individual contributor roster, formal partnership or permission from a rights holder is asserted on this page.</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="credits" aria-labelledby="credits-heading">
+    <h2 id="credits-heading">Acknowledgements</h2>
+    <div class="eigetsu-prose">
+      <p>EIGETSU is maintained as an independent community project in the <a href="https://github.com/Benthic-Systems/EIGETSU">Benthic-Systems/EIGETSU</a> repository. Its structure, visual identity and publication rules are documented in the repository's website architecture and design-system specifications.</p>
+      <p>The bundled display and body typefaces, Cormorant Garamond and Inter, are distributed under the SIL Open Font License; their notices accompany the font files in <code>website/fonts/</code>. Images catalogued in the Image Archive include source URLs in the catalogue and retain their respective owners' rights; no independent redistribution license is claimed for them.</p>
+      <p>Fate/Samurai Remnant and its characters, names and related intellectual property belong to their respective owners. No endorsement, affiliation or permission is implied by the existence of this project or this page.</p>
+    </div>
+  </section>
+
+  <section class="eigetsu-about-section" id="licensing" aria-labelledby="licensing-heading">
+    <h2 id="licensing-heading">Licensing</h2>
+    <div class="eigetsu-callout" role="note">
+      <p><strong>Licensing remains pending legal review (decision D4).</strong> No project-wide license has been approved, and this page grants no rights or permissions. No research record is published while licensing clearance is pending unless MASTER explicitly records an interim position.</p>
+    </div>
+    <div class="eigetsu-prose">
+      <p>Source code, documentation and research content must not be treated as licensed for reuse on the basis of this page. Final licensing wording and any terms for redistribution are subject to legal review and a MASTER decision; until then, nothing here should be read as a licensing claim.</p>
+      <p>Third-party materials keep their own terms: the bundled fonts carry the SIL Open Font License notices in <code>website/fonts/</code>, archived images retain their respective owners' rights with no verified independent redistribution license, and game-related intellectual property remains with its respective owners. No game assets or proprietary game files are distributed by EIGETSU.</p>
+      <p>This section is the canonical licensing and rights notice referenced by the site footer. Questions about rights, permissions or reuse should be raised as issues in the <a href="https://github.com/Benthic-Systems/EIGETSU">repository</a> rather than assumed to be granted here.</p>
+    </div>
+  </section>
+</main>
+<!-- FOOTER -->
+<script type="module" src="../shared/theme/theme.js"></script>
+<script src="../shared/site/site-menu.js"></script>
+</body>
+</html>

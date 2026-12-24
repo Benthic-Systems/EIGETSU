@@ -56,11 +56,11 @@ Status meanings:
 | `dialogue-workbench` | `/research/tools/dialogue-workbench/` | Dialogue Workbench · EIGETSU | research | `research-tools` | planned | Dialogue Viewer team | `tools/dialogue-viewer/build-website.cjs` |
 | `publications-index` | `/research/publications/` | Publications · EIGETSU Research | research | `research-home` | live | Publications build owner | `research/publications/` + `build-research.mjs` |
 | `publication-detail` | `/research/publications/<publication-id>/` | `<Short title>` · EIGETSU Research | research | `publications-index` | live | Author + Publications build owner | One page per public record |
-| `about` | `/about/` | About · EIGETSU | about | - | planned | Website maintainers; licensing text approved by MASTER | `website/about/index.html` (planned) |
+| `about` | `/about/` | About · EIGETSU | about | - | live | Website maintainers; licensing text approved by MASTER | `tools/website/build-about.mjs` + `tools/website/templates/about-body.html` -> `website/about/index.html` |
 | `not-found` | `/404.html` | Page not found · EIGETSU | global | - | live | Website maintainers | `tools/website/build-static.mjs` -> `website/404.html` |
 | `legacy-workbench` | `/dialogue/archive.html` | Dialogue Workbench has moved · EIGETSU | legacy | - | redirect | Dialogue Viewer team | Static redirect stub -> `dialogue-workbench` |
 
-Titles are the canonical target titles; all four `live` Explore pages and the built Research pages carry these exact titles.
+Titles are the canonical target titles; all four `live` Explore pages, the built Research pages and the About page carry these exact titles.
 
 Notes on the two Workbench rows:
 
