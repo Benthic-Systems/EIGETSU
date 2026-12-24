@@ -21,6 +21,7 @@ import {mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 import {coherentPlan, materialSignature} from "../src/coherent-preset.js";
 import {parseG1M} from "../src/formats.js";

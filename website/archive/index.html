@@ -9,36 +9,55 @@
   <link rel="stylesheet" href="../shared/theme/tokens.css">
   <link rel="stylesheet" href="../shared/theme/themes.css">
   <link rel="stylesheet" href="../shared/theme/components.css">
-  <meta name="description" content="Browse EIGETSU's visual collections.">
+  <link rel="stylesheet" href="../shared/site/site-shell.css">
+  <meta name="description" content="Browse EIGETSU's visual collections, searchable by name, category and character.">
+  <title>Image Archive · EIGETSU</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/archive/">
+  <meta property="og:title" content="Image Archive · EIGETSU">
+  <meta property="og:description" content="Browse EIGETSU's visual collections, searchable by name, category and character.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/archive/">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Image archive · EIGETSU</title>
   <link rel="stylesheet" href="./archive.css">
   <script type="module" src="./archive.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header class="header eigetsu-on-chrome">
-    <a class="brand eigetsu-home" href="../" aria-label="EIGETSU home">
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
       <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
     </a>
-    <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
-      <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
-      <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
-      <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
-    </div>
-    <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
-      <option value="light">First Light</option>
-      <option value="dark">Last Light</option>
-      <option value="system">System theme</option>
-    </select>
-    <nav aria-label="Main navigation">
-      <a href="../">Home</a>
-      <a href="../viewer/">Asset viewer</a>
-      <a href="../dialogue/">Dialogue viewer</a>
-      <a href="./" aria-current="page">Image archive</a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="../" aria-current="page">Explore</a></li>
+        <li><a href="../research/">Research</a></li>
+        <li><a href="../about/">About</a></li>
+      </ul>
     </nav>
-  </header>
-  <main id="main">
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+    </div>
+  </div>
+</header>
+<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="../">Explore</a></li>
+    <li aria-current="page">Image Archive</li>
+  </ol>
+</nav>
+  <main id="main" tabindex="-1">
     <p class="eyebrow">Visual references</p>
     <h1>Image archive</h1>
     <section aria-labelledby="catalog-title">
@@ -83,7 +102,49 @@
       <p id="empty" hidden>No matching images.</p>
     </section>
   </main>
-  <footer>Independent fan project. Artwork and trademarks belong to their respective rights holders.</footer>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../viewer/">Asset Viewer</a></li>
+          <li><a href="../dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../research/community-modding/">Community and Modding</a></li>
+          <li><a href="../research/tools/">Development Tools</a></li>
+          <li><a href="../research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../about/#overview">Project Overview</a></li>
+          <li><a href="../about/#roadmap">Roadmap</a></li>
+          <li><a href="../about/#contributing">Contributing</a></li>
+          <li><a href="../about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
   <dialog id="preview" aria-labelledby="preview-title">
     <div class="preview-controls">
       <div class="preview-nav" role="group" aria-label="Browse images">
@@ -132,5 +193,6 @@
     </div>
   </dialog>
 <script type="module" src="../shared/theme/theme.js"></script>
+<script src="../shared/site/site-menu.js"></script>
 </body>
 </html>

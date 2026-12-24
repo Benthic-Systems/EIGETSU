@@ -2,28 +2,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
-import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, sharedShell, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
 
 const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
 const viewer = new URL("viewer/", site);
 
-test("landing page links to the viewer and the viewer links home", async () => {
+test("landing page links to the viewer and the viewer uses the shared shell", async () => {
   const home = await readFile(new URL("index.html", site), "utf8");
   const html = await readFile(new URL("index.html", viewer), "utf8");
   assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
-  assert.match(html, /<a class="brand" href="\.\.\/" aria-label="Asset Viewer, EIGETSU home">/);
+  assert.match(html, /<a class="eigetsu-brand" href="\.\.\/" aria-label="EIGETSU home">/);
+  assert.match(html, /<nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">/);
+  for (const label of ["Explore", "Research", "About"]) {
+    assert.match(html, new RegExp(">" + label + "<\/a><\/li>"));
+  }
+  assert.match(html, /<a class="eigetsu-skip" href="#main">Skip to content<\/a>/);
+  assert.match(html, /<main class="stage" id="main"/);
+  assert.match(html, /<li aria-current="page">Asset Viewer<\/li>/);
   assert.match(html, /<a id="dialogue-link" class="tool-link" href="\.\.\/dialogue\/" hidden>Dialogue viewer<\/a>/);
   assert.match(html, /<a id="archive-link" class="tool-link" href="\.\.\/archive\/" hidden>Image archive<\/a>/);
+  assert.match(html, /is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);
+  const shellLinks = new Set(["../", "../research/", "../about/", "../archive/", "../dialogue/", "../about/#licensing"]);
   await readFile(new URL("archive/index.html", site));
   await readFile(new URL("dialogue/index.html", site));
   for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
-    if (href.startsWith("#") || href === "../" || href === "../archive/" || href === "../dialogue/") continue;
-    if (href.startsWith("../fonts/")) {
-      await readFile(new URL(href.slice(3), site));
-      continue;
-    }
-    if (href.startsWith("../shared/theme/")) {
+    if (href.startsWith("#") || href === "https://benthic-systems.github.io/EIGETSU/viewer/" || shellLinks.has(href)) continue;
+    if (href.startsWith("../fonts/") || href.startsWith("../shared/")) {
       await readFile(new URL(href.slice(3), site));
       continue;
     }
@@ -53,10 +58,11 @@ test("published files match the viewer source and include matching GPL source", 
   }
   assert.equal(zip.readUInt32LE(offset), 0x02014b50);
   const expected = [...sourceRoots, ...files.map(n => "src/" + n), ...tests.map(n => "tests/" + n),
-    ...fonts.map(n => "fonts/" + n), ...sharedTheme.map(n => "shared/theme/" + n)];
+    ...fonts.map(n => "fonts/" + n), ...sharedTheme.map(n => "shared/theme/" + n),
+    ...sharedShell.map(n => "shared/site/" + n)];
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
   for (const name of expected) {
-    const url = name.startsWith("fonts/") || name.startsWith("shared/theme/") ? new URL(name, site) : new URL("../" + name, import.meta.url);
+    const url = name.startsWith("fonts/") || name.startsWith("shared/") ? new URL(name, site) : new URL("../" + name, import.meta.url);
     assert.deepEqual(entries.get(name), await readFile(url), "Source ZIP: " + name);
   }
   const css = await readFile(new URL("style.css", viewer), "utf8");

@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 import {
   dxbcShader, dxbcInstruction, dxbcRegister, dxbcDclResource, dxbcBufferLd, dxbcP0Pair,
@@ -263,7 +264,7 @@ test("translated bitfield and buffer-texture lowerings execute in WebGL2", {time
     const name = pathname.slice(1);
     if (request.method !== "GET" || !assets.has(name)) { response.writeHead(404).end(); return; }
     try {
-      const bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      const bytes = await readBrowserAsset(name, import.meta.url);
       response.writeHead(200, {"Content-Type": assets.get(name), "Cache-Control": "no-store"}).end(bytes);
     } catch { response.writeHead(500).end(); }
   });

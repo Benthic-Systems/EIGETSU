@@ -13,6 +13,7 @@ import {mkdtemp, readFile, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 test("free exploration camera: move, look, collide, reset and keep the scene", {timeout: 180000}, async t => {
@@ -29,7 +30,7 @@ test("free exploration camera: move, look, collide, reset and keep the scene", {
       }
       const name = pathname.slice(1) || "probe.html";
       if (!assets.has(name)) { res.writeHead(404).end(); return; }
-      const bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      const bytes = await readBrowserAsset(name, import.meta.url);
       res.writeHead(200, {"Content-Type": assets.get(name), "Cache-Control": "no-store"}).end(bytes);
     } catch { res.writeHead(500).end(); }
   });

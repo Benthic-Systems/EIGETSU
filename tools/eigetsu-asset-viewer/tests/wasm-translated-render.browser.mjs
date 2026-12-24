@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 import {parseG1S} from "../src/g1s.js";
 
@@ -85,7 +86,7 @@ test("a real G1M renders through the WASM-translated G1S pair", {timeout: 180000
       if (pathname.startsWith("/viewer/")) {
         const name = pathname.slice("/viewer/".length);
         if (!assets.has(name)) return send(404, "text/plain", "not found");
-        return send(200, assets.get(name), await readFile(new URL("../src/" + name, import.meta.url)));
+        return send(200, assets.get(name), await readBrowserAsset(name, import.meta.url));
       }
       send(404, "text/plain", "not found");
     } catch (error) { send(500, "text/plain", String(error)); }

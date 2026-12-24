@@ -14,6 +14,7 @@ import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {createHash} from "node:crypto";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 import {dxbcP0Pair, dxbcP1Pair} from "./dxbc-fixtures.mjs";
 import {multiply} from "../src/skeleton.js";
@@ -153,7 +154,7 @@ test("translated P0 pair renders the S0 reference in WebGL2", {timeout: 120000},
     const name = pathname.slice(1);
     if (request.method !== "GET" || !assets.has(name)) { response.writeHead(404).end(); return; }
     try {
-      const bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      const bytes = await readBrowserAsset(name, import.meta.url);
       response.writeHead(200, {"Content-Type": assets.get(name), "Cache-Control": "no-store"}).end(bytes);
     } catch { response.writeHead(500).end(); }
   });
@@ -428,7 +429,7 @@ test("translated P1 pair reproduces the native mW2P reference in WebGL2", {timeo
     const name = pathname.slice(1);
     if (request.method !== "GET" || !assets.has(name)) { response.writeHead(404).end(); return; }
     try {
-      const bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      const bytes = await readBrowserAsset(name, import.meta.url);
       response.writeHead(200, {"Content-Type": assets.get(name), "Cache-Control": "no-store"}).end(bytes);
     } catch { response.writeHead(500).end(); }
   });

@@ -60,7 +60,7 @@ Status meanings:
 | `not-found` | `/404.html` | Page not found · EIGETSU | global | - | live | Website maintainers | `tools/website/build-static.mjs` -> `website/404.html` |
 | `legacy-workbench` | `/dialogue/archive.html` | Dialogue Workbench has moved · EIGETSU | legacy | - | redirect | Dialogue Viewer team | Static redirect stub -> `dialogue-workbench` |
 
-Titles are the canonical target titles. A `live` page may still carry its legacy title until its shell phase (for example the home page currently uses `EIGETSU — Fate/Samurai Remnant Ecosystem` with an em dash).
+Titles are the canonical target titles; all four `live` Explore pages carry these exact titles after Phase D.
 
 Notes on the two Workbench rows:
 

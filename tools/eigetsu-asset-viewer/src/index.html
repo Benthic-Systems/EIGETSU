@@ -4,15 +4,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="EIGETSU Asset Viewer previews G1 models and textures locally in your browser.">
+  <meta name="description" content="Preview G1 models and textures from your own Fate/Samurai Remnant installation in your browser.">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>EIGETSU Asset Viewer</title>
+  <title>Asset Viewer · EIGETSU</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/viewer/">
+  <meta property="og:title" content="Asset Viewer · EIGETSU">
+  <meta property="og:description" content="Preview G1 models and textures from your own Fate/Samurai Remnant installation in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/viewer/">
   <script src="../shared/theme/theme-boot.js"></script>
   <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
   <link rel="stylesheet" href="../shared/theme/tokens.css">
   <link rel="stylesheet" href="../shared/theme/themes.css">
   <link rel="stylesheet" href="../shared/theme/components.css">
+  <link rel="stylesheet" href="../shared/site/site-shell.css">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -31,47 +37,68 @@
     <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="2"/></symbol>
     <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></symbol>
   </svg>
-  <header class="topbar eigetsu-on-chrome">
-    <a class="brand" href="../" aria-label="Asset Viewer, EIGETSU home">
-      <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
-      <span class="brand-title">Asset Viewer</span>
-    </a>
-    <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
-      <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
-      <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
-      <span id="topbar-progress" class="topbar-progress" hidden>
-        <span class="progress-track" aria-hidden="true"><span id="topbar-progress-fill" class="progress-fill"></span></span>
-        <span id="topbar-progress-text" class="topbar-progress-text"></span>
-      </span>
-    </button>
-    <div class="header-actions">
-      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
-        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
-        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
-        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
-      </div>
-      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
-        <option value="light">First Light</option>
-        <option value="dark">Last Light</option>
-        <option value="system">System theme</option>
-      </select>
-      <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
-      <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
-      <span class="privacy"><span class="status-dot"></span> Local processing</span>
-      <label class="topbar-select" for="layout-preset">Layout
-        <select id="layout-preset">
-          <option value="balanced">Balanced</option>
-          <option value="viewport">Viewport-focused</option>
-          <option value="research">Research-oriented</option>
+  <header class="topbar eigetsu-site-header eigetsu-on-chrome">
+    <a class="eigetsu-skip" href="#main">Skip to content</a>
+    <div class="eigetsu-viewer-bar">
+      <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
+        <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
+        <span class="eigetsu-wordmark">EIGETSU</span>
+      </a>
+      <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+      <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+        <ul>
+          <li><a href="../" aria-current="page">Explore</a></li>
+          <li><a href="../research/">Research</a></li>
+          <li><a href="../about/">About</a></li>
+        </ul>
+      </nav>
+      <div class="eigetsu-theme-slot">
+        <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+          <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+          <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+          <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+        </div>
+        <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+          <option value="light">First Light</option>
+          <option value="dark">Last Light</option>
+          <option value="system">System theme</option>
         </select>
-      </label>
-      <button id="layout-reset" class="icon-button" type="button" aria-label="Reset layout to Balanced" title="Reset layout">⟲</button>
-      <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
-      <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
-      <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
-      <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-      <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
-      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+      </div>
+      <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
+        <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
+        <span id="topbar-progress" class="topbar-progress" hidden>
+          <span class="progress-track" aria-hidden="true"><span id="topbar-progress-fill" class="progress-fill"></span></span>
+          <span id="topbar-progress-text" class="topbar-progress-text"></span>
+        </span>
+      </button>
+      <div class="header-actions">
+        <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
+        <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
+        <span class="privacy"><span class="status-dot"></span> Local processing</span>
+        <label class="topbar-select" for="layout-preset">Layout
+          <select id="layout-preset">
+            <option value="balanced">Balanced</option>
+            <option value="viewport">Viewport-focused</option>
+            <option value="research">Research-oriented</option>
+          </select>
+        </label>
+        <button id="layout-reset" class="icon-button" type="button" aria-label="Reset layout to Balanced" title="Reset layout">⟲</button>
+        <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
+        <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
+        <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
+        <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
+        <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
+        <input id="folder-input" type="file" webkitdirectory multiple hidden>
+      </div>
+    </div>
+    <div class="eigetsu-viewer-breadcrumbs">
+      <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../">Explore</a></li>
+          <li aria-current="page">Asset Viewer</li>
+        </ol>
+      </nav>
     </div>
   </header>
   <div id="notice" class="notice" role="status" hidden></div>
@@ -132,7 +159,7 @@
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
     <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="180" aria-valuemax="420" aria-valuenow="248"></div>
-    <main class="stage">
+    <main class="stage" id="main" tabindex="-1">
       <div id="preview-panel">
       <div class="stage-heading">
         <div class="stage-title-line">
@@ -929,10 +956,12 @@
     <p class="field-note">The viewer reads supported PC formats. Supported models can use bind-pose skinning and locally loaded motions. Material stage matches depend on loaded G1T order. Cloth and material effects are not rendered. Surface transparency may differ from the game.</p>
     <p class="field-note">Files are processed locally in your browser. Game data is never uploaded to this site.</p>
     <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty.</p>
+    <p class="field-note">EIGETSU is an independent community project and is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a></p>
     <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
     <button id="done-help" class="primary" type="button">Got it</button>
   </dialog>
   <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file) and one-off FSR families (.2a7f3f74, .g1n, .1a6300fd, .sclshape, .6dbd6ea6)</span></div></div>
 <script type="module" src="../shared/theme/theme.js"></script>
+<script src="../shared/site/site-menu.js"></script>
 </body>
 </html>

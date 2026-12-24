@@ -31,22 +31,32 @@
   --jp: var(--eigetsu-font-jp);
 }
 
-/* ---- 2. Site chrome --------------------------------------------------- */
-.bar-left { display: flex; align-items: center; gap: clamp(14px, 2vw, 30px); min-width: 0; }
-.brand { color: inherit; text-decoration: none; gap: 10px; }
-.brand:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
-.eigetsu-moon { display: block; width: 34px; height: 34px; flex: none; }
-.brand-title {
-  font-family: var(--serif); font-size: 25px; font-weight: 700;
-  letter-spacing: .015em; line-height: 1; white-space: nowrap;
+/* ---- 2. Shared shell chrome ------------------------------------------- */
+.eigetsu-dialogue-bar {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 0.35rem clamp(0.6rem, 1.6vw, 1.5rem);
+  min-height: 76px; padding: 0.35rem 38px;
 }
-.site-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 18px; font-size: 13px; }
-.site-nav a {
-  color: var(--eigetsu-chrome-muted); text-decoration: none; padding: 4px 0;
-  border-bottom: 1px solid transparent; min-height: 32px; display: inline-flex; align-items: center;
+.eigetsu-dialogue-bar .eigetsu-brand {
+  color: var(--eigetsu-text-on-chrome); gap: 0.5rem;
 }
-.site-nav a:hover { color: var(--eigetsu-text-on-chrome); border-color: currentColor; }
-.site-nav a[aria-current="page"] { color: var(--eigetsu-text-on-chrome); border-color: var(--eigetsu-accent-warm); }
+.eigetsu-dialogue-bar .eigetsu-wordmark {
+  font: 400 1.35rem/1 var(--eigetsu-font-display);
+  letter-spacing: 0.16em;
+}
+.eigetsu-dialogue-bar .eigetsu-primary-nav { margin-inline-start: auto; }
+.eigetsu-dialogue-bar .eigetsu-theme-slot { margin-inline-start: 0; }
+.eigetsu-dialogue-bar .top-actions { gap: 20px; margin-inline-start: auto; }
+.eigetsu-dialogue-breadcrumbs {
+  border-top: 1px solid var(--eigetsu-border-subtle);
+}
+.eigetsu-dialogue-breadcrumbs .eigetsu-breadcrumbs {
+  margin: 0; padding: 0.25rem 38px;
+  font: 500 0.78rem/1.4 var(--eigetsu-font-body);
+}
+.eigetsu-dialogue-breadcrumbs .eigetsu-breadcrumbs a { color: var(--eigetsu-chrome-muted); }
+.eigetsu-dialogue-breadcrumbs .eigetsu-breadcrumbs [aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
+.eigetsu-site-footer { margin-top: 2rem; }
 .topbar, .modebar {
   background: var(--eigetsu-surface-chrome);
   color: var(--eigetsu-text-on-chrome);
@@ -183,14 +193,33 @@ dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
 .main-content[data-eigetsu-reading-theme="paper"] .empty-state { border-color: #ccc5b7; }
 
 /* ---- 5. Narrow header ------------------------------------------------- */
+.topbar { height: auto; display: block; padding: 0; }
+.eigetsu-dialogue-bar .top-actions { flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 900px) {
-  .topbar { height: auto; min-height: 76px; flex-wrap: wrap; }
-  .top-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .eigetsu-dialogue-bar { padding-inline: 16px; }
+  .eigetsu-dialogue-breadcrumbs .eigetsu-breadcrumbs { padding-inline: 16px; }
 }
-/* Keep the theme label readable; wrap the actions instead of clipping. */
+@media (max-width: 720px) {
+  .eigetsu-dialogue-bar { gap: 0.25rem 0.6rem; }
+  .eigetsu-dialogue-bar .eigetsu-brand { order: 1; }
+  .eigetsu-dialogue-bar .eigetsu-theme-slot { order: 2; margin-inline-start: auto; }
+  .eigetsu-dialogue-bar .eigetsu-menu-toggle { order: 3; }
+  .eigetsu-dialogue-bar .top-actions { order: 4; flex-basis: 100%; margin-inline-start: 0; justify-content: flex-start; }
+  .eigetsu-dialogue-bar .eigetsu-primary-nav { order: 5; flex-basis: 100%; margin-inline-start: 0; }
+  .eigetsu-dialogue-bar .eigetsu-primary-nav a { color: var(--eigetsu-chrome-muted); }
+  .eigetsu-dialogue-bar .eigetsu-primary-nav a[aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
+}
 @media (max-width: 600px) {
-  .topbar { height: auto; min-height: 76px; flex-wrap: wrap; padding: 10px 16px; }
-  .top-actions { flex-wrap: wrap; justify-content: flex-end; }
-  .eigetsu-theme-select { min-width: 8.5rem; max-width: none; }
+  .eigetsu-dialogue-bar .eigetsu-wordmark { font-size: 1.2rem; }
+  .eigetsu-dialogue-bar .eigetsu-theme-control { display: none; }
+  .eigetsu-dialogue-bar .eigetsu-theme-select { display: inline-block; min-width: 8.5rem; max-width: none; }
+  .eigetsu-dialogue-bar .top-actions .button { min-height: 40px; }
   .main-content { min-width: 0; }
+  .main-inner { min-width: 0; width: 100%; }
+  .main-inner > * { min-width: 0; }
+}
+@media (max-width: 360px) {
+  .hero-art { display: none; }
+  .hero { gap: 0; }
+  .hero h1 { font-size: 32px; }
 }

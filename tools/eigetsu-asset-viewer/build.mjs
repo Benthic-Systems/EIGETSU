@@ -3,7 +3,7 @@ import {mkdir, readdir, lstat, copyFile, readFile, writeFile} from "node:fs/prom
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {makeSourceZip} from "./source-archive.mjs";
-import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, sharedTheme, generatedOutputs} from "./tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, sharedTheme, sharedShell, generatedOutputs} from "./tools/modules.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
 const outputs=[...files,...generatedOutputs.map(output=>output.file)];
@@ -68,6 +68,18 @@ for(const name of sharedTheme){
   const file=await safeFile(path.resolve(root,"../../website/shared/theme",name));
   archiveEntries.push(["shared/theme/"+name,await readFile(file)]);
   await copyFile(file,path.join(distShared,name));
+}
+const distSite=path.join(dist,"shared","site");
+await mkdir(distSite,{recursive:true});
+await safeDirectory(path.join(dist,"shared"));
+await safeDirectory(distSite);
+for(const entry of await readdir(distSite,{withFileTypes:true})){
+  if(!entry.isFile()||!sharedShell.includes(entry.name))throw new Error("Unexpected shared site file: "+entry.name);
+}
+for(const name of sharedShell){
+  const file=await safeFile(path.resolve(root,"../../website/shared/site",name));
+  archiveEntries.push(["shared/site/"+name,await readFile(file)]);
+  await copyFile(file,path.join(distSite,name));
 }
 
 // The website shares ../fonts; a standalone dist keeps its fonts alongside it.

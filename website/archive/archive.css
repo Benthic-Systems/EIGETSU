@@ -12,15 +12,9 @@ body{margin:0;background:var(--ink);color:var(--paper);line-height:1.5}
 a{color:var(--focus);text-underline-offset:.2em}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 [hidden]{display:none!important}
-.skip{position:absolute;left:1rem;top:0;transform:translateY(-200%);background:var(--paper);color:var(--ink);padding:.5rem;z-index:5}
-.skip:focus{transform:none}
-.header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:.8rem clamp(1rem,5vw,5rem);background:var(--panel);border-bottom:1px solid var(--line)}
-.brand,h1,h2{font-family:Cormorant,Georgia,serif;font-weight:400;line-height:1.1}
-.brand{font-size:1.7rem;letter-spacing:.13em;color:var(--paper);text-decoration:none}
-nav{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
-nav a{color:var(--paper);padding:.45rem 0;text-decoration:none}
-nav a[aria-current],nav a:hover{text-decoration:underline}
-main,footer{width:min(100% - 2rem,68rem);margin-inline:auto}
+
+h1,h2{font-family:Cormorant,Georgia,serif;font-weight:400;line-height:1.1}
+main{width:min(100% - 2rem,68rem);margin-inline:auto;max-width:72rem}
 main{padding:clamp(1.5rem,4vw,3.5rem) 0 2rem}
 h1,h2,p{margin:0}
 h1{font-size:clamp(2.5rem,5vw,3.6rem);margin:.15rem 0 1.1rem}
@@ -58,7 +52,6 @@ summary{cursor:pointer;width:fit-content}
 @media(hover:hover){.tile:hover .tile-caption{opacity:1}.tile:hover img{transform:scale(1.025)}}
 .placeholder{display:grid;place-items:center;aspect-ratio:1;background:var(--eigetsu-studio-canvas);color:var(--muted);border-radius:5px;padding:1rem;text-align:center}
 #empty{margin:1.5rem 0;color:var(--muted)}
-footer{border-top:1px solid var(--line);padding:1rem 0 2.5rem;color:var(--muted);font-size:.82rem}
 dialog{width:min(96vw,72rem);height:min(84vh,52rem);max-width:none;max-height:92vh;padding:0;overflow:auto;scrollbar-gutter:stable;background:var(--panel);color:var(--paper);border:1px solid var(--line);border-radius:10px}
 dialog::backdrop{background:var(--eigetsu-overlay-backdrop)}
 .preview-controls{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.6rem .75rem;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -83,8 +76,7 @@ dl{margin:.75rem 0}dt{font-weight:700;margin-top:.65rem}dd{margin:.1rem 0;overfl
   .tile{border-radius:2px}
 }
 @media(max-width:450px){
-  .header{gap:.2rem .8rem}.header nav{font-size:.83rem;gap:.65rem}
-  main,footer{width:calc(100% - 1rem)}
+  main{width:calc(100% - 1rem)}
   .filter-fields{grid-template-columns:1fr}
   .gallery{gap:3px}
 }
@@ -124,14 +116,10 @@ input,select,.secondary,.filter-details summary{border-color:var(--control-line)
 @media(pointer:coarse),(hover:none){
   .secondary,.filter-details summary{min-height:44px}
   .close{width:44px;height:44px}
-  nav a{display:inline-flex;align-items:center;min-height:44px}
 }
 
 input::placeholder{color:var(--muted);opacity:1}
 
-.brand{display:inline-flex;align-items:center;gap:.55rem}
-.brand .site-mark{width:2rem;height:2rem;flex:none;color:var(--paper)}
-.brand{min-height:44px}
 
 /* Keep the collection and browsing controls close to the first image. */
 main{padding:clamp(1rem,2.5vw,2rem) 0 2rem}
@@ -188,3 +176,7 @@ dialog[open].is-zoomed{display:flex;flex-direction:column;overflow:hidden}
 @media(hover:hover){
   .portrait-previews .portrait-candidate:hover .tile-media img{transform:translateX(-50%)}
 }
+
+/* Breadcrumb strip sits directly below the shared header. */
+.eigetsu-breadcrumbs{margin-top:1rem}
+.eigetsu-site-footer{margin-top:3rem}
