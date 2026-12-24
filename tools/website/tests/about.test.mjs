@@ -128,16 +128,18 @@ test("Phase F registry and sitemap are consistent and boundaries remain intact",
   const registry = JSON.parse(await read("website/pages.json"));
   const byId = new Map(registry.pages.map((page) => [page.id, page]));
   assert.equal(byId.get("about").status, "live");
-  assert.equal(byId.get("dialogue-workbench").status, "planned");
+  assert.equal(byId.get("dialogue-workbench").status, "live");
   assert.equal(byId.get("legacy-workbench").status, "redirect");
   const sitemap = await read("website/sitemap.xml");
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   assert.ok(locs.includes(PRODUCTION_BASE + "/about/"));
-  assert.ok(!locs.some((loc) => loc.includes("dialogue-workbench") || loc.endsWith("/dialogue/archive.html")));
+  assert.ok(locs.includes(PRODUCTION_BASE + "/research/tools/dialogue-workbench/"));
+  assert.ok(!locs.some((loc) => loc.endsWith("/dialogue/archive.html")));
   const pageRegistry = await read("docs/website/PAGE-REGISTRY.md");
   assert.ok(pageRegistry.includes("| `about` | `/about/` | About · EIGETSU | about | - | live |"));
-  // Phase E boundary: legacy workbench must remain byte-identical to bc304ba.
-  const legacy = await readFile(resolve(root, "website/dialogue/archive.html"));
-  const sha = (await import("node:crypto")).createHash("sha256").update(legacy).digest("hex").toUpperCase();
-  assert.equal(sha, "D48BC1718EC78D6E1B80592DB7F453D2CA7AB8177FD1D3718458E26008FF596E");
+  // Phase E: legacy workbench is a permanent redirect stub to the canonical URL.
+  const legacy = await readFile(resolve(root, "website/dialogue/archive.html"), "utf8");
+  assert.match(legacy, /<title>Dialogue Workbench has moved · EIGETSU<\/title>/);
+  assert.match(legacy, /<meta name="robots" content="noindex, follow">/);
+  assert.match(legacy, /<meta http-equiv="refresh" content="0; url=\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">/);
 });

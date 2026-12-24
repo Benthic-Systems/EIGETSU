@@ -109,9 +109,9 @@
       "title": "Dialogue Workbench · EIGETSU",
       "section": "research",
       "parent": "research-tools",
-      "status": "planned",
+      "status": "live",
       "owner": "Dialogue Viewer team",
-      "source": "tools/dialogue-viewer/build-website.cjs",
+      "source": "tools/dialogue-viewer/build-website.cjs -> website/research/tools/dialogue-workbench/",
       "redirects": ["/dialogue/archive.html"]
     },
     {
@@ -152,7 +152,7 @@
       "parent": null,
       "status": "redirect",
       "owner": "Dialogue Viewer team",
-      "source": "website/dialogue/archive.html (redirect stub, planned)"
+      "source": "website/dialogue/archive.html (permanent redirect stub)"
     }
   ],
   "templates": [

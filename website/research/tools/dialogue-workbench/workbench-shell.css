@@ -1,0 +1,79 @@
+/* EIGETSU Dialogue Workbench chrome bridge.
+   Loaded after the shared shell and site.css. Uses only semantic design-system
+   tokens so First Light / Last Light apply to the workbench header and footer. */
+
+.eigetsu-workbench-header.eigetsu-site-header {
+  display: block;
+  border-bottom: 1px solid var(--eigetsu-accent-warm);
+}
+.eigetsu-workbench-header .eigetsu-site-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem clamp(0.6rem, 1.6vw, 1.5rem);
+  max-width: none;
+  min-height: 76px;
+  padding: 0.35rem clamp(1rem, 4vw, 2.5rem);
+}
+.eigetsu-workbench-header .eigetsu-brand {
+  color: var(--eigetsu-text-on-chrome);
+  gap: 0.5rem;
+}
+.eigetsu-workbench-header .eigetsu-wordmark {
+  font: 400 1.35rem/1 var(--eigetsu-font-display);
+  letter-spacing: 0.16em;
+}
+.eigetsu-workbench-header .eigetsu-primary-nav { margin-inline-start: auto; }
+.eigetsu-workbench-header .eigetsu-theme-slot { margin-inline-start: 0; }
+.eigetsu-workbench-header .top-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-inline-start: auto;
+}
+.eigetsu-workbench-header .local-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--eigetsu-chrome-muted);
+  font-size: 13px;
+}
+.eigetsu-workbench-header .topbar,
+.eigetsu-workbench-header .button-primary {
+  background: var(--eigetsu-chrome-action-fill);
+  border-color: var(--eigetsu-action-border);
+  color: var(--eigetsu-chrome-action-text);
+}
+.eigetsu-workbench-header .status-dot {
+  background: var(--eigetsu-status-success-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--eigetsu-status-success-text) 15%, transparent);
+}
+.eigetsu-workbench-breadcrumbs {
+  border-top: 1px solid var(--eigetsu-border-subtle);
+}
+.eigetsu-workbench-breadcrumbs .eigetsu-breadcrumbs {
+  margin: 0;
+  padding: 0.25rem clamp(1rem, 4vw, 2.5rem);
+  max-width: none;
+  font: 500 0.78rem/1.4 var(--eigetsu-font-body);
+}
+.eigetsu-workbench-breadcrumbs .eigetsu-breadcrumbs a { color: var(--eigetsu-chrome-muted); }
+.eigetsu-workbench-breadcrumbs .eigetsu-breadcrumbs [aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
+.eigetsu-site-footer { margin-top: 2rem; }
+
+@media (max-width: 720px) {
+  .eigetsu-workbench-header .eigetsu-brand { order: 1; }
+  .eigetsu-workbench-header .eigetsu-theme-slot { order: 2; margin-inline-start: auto; }
+  .eigetsu-workbench-header .eigetsu-menu-toggle { order: 3; }
+  .eigetsu-workbench-header .top-actions {
+    order: 4;
+    flex-basis: 100%;
+    margin-inline-start: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .eigetsu-workbench-header .eigetsu-primary-nav { order: 5; flex-basis: 100%; margin-inline-start: 0; }
+  .eigetsu-workbench-header .eigetsu-primary-nav a { color: var(--eigetsu-chrome-muted); }
+  .eigetsu-workbench-header .eigetsu-primary-nav a[aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
+  .eigetsu-workbench-header .local-indicator { display: none; }
+}

@@ -10,7 +10,7 @@ const pages = [
   ["landing", "website/index.html", "./shared/theme/"],
   ["viewer", "website/viewer/index.html", "../shared/theme/"],
   ["dialogue", "website/dialogue/index.html", "../shared/theme/"],
-  ["dialogue archive", "website/dialogue/archive.html", "../shared/theme/"],
+  ["dialogue workbench", "website/research/tools/dialogue-workbench/index.html", "../../../shared/theme/"],
   ["image archive", "website/archive/index.html", "../shared/theme/"],
 ];
 
@@ -63,4 +63,15 @@ test("the retired purple palette is not reintroduced outside the token file", as
       assert.ok(!text.includes(hex), file + " still contains the retired " + hex);
     }
   }
+});
+
+test("the legacy workbench URL is a shell-less permanent redirect stub", async () => {
+  const html = await read("website/dialogue/archive.html");
+  assert.match(html, /<title>Dialogue Workbench has moved · EIGETSU<\/title>/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/benthic-systems\.github\.io\/EIGETSU\/research\/tools\/dialogue-workbench\/">/);
+  assert.match(html, /<meta name="robots" content="noindex, follow">/);
+  assert.match(html, /<meta http-equiv="refresh" content="0; url=\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">/);
+  assert.match(html, /<a href="\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">Dialogue Workbench<\/a>/);
+  assert.doesNotMatch(html, /class="eigetsu-theme-control"/);
+  assert.doesNotMatch(html, /class="eigetsu-moon"/);
 });

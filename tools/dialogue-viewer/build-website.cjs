@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-/* Builds the EIGETSU website copy of the Dialogue Viewer.
-   The source of truth is this directory; website/dialogue/ is generated.
-   Run with --check to verify the committed copy is current.
+/* Builds the EIGETSU website copies of the Dialogue Viewer and the
+   Dialogue Workbench. The source of truth is this directory;
+   website/dialogue/ and website/research/tools/dialogue-workbench/ are
+   generated, and website/dialogue/archive.html is a permanent redirect stub.
+   Run with --check to verify the committed output is current.
 
    The public preview points at a synthetic demo API generated from demo.js -
    fictional sample text only, never extracted game dialogue. */
@@ -14,6 +16,11 @@ const vm = require("node:vm");
 const sourceDir = __dirname;
 const root = path.resolve(sourceDir, "..", "..");
 const targetDir = path.join(root, "website", "dialogue");
+const workbenchDir = path.join(root, "website", "research", "tools", "dialogue-workbench");
+const redirectFile = path.join(targetDir, "archive.html");
+const WORKBENCH_BASE = "../../..";
+const WORKBENCH_CANONICAL = "https://benthic-systems.github.io/EIGETSU/research/tools/dialogue-workbench/";
+const WORKBENCH_TARGET = "../../research/tools/dialogue-workbench/";
 const check = process.argv.includes("--check");
 
 const read = name => fs.readFileSync(path.join(sourceDir, name), "utf8");
@@ -104,17 +111,82 @@ function page(shell) {
   return html;
 }
 
-function archivePage() {
+function workbenchPage(shell) {
   let html = read("index.html");
+  const description = "Local browser workbench for importing, merging, filtering and exporting bilingual dialogue collections from your own permitted scripts.";
+  const title = "Dialogue Workbench · EIGETSU";
   html = html.replace('<meta name="color-scheme" content="light">', '<meta name="color-scheme" content="light dark">');
-  html = html.replace("<head>", "<head>\n" + sharedHead);
+  // theme-boot.js is first in <head>; shared tokens precede all app styles.
+  html = html.replace("<head>", `<head>
+  <meta name="theme-color" content="#EDE6DA">
+  <script src="${WORKBENCH_BASE}/shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="${WORKBENCH_BASE}/shared/theme/favicon.svg">
+  <link rel="stylesheet" href="${WORKBENCH_BASE}/shared/theme/tokens.css">
+  <link rel="stylesheet" href="${WORKBENCH_BASE}/shared/theme/themes.css">
+  <link rel="stylesheet" href="${WORKBENCH_BASE}/shared/theme/components.css">
+  <link rel="stylesheet" href="${WORKBENCH_BASE}/shared/site/site-shell.css">`);
+  html = html.replace(/<title>[^<]*<\/title>/, [
+    "<title>" + title + "</title>",
+    '  <link rel="canonical" href="' + WORKBENCH_CANONICAL + '">',
+    '  <meta name="description" content="' + description + '">',
+    '  <meta property="og:title" content="' + title + '">',
+    '  <meta property="og:description" content="' + description + '">',
+    '  <meta property="og:type" content="website">',
+    '  <meta property="og:url" content="' + WORKBENCH_CANONICAL + '">'
+  ].join("\n"));
+  html = html.replace('<html lang="en">', '<html lang="en" data-theme-fixed="shared">');
   html = html.replace('<link rel="stylesheet" href="styles.css">',
-    '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="site.css">');
+    '<link rel="stylesheet" href="styles.css">\n  <link rel="stylesheet" href="site.css">\n  <link rel="stylesheet" href="workbench-shell.css">');
   html = html.replace(/<svg class="brand-mark"[\s\S]*?<\/svg>/,
-    '<img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">');
-  html = html.replace('<div class="top-actions">', '<div class="top-actions">\n      ' + themeControl);
-  html = html.replace("</body>", '<script type="module" src="../shared/theme/theme.js"></script>\n</body>');
+    '<img class="eigetsu-moon" src="' + WORKBENCH_BASE + '/shared/theme/moon.svg" alt="" width="34" height="34">');
+  // Merge the shared header, the existing workbench actions and breadcrumbs
+  // into one header. renderHeader supplies the single theme control.
+  const header = shell.renderHeader({ section: "research", base: WORKBENCH_BASE });
+  const crumbs = shell.renderBreadcrumbs([
+    { label: "Research", path: "research/" },
+    { label: "Development Tools", path: "research/tools/" },
+    { label: "Dialogue Workbench" },
+  ], { base: WORKBENCH_BASE });
+  const mergedHeader = header
+    .replace('<header class="eigetsu-site-header eigetsu-on-chrome">', '<header class="eigetsu-site-header eigetsu-on-chrome eigetsu-workbench-header">')
+    .replace('    </div>\n  </div>\n</header>', `    </div>
+    <div class="top-actions">
+      <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
+      <button class="button button-primary" id="open-import"><svg class="icon"><use href="#i-import"/></svg>Import files</button>
+    </div>
+  </div>
+  <div class="eigetsu-workbench-breadcrumbs">
+${crumbs}
+  </div>
+</header>`);
+  if (mergedHeader === header) throw new Error("workbench header merge marker not found");
+  const headerFrom = html.indexOf('  <header class="topbar eigetsu-on-chrome">');
+  const headerTo = html.indexOf('  <div class="workspace">');
+  if (headerFrom < 0 || headerTo < 0) throw new Error("index.html header bounds not found");
+  html = html.slice(0, headerFrom) + mergedHeader + "\n\n" + html.slice(headerTo);
+  html = html.replace('<main class="main-content">', '<main class="main-content" id="main" tabindex="-1">');
+  html = html.replace('  <dialog id="import-dialog"', shell.renderFooter({ base: WORKBENCH_BASE }) + '\n  <dialog id="import-dialog"');
+  html = html.replace("</body>",
+    '<script type="module" src="' + WORKBENCH_BASE + '/shared/theme/theme.js"></script>\n' +
+    '<script src="' + WORKBENCH_BASE + '/shared/site/site-menu.js"></script>\n</body>');
   return html;
+}
+
+function redirectStub() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dialogue Workbench has moved · EIGETSU</title>
+  <link rel="canonical" href="${WORKBENCH_CANONICAL}">
+  <meta name="robots" content="noindex, follow">
+  <meta http-equiv="refresh" content="0; url=${WORKBENCH_TARGET}">
+</head>
+<body>
+  <p>This page has moved to the <a href="${WORKBENCH_TARGET}">Dialogue Workbench</a>.</p>
+</body>
+</html>
+`;
 }
 
 function loadDemoCollection(directory = sourceDir) {
@@ -179,10 +251,10 @@ function demoApiFiles(collection, version = "0.1.0") {
   return { manifest, files };
 }
 
-function outputs(shell = { renderFooter: () => "" }) {
+function outputs(shell = { renderFooter: () => "", renderHeader: () => "", renderBreadcrumbs: () => "" }) {
   const collection = loadDemoCollection();
   const demo = demoApiFiles(collection);
-  const files = {
+  const viewerFiles = {
     "index.html": page(shell),
     "styles.css": read("styles.css"),
     // The site fonts live one level up, shared with the landing page.
@@ -195,51 +267,70 @@ function outputs(shell = { renderFooter: () => "" }) {
     "hosted-client.js": read("hosted-client.js"),
     "reading-state.js": read("reading-state.js"),
     "text-format.js": read("text-format.js"),
-    // The import-based archive shell and its dependencies.
-    "archive.html": archivePage(),
+  };
+  for (const [name, content] of Object.entries(demo.files)) viewerFiles["demo-api/" + name] = content;
+  // The Dialogue Workbench is a separate application at depth 3. It shares
+  // the same core/app/demo/sample logic but never merges with the Viewer runtime.
+  const workbenchFiles = {
+    "index.html": workbenchPage(shell),
+    "styles.css": read("styles.css"),
+    "site.css": read("site.css"),
+    "workbench-shell.css": read("workbench-shell.css"),
     "reading-theme.js": read("reading-theme.js"),
     "app.js": read("app.js"),
     "core.js": read("core.js"),
-    "demo.js": read("demo.js")
+    "demo.js": read("demo.js"),
   };
-  for (const [name, content] of Object.entries(demo.files)) files["demo-api/" + name] = content;
-  return { files, manifest: demo.manifest };
+  return { viewerFiles, workbenchFiles, redirect: redirectStub(), manifest: demo.manifest };
 }
 
 const asText = content => (Buffer.isBuffer(content) ? content.toString("utf8") : content);
 
+function checkDirectory(directory, files, label, stale) {
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(directory, name);
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n") !== asText(content).replaceAll("\r\n", "\n")) stale.push(label + "/" + name);
+  }
+  if (fs.existsSync(directory)) {
+    const expected = new Set(Object.keys(files));
+    for (const entry of fs.readdirSync(directory, { recursive: true })) {
+      const rel = entry.replaceAll("\\", "/");
+      if (!expected.has(rel) && fs.statSync(path.join(directory, rel)).isFile()) stale.push(label + "/" + rel + " (unexpected)");
+    }
+  }
+}
+
 // Only run as a script; the tests require this module for the demo helpers.
 if (require.main === module) {
 (async () => {
-  const { renderFooter } = await import("../website/lib/site-shell.mjs");
-  const { files } = outputs({ renderFooter });
+  const { renderBreadcrumbs, renderFooter, renderHeader } = await import("../website/lib/site-shell.mjs");
+  const { viewerFiles, workbenchFiles, redirect } = outputs({ renderBreadcrumbs, renderFooter, renderHeader });
   if (check) {
     const stale = [];
-    for (const [name, content] of Object.entries(files)) {
-      const file = path.join(targetDir, name);
-      if (!fs.existsSync(file) || fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n") !== asText(content).replaceAll("\r\n", "\n")) stale.push(name);
-    }
-    if (fs.existsSync(targetDir)) {
-      const expected = new Set(Object.keys(files));
-      for (const entry of fs.readdirSync(targetDir, { recursive: true })) {
-        const rel = entry.replaceAll("\\", "/");
-        if (!expected.has(rel) && fs.statSync(path.join(targetDir, rel)).isFile()) stale.push(rel + " (unexpected)");
-      }
-    }
+    checkDirectory(targetDir, { ...viewerFiles, "archive.html": redirect }, "website/dialogue", stale);
+    checkDirectory(workbenchDir, workbenchFiles, "website/research/tools/dialogue-workbench", stale);
     if (stale.length) {
-      console.error("website/dialogue is stale: " + stale.join(", ") + "\nRun node tools/dialogue-viewer/build-website.cjs");
+      console.error("Dialogue website output is stale: " + stale.join(", ") + "\nRun node tools/dialogue-viewer/build-website.cjs");
       process.exitCode = 1;
-    } else console.log("website/dialogue is up to date (" + Object.keys(files).length + " files)");
+    } else console.log("website/dialogue and website/research/tools/dialogue-workbench are up to date (" +
+      (Object.keys(viewerFiles).length + 1 + Object.keys(workbenchFiles).length) + " files)");
   } else {
     fs.rmSync(targetDir, { recursive: true, force: true });
-    for (const [name, content] of Object.entries(files)) {
+    for (const [name, content] of Object.entries({ ...viewerFiles, "archive.html": redirect })) {
       const file = path.join(targetDir, name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, content);
     }
-    console.log("wrote " + Object.keys(files).length + " files to website/dialogue");
+    fs.rmSync(workbenchDir, { recursive: true, force: true });
+    for (const [name, content] of Object.entries(workbenchFiles)) {
+      const file = path.join(workbenchDir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    }
+    console.log("wrote " + (Object.keys(viewerFiles).length + 1) + " files to website/dialogue and " +
+      Object.keys(workbenchFiles).length + " files to website/research/tools/dialogue-workbench");
   }
 })();
 }
 
-module.exports = { root, sourceDir, targetDir, loadDemoCollection, buildDemoDataset, demoApiFiles, outputs };
+module.exports = { root, sourceDir, targetDir, workbenchDir, redirectFile, loadDemoCollection, buildDemoDataset, demoApiFiles, outputs, redirectStub };
