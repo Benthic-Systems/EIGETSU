@@ -62,7 +62,8 @@ import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDEN
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
-import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys} from "./model-state.js";
+import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys,
+  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys} from "./model-state.js";
 import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
@@ -5423,6 +5424,48 @@ async function resolveModelState(item,{fresh=false}={}){
   task.then(result=>{if(!result?.ok&&modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);});
   return task;
 }
+// Resolve the separate INFERRED reference appearance: Model -> Folder ->
+// PartsSets -> S0/S4 candidate -> exact GRP part blocks (list 1 + list 2).
+// Nothing here changes Default, All, Coherent, Custom or Reset.
+async function resolveReferenceAppearance(item,{fresh=false}={}){
+  const fallback=reason=>({ok:false,reason});
+  if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
+  if(item?.g1mxModelIndex!==undefined)return fallback("Embedded G1MX models have no G1M file ID.");
+  if(!folder.connected)return fallback("Open the game folder to resolve the model's PartsSet data.");
+  const g1m=item?.fileId?parseInt(item.fileId,16):null;
+  if(!Number.isSafeInteger(g1m))return fallback("This model has no G1M file ID.");
+  const generation=folderGeneration,key="ref:"+generation+":"+g1m;
+  if(!fresh&&modelStateResolutions.has(key))return modelStateResolutions.get(key);
+  const task=(async()=>{
+    let objects=await objectIndex(autoLinkToken);
+    if(!objects&&generation===folderGeneration)objects=await objectIndex(autoLinkToken);
+    if(generation!==folderGeneration)return fallback("The folder changed while resolving PartsSet data.");
+    if(!objects)return fallback("The object database index is unavailable.");
+    if(!objects.records)return fallback("No kidsobjdb records are indexed in this folder.");
+    if(objects.truncated)return fallback("The object database index is incomplete: "+(objects.reason??"a size cap was reached")+".");
+    const folderSets=resolveFolderPartsSets(objects.objectsByHash,g1m);
+    if(!folderSets.ok)return folderSets;
+    const entry=folderAssetMap().get(folderSets.grpFileId);
+    if(!entry||entry.ext!=="grp")return fallback("The model's GRP group table is not in this folder.");
+    let bytes;
+    try{bytes=await readFolderEntryBytes(entry);}
+    catch(error){return fallback("The GRP group table could not be read: "+(error?.message||error));}
+    if(generation!==folderGeneration)return fallback("The folder changed while resolving PartsSet data.");
+    let grp;
+    try{grp=parseGRP(bytes);}
+    catch(error){return fallback("The GRP group table is invalid: "+(error?.message||error));}
+    const partition=grpPartBlocks(grp.records,item.data.meshGroups??[]);
+    if(!partition.ok)return fallback(partition.reason);
+    const reference=referenceAppearanceVisibility({partsSets:folderSets.partsSets,blocks:partition.blocks});
+    if(!reference.ok)return reference;
+    const groupedSources=new Set((item.data.meshGroups??[]).flatMap(group=>group.indices??[]));
+    const hiddenSources=new Set([...reference.hiddenSources].filter(index=>groupedSources.has(index)));
+    return {ok:true,folderSets,partition,reference,hiddenSources};
+  })();
+  modelStateResolutions.set(key,task);
+  task.then(result=>{if(!result?.ok&&modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);});
+  return task;
+}
 function buildMeshGroups(item){
   const materialOf=new Map();
   for(const mesh of item?.kind==="model"?item.data.submeshes??[]:[])
@@ -5495,6 +5538,7 @@ function buildMeshGroups(item){
     ["default","Default","Show the groups named by the model's render-parts Hi set. This is an Inferred default (render-parts Hi set), not the game default."],
     ["all","All","Show every mesh group."],
     ["coherent",COHERENT_LABEL,COHERENT_HINT],
+    ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()],
     ["custom","Custom","Restore the last manual group and submesh selection, or keep the current one when none was made."],
     ["reset","Reset","Re-apply the inferred Default after manual changes."]]){
     const button=document.createElement("button");button.type="button";
@@ -5517,7 +5561,7 @@ function buildMeshGroups(item){
     view.modelState=state;view.modelStateNotice=notice??"";
     for(const [action,button] of Object.entries(stateButtons))
       button.setAttribute("aria-pressed",String(action===state));
-    stateStatus.textContent=notice||defaultStateHint();
+    stateStatus.textContent=notice||(state==="reference"?referenceStateHint():defaultStateHint());
   }
   // Any manual edit is a new request: it invalidates a pending Default
   // resolution so its late result cannot replace the edit, records the
@@ -5540,6 +5584,7 @@ function buildMeshGroups(item){
   }
   function setStateBusy(busy){
     stateButtons.default.disabled=busy;
+    stateButtons.reference.disabled=busy;
     if(resetButton)resetButton.disabled=busy;
   }
   function setAllGroups(){
@@ -5603,10 +5648,14 @@ function buildMeshGroups(item){
     if(target==="all"){setAllGroups();setModelState("all");return;}
     if(target==="coherent"){showCoherentPreview();return;}
     if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
-    // Default and Reset both resolve the chain; Reset ignores the cache.
-    setModelState("default",RESOLVING_NOTICE);
+    const isReference=target==="reference";
+    // Default and Reset resolve the 6C/Hi chain; Reference resolves the
+    // separate Folder PartsSet chain. Reset ignores the cache.
+    setModelState(target,RESOLVING_NOTICE);
     setStateBusy(true);
-    const result=await resolveModelState(item,{fresh:action==="reset"});
+    const result=isReference
+      ? await resolveReferenceAppearance(item,{fresh:false})
+      : await resolveModelState(item,{fresh:action==="reset"});
     setStateBusy(false);
     // The preview may have moved on while the GRP and database bytes were read;
     // a rebuilt inspector has a new status element, so the old one is detached.
@@ -5614,8 +5663,26 @@ function buildMeshGroups(item){
       // An abandoned resolution must not leave "Resolving…" behind. A manual
       // edit or newer choice already replaced the state, so this only restores
       // a view nothing else has touched.
-      if(request===view.stateRequest&&view.modelState==="default"&&view.modelStateNotice===RESOLVING_NOTICE)
+      if(request===view.stateRequest&&view.modelState===target&&view.modelStateNotice===RESOLVING_NOTICE)
         setModelState(previous.state,previous.notice);
+      return;
+    }
+    if(isReference){
+      if(!result.ok){
+        setAllGroups();
+        setModelState("all",referenceStateFallback(result.reason));
+        return;
+      }
+      // Exact GRP part membership decides visibility at submesh granularity.
+      // Merged tag rows stay on when any of their submeshes is selected;
+      // submeshHidden carries the exact exclusions, so expanding a row shows
+      // the precise inferred selection and lets the user adjust it manually.
+      meshGroupIsolates.delete(item);submeshHidden.clear();
+      for(const source of result.hiddenSources)submeshHidden.add(source);
+      const keys=referenceVisibleKeys(meshGroupState,result.reference.visibleSources);
+      for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
+      renderGroups();syncListControls();applyMeshVisibilityAction();
+      setModelState("reference",referenceStateSummary(result.reference,result.reference.visibleSources,result.partition.totalSources));
       return;
     }
     const outcome=modelStateOutcome(action,result);

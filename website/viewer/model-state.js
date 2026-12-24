@@ -31,6 +31,9 @@ export const MODEL_STATE_CHAIN = Object.freeze({
   modelType: 0xD40B3C8F,
   modelG1M: 0x8AB68B3F,
   modelPartsContainer: 0x78C06C23,
+  modelPartsFolder: 0x00BAE1C9,
+  folderType: 0x63026395,
+  folderPartsSets: 0xE21FF09F,
   modelGrpTable: 0x3BBFD9A5,
   containerType: 0x6C01215E,
   containerHiParts: 0x9EF70229,
@@ -55,15 +58,17 @@ export function defaultStateHint() {
   return DEFAULT_STATE_LABEL + ": " + MODEL_STATE_EVIDENCE_TEXT + ".";
 }
 
-// Five selector entries: Default, All, Coherent (heuristic), Custom and
-// Reset. Reset is an action that lands on Default and Coherent is a
-// viewer-generated heuristic (see coherent-preset.js), so neither is a
-// recovered engine state; a manual edit always moves the selector to Custom.
-export const MODEL_STATE_ACTIONS = Object.freeze(["default", "all", "coherent", "custom", "reset"]);
-export const MODEL_STATES = Object.freeze(["default", "all", "coherent", "custom"]);
+// Six selector entries: Default, All, Coherent (heuristic), Reference
+// appearance (Inferred), Custom and Reset. Reset is an action that lands on
+// Default; Coherent is a viewer-generated heuristic (see coherent-preset.js);
+// Reference appearance is an INFERRED composition from Folder PartsSets and
+// the 13 in-game references, never a recovered engine default. None of them
+// auto-applies on model open, and a manual edit always moves to Custom.
+export const MODEL_STATE_ACTIONS = Object.freeze(["default", "all", "coherent", "reference", "custom", "reset"]);
+export const MODEL_STATES = Object.freeze(["default", "all", "coherent", "reference", "custom"]);
 export function nextModelState(current, action) {
   if (action === "reset" || action === "default") return "default";
-  if (action === "all" || action === "coherent" || action === "custom") return action;
+  if (action === "all" || action === "coherent" || action === "reference" || action === "custom") return action;
   if (action === "manual-edit") return "custom";
   return MODEL_STATES.includes(current) ? current : "all";
 }
@@ -80,6 +85,7 @@ export function modelStateOutcome(action, resolution) {
     notice: prefix + reason + " Showing All groups instead; the actual default selection is Unknown."};
 }
 
+const hex32 = value => "0x" + (value >>> 0).toString(16).padStart(8, "0");
 function unique(values) {
   const seen = new Set(), out = [];
   for (const value of values ?? []) {
@@ -224,4 +230,268 @@ export function defaultStateSummary(chain, visible, totalGroups) {
   if (visible?.unmatchedParts) text += " (" + visible.unmatchedParts + " name no part here)";
   text += " \u00b7 " + (visible?.covered?.size ?? 0) + " of " + (totalGroups ?? 0) + " list-1 group(s)";
   return text + ".";
+}
+
+
+// ---------------------------------------------------------------------------
+// Reference appearance (Inferred) - separate from Default and Coherent.
+//
+// Evidence (verification/saber-visual-reference-analysis-2026-12-24.md,
+// verification/mesh-group-list-semantics-2026-12-24.md,
+// verification/parts-set-semantics-2026-12-23.md):
+//   - Verified: Saber's Model 0xE5E7DCAC has Folder 0x12539743 with 11
+//     PartsSets; S0 (0x95D294EE) and S4 (0x2AD84FF2) have IDENTICAL part
+//     lists (6 parts: 0x3057221F, 0xB586DFD8, 0x87603344, 0x47AB9E97,
+//     0x6B899DC5, 0xF7CF53B8). No field discriminates them; S0 is chosen
+//     deterministically by Folder order, S4 is its exact duplicate.
+//   - Verified: 0/13 in-game references show a fox mask, an unsheathed blade,
+//     or the short braid; they show one long braid and a sheathed sword with
+//     hilt/tsuba. GRP part membership isolates those alternatives.
+//   - Verified: GRP records partition the G1M submeshes into contiguous blocks
+//     of [m list-1 groups / n list-1 submeshes][q list-2 submeshes]; q counts
+//     submeshes, not groups (327/327 clean G1M+GRP pairs).
+//   - Inferred: this composition matches the references; it is NOT a
+//     game-defined default. Unknown: which PartsSet (if any) the game starts
+//     with, and how the runtime treats list 2 or parts in no PartsSet.
+//
+// Conservative policies for geometry outside the selected PartsSet (both
+// labelled INFERRED, never demonstrated as game behaviour):
+//   1. Uncovered list-2 submeshes stay visible. For Saber, SUB 36/38 (hair
+//      shells) and SUB 57/58 (cloth) sit in GRP parts selected by no
+//      PartsSet; hiding them would lose eye/hair/cloth geometry. Coincident
+//      hair shells are never discarded merely because they overlap.
+//   2. Parts whose hash appears in NO PartsSet of the Folder stay visible
+//      (uncovered auxiliary parts: Saber's inner feet SUB 34, collar cloth
+//      SUB 40, hands/forearms/cuffs/cloth SUB 48-56), EXCEPT the two
+//      reference-excluded fox-mask parts (D-01), whose list-1 submeshes are
+//      hidden while their list-2 hair shells follow policy 1.
+//   3. Parts that appear in OTHER PartsSets of the Folder but never co-occur
+//      with the chosen PartsSet (short braid, unsheathed blades) are hidden.
+//   4. Selected parts cover BOTH their n list-1 and q list-2 submeshes;
+//      eye layers (SUB 32/33) and hair shell (SUB 39) stay visible.
+// All decisions are derived from exact GRP part blocks, never from hardcoded
+// submesh ids or merged tag identity.
+export const REFERENCE_APPEARANCE_LABEL = "Reference appearance (Inferred)";
+export const REFERENCE_APPEARANCE_TAGLINE =
+  "INFERRED from Folder PartsSets and in-game references - not a game-defined default";
+export const REFERENCE_STATE_EVIDENCE = Object.freeze({
+  folderPartsSets: "Verified",
+  grpPartBlocks: "Verified",
+  referenceComposition: "Inferred",
+  gameDefaultSelection: "Unknown",
+  runtimeList2Treatment: "Unknown"
+});
+export const REFERENCE_STATE_EVIDENCE_TEXT =
+  "Folder PartsSets and GRP part blocks Verified · reference composition Inferred · game default selection and runtime list-2 treatment Unknown";
+export function referenceStateHint() {
+  return REFERENCE_APPEARANCE_LABEL + ": INFERRED composition. " + REFERENCE_STATE_EVIDENCE_TEXT +
+    ". Not auto-applied; uncovered parts and list-2 submeshes are kept visible conservatively.";
+}
+
+// Part hashes (GRP word 0, never submesh ids) anchored on the 13-reference
+// catalogue and the Verified Saber Folder/PartsSet/GRP join. Semantic labels
+// of individual submeshes come from the isolate renders in the visual report.
+export const REFERENCE_APPEARANCE_SPEC = Object.freeze({
+  // D-01: fox mask parts (GRP list-1 groups 33/34 -> SUB 35/37), in no PartsSet.
+  maskParts: Object.freeze([0xB6CB4E25, 0xE93E8605]),
+  // D-02: unsheathed blade parts (groups 52/53/54 -> SUB 59/60/61); hilt 55 kept.
+  bladeParts: Object.freeze([0xBE31EEC2, 0x82C3D0E1, 0x4755B300]),
+  // D-03: long braid part (group 37 -> SUB 42), not the short braid part (group 36).
+  longBraidPart: 0x87603344,
+  // D-02/D-11: hilt/tsuba part (group 55 -> SUB 62), matching the sheathed sword.
+  hiltPart: 0x6B899DC5
+});
+
+// Resolve a G1M's Folder -> ordered PartsSet ids -> part hash arrays. Unlike
+// resolvePartsChain (the 6C/Hi route), this reads the Model's
+// PartsSetContainerObjectNameHash (0x00BAE1C9) and Folder ObjectNameHashArray
+// (0xE21FF09F). Both routes are disjoint for Folder-PartsSet characters.
+export function resolveFolderPartsSets(objectsByHash, g1mFileId) {
+  const g1m = g1mFileId >>> 0;
+  if (!Number.isSafeInteger(g1mFileId) || g1mFileId < 0 || g1mFileId > 0xFFFFFFFF)
+    return {ok: false, reason: "No valid G1M file ID.", modelObject: null};
+  const models = [];
+  for (const entries of objectsByHash?.values?.() ?? [])
+    for (const entry of entries ?? [])
+      if (entry?.type === MODEL_STATE_CHAIN.modelType && propValues(entry, MODEL_STATE_CHAIN.modelG1M).includes(g1m))
+        models.push(entry);
+  if (!models.length) return {ok: false, reason: "No Model record references this G1M file ID.", modelObject: null};
+  let reason = "The Model record has no PartsSet Folder.";
+  for (const model of models) {
+    const folderId = unique(propValues(model, MODEL_STATE_CHAIN.modelPartsFolder))[0];
+    if (!folderId) continue;
+    const folder = entriesOf(objectsByHash, folderId).find(entry => entry.type === MODEL_STATE_CHAIN.folderType);
+    if (!folder) { reason = "The PartsSet Folder record was not found."; continue; }
+    const ids = unique(propValues(folder, MODEL_STATE_CHAIN.folderPartsSets));
+    if (!ids.length) { reason = "The PartsSet Folder is empty."; continue; }
+    const partsSets = [];
+    for (const id of ids) {
+      const record = entriesOf(objectsByHash, id).find(entry => entry.type === MODEL_STATE_CHAIN.partsSetType);
+      if (!record) continue;
+      partsSets.push({id, partHashes: unique(propValues(record, MODEL_STATE_CHAIN.partsSetArray))});
+    }
+    if (!partsSets.length) { reason = "No PartsSet records resolve from this Folder."; continue; }
+    const grpFileId = unique(propValues(model, MODEL_STATE_CHAIN.modelGrpTable))[0] ?? 0;
+    if (!grpFileId) { reason = "The Model record has no GRP group table."; continue; }
+    return {ok: true, reason: null, modelObject: model.object, folderId, grpFileId, partsSets};
+  }
+  return {ok: false, reason, modelObject: models[0]?.object ?? null};
+}
+
+// Exact GRP part blocks. Every GRP record owns a contiguous block of source
+// submeshes: the next m list-1 groups (n list-1 submeshes) followed by the
+// next q list-2 submeshes (q counts submeshes, consuming list-2 groups in
+// ordinal order). Refuses to guess if the table does not partition the G1M's
+// list-1 and list-2 groups exactly.
+export function grpPartBlocks(records, meshGroups) {
+  const groups = Array.isArray(meshGroups) ? meshGroups : [];
+  const list1 = groups.filter(group => group?.list !== 2).sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
+  const list2 = groups.filter(group => group?.list === 2).sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
+  const blocks = [];
+  let g1 = 0, g2 = 0, seen = new Set(), list1Submeshes = 0, list2Submeshes = 0;
+  for (const record of records ?? []) {
+    const m = record?.m >>> 0, n = record?.n >>> 0, q = record?.q >>> 0;
+    if (g1 + m > list1.length)
+      return {ok: false, reason: "The GRP table covers more list-1 groups than this model has.", blocks: []};
+    const l1 = list1.slice(g1, g1 + m);
+    const l1Sources = [];
+    for (const group of l1) for (const index of group.indices ?? []) {
+      if (seen.has(index)) return {ok: false, reason: "GRP part blocks overlap on submesh " + index + ".", blocks: []};
+      seen.add(index); l1Sources.push(index);
+    }
+    if (new Set(l1Sources).size !== n)
+      return {ok: false, reason: "GRP record " + (record.index ?? 0) + " names " + n +
+        " list-1 submesh(es) but its group range has " + l1Sources.length + ".", blocks: []};
+    const l2Sources = [];
+    while (l2Sources.length < q) {
+      if (g2 >= list2.length)
+        return {ok: false, reason: "The GRP table asks for more list-2 submeshes than this model has.", blocks: []};
+      const group = list2[g2++];
+      for (const index of group.indices ?? []) {
+        if (seen.has(index)) return {ok: false, reason: "GRP part blocks overlap on submesh " + index + ".", blocks: []};
+        seen.add(index); l2Sources.push(index);
+      }
+    }
+    list2Submeshes += l2Sources.length;
+    if (l2Sources.length !== q)
+      return {ok: false, reason: "GRP record " + (record.index ?? 0) + " overshoots a list-2 group boundary.", blocks: []};
+    blocks.push({index: record.index ?? blocks.length, hash: record.hash >>> 0, m, n, q,
+      list1Ordinals: l1.map(group => group.ordinal ?? 0),
+      list1Sources: l1Sources, list2Sources: l2Sources, sources: [...l1Sources, ...l2Sources]});
+    list1Submeshes += l1Sources.length;
+    g1 += m;
+  }
+  if (g1 !== list1.length)
+    return {ok: false, reason: "The GRP table covers " + g1 + " list-1 groups but this model has " + list1.length + ".", blocks: []};
+  if (g2 !== list2.length || seen.size !== list1Submeshes + list2Submeshes)
+    return {ok: false, reason: "The GRP table does not partition the list-2 submeshes exactly.", blocks: []};
+  return {ok: true, reason: null, blocks, list1Groups: list1.length, list2Groups: list2.length,
+    totalSources: seen.size};
+}
+
+function sameHashes(a, b) {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every(hash => set.has(hash));
+}
+
+// Choose the reference-consistent PartsSet from the Folder's data, then
+// resolve exact visibility over the GRP part blocks. Part hashes are evidence
+// anchors; every visible/hidden submesh is decided by the GRP block of its
+// part, in list 1 or list 2. Never claims to be the game's initial state.
+export function referenceAppearanceVisibility({partsSets, blocks, spec = REFERENCE_APPEARANCE_SPEC}) {
+  const forbidden = new Set([...spec.maskParts, ...spec.bladeParts]);
+  const required = [spec.longBraidPart, spec.hiltPart];
+  const candidates = (partsSets ?? []).filter(set => set.partHashes?.length &&
+    required.every(hash => set.partHashes.includes(hash)) &&
+    !set.partHashes.some(hash => forbidden.has(hash)));
+  if (!candidates.length)
+    return {ok: false, reason: "No Folder PartsSet matches the inferred reference composition (long braid, hilt, no drawn blade or mask)."};
+  const identicalCandidates = candidates.every(set => sameHashes(set.partHashes, candidates[0].partHashes));
+  let discriminator = null;
+  if (!identicalCandidates) {
+    const first = new Set(candidates[0].partHashes);
+    const diff = new Set();
+    for (const set of candidates) for (const hash of set.partHashes) if (!first.has(hash)) diff.add(hash);
+    for (const hash of first) for (const set of candidates) if (!set.partHashes.includes(hash)) diff.add(hash);
+    discriminator = "part-list difference on " + [...diff].map(hex32).join(", ");
+  }
+  const chosen = candidates[0];
+  const chosenHashes = new Set(chosen.partHashes);
+  const folderHashes = new Set();
+  for (const set of partsSets ?? []) for (const hash of set.partHashes ?? []) folderHashes.add(hash);
+  const maskParts = new Set(spec.maskParts);
+
+  const visibleSources = new Set(), hiddenSources = new Set();
+  const selectedList1 = new Set(), selectedList2 = new Set();
+  const uncoveredList2Sources = new Set(), retainedUncoveredParts = new Set(), hiddenParts = new Set();
+  let selectedParts = 0, unmatchedParts = 0;
+  for (const hash of chosen.partHashes) {
+    if (blocks.some(block => block.hash === hash)) selectedParts++; else unmatchedParts++;
+  }
+  for (const block of blocks) {
+    const inSelected = chosenHashes.has(block.hash);
+    const inFolder = folderHashes.has(block.hash);
+    const isMaskPart = maskParts.has(block.hash);
+    if (inSelected) {
+      for (const source of block.list1Sources) { visibleSources.add(source); selectedList1.add(source); }
+      for (const source of block.list2Sources) { visibleSources.add(source); selectedList2.add(source); }
+    } else {
+      for (const source of block.list1Sources) {
+        // Uncovered-part policy: retain list-1 geometry of parts in no PartsSet
+        // unless reference evidence explicitly excludes them (the two masks).
+        const keep = !inFolder && !isMaskPart;
+        if (keep) { visibleSources.add(source); retainedUncoveredParts.add(block.hash); }
+        else { hiddenSources.add(source); hiddenParts.add(block.hash); }
+      }
+      for (const source of block.list2Sources) {
+        // Uncovered list-2 policy: always keep list-2 submeshes not covered by
+        // the selected parts (eye/hair/cloth geometry is not proven optional).
+        visibleSources.add(source); uncoveredList2Sources.add(source);
+      }
+    }
+  }
+  return {ok: true, folderId: null, chosen, candidates, identicalCandidates, discriminator,
+    selectedParts, unmatchedParts, visibleSources, hiddenSources, selectedList1, selectedList2,
+    uncoveredList2Sources, retainedUncoveredParts, hiddenParts};
+}
+
+// Rows selected by exact source visibility. A merged tag row is on when any
+// of its submeshes is in visibleSources; submeshHidden carries the exact
+// exclusions so the renderer still draws only the GRP-derived set.
+export function referenceVisibleKeys(rows, visibleSources) {
+  const keys = new Set();
+  for (const row of rows ?? []) {
+    if (row?.synthetic || [...(row?.indices ?? [])].some(index => visibleSources.has(index))) keys.add(row.key);
+  }
+  return keys;
+}
+
+// Status text shown after the user explicitly applies the preset. It states
+// the INFERRED / Unknown evidence labels and the uncovered list-2 policy.
+export function referenceStateSummary(reference, visibleSources, totalSources) {
+  const chosen = reference.chosen;
+  const parts = chosen.partHashes.length;
+  let text = REFERENCE_APPEARANCE_LABEL + ": INFERRED (" + REFERENCE_APPEARANCE_TAGLINE.toLowerCase() + ") " +
+    "from Folder PartsSet " + hex32(chosen.id) +
+    (reference.candidates.length > 1
+      ? (reference.identicalCandidates
+        ? " (" + (reference.candidates.length - 1) + " identical duplicate PartsSet" + (reference.candidates.length > 2 ? "s" : "") + " in Folder order)"
+        : " (" + reference.discriminator + "; chose the reference-consistent set)")
+      : "") +
+    " · " + visibleSources.size + " of " + (totalSources ?? 0) + " submesh(es) visible" +
+    " · exact GRP part blocks (list 1 + list 2)" +
+    " · " + reference.selectedList1.size + " list-1 and " + reference.selectedList2.size +
+    " list-2 submesh(es) from selected parts" +
+    " · " + reference.uncoveredList2Sources.size + " uncovered list-2 submesh(es) kept visible" +
+    " · " + reference.hiddenSources.size + " excluded via GRP part membership (masks, drawn blades, short braid)" +
+    " · " + (reference.selectedParts >= parts ? "all " : reference.selectedParts + " of ") + parts +
+    " part id(s) matched in this model's GRP table" +
+    " · game default selection and runtime list-2 treatment Unknown.";
+  return text;
+}
+
+export function referenceStateFallback(reason) {
+  return "Reference appearance unavailable: " + String(reason || "the Folder PartsSet chain did not resolve") +
+    " Showing All groups instead; the authentic default selection is Unknown.";
 }
