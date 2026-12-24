@@ -1,0 +1,393 @@
+/* EIGETSU Research section styles.
+   Consumes only First Light / Last Light semantic tokens; no raw colours. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { scroll-behavior: auto; }
+body {
+  margin: 0;
+  background: var(--eigetsu-surface-canvas);
+  color: var(--eigetsu-text-primary);
+  font-family: var(--eigetsu-font-body);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+body a { color: var(--eigetsu-text-link); }
+
+.eigetsu-research-main {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 1.5rem clamp(1rem, 4vw, 2rem) 1rem;
+}
+
+.eigetsu-page-intro {
+  max-width: 68ch;
+  margin: 1.25rem 0 2rem;
+}
+.eigetsu-eyebrow {
+  margin: 0 0 0.5rem;
+  color: var(--eigetsu-accent-warm);
+  font: 650 0.8rem/1.2 var(--eigetsu-font-body);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.eigetsu-page-intro h1 {
+  margin: 0 0 0.75rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 400;
+  line-height: 1.1;
+}
+.eigetsu-lede {
+  margin: 0;
+  color: var(--eigetsu-text-secondary);
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+
+.eigetsu-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 2.5rem;
+}
+.eigetsu-tool-card {
+  display: block;
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-primary);
+  text-decoration: none;
+}
+.eigetsu-tool-card:hover { border-color: var(--eigetsu-accent-warm); }
+.eigetsu-tool-card h2, .eigetsu-tool-card h3 {
+  margin: 0 0 0.5rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: 1.45rem;
+  font-weight: 400;
+  line-height: 1.2;
+}
+.eigetsu-tool-card p {
+  margin: 0;
+  color: var(--eigetsu-text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.eigetsu-section-heading {
+  margin: 2rem 0 1rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 400;
+}
+
+.eigetsu-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.eigetsu-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--eigetsu-border-strong);
+  border-radius: var(--eigetsu-radius-pill);
+  background: var(--eigetsu-surface-raised);
+  color: var(--eigetsu-text-primary);
+  font: 650 0.78rem/1.3 var(--eigetsu-font-body);
+}
+.eigetsu-badge--status {
+  border-style: solid;
+  background: var(--eigetsu-status-info-surface);
+  color: var(--eigetsu-status-info-text);
+  border-color: var(--eigetsu-status-info-border);
+}
+.eigetsu-badge--status[data-status="published"] {
+  background: var(--eigetsu-status-success-surface);
+  color: var(--eigetsu-status-success-text);
+  border-color: var(--eigetsu-status-success-border);
+}
+.eigetsu-badge--status[data-status="superseded"] {
+  background: var(--eigetsu-status-warning-surface);
+  color: var(--eigetsu-status-warning-text);
+  border-color: var(--eigetsu-status-warning-border);
+}
+.eigetsu-badge--evidence {
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-primary);
+  border-color: var(--eigetsu-border-default);
+  border-style: dashed;
+}
+.eigetsu-badge--synthetic {
+  background: var(--eigetsu-status-warning-surface);
+  color: var(--eigetsu-status-warning-text);
+  border-color: var(--eigetsu-status-warning-border);
+}
+
+.eigetsu-callout {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--eigetsu-status-warning-border);
+  border-left-width: 4px;
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-status-warning-surface);
+  color: var(--eigetsu-text-primary);
+}
+.eigetsu-callout h2, .eigetsu-callout p { margin: 0; }
+.eigetsu-callout p + p { margin-top: 0.6rem; }
+
+.eigetsu-publication-header {
+  margin: 1.5rem 0 2rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--eigetsu-border-subtle);
+}
+.eigetsu-publication-header h1 {
+  margin: 0 0 0.75rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: clamp(1.9rem, 4.5vw, 2.8rem);
+  font-weight: 400;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.eigetsu-publication-id {
+  margin: 0.35rem 0 0.75rem;
+  color: var(--eigetsu-text-secondary);
+  font-family: var(--eigetsu-font-mono);
+  font-size: 0.9rem;
+}
+.eigetsu-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 1rem 0 0;
+  font-size: 0.92rem;
+}
+.eigetsu-metadata div { min-width: 0; }
+.eigetsu-metadata dt {
+  color: var(--eigetsu-text-secondary);
+  font-weight: 650;
+  font-size: 0.8rem;
+}
+.eigetsu-metadata dd {
+  margin: 0.1rem 0 0;
+  color: var(--eigetsu-text-primary);
+  overflow-wrap: anywhere;
+}
+.eigetsu-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.eigetsu-tag-list li {
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--eigetsu-border-subtle);
+  border-radius: var(--eigetsu-radius-sm);
+  color: var(--eigetsu-text-secondary);
+  font-size: 0.8rem;
+}
+
+.eigetsu-abstract {
+  max-width: 68ch;
+  margin: 0 0 2rem;
+  color: var(--eigetsu-text-primary);
+  font-size: 1.05rem;
+  line-height: 1.65;
+}
+
+.eigetsu-toc {
+  margin: 0 0 2rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--eigetsu-border-subtle);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-panel);
+}
+.eigetsu-toc h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--eigetsu-font-body);
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.eigetsu-toc ol { margin: 0; padding-left: 1.25rem; }
+.eigetsu-toc li { margin: 0.25rem 0; }
+.eigetsu-toc a { color: var(--eigetsu-text-link); }
+
+.eigetsu-prose {
+  max-width: 68ch;
+  color: var(--eigetsu-text-primary);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.eigetsu-prose h2, .eigetsu-prose h3, .eigetsu-prose h4 {
+  margin: 2rem 0 0.75rem;
+  font-family: var(--eigetsu-font-display);
+  font-weight: 400;
+  line-height: 1.2;
+}
+.eigetsu-prose h2 { font-size: 1.8rem; }
+.eigetsu-prose h3 { font-size: 1.45rem; }
+.eigetsu-prose h4 { font-size: 1.2rem; }
+.eigetsu-prose a { color: var(--eigetsu-text-link); }
+.eigetsu-prose code {
+  padding: 0.1rem 0.3rem;
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-sunken);
+  font-family: var(--eigetsu-font-mono);
+  font-size: 0.9em;
+}
+.eigetsu-prose pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--eigetsu-border-subtle);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-sunken);
+}
+.eigetsu-prose pre code { padding: 0; background: none; }
+.eigetsu-prose blockquote {
+  margin: 1.25rem 0;
+  padding: 0.5rem 1rem;
+  border-left: 3px solid var(--eigetsu-accent-warm);
+  color: var(--eigetsu-text-secondary);
+}
+.eigetsu-prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 1.25rem 0;
+  font-size: 0.92rem;
+}
+.eigetsu-prose caption {
+  text-align: left;
+  color: var(--eigetsu-text-secondary);
+  font-size: 0.82rem;
+  padding-bottom: 0.35rem;
+}
+.eigetsu-prose th, .eigetsu-prose td {
+  border: 1px solid var(--eigetsu-border-default);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+.eigetsu-prose th { background: var(--eigetsu-surface-raised); }
+.eigetsu-prose img { max-width: 100%; height: auto; }
+.eigetsu-prose hr { border: 0; border-top: 1px solid var(--eigetsu-border-subtle); }
+.eigetsu-citation a { font-size: 0.8em; }
+
+.eigetsu-references, .eigetsu-revision-list { max-width: 68ch; }
+.eigetsu-references ol, .eigetsu-revision-list ol { padding-left: 1.4rem; }
+.eigetsu-references li, .eigetsu-revision-list li { margin: 0.5rem 0; }
+.eigetsu-revision-meta { color: var(--eigetsu-text-secondary); font-size: 0.88rem; }
+
+.eigetsu-citation-block {
+  margin: 2.5rem 0;
+  padding: 1.25rem;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-panel);
+}
+.eigetsu-citation-block h2 {
+  margin: 0 0 0.6rem;
+  font-family: var(--eigetsu-font-body);
+  font-size: 1rem;
+  font-weight: 650;
+}
+.eigetsu-citation-block pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--eigetsu-font-body);
+  font-size: 0.92rem;
+}
+.eigetsu-copy-button {
+  margin-top: 0.8rem;
+  min-height: 44px;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--eigetsu-action-border);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-action-fill);
+  color: var(--eigetsu-action-text);
+  font: 600 0.88rem/1 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.eigetsu-copy-status { margin: 0.5rem 0 0; color: var(--eigetsu-text-secondary); font-size: 0.85rem; }
+
+.eigetsu-search { margin: 1.5rem 0; }
+.eigetsu-search label { display: block; margin-bottom: 0.4rem; font-weight: 650; }
+.eigetsu-search input[type="search"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-primary);
+  font: 400 1rem/1.3 var(--eigetsu-font-body);
+}
+.eigetsu-filter-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--eigetsu-border-subtle);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-panel);
+}
+.eigetsu-filter-group fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.eigetsu-filter-group legend { margin-bottom: 0.35rem; padding: 0; font-weight: 650; font-size: 0.88rem; }
+.eigetsu-filter-group select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-raised);
+  color: var(--eigetsu-text-primary);
+  font: 400 0.92rem/1.3 var(--eigetsu-font-body);
+}
+.eigetsu-result-count { margin: 0.75rem 0; color: var(--eigetsu-text-secondary); font-size: 0.92rem; }
+.eigetsu-result-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.eigetsu-result-item {
+  padding: 1.25rem;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-panel);
+  min-width: 0;
+}
+.eigetsu-result-item h2, .eigetsu-result-item h3 {
+  margin: 0 0 0.5rem;
+  font-family: var(--eigetsu-font-display);
+  font-size: 1.4rem;
+  font-weight: 400;
+  line-height: 1.25;
+}
+.eigetsu-result-item a { color: var(--eigetsu-text-link); }
+.eigetsu-result-item p { margin: 0.6rem 0 0; color: var(--eigetsu-text-secondary); overflow-wrap: anywhere; }
+.eigetsu-result-meta { margin: 0.5rem 0 0; color: var(--eigetsu-text-secondary); font-size: 0.85rem; }
+.eigetsu-pagination { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 1.5rem 0; }
+.eigetsu-pagination button {
+  min-height: 44px;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-raised);
+  color: var(--eigetsu-text-primary);
+  font: 600 0.9rem/1 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.eigetsu-pagination button:disabled { color: var(--eigetsu-text-disabled); cursor: not-allowed; }
+.eigetsu-empty { color: var(--eigetsu-text-secondary); }
+
+:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }
+
+@media (max-width: 480px) {
+  .eigetsu-card-grid { grid-template-columns: 1fr; }
+  .eigetsu-metadata { grid-template-columns: 1fr; }
+}

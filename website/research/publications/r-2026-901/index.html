@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#EDE6DA">
+  <script src="../../../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../../../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../../../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../../../shared/theme/themes.css">
+  <link rel="stylesheet" href="../../../shared/theme/components.css">
+  <link rel="stylesheet" href="../../../shared/site/site-shell.css">
+  <link rel="stylesheet" href="../../../research/research.css">
+  <meta name="description" content="A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers and components are invented for pipeline demonstration only.">
+  <title>Synthetic renderer benchmark: deterministic frame timing · EIGETSU Research</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/research/publications/r-2026-901/">
+  <meta property="og:title" content="Synthetic renderer benchmark: deterministic frame timing · EIGETSU Research">
+  <meta property="og:description" content="A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers and components are invented for pipeline demonstration only.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/research/publications/r-2026-901/">
+  <script type="module" src="./citation.js"></script>
+</head>
+<body>
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="../../../" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="../../../shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="../../../">Explore</a></li>
+        <li><a href="../../../research/" aria-current="page">Research</a></li>
+        <li><a href="../../../about/">About</a></li>
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+    </div>
+  </div>
+</header>
+<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="../../../research/">Research</a></li>
+    <li><a href="../../../research/computer-graphics/">Computer Graphics</a></li>
+    <li aria-current="page">Synthetic renderer benchmark: deterministic frame timing</li>
+  </ol>
+</nav>
+<main id="main" class="eigetsu-research-main" tabindex="-1">
+
+  <div class="eigetsu-callout" role="note">
+    <p><strong>Synthetic demonstration publication.</strong> All methods, measurements and components are fictional and exist solely to demonstrate the research publication pipeline. Not actual EIGETSU research.</p>
+  </div>
+  <header class="eigetsu-publication-header">
+    <h1>Synthetic renderer benchmark: deterministic frame timing</h1>
+    <p class="eigetsu-publication-id">R-2026-901</p>
+    <div class="eigetsu-badges">
+      <span class="eigetsu-badge eigetsu-badge--status" data-status="published">Status: Published</span>
+      <span class="eigetsu-badge eigetsu-badge--evidence" data-evidence="verified">Evidence: Verified</span>
+    </div>
+    <dl class="eigetsu-metadata">
+      <div><dt>Authors</dt><dd>Synthetic Research Fixture (author)</dd></div>
+      <div><dt>Team</dt><dd>Synthetic Demonstration Team</dd></div>
+      <div><dt>Category</dt><dd>Computer Graphics</dd></div>
+      <div><dt>Published</dt><dd>2026-12-20</dd></div>
+      <div><dt>Updated</dt><dd>2026-12-20</dd></div>
+      <div><dt>License</dt><dd>project-default (pending legal review; D4)</dd></div>
+      <div><dt>Permanent URL</dt><dd>https://benthic-systems.github.io/EIGETSU/research/publications/r-2026-901/</dd></div>
+    </dl>
+    <ul class="eigetsu-tag-list" aria-label="Tags">
+        <li>synthetic</li>
+        <li>benchmark</li>
+        <li>frame-timing</li>
+    </ul>
+  </header>
+  <p class="eigetsu-abstract">A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers and components are invented for pipeline demonstration only.</p>
+  <nav class="eigetsu-toc" aria-label="Table of contents">
+    <h2>Contents</h2>
+    <ol>
+        <li><a href="#purpose">Purpose</a></li>
+        <li><a href="#method">Method</a></li>
+        <li><a href="#interpretation">Interpretation</a></li>
+        <li><a href="#relations">Relations</a></li>
+        <li><a href="#conclusion">Conclusion</a></li>
+    </ol>
+  </nav>
+  <article class="eigetsu-prose">
+<h2 id="purpose">Purpose</h2>
+<p>This is a <strong>synthetic demonstration publication</strong>. All components, methods and measurements below are fictional and exist solely to exercise the EIGETSU research build pipeline. <span lang="ja">日本語の例</span> shows the language-span syntax.</p>
+<p>The method describes a deterministic frame-timing harness for a simulated renderer <sup class="eigetsu-citation"><a href="#reference-1" aria-label="Reference 1">[1]</a></sup>. A fictional calibration constant <code>0x1000</code> is used as a label only; it is not an executable offset.</p>
+<h2 id="method">Method</h2>
+<ol><li>Initialise the simulated scene with a fixed seed.</li><li>Record frame boundaries using a deterministic clock.</li><li>Summarise the distribution in a small table.</li></ol>
+<table><caption>Table: Scenario, Median (ms), Notes</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Median (ms)</th><th scope="col">Notes</th></tr></thead><tbody><tr><td>Baseline</td><td>16.7</td><td>Fictional reference</td></tr><tr><td>Batched</td><td>15.9</td><td>Fictional improvement</td></tr></tbody></table>
+<h3 id="interpretation">Interpretation</h3>
+<blockquote>The values in this document are invented for pipeline testing and must not be cited as research findings.</blockquote>
+<h2 id="relations">Relations</h2>
+<p>This record supersedes the synthetic earlier note <sup class="eigetsu-citation"><a href="#reference-2" aria-label="Reference 2">[2]</a></sup>. See also the <a href="../../publications/">publications index</a>.</p>
+<hr>
+<h2 id="conclusion">Conclusion</h2>
+<p>The synthetic fixture demonstrates headings, emphasis, links, lists, tables, blockquotes, horizontal rules, code, language spans and numbered citations.</p>
+  </article>
+  <section class="eigetsu-references" aria-labelledby="references-heading">
+    <h2 id="references-heading" class="eigetsu-section-heading">References</h2>
+    <ol>
+      <li id="reference-1">Synthetic measurement primer (fictional) — <a href="https://example.invalid/primer" rel="noreferrer">https://example.invalid/primer</a></li>
+      <li id="reference-2">Synthetic renderer benchmark, earlier revision — <a href="../../../research/publications/r-2026-902/">Synthetic renderer benchmark: initial timing notes</a></li>
+    </ol>
+  </section>
+  <section class="eigetsu-references" aria-labelledby="related-heading">
+    <h2 id="related-heading" class="eigetsu-section-heading">Related publications</h2>
+    <ul>
+      <li><a href="../../../research/publications/r-2026-902/">Synthetic renderer benchmark: initial timing notes (R-2026-902)</a></li>
+    </ul>
+  </section>
+  <section class="eigetsu-revision-list" aria-labelledby="revisions-heading">
+    <h2 id="revisions-heading" class="eigetsu-section-heading">Revision history</h2>
+    <ol>
+      <li><span class="eigetsu-revision-meta">Version 1.1 · 2026-12-20</span> — Synthetic demonstration release with expanded timing notes.</li>
+    </ol>
+  </section>
+  <section class="eigetsu-citation-block" aria-labelledby="citation-heading">
+    <h2 id="citation-heading">Suggested citation</h2>
+    <pre id="eigetsu-citation-text">Synthetic Research Fixture (author) (2026). Synthetic renderer benchmark: deterministic frame timing (EIGETSU Research R-2026-901, Version 1.1). EIGETSU. https://benthic-systems.github.io/EIGETSU/research/publications/r-2026-901/</pre>
+    <p>Accessed from the permanent URL above; cite both the permanent URL and Version 1.1.</p>
+    <button class="eigetsu-copy-button" type="button" data-copy-citation>Copy citation</button>
+    <p class="eigetsu-copy-status" id="eigetsu-copy-status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../../../viewer/">Asset Viewer</a></li>
+          <li><a href="../../../dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../../../archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../../../research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../../../research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../../../research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../../../research/community-modding/">Community and Modding</a></li>
+          <li><a href="../../../research/tools/">Development Tools</a></li>
+          <li><a href="../../../research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../../../about/#overview">Project Overview</a></li>
+          <li><a href="../../../about/#roadmap">Roadmap</a></li>
+          <li><a href="../../../about/#contributing">Contributing</a></li>
+          <li><a href="../../../about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../../../about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../../../about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
+<script type="module" src="../../../shared/theme/theme.js"></script>
+<script src="../../../shared/site/site-menu.js"></script>
+</body>
+</html>
