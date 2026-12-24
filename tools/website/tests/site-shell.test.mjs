@@ -152,6 +152,7 @@ test("internal links resolve to live pages or explicitly planned registry entrie
     "website/archive/index.html",
     "website/viewer/index.html",
     "website/dialogue/index.html",
+    "website/about/index.html",
     "website/404.html",
   ];
   for (const file of pages) {
@@ -173,9 +174,10 @@ test("internal links resolve to live pages or explicitly planned registry entrie
       assert.ok(known.has(url), `${file}: unregistered internal target "${raw}" -> ${url}`);
     }
   }
-  // Planned section and footer destinations currently return 404 until Phases C/F;
-  // assert the allowlist is explicit and that no unregistered link slipped through.
-  assert.ok(planned.has("/about/"));
+  // Planned destinations currently return 404 until Phase E; assert the
+  // allowlist is explicit and that no unregistered link slipped through.
+  const live = new Set(registry.pages.filter((page) => page.status === "live").map((page) => page.url));
+  assert.ok(live.has("/about/"));
   assert.ok(planned.has("/research/tools/dialogue-workbench/"));
   for (const page of registry.pages.filter((p) => p.status === "live" && p.section === "research")) {
     assert.ok(known.has(page.url), "live research page must be built: " + page.url);
