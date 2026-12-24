@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {parseKidsobjdb,parseKTID} from "../src/formats.js";
 import {CHAIN,AUTOLINK_LIMITS,normalizeFileId,indexFolderAssets,createObjectIndex,buildKidsobjdbIndex,resolveModelTextures,
   decodeRecordProperties,serializeObjectIndex,restoreObjectIndex,OBJECT_INDEX_VERSION} from "../src/autolink.js";
+import {textureEntries,resolveStage} from "../src/materials.js";
 
 // Synthetic fixtures only: no game payloads or resolution data are bundled.
 const G1M=0x11111111,KTID=0x22222222,G1T_A=0x33333333,G1T_B=0x44444444;
@@ -276,4 +277,145 @@ test("the saved object index is bounded metadata only",()=>{
     assert.equal(row.length,3);
     assert.ok(Number.isInteger(row[0])&&Number.isInteger(row[1]));
   }
+});
+
+// Synthetic Iori-shaped chain: 114 ordered slots -> 59 distinct texture
+// objects and 59 distinct G1T files, with one G1T bound to 22 slots.
+// No game data is bundled; every hash below is invented.
+const IORI_SLOTS=114,IORI_DISTINCT=59,IORI_HEAVY=22;
+const hexId=value=>"0x"+(value>>>0).toString(16).padStart(8,"0");
+function ioriShape(){
+  const texObject=i=>0xC1000000+i, g1tId=i=>0x50000000+i, g1t=new Set(), expected=[];
+  const records=[
+    record("IDOK",{object:H_MODEL,typeInfo:CHAIN.typeModel,props:[
+      {type:4,name:CHAIN.modelData,values:[G1M]},
+      {type:4,name:CHAIN.texturesState,values:[H_TEXTURES]}
+    ]}),
+    record("IDOK",{object:H_TEXTURES,typeInfo:CHAIN.typeTextures,props:[
+      {type:4,name:CHAIN.bindTable,values:[KTID]}
+    ]})
+  ];
+  for(let i=0;i<IORI_DISTINCT;i++){
+    records.push(record("IDOK",{object:texObject(i),typeInfo:CHAIN.typeTextureStatic,props:[
+      {type:4,name:CHAIN.texContext,values:[g1tId(i)]}
+    ]}));
+    g1t.add(g1tId(i));
+  }
+  const slotRecords=[];
+  for(let slot=0;slot<IORI_SLOTS;slot++){
+    const tex=slot<IORI_HEAVY?0:1+((slot-IORI_HEAVY)%(IORI_DISTINCT-1));
+    expected.push(g1tId(tex));
+    slotRecords.push({slot,object:texObject(tex)});
+  }
+  // Physical record order is reversed: slot order, not file order, is authoritative.
+  return {db:parseKidsobjdb(database(...records)),
+    table:parseKTID(bindTableBytes(...slotRecords.reverse())),g1t,expected};
+}
+
+test("114 slots with repeated G1T references keep slot order and one linked item per slot",async()=>{
+  const {db,table,g1t,expected}=ioriShape();
+  const result=await resolveModelTextures({g1mFileId:G1M,kidsobjdb:[db],
+    ktid:new Map([[KTID,table]]),g1t});
+  assert.equal(result.g1tIds.length,114);
+  assert.deepEqual(result.g1tIds,expected);
+  assert.equal(new Set(result.g1tIds).size,59);
+  assert.equal(result.g1tIds.filter(id=>id===expected[0]).length,22);
+  assert.deepEqual(result.missing,[]);
+  assert.equal(result.reason,null);
+  assert.equal(result.truncated,false);
+  // app.js appends one linked-texture item per resolved slot with no dedupe.
+  const linked=result.g1tIds.map((id,slot)=>({id:"linked-"+slot,fileId:id,
+    name:"Texture_"+hexId(id)+".g1t",data:{textures:[{supported:true,width:4,height:4}]}}));
+  assert.equal(new Set(linked.map(item=>item.id)).size,114);
+  const entries=textureEntries(linked);
+  assert.equal(entries.length,114);
+  assert.deepEqual(entries.map((e,i)=>hexId(linked[i].fileId)),expected.map(hexId));
+  assert.equal(entries.filter((e,i)=>linked[i].fileId===expected[0]).length,22);
+  assert.equal(resolveStage({index:113,type:1},entries).entry.itemId,linked[113].id);
+});
+
+test("duplicate KTID slots keep the first record in physical order",async()=>{
+  const table=parseKTID(bindTableBytes(
+    {slot:2,object:H_TEX_B},{slot:0,object:H_TEX_A},
+    {slot:2,object:H_TEX_A},{slot:1,object:H_TEX_A},{slot:1,object:H_TEX_B}));
+  const result=await resolveModelTextures({g1mFileId:G1M,kidsobjdb:[modelDatabase()],
+    ktid:new Map([[KTID,table]]),g1t:new Set([G1T_A,G1T_B])});
+  assert.deepEqual(result.g1tIds,[G1T_A,G1T_A,G1T_B]);
+  assert.deepEqual(result.missing,[]);
+  assert.equal(result.reason,null);
+});
+
+test("a missing per-slot texture object is reported with its slot and hop",async()=>{
+  const table=parseKTID(bindTableBytes(
+    {slot:2,object:H_TEX_B},{slot:0,object:H_TEX_A},{slot:1,object:H_UNKNOWN}));
+  const result=await resolveModelTextures({g1mFileId:G1M,kidsobjdb:[modelDatabase()],
+    ktid:new Map([[KTID,table]]),g1t:new Set([G1T_A,G1T_B])});
+  assert.deepEqual(result.g1tIds,[G1T_A,G1T_B]);
+  assert.equal(result.missing.length,1);
+  assert.deepEqual({hop:result.missing[0].hop,slot:result.missing[0].slot,
+    fileId:result.missing[0].fileId,object:result.missing[0].object},
+    {hop:"texture",slot:1,fileId:KTID,object:H_UNKNOWN});
+  assert.equal(result.missing[0].message,"Texture object "+hexId(H_UNKNOWN)+" was not found.");
+  assert.equal(result.reason,"1 texture reference could not be resolved.");
+  assert.equal(result.truncated,false);
+});
+
+test("a missing or unreadable KTID file yields one ktid diagnostic",async()=>{
+  const args={g1mFileId:G1M,kidsobjdb:[modelDatabase()],g1t:new Set([G1T_A,G1T_B])};
+  const absent=await resolveModelTextures({...args,ktid:()=>null});
+  assert.deepEqual(absent.g1tIds,[]);
+  assert.equal(absent.missing.length,1);
+  assert.equal(absent.missing[0].hop,"ktid");
+  assert.equal(absent.missing[0].fileId,KTID);
+  assert.equal(absent.missing[0].message,"KTID file "+hexId(KTID)+" was not found in the folder.");
+  assert.equal(absent.reason,"1 texture reference could not be resolved.");
+  const corrupt=await resolveModelTextures({...args,ktid:()=>{throw new Error("bad KTID");}});
+  assert.deepEqual(corrupt.missing,absent.missing);
+  assert.equal(corrupt.reason,absent.reason);
+  assert.equal(corrupt.truncated,false);
+});
+
+test("invalid G1M identifiers and unresolved KTID entries return explicit diagnostics",async()=>{
+  for(const bad of [null,undefined,"","not-an-id",-1,0x100000000,NaN]){
+    const result=await resolveModelTextures({g1mFileId:bad,kidsobjdb:[modelDatabase()],
+      ktid:()=>null,g1t:()=>false});
+    assert.deepEqual(result.g1tIds,[]);
+    assert.deepEqual(result.missing,[]);
+    assert.equal(result.reason,"No valid G1M file ID.");
+    assert.equal(result.truncated,false);
+  }
+  const empty=await resolveModelTextures({g1mFileId:G1M,kidsobjdb:[modelDatabase()],
+    ktid:new Map([[KTID,parseKTID(bindTableBytes())]]),g1t:new Set([G1T_A])});
+  assert.deepEqual(empty.g1tIds,[]);
+  assert.equal(empty.missing.length,1);
+  assert.equal(empty.missing[0].hop,"ktid");
+  assert.equal(empty.missing[0].message,"KTID bind table has no records.");
+  assert.equal(empty.reason,"1 texture reference could not be resolved.");
+  // A texture object with several G1T candidates uses the first one present
+  // an unresolved slot is reported while later slots still resolve.
+  const db=parseKidsobjdb(database(
+    record("IDOK",{object:H_MODEL,typeInfo:CHAIN.typeModel,props:[
+      {type:4,name:CHAIN.modelData,values:[G1M]},
+      {type:4,name:CHAIN.texturesState,values:[H_TEXTURES]}
+    ]}),
+    record("IDOK",{object:H_TEXTURES,typeInfo:CHAIN.typeTextures,props:[
+      {type:4,name:CHAIN.bindTable,values:[KTID]}
+    ]}),
+    record("IDOK",{object:H_TEX_A,typeInfo:CHAIN.typeTextureStatic,props:[
+      {type:4,name:CHAIN.texContext,values:[0xDEADBEEF,G1T_A,G1T_B]}
+    ]}),
+    record("IDOK",{object:H_TEX_B,typeInfo:CHAIN.typeTextureStatic,props:[
+      {type:4,name:CHAIN.texContext,values:[0xDEADBEEF]}
+    ]})
+  ));
+  const table=parseKTID(bindTableBytes(
+    {slot:0,object:H_TEX_A},{slot:1,object:H_TEX_B},{slot:2,object:H_TEX_A}));
+  const unresolved=await resolveModelTextures({g1mFileId:G1M,kidsobjdb:[db],
+    ktid:new Map([[KTID,table]]),g1t:new Set([G1T_A,G1T_B])});
+  assert.deepEqual(unresolved.g1tIds,[G1T_A,G1T_A]);
+  assert.equal(unresolved.missing.length,1);
+  assert.deepEqual({hop:unresolved.missing[0].hop,slot:unresolved.missing[0].slot},
+    {hop:"g1t",slot:1});
+  assert.equal(unresolved.missing[0].message,"No G1T file was found for slot 1.");
+  assert.equal(unresolved.reason,"1 texture reference could not be resolved.");
 });
