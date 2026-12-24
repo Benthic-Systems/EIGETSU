@@ -32,12 +32,15 @@ export const CHAIN = Object.freeze({
   typeTextures: 0x3059B9C3,
   typeTextureStatic: 0xFF7DBFD4,
   partsContainer: MODEL_STATE_CHAIN.modelPartsContainer,
+  partsFolder: MODEL_STATE_CHAIN.modelPartsFolder,
+  folderPartsSets: MODEL_STATE_CHAIN.folderPartsSets,
   grpTable: MODEL_STATE_CHAIN.modelGrpTable,
   hiParts: MODEL_STATE_CHAIN.containerHiParts,
   partsArray: MODEL_STATE_CHAIN.partsSetArray
 });
 const CHAIN_NAMES = Object.freeze([CHAIN.modelData, CHAIN.texturesState, CHAIN.bindTable, CHAIN.texContext,
-  CHAIN.g1co, CHAIN.partsContainer, CHAIN.grpTable, CHAIN.hiParts, CHAIN.partsArray]);
+  CHAIN.g1co, CHAIN.partsContainer, CHAIN.partsFolder, CHAIN.folderPartsSets, CHAIN.grpTable,
+  CHAIN.hiParts, CHAIN.partsArray]);
 const CHAIN_NAME_SET = new Set(CHAIN_NAMES);
 
 // Bounds for one object-database scan and one chain resolution. The defaults
@@ -198,8 +201,9 @@ export function buildKidsobjdbIndex(payloads, limits = {}) {
 // A finished object index is pure metadata: u32 object/type/property hashes and
 // their numeric values plus scan counters - no strings from the game data and
 // no payload bytes. This version is part of the saved cache key: bump it when
-// decodeRecordProperties or the retained chain changes.
-export const OBJECT_INDEX_VERSION = 3;
+// decodeRecordProperties or the retained chain changes (v4 retains the
+// Model -> Folder PartsSet array used by the inferred reference appearance).
+export const OBJECT_INDEX_VERSION = 4;
 const isU32 = value => Number.isInteger(value) && value >= 0 && value <= 0xFFFFFFFF;
 
 // Compact metadata form: [object hash, object type, flat [name, count, ...values]].
