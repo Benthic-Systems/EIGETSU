@@ -1,0 +1,47 @@
+  <dialog id="preview" aria-labelledby="preview-title">
+    <div class="preview-controls">
+      <div class="preview-nav" role="group" aria-label="Browse images">
+        <button id="previous" type="button" class="secondary"><span aria-hidden="true">←</span> Previous</button>
+        <button id="next" type="button" class="secondary">Next <span aria-hidden="true">→</span></button>
+      </div>
+      <button id="fit-preview" type="button" class="secondary" aria-controls="preview-viewport" hidden>Fit image</button>
+      <button id="close-preview" class="close" type="button" aria-label="Close preview" autofocus>×</button>
+    </div>
+    <div class="preview-layout">
+      <div class="preview-stage">
+        <div id="preview-viewport" class="preview-viewport" role="region" aria-label="Actual-size image preview" aria-describedby="preview-zoom-help" tabindex="-1" hidden>
+          <img id="preview-image" alt="" hidden>
+        </div>
+        <div id="preview-state" class="preview-state" hidden>
+          <p id="preview-image-status" role="status"></p>
+          <button id="retry-preview" type="button" class="secondary" hidden>Retry image</button>
+        </div>
+      </div>
+      <div class="preview-panel">
+        <p class="eyebrow">Image preview</p>
+        <h2 id="preview-title"></h2>
+        <p id="preview-position" class="count"></p>
+        <p id="preview-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="preview-zoom-help" class="sr-only">Use arrow keys or scroll to pan the image. Select Fit image to return to the full view.</p>
+        <div class="preview-actions" role="group" aria-label="Image actions">
+          <button id="zoom-preview" type="button" class="secondary share-button" aria-controls="preview-viewport" disabled>Zoom to actual size</button>
+          <button id="copy-preview" type="button" class="secondary share-button">Copy image link</button>
+          <label id="share-fallback" class="share-fallback" hidden>Image link
+            <input id="share-url" type="url" readonly>
+          </label>
+          <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
+        </div>
+        <details id="preview-details">
+          <summary>Image details</summary>
+          <dl>
+            <dt>Filename</dt><dd id="preview-filename"></dd>
+            <dt>Category</dt><dd id="preview-category"></dd>
+            <dt>Character</dt><dd id="preview-character"></dd>
+            <dt>Size</dt><dd id="preview-size"></dd>
+            <dt>SHA-256</dt><dd id="preview-hash"></dd>
+          </dl>
+          <a id="preview-source" target="_blank" rel="noopener noreferrer">Collection source</a>
+        </details>
+      </div>
+    </div>
+  </dialog>

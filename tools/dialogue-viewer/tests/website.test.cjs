@@ -16,10 +16,15 @@ test("the committed website copy matches the viewer source", () => {
 
 test("the website page joins the EIGETSU navigation", () => {
   const html = fs.readFileSync(path.join(site, "index.html"), "utf8");
-  assert.match(html, /<a href="\.\.\/">Home<\/a>/);
-  assert.match(html, /<a href="\.\/" aria-current="page">Dialogue viewer<\/a>/);
-  assert.match(html, /<a href="\.\.\/viewer\/">Asset viewer<\/a>/);
-  assert.match(html, /<a href="\.\.\/archive\/">Image archive<\/a>/);
+  assert.match(html, /<a class="eigetsu-skip" href="#main">Skip to content<\/a>/);
+  assert.match(html, /<main class="main-content" id="main"/);
+  assert.match(html, /<nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">/);
+  assert.match(html, /<li><a href="\.\.\/" aria-current="page">Explore<\/a><\/li>/);
+  assert.match(html, /<li><a href="\.\.\/research\/">Research<\/a><\/li>/);
+  assert.match(html, /<li><a href="\.\.\/about\/">About<\/a><\/li>/);
+  assert.match(html, /<li><a href="\.\.\/">Explore<\/a><\/li>\s*<li aria-current="page">Dialogue Viewer<\/li>/);
+  assert.match(html, /<footer class="eigetsu-site-footer">/);
+  assert.match(html, /Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);
   assert.match(html, /id="mode-tab-story"/);
   assert.match(html, /id="mode-tab-reader"/);
   assert.match(html, /id="mode-tab-research"/);
@@ -29,11 +34,14 @@ test("the website page joins the EIGETSU navigation", () => {
 
 test("the website copy uses the shared EIGETSU theme and local-only assets", () => {
   const html = fs.readFileSync(path.join(site, "index.html"), "utf8");
-  // No remote assets: only the SVG XML namespace may name a URL.
-  assert.doesNotMatch(html, /(?:src|href)="https?:\/\//);
+  // No remote assets: only canonical/OG metadata and the footer GitHub link are absolute.
+  assert.doesNotMatch(html, /\bsrc="https?:\/\//);
+  assert.doesNotMatch(html, /<link\b(?![^>]*rel="canonical")[^>]*href="https?:\/\//);
   // The shared boot resolves the theme before paint; the app's own theme
   // logic is inert behind the marker (value is irrelevant, presence is not).
   assert.match(html, /<html lang="en" data-theme-fixed="shared">/);
+  assert.match(html, /<title>Dialogue Viewer · EIGETSU<\/title>/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/benthic-systems\.github\.io\/EIGETSU\/dialogue\/">/);
   assert.match(html, /src="\.\.\/shared\/theme\/theme-boot\.js"/);
   assert.match(html, /href="\.\.\/shared\/theme\/tokens\.css"/);
   assert.doesNotMatch(html, /setAttribute\("data-theme", "dark"\)/);

@@ -71,7 +71,7 @@
    content from stretching the layout, while grow lets it fill a tall window.
    On a short window the list keeps its 260px minimum and the page scrolls. */
 .main-content { display: flex; flex-direction: column; }
-.main-inner { flex: 1 1 auto; display: flex; flex-direction: column; min-height: calc(100vh - 76px); }
+.main-inner { flex: 1 1 auto; display: flex; flex-direction: column; min-height: calc(100vh - 104px); }
 .results { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 .virtual-spacer { position: relative; }
 .virtual-window { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 12px; }
@@ -222,7 +222,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
    rail scrolls independently, so the page itself never scrolls. */
 @media (min-width: 901px) {
   :root[data-mode="reader"] body { height: 100vh; overflow: hidden; }
-  :root[data-mode="reader"] .workspace { height: calc(100vh - 128px); min-height: 0; }
+  :root[data-mode="reader"] .workspace { height: calc(100vh - 156px); min-height: 0; }
   :root[data-mode="reader"] .main-content { min-height: 0; }
   :root[data-mode="reader"] .main-inner { height: 100%; min-height: 0; padding-top: 12px; padding-bottom: 12px; }
   :root[data-mode="reader"] .results { flex: 1 1 0; min-height: 0; margin-top: 0; }
@@ -400,7 +400,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   /* One scroll surface on narrow screens too: the page is fixed and the
      reading list scrolls; the contents stay in the drawer. */
   :root[data-mode="reader"] body { height: 100dvh; overflow: hidden; }
-  :root[data-mode="reader"] .workspace { height: calc(100dvh - 118px); min-height: 0; }
+  :root[data-mode="reader"] .workspace { height: calc(100dvh - 146px); min-height: 0; }
   :root[data-mode="reader"] .main-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   :root[data-mode="reader"] .main-inner { flex: 1 1 auto; min-height: 0; height: auto; overflow: hidden; padding-top: 8px; padding-bottom: 8px; }
   :root[data-mode="reader"] .results { min-height: 0; }

@@ -1,0 +1,45 @@
+  <main id="main">
+    <p class="eyebrow">Visual references</p>
+    <h1>Image archive</h1>
+    <section aria-labelledby="catalog-title">
+      <div class="section-heading">
+        <h2 id="catalog-title">Collection</h2>
+        <p id="count" class="count" aria-live="polite"></p>
+      </div>
+      <div class="collection-bar">
+        <label id="collection-picker" class="collection-picker" hidden>Collection
+          <select id="collection" disabled><option>Loading collections…</option></select>
+        </label>
+        <label class="sort-picker">Sort by
+          <select id="sort">
+            <option value="original">Collection order</option>
+            <option value="name-asc">Name A–Z</option>
+            <option value="name-desc">Name Z–A</option>
+            <option value="category">Category, then name</option>
+          </select>
+        </label>
+        <details class="filter-details">
+          <summary>Search &amp; filters <span id="filter-badge" class="filter-badge" hidden></span></summary>
+          <div class="filter-fields">
+            <label>Search
+              <input id="search" type="search" placeholder="Name, character or filename">
+            </label>
+            <label>Category
+              <select id="category"><option value="">All categories</option></select>
+            </label>
+          </div>
+          <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
+          <label id="portrait-option" class="check" hidden><input id="portrait-previews" type="checkbox" aria-describedby="portrait-help"> Crop curated portrait thumbnails</label>
+          <p id="portrait-help" class="portrait-help" hidden>Preview images retain the complete original.</p>
+          <button id="clear-filters" type="button" class="secondary clear-filters" hidden>Clear filters</button>
+        </details>
+      </div>
+      <details id="collection-info" class="collection-info" hidden>
+        <summary>Collection details</summary>
+        <p><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
+      </details>
+      <p id="status" class="status" role="status" aria-live="polite">Loading collections…</p>
+      <div id="gallery" class="gallery" aria-label="Image previews"></div>
+      <p id="empty" hidden>No matching images.</p>
+    </section>
+  </main>

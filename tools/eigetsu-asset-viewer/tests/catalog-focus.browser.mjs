@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {connectCDP, findChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {g1m,g1t,g1tCollection,ktsrFixture} from "./fixtures.mjs";
 import {CHAIN} from "../src/autolink.js";
 import bc7Oracle from "./bc7-decode-oracle.mjs";
@@ -147,7 +148,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
           if (e.code !== "ENOENT") throw e;
           bytes = await readFile(new URL("../../../website/" + name, import.meta.url));
         }
-      } else bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      } else bytes = await readBrowserAsset(name, import.meta.url);
       res.writeHead(200, {"Content-Type":assets.get(name), "Cache-Control":"no-store"}).end(bytes);
     } catch { res.writeHead(500).end(); }
   });

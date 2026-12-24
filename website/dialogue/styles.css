@@ -52,7 +52,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .drop-zone:focu
 .button-outline { border-color: #ccc8be; color: var(--ink); background: var(--panel); }
 .button-outline:hover:not(:disabled) { background: #eeeae0; }
 
-.workspace { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: calc(100vh - 76px); }
+.workspace { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: calc(100vh - 104px); }
 .sidebar { background: #eeebe3; border-right: 1px solid var(--line); }
 .mobile-filter-toggle { display: none; }
 .sidebar-inner { padding: 32px 22px 28px; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; scrollbar-width: thin; }
@@ -208,7 +208,7 @@ code { font-size: .95em; background: #eeeae1; border-radius: 3px; padding: 1px 3
   .brand strong { font-size: 18px; }
   .local-indicator { display: none; }
   .top-actions { gap: 0; }
-  .workspace { display: flex; flex-direction: column; min-height: calc(100vh - 66px); }
+  .workspace { display: flex; flex-direction: column; min-height: calc(100vh - 94px); }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
   .mobile-filter-toggle {
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 16px;

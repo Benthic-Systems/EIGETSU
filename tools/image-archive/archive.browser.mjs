@@ -135,6 +135,15 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     }
     if(name==="/archive/catalog.json"){res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(catalog));return;}
     if(name==="/archive/media/fixture.png"){res.writeHead(200,{"Content-Type":"image/png","Cache-Control":"no-store"}).end(png);return;}
+    if(name.startsWith("/shared/")){
+      try{
+        const body=await readFile(new URL("../../website"+name,import.meta.url));
+        const type=name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":
+          name.endsWith(".svg")?"image/svg+xml":"application/octet-stream";
+        res.writeHead(200,{"Content-Type":type,"Cache-Control":"no-store"}).end(body);
+      }catch{res.writeHead(404).end();}
+      return;
+    }
     const file=name==="/archive/"?"index.html":name.replace(/^\/archive\//,"");
     if(!allowed.has(file)){res.writeHead(404).end();return;}
     try{
@@ -319,9 +328,12 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     assert.equal(layout.sortVisible,true);assert.equal(layout.filterVisible,true);assert.equal(layout.overflow,false);
     if(width===390){
       t.diagnostic("First thumbnail top at 390px: "+layout.tileTop+"px");
-      assert.ok(layout.tileTop<360,"First thumbnail should appear early on mobile: "+layout.tileTop);
+      // The shared header (brand/theme/menu row) plus breadcrumbs add ~33px
+      // above the old compact header; 400px still keeps the first thumbnail
+      // well within the first 844px mobile viewport without scrolling.
+      assert.ok(layout.tileTop<400,"First thumbnail should appear early on mobile: "+layout.tileTop);
     }
   }
-  assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url==="/favicon.ico"),
-    "Only same-site resources are requested.");
+  assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url.startsWith("/shared/")||url==="/favicon.ico"),
+    "Only same-site resources are requested: " + requests.filter(url=>!(url.startsWith("/archive/")||url.startsWith("/fonts/")||url.startsWith("/shared/")||url==="/favicon.ico")).join(", "));
 });

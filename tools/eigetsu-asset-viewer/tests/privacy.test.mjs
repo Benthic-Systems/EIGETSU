@@ -12,7 +12,10 @@ test("browser sources have no upload or remote request APIs",async()=>{
   }
   const html=await readFile(new URL("index.html",dir),"utf8");
   assert.match(html,/connect-src 'none'/);
-  assert.doesNotMatch(html,/(?:src|href)=["']https?:\/\//i);
+  // Canonical and Open Graph metadata use the production URL; no asset does.
+  assert.doesNotMatch(html,/\bsrc=["']https?:\/\//i);
+  assert.doesNotMatch(html,/<link\b(?![^>]*rel="canonical")[^>]*href=["']https?:\/\//i);
+  assert.match(html,/<link rel="canonical" href="https:\/\/benthic-systems\.github\.io\/EIGETSU\/viewer\/">/);
   assert.match(html,/<input\s+id="folder-input"\s+type="file"\s+webkitdirectory\s+multiple\s+hidden>/i);
   assert.doesNotMatch(html,/<form\b[^>]*enctype=["']multipart\/form-data/i);
   const accept=html.match(/<input id="file-input"[^>]*accept="([^"]+)"/)?.[1].split(",");

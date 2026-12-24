@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Approved architecture; specification only, not implemented |
+| Status | Approved architecture; implemented on the four Explore pages (Phase D); phased rollout continues |
 | Date | 2026-12-23 |
 | Companion | `WEBSITE-ARCHITECTURE.md`, `URL-AND-METADATA-CONVENTIONS.md`, `website/shared/DESIGN-SYSTEM.md` |
 | Applies to | Every page under `website/` |

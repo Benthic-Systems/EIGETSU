@@ -9,8 +9,7 @@
   <link rel="stylesheet" href="./shared/theme/tokens.css">
   <link rel="stylesheet" href="./shared/theme/themes.css">
   <link rel="stylesheet" href="./shared/theme/components.css">
-  <meta name="description" content="A community-driven collection of research, tools, enhancements, and creative projects for Fate/Samurai Remnant.">
-  <title>EIGETSU — Fate/Samurai Remnant Ecosystem</title>
+  <link rel="stylesheet" href="./shared/site/site-shell.css">
   <style>
     @font-face { font-family: "Cormorant Garamond"; src: url("./fonts/CormorantGaramond-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
     @font-face { font-family: "Cormorant Garamond"; src: url("./fonts/CormorantGaramond-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
@@ -36,65 +35,19 @@
       line-height: 1.65;
     }
     a { color: inherit; }
-    a:focus-visible, #page-title:focus-visible { outline: 2px solid var(--paper); outline-offset: 5px; }
-    .skip-link {
-      position: absolute;
-      top: 0.75rem;
-      left: 0.75rem;
-      z-index: 5;
-      transform: translateY(-180%);
-      background: var(--paper);
-      color: var(--ink);
-      padding: 0.55rem 0.8rem;
-      border-radius: 2px;
-      font-size: 0.9rem;
-    }
-    .skip-link:focus { transform: translateY(0); }
+    a:focus-visible, main:focus-visible { outline: 2px solid var(--paper); outline-offset: 5px; }
     .hero {
-      min-height: min(850px, 100vh);
+      min-height: min(780px, calc(100vh - 64px));
       display: flex;
       flex-direction: column;
       padding: 1.5rem clamp(1.25rem, 6vw, 5.5rem) 2.4rem;
       background: var(--eigetsu-atmosphere-horizon);
       color: var(--eigetsu-atmosphere-hero-text);
     }
-    .header, .hero-inner, .scroll-cue, .section-inner, .footer-inner {
+    .hero-inner, .scroll-cue, .section-inner {
       width: min(100%, var(--content));
       margin-inline: auto;
     }
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1.5rem;
-    }
-    .site-mark {
-      display: inline-flex;
-      flex: 0 0 2.25rem;
-      width: 2.25rem;
-      height: 2.75rem;
-      align-items: center;
-      justify-content: center;
-      color: var(--paper);
-    }
-    .site-mark svg { display: block; width: 1.85rem; height: 1.85rem; }
-    .nav {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 0.35rem clamp(0.8rem, 2.1vw, 1.7rem);
-    }
-    .nav a {
-      min-height: 44px;
-      display: inline-flex;
-      align-items: center;
-      color: var(--paper);
-      font-size: 0.9rem;
-      text-decoration: none;
-      border-bottom: 1px solid transparent;
-    }
-    .nav a:hover { border-color: currentColor; }
     .hero-inner {
       flex: 1;
       display: flex;
@@ -102,7 +55,7 @@
       justify-content: center;
       align-items: center;
       text-align: center;
-      padding: 5rem 0 3rem;
+      padding: 4.5rem 0 2rem;
     }
     h1, h2, h3 {
       font-family: "Cormorant Garamond", Georgia, serif;
@@ -116,9 +69,7 @@
       padding-left: 0.14em;
     }
     .hero-link {
-      display: inline-block;
       margin-top: 2.2rem;
-      padding: 0.25rem 0.8rem 0.45rem;
       min-height: 44px;
       display: inline-flex;
       align-items: center;
@@ -143,6 +94,27 @@
       font-size: 1.25rem;
       line-height: 1;
     }
+    /* Secondary in-page and Explore tool navigation inside the hero. */
+    .nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.15rem clamp(0.6rem, 1.8vw, 1.5rem);
+      width: min(100%, var(--content));
+      margin-inline: auto;
+      padding-bottom: 1rem;
+    }
+    .nav a {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      color: var(--eigetsu-atmosphere-hero-text);
+      font-size: 0.9rem;
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+    .nav a:hover { border-color: currentColor; }
     .section {
       padding: clamp(4.5rem, 9vw, 7.5rem) clamp(1.25rem, 6vw, 5.5rem);
     }
@@ -223,121 +195,82 @@
     .getting-item { text-decoration: none; }
     .getting-item strong { display: block; color: var(--paper); font-size: 1rem; font-weight: 700; }
     .getting-item span { display: block; margin-top: 0.35rem; color: var(--muted); }
-    .getting-item:hover strong, .footer a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+    .getting-item:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
     .scope {
       max-width: 56rem;
       margin-top: 1.5rem;
       color: var(--muted);
     }
-    .footer {
-      padding: 1.5rem clamp(1.25rem, 6vw, 5.5rem);
-      border-top: 1px solid var(--line);
-    }
-    .footer-inner {
-      display: flex;
-      flex-direction: column;
-      gap: 0.9rem;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .footer-links { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; }
-    .footer a { color: var(--paper); text-underline-offset: 0.2em; }
-    .disclaimer { max-width: 64rem; margin: 0; }
     @media (max-width: 760px) {
       .focus-grid, .repo-grid, .principles-grid, .getting-grid { grid-template-columns: 1fr; }
       .priority .section-inner { grid-template-columns: 1fr; gap: 1.5rem; }
     }
     @media (max-width: 640px) {
       .hero { min-height: 88vh; min-height: 88svh; }
-      .header { align-items: flex-start; flex-direction: column; gap: 0.6rem; }
-      .nav { justify-content: flex-start; gap: 0.15rem 1rem; }
+      .hero-inner { padding: 3rem 0 1.5rem; }
+      .nav { justify-content: flex-start; gap: 0.1rem 0.9rem; }
       .nav a { font-size: 0.875rem; }
-      .hero-inner { padding: 3.8rem 0 2rem; }
     }
     @media (max-width: 360px) {
       h1 { font-size: clamp(2rem, 15vw, 3.4rem); }
     }
-
-    /* ---- First Light / Last Light migration ------------------------- */
-    .header .eigetsu-home { order: 1; }
-    .header .nav { order: 2; }
-    .header-compact { order: 3; display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
-    .nav-toggle {
-      display: none;
-      align-items: center;
-      justify-content: center;
-      min-height: 38px;
-      padding: 6px 11px;
-      border: 1px solid var(--eigetsu-border-control);
-      border-radius: var(--eigetsu-radius-sm);
-      background: var(--eigetsu-surface-panel);
-      color: var(--eigetsu-text-primary);
-      font: 650 12px/1 var(--eigetsu-font-body);
-      cursor: pointer;
-    }
-    .nav-toggle:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 2px; }
-    .header .nav a,
-    .header .hero-inner h1 { color: var(--eigetsu-atmosphere-hero-text); }
-    @media (max-width: 640px) {
-      .header {
-        flex-direction: row;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.6rem;
-      }
-      .header .nav {
-        order: 3;
-        flex-basis: 100%;
-        display: none;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.15rem;
-      }
-      .header .nav.is-open { display: flex; }
-      .header .nav a { min-height: 40px; }
-      .header-compact { order: 2; }
-      .nav-toggle { display: inline-flex; }
-    }
   </style>
+  <meta name="description" content="A community-driven collection of research, tools, enhancements, and creative projects for Fate/Samurai Remnant.">
+  <title>EIGETSU · Fate/Samurai Remnant Ecosystem</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/">
+  <meta property="og:title" content="EIGETSU · Fate/Samurai Remnant Ecosystem">
+  <meta property="og:description" content="A community-driven collection of research, tools, enhancements, and creative projects for Fate/Samurai Remnant.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/">
 </head>
 <body>
-  <a class="skip-link" href="#page-title">Skip to content</a>
-  <main id="main">
-    <section class="hero" id="home" aria-labelledby="page-title">
-      <header class="header eigetsu-on-chrome">
-        <a class="eigetsu-home" href="#home" aria-label="EIGETSU home">
-          <img class="eigetsu-moon" src="./shared/theme/moon.svg" alt="" width="34" height="34">
-        </a>
-        <div class="header-compact">
-          <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
-            <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
-            <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
-            <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
-          </div>
-          <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
-            <option value="light">First Light</option>
-            <option value="dark">Last Light</option>
-            <option value="system">System theme</option>
-          </select>
-          <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        </div>
-        <nav class="nav" id="site-nav" aria-label="Main navigation">
-          <a href="#project">Project</a>
-          <a href="#focus">Focus areas</a>
-          <a href="./viewer/">Asset viewer</a>
-          <a href="./dialogue/">Dialogue viewer</a>
-          <a href="./archive/">Image archive</a>
-          <a href="#priority">Priority</a>
-          <a href="#principles">Principles</a>
-          <a href="#getting-started">Start here</a>
-        </nav>
-      </header>
-      <div class="hero-inner">
-        <h1 id="page-title" tabindex="-1">EIGETSU</h1>
-        <a class="hero-link" href="#project">Explore the project</a>
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="./" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="./shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./" aria-current="page">Explore</a></li>
+        <li><a href="./research/">Research</a></li>
+        <li><a href="./about/">About</a></li>
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
       </div>
-      <a class="scroll-cue" href="#project" aria-label="Continue to project overview">⌄</a>
-    </section>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+    </div>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <section class="hero" id="home" aria-labelledby="page-title">
+    <div class="hero-inner">
+      <h1 id="page-title" tabindex="-1">EIGETSU</h1>
+      <a class="hero-link" href="#project">Explore the project</a>
+    </div>
+    <nav class="nav" aria-label="Explore tools and sections">
+      <a href="#project">Project</a>
+      <a href="#focus">Focus areas</a>
+      <a href="./viewer/">Asset viewer</a>
+      <a href="./dialogue/">Dialogue viewer</a>
+      <a href="./archive/">Image archive</a>
+      <a href="#priority">Priority</a>
+      <a href="#principles">Principles</a>
+      <a href="#getting-started">Start here</a>
+    </nav>
+    <a class="scroll-cue" href="#project" aria-label="Continue to project overview">⌄</a>
+  </section>
 
     <section class="section" id="project" aria-labelledby="project-title">
       <div class="section-inner">
@@ -421,29 +354,51 @@
         <p class="scope">EIGETSU coordinates the ecosystem. Individual tools and applications may receive separate repositories when their scope, implementation, and maintenance needs are clear.</p>
       </div>
     </section>
-  </main>
-
-  <footer class="footer" id="source">
-    <div class="footer-inner">
-      <nav class="footer-links" aria-label="Project links">
-        <a href="https://github.com/Benthic-Systems/EIGETSU">EIGETSU repository</a>
-        <a href="https://github.com/Benthic-Systems/EIGETSU/blob/main/README.md">README</a>
-      </nav>
-      <p class="disclaimer">This is an independent fan project and is not affiliated with, endorsed by, or sponsored by TYPE-MOON, Koei Tecmo, or any other rights holder. All trademarks and game-related intellectual property remain the property of their respective owners.</p>
+</main>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
     </div>
-  </footer>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="./viewer/">Asset Viewer</a></li>
+          <li><a href="./dialogue/">Dialogue Viewer</a></li>
+          <li><a href="./archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="./research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="./research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="./research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="./research/community-modding/">Community and Modding</a></li>
+          <li><a href="./research/tools/">Development Tools</a></li>
+          <li><a href="./research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="./about/#overview">Project Overview</a></li>
+          <li><a href="./about/#roadmap">Roadmap</a></li>
+          <li><a href="./about/#contributing">Contributing</a></li>
+          <li><a href="./about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="./about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="./about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
 <script type="module" src="./shared/theme/theme.js"></script>
-<script>
-(() => {
-  const button = document.querySelector(".nav-toggle");
-  const nav = document.getElementById("site-nav");
-  if (!button || !nav) return;
-  button.addEventListener("click", () => {
-    const open = button.getAttribute("aria-expanded") === "true";
-    button.setAttribute("aria-expanded", String(!open));
-    nav.classList.toggle("is-open", !open);
-  });
-})();
-</script>
+<script src="./shared/site/site-menu.js"></script>
 </body>
 </html>

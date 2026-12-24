@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
 const EXTRACTION = process.env.FATESR_EXTRACTION ?? "E:\\FateSR-Private-Extraction-f2daff3\\payloads";
@@ -71,7 +72,7 @@ test("the boss-room real-mesh view renders and keeps its honesty labels", {timeo
           if (error.code !== "ENOENT") throw error;
           bytes = await readFile(new URL("../../../website/" + name, import.meta.url));
         }
-      } else bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      } else bytes = await readBrowserAsset(name, import.meta.url);
       res.writeHead(200, {"Content-Type": assets.get(name), "Cache-Control": "no-store"}).end(bytes);
     } catch { res.writeHead(500).end(); }
   });

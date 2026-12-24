@@ -749,10 +749,63 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select)
 /* Tablet header: the shared theme control joins an already crowded action
    row, so use the compact select and let the bar wrap instead of overflowing. */
 @media (min-width: 601px) and (max-width: 850px) {
-  .topbar { height: auto; min-height: 76px; flex-wrap: wrap; padding-block: 8px; }
   .header-actions { flex-wrap: wrap; justify-content: flex-end; }
   .eigetsu-theme-control { display: none; }
   .eigetsu-theme-select { display: inline-block; }
+}
+
+/* ---- Shared shell merged into the app topbar ------------------------- */
+.topbar { height: auto; display: block; padding: 0; }
+.eigetsu-viewer-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  min-height: 64px;
+  padding: 0.35rem 20px;
+}
+.eigetsu-viewer-bar .eigetsu-brand { color: var(--eigetsu-text-on-chrome); gap: 0.5rem; }
+.eigetsu-viewer-bar .eigetsu-wordmark {
+  font: 400 1.35rem/1 var(--eigetsu-font-display);
+  letter-spacing: 0.16em;
+}
+.eigetsu-viewer-bar .eigetsu-primary-nav { margin-inline-start: auto; }
+.eigetsu-viewer-bar .eigetsu-primary-nav ul { gap: clamp(0.3rem, 1vw, 0.9rem); }
+.eigetsu-viewer-bar .eigetsu-theme-slot { margin-inline-start: 0; }
+.eigetsu-viewer-bar .header-actions { gap: 10px; flex-wrap: wrap; }
+.eigetsu-viewer-breadcrumbs {
+  border-top: 1px solid var(--eigetsu-border-subtle);
+  background: var(--eigetsu-surface-chrome);
+}
+.eigetsu-viewer-breadcrumbs .eigetsu-breadcrumbs {
+  margin: 0;
+  padding: 0.3rem 20px;
+  font: 500 0.78rem/1.4 var(--eigetsu-font-body);
+}
+.eigetsu-viewer-breadcrumbs .eigetsu-breadcrumbs a { color: var(--eigetsu-chrome-muted); }
+.eigetsu-viewer-breadcrumbs .eigetsu-breadcrumbs [aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
+body.distraction-free .eigetsu-viewer-breadcrumbs { display: none; }
+
+@media (max-width: 1100px) {
+  .eigetsu-viewer-bar { padding-block: 6px; }
+}
+@media (max-width: 720px) {
+  .eigetsu-viewer-bar { padding: 6px 12px; gap: 0.25rem 0.6rem; }
+  .eigetsu-viewer-bar .eigetsu-brand { order: 1; }
+  .eigetsu-viewer-bar .eigetsu-theme-slot { order: 2; margin-inline-start: auto; }
+  .eigetsu-viewer-bar .eigetsu-menu-toggle { order: 3; }
+  .eigetsu-viewer-bar .eigetsu-primary-nav { order: 5; flex-basis: 100%; margin-inline-start: 0; }
+  .eigetsu-viewer-bar .eigetsu-primary-nav a { color: var(--eigetsu-chrome-muted); }
+  .eigetsu-viewer-bar .eigetsu-primary-nav a[aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
+  .eigetsu-viewer-bar .header-actions { order: 4; flex-basis: 100%; justify-content: flex-start; }
+  .eigetsu-viewer-breadcrumbs .eigetsu-breadcrumbs { padding-inline: 12px; }
+}
+@media (max-width: 600px) {
+  .eigetsu-viewer-bar .eigetsu-wordmark { font-size: 1.2rem; }
+  .eigetsu-viewer-bar .eigetsu-theme-control { display: none; }
+  .eigetsu-viewer-bar .eigetsu-theme-select { display: inline-block; }
+  .eigetsu-viewer-bar .header-actions .primary,
+  .eigetsu-viewer-bar .header-actions .secondary { font-size: 13px; }
 }
 
 

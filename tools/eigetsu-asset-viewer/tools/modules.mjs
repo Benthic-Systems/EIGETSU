@@ -164,6 +164,13 @@ export const sharedTheme = [
   "favicon.svg"
 ];
 
+// Shared website shell files linked by the merged app header. They are part
+// of the complete GPL source archive alongside shared/theme/.
+export const sharedShell = [
+  "site-shell.css",
+  "site-menu.js"
+];
+
 // Fonts are shared with the website and live outside src/.
 export const fonts = [
   {file: "CormorantGaramond-Regular.ttf", mime: "font/ttf", browser: true},
@@ -206,9 +213,12 @@ export const previewTypes = new Map([
   ...modules.map(({file, mime}) => [file, mime]),
   ...generatedOutputs.map(({file, mime}) => [file, mime]),
   ...fonts.map(({file, mime}) => ["fonts/" + file, mime]),
-  ...sharedTheme.map(file => ["shared/theme/" + file, sharedThemeMime[file.split(".").pop()]])
+  ...sharedTheme.map(file => ["shared/theme/" + file, sharedThemeMime[file.split(".").pop()]]),
+  ...sharedShell.map(file => ["shared/site/" + file, sharedThemeMime[file.split(".").pop()]])
 ]);
 export const browserAssets = new Map([
   ...modules.filter(module => module.browser).map(({file, mime}) => [file, mime]),
-  ...fonts.filter(font => font.browser).map(({file, mime}) => ["fonts/" + file, mime])
+  ...fonts.filter(font => font.browser).map(({file, mime}) => ["fonts/" + file, mime]),
+  ...sharedTheme.map(file => ["shared/theme/" + file, sharedThemeMime[file.split(".").pop()]]),
+  ...sharedShell.map(file => ["shared/site/" + file, sharedThemeMime[file.split(".").pop()]])
 ]);

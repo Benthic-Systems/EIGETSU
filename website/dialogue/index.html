@@ -4,26 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Dialogue viewer · EIGETSU</title>
+  <title>Dialogue Viewer · EIGETSU</title>
+  <meta name="theme-color" content="#EDE6DA">
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/dialogue/">
+  <meta name="description" content="Read, search and research dialogue from your own Fate/Samurai Remnant installation or the hosted sample dataset.">
+  <meta property="og:title" content="Dialogue Viewer · EIGETSU">
+  <meta property="og:description" content="Read, search and research dialogue from your own Fate/Samurai Remnant installation or the hosted sample dataset.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/dialogue/">
+    <script src="../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../shared/theme/themes.css">
+  <link rel="stylesheet" href="../shared/theme/components.css">
   <script>
+    // Mode preference only; theme is resolved by theme-boot.js before paint.
     try {
       var mode = localStorage.getItem("eigetsu-dialogue-mode") || "research";
       if (["story", "reader", "research"].indexOf(mode) < 0) mode = "research";
       document.documentElement.setAttribute("data-mode", mode);
     } catch (error) { document.documentElement.setAttribute("data-mode", "research"); }
   </script>
-    <script src="../shared/theme/theme-boot.js"></script>
-  <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
-  <link rel="stylesheet" href="../shared/theme/tokens.css">
-  <link rel="stylesheet" href="../shared/theme/themes.css">
-  <link rel="stylesheet" href="../shared/theme/components.css">
+    <link rel="stylesheet" href="../shared/site/site-shell.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="fatesr.css">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <a class="skip-link" href="#reader-toc">Skip to contents</a>
-  <a class="skip-link" href="#result-list">Skip to dialogue</a>
+
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
     <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
@@ -31,20 +39,23 @@
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
   </svg>
 
-  <header class="topbar eigetsu-on-chrome">
-    <div class="bar-left">
-      <a class="brand" href="../" aria-label="EIGETSU home">
+<header class="topbar eigetsu-site-header eigetsu-on-chrome">
+    <a class="eigetsu-skip" href="#main">Skip to content</a>
+    <div class="eigetsu-dialogue-bar">
+      <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
         <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
-        <div class="brand-title">Dialogue Viewer</div>
+        <span class="eigetsu-wordmark">EIGETSU</span>
       </a>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="../">Home</a>
-        <a href="./" aria-current="page">Dialogue viewer</a>
-        <a href="../viewer/">Asset viewer</a>
-        <a href="../archive/">Image archive</a>
+      <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+      <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+        <ul>
+          <li><a href="../" aria-current="page">Explore</a></li>
+          <li><a href="../research/">Research</a></li>
+          <li><a href="../about/">About</a></li>
+        </ul>
       </nav>
-    </div><div class="top-actions">
-      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+      <div class="eigetsu-theme-slot">
+        <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
         <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
         <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
         <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
@@ -54,8 +65,19 @@
         <option value="dark">Last Light</option>
         <option value="system">System theme</option>
       </select>
-      <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
-      <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
+      </div>
+      <div class="top-actions">
+        <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
+        <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
+      </div>
+    </div>
+    <div class="eigetsu-dialogue-breadcrumbs">
+      <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../">Explore</a></li>
+          <li aria-current="page">Dialogue Viewer</li>
+        </ol>
+      </nav>
     </div>
   </header>
 
@@ -197,7 +219,7 @@
       </div>
     </aside>
 
-    <main class="main-content">
+    <main class="main-content" id="main" tabindex="-1">
       <div class="main-inner">
         <div id="restore-banner" class="restore-banner" hidden>
           <div class="restore-copy"><strong id="restore-title">Saved game folder</strong><span id="restore-note"></span></div>
@@ -352,6 +374,49 @@
       </div>
     </main>
   </div>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../viewer/">Asset Viewer</a></li>
+          <li><a href="../dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../research/community-modding/">Community and Modding</a></li>
+          <li><a href="../research/tools/">Development Tools</a></li>
+          <li><a href="../research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../about/#overview">Project Overview</a></li>
+          <li><a href="../about/#roadmap">Roadmap</a></li>
+          <li><a href="../about/#contributing">Contributing</a></li>
+          <li><a href="../about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
   <dialog id="detail-dialog" aria-labelledby="detail-title">
     <div class="dialog-heading">
       <div><div class="section-kicker">Full line</div><h2 id="detail-title">Line detail</h2></div>
@@ -379,6 +444,6 @@
   <script src="text-format.js"></script>
   <script src="fatesr.js"></script>
 <script type="module" src="../shared/theme/theme.js"></script>
-<script src="reading-theme.js"></script>
+<script src="../shared/site/site-menu.js"></script>
 </body>
 </html>

@@ -11,6 +11,7 @@ import {mkdtemp, readFile, realpath, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {g1m} from "./fixtures.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
 
@@ -88,11 +89,7 @@ test("the inferred reference appearance resolves exact GRP part membership in th
     const name=pathname.slice(1)||"index.html";
     if(req.method!=="GET"||!assets.has(name)){res.writeHead(404).end();return;}
     try{
-      let bytes;
-      if(name.startsWith("fonts/")){
-        try{bytes=await readFile(new URL("../"+name,import.meta.url));}
-        catch(error){if(error.code!=="ENOENT")throw error;bytes=await readFile(new URL("../../../website/"+name,import.meta.url));}
-      }else bytes=await readFile(new URL("../src/"+name,import.meta.url));
+      const bytes=await readBrowserAsset(name, import.meta.url);
       res.writeHead(200,{"Content-Type":assets.get(name),"Cache-Control":"no-store"}).end(bytes);
     }catch{res.writeHead(500).end();}
   });
