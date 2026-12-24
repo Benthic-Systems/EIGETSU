@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "R-2026-901",
+  "title": "Synthetic renderer benchmark: deterministic frame timing",
+  "abstract": "A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers and components are invented for pipeline demonstration only.",
+  "authors": [
+    {
+      "name": "Synthetic Research Fixture",
+      "role": "author"
+    }
+  ],
+  "team": "Synthetic Demonstration Team",
+  "category": "computer-graphics",
+  "tags": [
+    "synthetic",
+    "benchmark",
+    "frame-timing"
+  ],
+  "status": "published",
+  "evidence": "verified",
+  "created": "2026-12-01",
+  "published": "2026-12-20",
+  "updated": "2026-12-20",
+  "related": [
+    "R-2026-902"
+  ],
+  "references": [
+    {
+      "title": "Synthetic measurement primer (fictional)",
+      "url": "https://example.invalid/primer"
+    },
+    {
+      "title": "Synthetic renderer benchmark, earlier revision",
+      "publicationId": "R-2026-902"
+    }
+  ],
+  "keywords": [
+    "synthetic benchmark",
+    "frame pacing",
+    "deterministic timing",
+    "demo"
+  ],
+  "revisions": [
+    {
+      "version": "1.1",
+      "date": "2026-12-20",
+      "summary": "Synthetic demonstration release with expanded timing notes."
+    }
+  ],
+  "approval": {
+    "by": "MASTER",
+    "date": "2026-12-20",
+    "reference": "ERD-2026-091 synthetic fixture; interim-licensing-position recorded by MASTER for demonstration records only"
+  },
+  "license": "project-default",
+  "redactionReview": {
+    "by": "Synthetic Rights Reviewer",
+    "date": "2026-12-20",
+    "notes": " Reviewed synthetic fixture; the illustrative hexadecimal constant 0x1000 is a fictional label, not a real executable offset. "
+  },
+  "sourceRef": "public-synthetic-fixture:no-private-source"
+}

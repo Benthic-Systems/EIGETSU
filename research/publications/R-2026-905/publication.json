@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "R-2026-905",
+  "title": "Synthetic dialogue-structure review candidate",
+  "abstract": "An internal synthetic candidate under technical review. This record proves that under-review publications never reach generated HTML, search or navigation.",
+  "authors": [
+    {
+      "name": "Synthetic Research Fixture",
+      "role": "author"
+    }
+  ],
+  "team": "Synthetic Demonstration Team",
+  "category": "dialogue-narrative",
+  "tags": [
+    "synthetic",
+    "under-review"
+  ],
+  "status": "under-review",
+  "evidence": "strongly-supported",
+  "created": "2026-12-18",
+  "updated": "2026-12-22",
+  "revisions": [
+    {
+      "version": "1.0",
+      "date": "2026-12-22",
+      "summary": "Synthetic candidate submitted for review."
+    }
+  ],
+  "license": "project-default"
+}

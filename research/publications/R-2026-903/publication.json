@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "R-2026-903",
+  "title": "Synthetic container-format note: withdrawn demonstration",
+  "abstract": "A fictional container-format note withdrawn for demonstration purposes. Only this metadata record and a noindex withdrawal notice remain; no research body is published.",
+  "authors": [
+    {
+      "name": "Synthetic Research Fixture",
+      "role": "author"
+    }
+  ],
+  "team": "Synthetic Demonstration Team",
+  "category": "game-data-formats",
+  "tags": [
+    "synthetic",
+    "withdrawn"
+  ],
+  "status": "restricted",
+  "evidence": "unknown",
+  "created": "2026-11-01",
+  "published": "2026-12-01",
+  "updated": "2026-12-18",
+  "restrictedReason": "legal",
+  "revisions": [
+    {
+      "version": "2.0",
+      "date": "2026-12-18",
+      "summary": "Withdrawn by MASTER for the synthetic demonstration.",
+      "status": "restricted"
+    },
+    {
+      "version": "1.0",
+      "date": "2026-12-01",
+      "summary": "Synthetic demonstration release.",
+      "status": "published"
+    }
+  ],
+  "approval": {
+    "by": "MASTER",
+    "date": "2026-12-01",
+    "reference": "ERD-2026-091 synthetic fixture; interim-licensing-position recorded by MASTER for demonstration records only"
+  },
+  "license": "project-default",
+  "withdrawn": {
+    "date": "2026-12-18",
+    "reason": "Demonstration withdrawal (synthetic fixture)",
+    "notice": "This synthetic demonstration publication was withdrawn on 2026-12-18. The research body is not available at this permanent URL, and this notice is excluded from search and sitemaps."
+  }
+}

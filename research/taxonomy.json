@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "categories": [
+    {"id": "computer-graphics", "label": "Computer Graphics", "url": "/research/computer-graphics/", "description": "Rendering, shaders, anti-aliasing, performance."},
+    {"id": "dialogue-narrative", "label": "Dialogue and Narrative Research", "url": "/research/dialogue-narrative/", "description": "Dialogue, events, speakers, narrative structure."},
+    {"id": "game-data-formats", "label": "Game Data and Formats", "url": "/research/game-data-formats/", "description": "Containers, file formats, engine data."},
+    {"id": "community-modding", "label": "Community and Modding", "url": "/research/community-modding/", "description": "Existing mods, policies, compatibility."},
+    {"id": "development-tools", "label": "Development Tools", "url": "/research/tools/", "description": "Tooling and QA utilities."}
+  ]
+}
