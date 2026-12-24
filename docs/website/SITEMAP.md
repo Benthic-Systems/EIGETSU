@@ -12,7 +12,7 @@ The site is a flat set of five pages with no consistent parent. The target adds 
 
 ## 1. Current sitemap (implemented)
 
-Verified against `main` at `43b4164` on 2026-12-23.
+Verified against `main` at `43b4164` on 2026-12-23. Phase E (2026-12-24) moved the Dialogue Workbench to `/research/tools/dialogue-workbench/` and turned `/dialogue/archive.html` into a permanent redirect stub; the current live page set is reflected in `website/pages.json` and `website/sitemap.xml`.
 
 ```
 /                                   EIGETSU landing (project overview + tool links)
