@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Approved policy (D1-D5, 2026-12-23); tooling not implemented |
+| Status | Approved policy (D1-D5, 2026-12-23); implemented in Phase C (2026-12-24) |
 | Owner | Research documentation owner, under MASTER authority (`PAGE-OWNERSHIP.md`) |
 | Applies to | Every research document published under `/research/` |
 | Companion | `WEBSITE-ARCHITECTURE.md`, `DECISIONS.md`, `URL-AND-METADATA-CONVENTIONS.md` |
