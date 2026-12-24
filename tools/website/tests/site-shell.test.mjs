@@ -175,8 +175,11 @@ test("internal links resolve to live pages or explicitly planned registry entrie
   }
   // Planned section and footer destinations currently return 404 until Phases C/F;
   // assert the allowlist is explicit and that no unregistered link slipped through.
-  assert.ok(planned.has("/research/") && planned.has("/about/"));
+  assert.ok(planned.has("/about/"));
   assert.ok(planned.has("/research/tools/dialogue-workbench/"));
+  for (const page of registry.pages.filter((p) => p.status === "live" && p.section === "research")) {
+    assert.ok(known.has(page.url), "live research page must be built: " + page.url);
+  }
 });
 
 test("the shell stylesheet uses no named colour values", async () => {

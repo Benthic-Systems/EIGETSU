@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "R-2026-904",
+  "title": "Synthetic generic container-format primer draft",
+  "abstract": "An internal synthetic draft describing a generic container-format primer. This record proves that draft publications never reach output, search or navigation.",
+  "authors": [
+    {
+      "name": "Synthetic Research Fixture",
+      "role": "author"
+    }
+  ],
+  "team": "Synthetic Demonstration Team",
+  "category": "game-data-formats",
+  "tags": [
+    "synthetic",
+    "draft"
+  ],
+  "status": "draft",
+  "evidence": "unknown",
+  "created": "2026-12-21",
+  "updated": "2026-12-21",
+  "revisions": [
+    {
+      "version": "0.1",
+      "date": "2026-12-21",
+      "summary": "Synthetic draft created to test non-public exclusion."
+    }
+  ]
+}

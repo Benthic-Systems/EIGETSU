@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'research/**'
+      - 'tools/website/**'
       - 'tools/design-system/**'
       - 'tools/eigetsu-asset-viewer/**'
       - 'tools/dialogue-viewer/**'
@@ -12,6 +14,8 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'research/**'
+      - 'tools/website/**'
       - 'tools/design-system/**'
       - 'tools/eigetsu-asset-viewer/**'
       - 'tools/dialogue-viewer/**'
@@ -41,3 +45,9 @@ jobs:
         run: node tools/dialogue-viewer/build-website.cjs --check
       - name: Viewer website integration
         run: cd tools/eigetsu-asset-viewer && node --test tests/website.integration.mjs
+      - name: Research validation
+        run: node tools/website/validate-research.mjs
+      - name: Research output is current
+        run: node tools/website/build-research.mjs --check
+      - name: Research tests
+        run: node --test tools/website/tests/research-*.test.mjs

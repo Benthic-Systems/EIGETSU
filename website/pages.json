@@ -49,9 +49,9 @@
       "title": "Research · EIGETSU",
       "section": "research",
       "parent": null,
-      "status": "planned",
+      "status": "live",
       "owner": "Research documentation owner",
-      "source": "research/ + tools/website/build-research.mjs (planned)"
+      "source": "research/ + tools/website/build-research.mjs"
     },
     {
       "id": "research-computer-graphics",
@@ -59,9 +59,9 @@
       "title": "Computer Graphics · EIGETSU Research",
       "section": "research",
       "parent": "research-home",
-      "status": "planned",
+      "status": "live",
       "owner": "Research documentation owner",
-      "source": "research/taxonomy.json + generated hub (planned)"
+      "source": "research/taxonomy.json + generated hub"
     },
     {
       "id": "research-dialogue-narrative",
@@ -69,9 +69,9 @@
       "title": "Dialogue and Narrative Research · EIGETSU Research",
       "section": "research",
       "parent": "research-home",
-      "status": "planned",
+      "status": "live",
       "owner": "Research documentation owner",
-      "source": "research/taxonomy.json + generated hub (planned)"
+      "source": "research/taxonomy.json + generated hub"
     },
     {
       "id": "research-game-data-formats",
@@ -79,9 +79,9 @@
       "title": "Game Data and Formats · EIGETSU Research",
       "section": "research",
       "parent": "research-home",
-      "status": "planned",
+      "status": "live",
       "owner": "Research documentation owner",
-      "source": "research/taxonomy.json + generated hub (planned)"
+      "source": "research/taxonomy.json + generated hub"
     },
     {
       "id": "research-community-modding",
@@ -89,9 +89,9 @@
       "title": "Community and Modding · EIGETSU Research",
       "section": "research",
       "parent": "research-home",
-      "status": "planned",
+      "status": "live",
       "owner": "Research documentation owner",
-      "source": "research/taxonomy.json + generated hub (planned)"
+      "source": "research/taxonomy.json + generated hub"
     },
     {
       "id": "research-tools",
@@ -99,9 +99,9 @@
       "title": "Development Tools · EIGETSU Research",
       "section": "research",
       "parent": "research-home",
-      "status": "planned",
+      "status": "live",
       "owner": "Research documentation owner",
-      "source": "research/taxonomy.json + generated hub (planned)"
+      "source": "research/taxonomy.json + generated hub"
     },
     {
       "id": "dialogue-workbench",
@@ -120,9 +120,9 @@
       "title": "Publications · EIGETSU Research",
       "section": "research",
       "parent": "research-home",
-      "status": "planned",
+      "status": "live",
       "owner": "Publications build owner",
-      "source": "research/publications/ + tools/website/build-research.mjs (planned)"
+      "source": "research/publications/ + tools/website/build-research.mjs"
     },
     {
       "id": "about",
@@ -162,9 +162,9 @@
       "title": "<Short title> · EIGETSU Research",
       "section": "research",
       "parent": "publications-index",
-      "status": "planned",
+      "status": "live",
       "owner": "Author + Publications build owner",
-      "source": "tools/website/build-research.mjs (planned)"
+      "source": "tools/website/build-research.mjs"
     }
   ]
 }

@@ -1,0 +1,63 @@
+[
+  {
+    "id": "R-2026-901",
+    "title": "Synthetic renderer benchmark: deterministic frame timing",
+    "abstract": "A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers are invented.",
+    "keywords": [
+      "synthetic benchmark",
+      "frame pacing",
+      "deterministic timing",
+      "demo"
+    ],
+    "tags": [
+      "synthetic",
+      "benchmark",
+      "frame-timing"
+    ],
+    "category": "computer-graphics",
+    "authors": [
+      "Synthetic Research Fixture"
+    ],
+    "published": "2026-12-20",
+    "updated": "2026-12-20",
+    "evidence": "verified",
+    "status": "published",
+    "url": "/research/publications/r-2026-901/",
+    "headings": [
+      "Purpose",
+      "Method",
+      "Interpretation",
+      "Relations",
+      "Conclusion"
+    ]
+  },
+  {
+    "id": "R-2026-902",
+    "title": "Synthetic renderer benchmark: initial timing notes",
+    "abstract": "A fictional earlier note on simulated frame timing, retained as a superseded synthetic demonstration record. It contains no real research findings.",
+    "keywords": [
+      "synthetic",
+      "superseded",
+      "initial notes"
+    ],
+    "tags": [
+      "synthetic",
+      "benchmark",
+      "superseded"
+    ],
+    "category": "computer-graphics",
+    "authors": [
+      "Synthetic Research Fixture"
+    ],
+    "published": "2026-12-02",
+    "updated": "2026-12-10",
+    "evidence": "hypothesis",
+    "status": "superseded",
+    "url": "/research/publications/r-2026-902/",
+    "headings": [
+      "Purpose",
+      "Earlier synthetic note",
+      "Supersession"
+    ]
+  }
+]

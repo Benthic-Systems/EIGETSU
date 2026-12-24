@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Canonical page inventory; reflects the approved architecture |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Companion | `SITEMAP.md` (overview), `PAGE-OWNERSHIP.md` (roles and procedure), `WEBSITE-ARCHITECTURE.md` |
 
 ## 1. Purpose
@@ -47,20 +47,20 @@ Status meanings:
 | `asset-viewer` | `/viewer/` | Asset Viewer · EIGETSU | explore | `explore-home` | live | Asset Viewer team | `tools/eigetsu-asset-viewer/src/` -> `website/viewer/` (generated) |
 | `dialogue-viewer` | `/dialogue/` | Dialogue Viewer · EIGETSU | explore | `explore-home` | live | Dialogue Viewer team | `tools/dialogue-viewer/` -> `website/dialogue/` (generated) |
 | `image-archive` | `/archive/` | Image Archive · EIGETSU | explore | `explore-home` | live | Image Archive maintainer | `website/archive/` (hand-authored + catalog) |
-| `research-home` | `/research/` | Research · EIGETSU | research | - | planned | Research documentation owner | `research/` + `tools/website/build-research.mjs` (planned) |
-| `research-computer-graphics` | `/research/computer-graphics/` | Computer Graphics · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
-| `research-dialogue-narrative` | `/research/dialogue-narrative/` | Dialogue and Narrative Research · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
-| `research-game-data-formats` | `/research/game-data-formats/` | Game Data and Formats · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
-| `research-community-modding` | `/research/community-modding/` | Community and Modding · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
-| `research-tools` | `/research/tools/` | Development Tools · EIGETSU Research | research | `research-home` | planned | Research documentation owner | taxonomy + generated hub |
+| `research-home` | `/research/` | Research · EIGETSU | research | - | live | Research documentation owner | `research/` + `tools/website/build-research.mjs` |
+| `research-computer-graphics` | `/research/computer-graphics/` | Computer Graphics · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
+| `research-dialogue-narrative` | `/research/dialogue-narrative/` | Dialogue and Narrative Research · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
+| `research-game-data-formats` | `/research/game-data-formats/` | Game Data and Formats · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
+| `research-community-modding` | `/research/community-modding/` | Community and Modding · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
+| `research-tools` | `/research/tools/` | Development Tools · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
 | `dialogue-workbench` | `/research/tools/dialogue-workbench/` | Dialogue Workbench · EIGETSU | research | `research-tools` | planned | Dialogue Viewer team | `tools/dialogue-viewer/build-website.cjs` |
-| `publications-index` | `/research/publications/` | Publications · EIGETSU Research | research | `research-home` | planned | Publications build owner | `research/publications/` + `build-research.mjs` |
-| `publication-detail` | `/research/publications/<publication-id>/` | `<Short title>` · EIGETSU Research | research | `publications-index` | planned | Author + Publications build owner | One page per public record |
+| `publications-index` | `/research/publications/` | Publications · EIGETSU Research | research | `research-home` | live | Publications build owner | `research/publications/` + `build-research.mjs` |
+| `publication-detail` | `/research/publications/<publication-id>/` | `<Short title>` · EIGETSU Research | research | `publications-index` | live | Author + Publications build owner | One page per public record |
 | `about` | `/about/` | About · EIGETSU | about | - | planned | Website maintainers; licensing text approved by MASTER | `website/about/index.html` (planned) |
 | `not-found` | `/404.html` | Page not found · EIGETSU | global | - | live | Website maintainers | `tools/website/build-static.mjs` -> `website/404.html` |
 | `legacy-workbench` | `/dialogue/archive.html` | Dialogue Workbench has moved · EIGETSU | legacy | - | redirect | Dialogue Viewer team | Static redirect stub -> `dialogue-workbench` |
 
-Titles are the canonical target titles; all four `live` Explore pages carry these exact titles after Phase D.
+Titles are the canonical target titles; all four `live` Explore pages and the built Research pages carry these exact titles.
 
 Notes on the two Workbench rows:
 
@@ -75,7 +75,7 @@ Note on `publication-detail`: the URL uses the immutable publication ID (`R-YYYY
 |---|---|---|---|
 | Robots policy | `/robots.txt` | live | Crawler etiquette only - never access control (see `URL-AND-METADATA-CONVENTIONS.md`); generated by `build-static.mjs` |
 | Sitemap | `/sitemap.xml` | live | Generated from the registry; public pages only |
-| Search index | `/research/search-index.json` | planned | Generated from the public publication set only |
+| Search index | `/research/search-index.json` | live | Generated from the public publication set only |
 | Redirect registry | `website/_redirects.json` | planned | Configuration, not deployed as a page |
 | Page registry data | `website/pages.json` | live | Machine-readable mirror of this table |
 | Synthetic dialogue data | `/dialogue/demo-api/*` | live | The only public dialogue dataset (D5) |

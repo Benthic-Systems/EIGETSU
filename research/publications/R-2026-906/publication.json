@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "R-2026-906",
+  "title": "Synthetic restricted-material placeholder",
+  "abstract": "A synthetic restricted placeholder with a public-safe pointer only. This record proves that restricted publications never reach generated HTML, search or navigation.",
+  "authors": [
+    {
+      "name": "Synthetic Research Fixture",
+      "role": "author"
+    }
+  ],
+  "team": "Synthetic Demonstration Team",
+  "category": "development-tools",
+  "tags": [
+    "synthetic",
+    "restricted"
+  ],
+  "status": "restricted",
+  "evidence": "unknown",
+  "created": "2026-12-10",
+  "updated": "2026-12-19",
+  "restrictedReason": "permission",
+  "revisions": [
+    {
+      "version": "1.0",
+      "date": "2026-12-19",
+      "summary": "Synthetic restriction applied for exclusion testing."
+    }
+  ],
+  "sourceRef": "private-synthetic-storage:no-public-copy"
+}
