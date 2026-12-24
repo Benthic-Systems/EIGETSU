@@ -163,3 +163,50 @@ test("WASM reflection pairing refuses a count mismatch instead of guessing", () 
     [{name: "POSITION"}]), /unsupported reflected input type/);
   assert.throws(() => wasmInputAttributes(null, []), /reflection inputs/);
 });
+
+
+// ---------------------------------------------------------------------------
+// Tangent support (sem 6 -> TANGENT0) regression tests.
+// Handedness is carried by the w component of the 4-float tangent frame and
+// must survive binding unmodified (no normalization, no default substitution).
+// ---------------------------------------------------------------------------
+
+test("TANGENT0 preserves the tangent handedness through the w component", () => {
+  const plan = planInputLayout([attribute("TANGENT")], mesh());
+  assert.equal(plan.unmapped.length, 0);
+  const [binding] = plan.bindings;
+  assert.equal(binding.stream, "tangents");
+  assert.equal(binding.size, 4, "the full tangent frame (xyz + w handedness) is bound");
+  assert.equal(binding.glType, "FLOAT");
+  assert.equal(binding.normalized, false, "tangents are not normalized on upload");
+  assert.equal(binding.defaults, "", "w handedness comes from the stream, never the IA default (1)");
+});
+
+test("TANGENT0 passes all four components through untransformed", () => {
+  const plan = planInputLayout([attribute("TANGENT", 0, {mask: "xyzw", usedMask: "xyzw"})], mesh());
+  const [binding] = plan.bindings;
+  assert.equal(binding.size, 4);
+  assert.equal(binding.defaults, "");
+});
+
+test("TANGENT0 and NORMAL0 bind together for normal mapping", () => {
+  const plan = planInputLayout([attribute("NORMAL"), attribute("TANGENT")], mesh());
+  assert.deepEqual(plan.unmapped, []);
+  assert.deepEqual(plan.bindings.map(b => [b.stream, b.size]),
+    [["normals", 3], ["tangents", 4]]);
+});
+
+test("missing tangent data is a contract error (no silent default)", () => {
+  const plan = planInputLayout([attribute("TANGENT")], mesh({hasTangent: false, tangents: null}));
+  assert.equal(plan.bindings.length, 0);
+  assert.equal(plan.unmapped.length, 1);
+  assert.equal(plan.unmapped[0].semantic + plan.unmapped[0].index, "TANGENT0");
+  assert.match(plan.unmapped[0].reason, /no tangents stream/);
+});
+
+test("TANGENT0 on an unskinned mesh with normals present still binds", () => {
+  const plan = planInputLayout([attribute("POSITION"), attribute("NORMAL"), attribute("TEXCOORD"), attribute("TANGENT")],
+    mesh({skin: null}));
+  assert.deepEqual(plan.unmapped, []);
+  assert.ok(plan.bindings.some(b => b.stream === "tangents" && b.size === 4));
+});
