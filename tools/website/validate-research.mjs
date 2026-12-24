@@ -4,7 +4,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LICENSING_CLEARANCE, PUBLIC_STATUSES, validatePublication } from "./lib/publication-schema.mjs";
+import { LICENSING_CLEARANCE, PUBLIC_STATUSES, hasStructuredLicensingGate, validatePublication } from "./lib/publication-schema.mjs";
 import { lintMarkdown, renderMarkdown } from "./lib/markdown.mjs";
 import { assertSearchIndex, buildSearchIndex, INDEX_ALLOWED_FIELDS } from "./lib/search-index.mjs";
 
@@ -132,8 +132,8 @@ export async function validateResearchData({ taxonomy, records, bodies, headings
       errors.push(`[${tag}] redactionReview required because automated lint raised warnings`);
     }
     if (isPublic) {
-      if (!LICENSING_CLEARANCE && !record.approval?.reference?.includes("interim-licensing-position")) {
-        errors.push(`[${tag}] licensing clearance is false and no MASTER interim position is recorded (D4)`);
+      if (!LICENSING_CLEARANCE && !hasStructuredLicensingGate(record)) {
+        errors.push(`[${tag}] licensing clearance is false and no structured MASTER interim licensing reference is recorded (D4, §13)`);
       }
       publicRecords.push(record);
     }

@@ -232,7 +232,7 @@ function renderPublication({ record, body, headings, taxonomy, byId }) {
     const successor = byId.get(record.supersededBy);
     const target = href(base, "research/publications/" + record.supersededBy.toLowerCase() + "/");
     successorBanner = `  <div class="eigetsu-callout" role="note">
-    <h2>Superseded publication</h2>
+    <p><strong>Superseded publication</strong></p>
     <p>This synthetic demonstration record has been superseded by <a href="${escapeHtml(target)}">${escapeHtml(successor.title)} (${escapeHtml(record.supersededBy)})</a>.</p>
   </div>`;
   }
@@ -273,7 +273,7 @@ function renderPublication({ record, body, headings, taxonomy, byId }) {
     description: record.abstract,
     canonicalPath,
     base,
-    extra: '  <script type="module" src="./citation.js"></script>\n',
+    extra: '  <script type="module" src="../citation.js"></script>\n',
   }) + `
 ${crumbs}
 <main id="main" class="eigetsu-research-main" tabindex="-1">

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "R-2026-902",
   "title": "Synthetic renderer benchmark: initial timing notes",
-  "abstract": "A fictional earlier note on simulated frame timing, retained as a superseded demonstration record. It contains no real research findings and is labelled synthetic throughout.",
+  "abstract": "A fictional earlier note on simulated frame timing, retained as a superseded synthetic demonstration record. It contains no real research findings.",
   "authors": [
     {
       "name": "Synthetic Research Fixture",
@@ -45,7 +45,7 @@
   "approval": {
     "by": "MASTER",
     "date": "2026-12-02",
-    "reference": "ERD-2026-091 synthetic fixture; interim-licensing-position recorded by MASTER for demonstration records only"
+    "reference": "SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record"
   },
   "license": "project-default",
   "references": [

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "R-2026-901",
   "title": "Synthetic renderer benchmark: deterministic frame timing",
-  "abstract": "A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers and components are invented for pipeline demonstration only.",
+  "abstract": "A synthetic, fictional benchmark describing a repeatable method for measuring frame timing in a simulated renderer. All numbers are invented.",
   "authors": [
     {
       "name": "Synthetic Research Fixture",
@@ -50,7 +50,7 @@
   "approval": {
     "by": "MASTER",
     "date": "2026-12-20",
-    "reference": "ERD-2026-091 synthetic fixture; interim-licensing-position recorded by MASTER for demonstration records only"
+    "reference": "SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record"
   },
   "license": "project-default",
   "redactionReview": {

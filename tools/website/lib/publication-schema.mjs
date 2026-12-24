@@ -8,6 +8,24 @@ export const SCHEMA_VERSION = 1;
 // position recorded in approval.reference while legal review is pending.
 export const LICENSING_CLEARANCE = false;
 
+// D4 interim licensing gate. A free-text substring is not sufficient: a real
+// record must cite a dated, structured MASTER decision ID (§13). Synthetic
+// demonstration fixtures use an explicit, non-authoritative fixture marker
+// declaring that MASTER's interim position is pending.
+export const MASTER_INTERIM_REFERENCE_RE =
+  /^MASTER-INTERIM-LICENSING:\d{4}-\d{2}-\d{2}\/MASTER-[A-Z0-9-]+$/;
+export const SYNTHETIC_FIXTURE_REFERENCE_RE =
+  /^SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record$/;
+
+export function hasStructuredLicensingGate(record) {
+  const reference = record?.approval?.reference;
+  if (typeof reference !== "string" || record?.approval?.by !== "MASTER") return false;
+  if (MASTER_INTERIM_REFERENCE_RE.test(reference)) return true;
+  const synthetic = (record.tags ?? []).includes("synthetic") ||
+    /\bsynthetic\b/i.test(String(record.title ?? ""));
+  return synthetic && SYNTHETIC_FIXTURE_REFERENCE_RE.test(reference);
+}
+
 export const STATUSES = Object.freeze(["draft", "under-review", "published", "superseded", "restricted"]);
 export const PUBLIC_STATUSES = Object.freeze(["published", "superseded"]);
 export const EVIDENCE = Object.freeze(["verified", "strongly-supported", "hypothesis", "unknown"]);
@@ -46,6 +64,23 @@ function isPlainDate(value) {
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// Validation-only check against the current UTC date; never written to output.
+function isFutureDate(value) {
+  if (!isPlainDate(value)) return false;
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const [year, month, day] = value.split("-").map(Number);
+  return Date.UTC(year, month - 1, day) > todayUtc;
+}
+
+function checkDate(value, path, errors) {
+  if (!isPlainDate(value)) {
+    errors.push(`${path}: must be a real YYYY-MM-DD date`);
+  } else if (isFutureDate(value)) {
+    errors.push(`${path}: must not be a future date`);
+  }
 }
 
 function checkKeys(value, allowed, path, errors, label = "field") {
@@ -122,14 +157,14 @@ export function validatePublication(record, { taxonomy } = {}) {
   if (!STATUSES.includes(record.status)) err(`status: must be one of ${STATUSES.join(", ")}`);
   if (!EVIDENCE.includes(record.evidence)) err(`evidence: must be one of ${EVIDENCE.join(", ")}`);
 
-  if (!isPlainDate(record.created)) err("created: must be a real YYYY-MM-DD date");
-  if (!isPlainDate(record.updated)) err("updated: must be a real YYYY-MM-DD date");
+  checkDate(record.created, "created", errors);
+  checkDate(record.updated, "updated", errors);
   if (isPlainDate(record.created) && isPlainDate(record.updated) && record.updated < record.created) {
     err("updated: must be >= created");
   }
   if (record.published !== undefined) {
-    if (!isPlainDate(record.published)) err("published: must be a real YYYY-MM-DD date");
-    else if (isPlainDate(record.created) && record.published < record.created) err("published: must be >= created");
+    checkDate(record.published, "published", errors);
+    if (isPlainDate(record.created) && record.published < record.created) err("published: must be >= created");
   }
 
   const isPublic = PUBLIC_STATUSES.includes(record.status);
@@ -140,12 +175,12 @@ export function validatePublication(record, { taxonomy } = {}) {
     } else {
       checkKeys(record.approval, ["by", "date", "reference"], "approval", errors, "approval field");
       if (record.approval.by !== "MASTER") err("approval.by: must be MASTER");
-      if (!isPlainDate(record.approval.date)) err("approval.date: must be a real YYYY-MM-DD date");
+      checkDate(record.approval.date, "approval.date", errors);
       if (typeof record.approval.reference !== "string" || record.approval.reference.trim() === "") {
         err("approval.reference: required non-empty string");
       }
-      if (!LICENSING_CLEARANCE && !record.approval.reference.includes("interim-licensing-position")) {
-        err("approval.reference: licensing clearance is false; MASTER's interim licensing position must be recorded in approval.reference (D4)");
+      if (!LICENSING_CLEARANCE && !hasStructuredLicensingGate(record)) {
+        err("approval.reference: licensing clearance is false; cite MASTER-INTERIM-LICENSING:<YYYY-MM-DD>/<MASTER-ID> (or the explicit synthetic-fixture convention) in approval.reference (D4, §13)");
       }
     }
     if (typeof record.license !== "string" || record.license.trim() === "") {
@@ -205,6 +240,8 @@ export function validatePublication(record, { taxonomy } = {}) {
     err("revisions: must contain at least one {version, date, summary, status?}");
   } else {
     let previousDate = null;
+    let previousVersion = null;
+    const versionParts = (version) => version.split(".").map(Number);
     record.revisions.forEach((rev, index) => {
       const path = `revisions[${index}]`;
       if (!isObject(rev)) { err(`${path}: must be an object`); return; }
@@ -212,13 +249,26 @@ export function validatePublication(record, { taxonomy } = {}) {
       if (typeof rev.version !== "string" || !VERSION_RE.test(rev.version)) {
         err(`${path}.version: must be MAJOR.MINOR`);
       }
-      if (!isPlainDate(rev.date)) err(`${path}.date: must be a real YYYY-MM-DD date`);
+      checkDate(rev.date, `${path}.date`, errors);
       if (typeof rev.summary !== "string" || rev.summary.trim() === "") err(`${path}.summary: required non-empty string`);
       if (rev.status !== undefined && !STATUSES.includes(rev.status)) err(`${path}.status: invalid status`);
-      // Newest first: dates must not increase as the array is traversed.
+      // Newest first: dates and MAJOR.MINOR versions must descend.
       if (isPlainDate(rev.date)) {
         if (previousDate !== null && rev.date > previousDate) err(`${path}.date: revisions must be newest first`);
         previousDate = rev.date;
+      }
+      if (typeof rev.version === "string" && VERSION_RE.test(rev.version)) {
+        const [major, minor] = versionParts(rev.version);
+        if (previousVersion !== null) {
+          const [prevMajor, prevMinor] = previousVersion;
+          if (major > prevMajor || (major === prevMajor && minor > prevMinor)) {
+            err(`${path}.version: revision versions must be monotonically decreasing (newest first)`);
+          }
+          if (major === prevMajor && minor === prevMinor) {
+            err(`${path}.version: duplicate revision version ${rev.version}`);
+          }
+        }
+        previousVersion = [major, minor];
       }
     });
     const latest = record.revisions[0];
@@ -235,7 +285,7 @@ export function validatePublication(record, { taxonomy } = {}) {
       if (typeof record.redactionReview.by !== "string" || record.redactionReview.by.trim() === "") {
         err("redactionReview.by: required non-empty string");
       }
-      if (!isPlainDate(record.redactionReview.date)) err("redactionReview.date: must be a real YYYY-MM-DD date");
+      checkDate(record.redactionReview.date, "redactionReview.date", errors);
       if (typeof record.redactionReview.notes !== "string" || record.redactionReview.notes.trim() === "") {
         err("redactionReview.notes: required non-empty string");
       }
@@ -248,7 +298,7 @@ export function validatePublication(record, { taxonomy } = {}) {
       err("withdrawn: must be an object {date, reason, notice}");
     } else {
       checkKeys(record.withdrawn, ["date", "reason", "notice"], "withdrawn", errors, "withdrawn field");
-      if (!isPlainDate(record.withdrawn.date)) err("withdrawn.date: must be a real YYYY-MM-DD date");
+      checkDate(record.withdrawn.date, "withdrawn.date", errors);
       if (typeof record.withdrawn.reason !== "string" || record.withdrawn.reason.trim() === "") {
         err("withdrawn.reason: required reason category");
       }

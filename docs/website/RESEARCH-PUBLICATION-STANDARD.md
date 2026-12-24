@@ -310,6 +310,8 @@ Rules:
 
 - A record in Git is **not** authorization to publish. Status plus `approval` is.
 - Licensing gate (D4): while licensing is pending legal review, no real record reaches `published` unless MASTER records an interim position in `approval.reference`. `license: project-default` alone is not that approval; the build's clearance constant enforces this.
+
+- **Structured interim-position reference (machine-checkable):** while `LICENSING_CLEARANCE` is `false`, `approval.reference` must be exactly `MASTER-INTERIM-LICENSING:<YYYY-MM-DD>/<MASTER-ID>` (for example `MASTER-INTERIM-LICENSING:2026-12-24/MASTER-D4-001`) paired with `approval.by === "MASTER"`. A free-text mention of an interim position is not accepted. Synthetic demonstration fixtures use the separate, explicitly non-authoritative marker `SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record` on records clearly labelled synthetic; that marker declares the fixture convention and pending MASTER record rather than claiming MASTER approval. Neither marker changes the D4 licensing decision.
 - MASTER can reject, restrict or defer any candidate.
 - An approved publication can be withdrawn by MASTER: the status becomes `restricted` and the permanent URL becomes a withdrawal notice (5.4).
 - Reviews are recorded in the pull request or review record and linked from `approval.reference`.

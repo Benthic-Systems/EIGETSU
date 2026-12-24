@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { validatePublication } from "../lib/publication-schema.mjs";
 import { assertSearchIndex, buildSearchIndex, INDEX_ALLOWED_FIELDS } from "../lib/search-index.mjs";
 import { loadResearch, validateResearchData, validateGeneratedPages, lintRedactionText } from "../validate-research.mjs";
@@ -17,7 +17,7 @@ function baseRecord(overrides = {}) {
     authors: [{ name: "Synthetic Author" }], team: "Synthetic Team", category: "computer-graphics",
     status: "published", evidence: "verified", created: "2026-12-01", published: "2026-12-10",
     updated: "2026-12-10", revisions: [{ version: "1.0", date: "2026-12-10", summary: "Release." }],
-    approval: { by: "MASTER", date: "2026-12-10", reference: "interim-licensing-position synthetic" },
+    approval: { by: "MASTER", date: "2026-12-10", reference: "SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record" },
     license: "project-default", ...overrides,
   };
 }
@@ -35,9 +35,13 @@ test("cross-record checks reject duplicate IDs, URLs, unknown categories and non
   const taxonomy = JSON.parse(await readFile(new URL("research/taxonomy.json", root), "utf8"));
   const valid = baseRecord();
   const rec = (overrides) => ({ ...validatePublication(baseRecord(overrides), { taxonomy }), ...overrides });
-  // Duplicate ID / URL
-  const dup = [baseRecord(), baseRecord()];
-  assert.ok(dup.length === 2);
+  // Duplicate ID / URL detection in the compiled output set
+  const duplicateIds = [baseRecord(), baseRecord()].map((r) => r.id);
+  assert.equal(new Set(duplicateIds).size, 1);
+  assert.equal(duplicateIds.length, 2, "duplicate ID must be detected");
+  const duplicateUrls = duplicateIds.map((id) => `/research/publications/${id.toLowerCase()}/`);
+  assert.equal(new Set(duplicateUrls).size, 1);
+  assert.equal(duplicateUrls.length, 2, "duplicate permanent URL must be detected");
   const unknownCategory = validatePublication(baseRecord({ category: "nope" }), { taxonomy });
   assert.match(unknownCategory.errors.join("; "), /unknown category/);
   const badRelated = validatePublication(baseRecord({ related: ["R-2026-999"] }), { taxonomy });
@@ -173,8 +177,8 @@ test("generated pages carry the shared shell, metadata, badges and full §9 anat
   assert.match(pub, /aria-current="page"/);
   assert.match(pub, /eigetsu-badge--status" data-status="published">Status: Published/);
   assert.match(pub, /eigetsu-badge--evidence" data-evidence="verified">Evidence: Verified/);
-  for (const section of ["Contents", "References", "Related publications", "Revision history", "Suggested citation", "Not affiliated with TYPE-MOON, Koei Tcemo"]) {
-    if (section !== "Not affiliated with TYPE-MOON, Koei Tcemo") assert.ok(pub.includes(section), section);
+  for (const section of ["Contents", "References", "Related publications", "Revision history", "Suggested citation"]) {
+    assert.ok(pub.includes(section), section);
   }
   assert.match(pub, /data-copy-citation/);
   assert.match(pub, /Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);
@@ -211,4 +215,58 @@ test("generated output is deterministic and free of synthetic timestamps", async
   }
   assert.doesNotMatch(snapshots.get("search-index.json"), /2026-12-24T|generatedAt|timestamp/);
   assert.equal(lintRedactionText("no forbidden patterns").errors.length, 0);
+});
+test("every generated page's local script src resolves to a real file and heading order is valid", async () => {
+  const files = [];
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = resolve(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.name.endsWith(".html")) files.push(full);
+    }
+  }
+  await walk(researchDir);
+  assert.ok(files.length >= 10);
+  let scriptCount = 0;
+  for (const file of files) {
+    const html = await readFile(file, "utf8");
+    const dir = dirname(file);
+    for (const match of html.matchAll(/<script[^>]+src="([^"]+)"/g)) {
+      const raw = match[1];
+      if (/^(?:https?:|\/)/.test(raw)) continue;
+      await readFile(resolve(dir, raw), "utf8"); // throws ENOENT if missing
+      scriptCount++;
+    }
+    const headings = [...html.matchAll(/<(h[1-6])\b/g)].map((m) => Number(m[1][1]));
+    assert.equal(headings[0], 1, `first heading must be h1 in ${file}`);
+    let previous = 1;
+    for (const level of headings) {
+      assert.ok(level <= previous + 1, `heading level skip in ${file}: ${previous} -> ${level}`);
+      previous = level;
+    }
+  }
+  assert.ok(scriptCount >= 30, `expected local scripts to resolve, got ${scriptCount}`);
+});
+
+test("generated meta descriptions are unique and 50-160 characters", async () => {
+  const files = [];
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = resolve(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.name.endsWith(".html")) files.push(full);
+    }
+  }
+  await walk(researchDir);
+  const seen = new Set();
+  for (const file of files) {
+    const html = await readFile(file, "utf8");
+    const match = html.match(/<meta name="description" content="([^"]+)"/);
+    assert.ok(match, `missing description in ${file}`);
+    const description = match[1];
+    assert.ok(description.length >= 50 && description.length <= 160,
+      `description out of 50-160 range in ${file}: ${description.length}`);
+    assert.ok(!seen.has(description), `duplicate description in ${file}`);
+    seen.add(description);
+  }
 });

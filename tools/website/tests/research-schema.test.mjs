@@ -27,7 +27,7 @@ function fixture(overrides = {}) {
     approval: {
       by: "MASTER",
       date: "2026-12-10",
-      reference: "ERD-2026-091 synthetic fixture; interim-licensing-position recorded by MASTER"
+      reference: "SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record"
     },
     license: "project-default",
     ...overrides,
@@ -89,7 +89,7 @@ test("conditional rules for public, superseded, restricted, withdrawn and redact
   assert.match(errorsOf({ license: undefined }).join("; "), /license: required/);
   assert.match(errorsOf({ approval: undefined }).join("; "), /approval: required/);
   assert.match(errorsOf({ approval: { ...fixture().approval, by: "RULER" } }).join("; "), /approval.by: must be MASTER/);
-  assert.match(errorsOf({ approval: { ...fixture().approval, reference: "no interim position" } }).join("; "), /interim licensing position/);
+  assert.match(errorsOf({ approval: { ...fixture().approval, reference: "no interim position" } }).join("; "), /MASTER-INTERIM-LICENSING/);
   assert.match(errorsOf({ status: "superseded" }).join("; "), /supersededBy: required/);
   assert.match(errorsOf({ status: "draft", supersededBy: "R-2026-901" }).join("; "), /only allowed for superseded/);
   assert.match(errorsOf({ status: "restricted" }).join("; "), /restrictedReason: required/);
@@ -98,4 +98,32 @@ test("conditional rules for public, superseded, restricted, withdrawn and redact
   assert.match(errorsOf({ status: "draft", withdrawn: { date: "2026-12-20", reason: "legal", notice: "Withdrawn." } }).join("; "), /withdrawn: status must be restricted/);
   assert.match(errorsOf({ references: [{ title: "Missing pointers" }] }).join("; "), /at least one of url or publicationId/);
   assert.match(errorsOf({ redactionReview: { by: "Reviewer" } }).join("; "), /redactionReview.date/);
+});
+test("D4 gate requires a structured MASTER interim reference, not a free-text substring", async () => {
+  const { MASTER_INTERIM_REFERENCE_RE, SYNTHETIC_FIXTURE_REFERENCE_RE, hasStructuredLicensingGate } =
+    await import("../lib/publication-schema.mjs");
+  assert.ok(MASTER_INTERIM_REFERENCE_RE.test("MASTER-INTERIM-LICENSING:2026-12-24/MASTER-D4-001"));
+  assert.ok(!MASTER_INTERIM_REFERENCE_RE.test("MASTER said interim-licensing-position in chat"));
+  assert.ok(SYNTHETIC_FIXTURE_REFERENCE_RE.test("SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record"));
+  assert.match(errorsOf({ approval: { ...fixture().approval, reference: "please grant interim-licensing-position" } }).join("; "), /MASTER-INTERIM-LICENSING/);
+  assert.deepEqual(errorsOf({ approval: { ...fixture().approval, reference: "MASTER-INTERIM-LICENSING:2026-12-24/MASTER-D4-001" } }), []);
+  assert.deepEqual(errorsOf({ approval: { ...fixture().approval, reference: "SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record" } }), []);
+  assert.equal(hasStructuredLicensingGate({ ...fixture(), approval: { ...fixture().approval, by: "RULER" } }), false);
+  // A non-synthetic record cannot use the fixture marker.
+  assert.match(errorsOf({ title: "A real technical publication title", tags: ["real"], approval: { ...fixture().approval, reference: "SYNTHETIC-FIXTURE:ERD-2026-091;interim-licensing-position=pending-MASTER-record" } }).join("; "), /MASTER-INTERIM-LICENSING/);
+  // license: project-default alone never grants clearance.
+  assert.match(errorsOf({ approval: { ...fixture().approval, reference: "reviewed" } }).join("; "), /MASTER-INTERIM-LICENSING/);
+});
+
+test("future dates and non-monotonic revision versions are rejected", () => {
+  const future = "2099-01-01";
+  assert.match(errorsOf({ created: future, published: future, updated: future, approval: { ...fixture().approval, date: future } }).join("; "), /must not be a future date/);
+  assert.match(errorsOf({ published: undefined, revisions: [
+    { version: "1.0", date: "2026-12-10", summary: "older" },
+    { version: "2.0", date: "2026-12-11", summary: "newer" }
+  ], updated: "2026-12-11" }).join("; "), /monotonically decreasing/);
+  assert.match(errorsOf({ published: undefined, revisions: [
+    { version: "1.1", date: "2026-12-10", summary: "same version" },
+    { version: "1.1", date: "2026-12-11", summary: "same version" }
+  ], updated: "2026-12-11" }).join("; "), /duplicate revision version/);
 });
