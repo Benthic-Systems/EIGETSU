@@ -70,8 +70,8 @@ test("the legacy workbench URL is a shell-less permanent redirect stub", async (
   assert.match(html, /<title>Dialogue Workbench has moved · EIGETSU<\/title>/);
   assert.match(html, /<link rel="canonical" href="https:\/\/benthic-systems\.github\.io\/EIGETSU\/research\/tools\/dialogue-workbench\/">/);
   assert.match(html, /<meta name="robots" content="noindex, follow">/);
-  assert.match(html, /<meta http-equiv="refresh" content="0; url=\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">/);
-  assert.match(html, /<a href="\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">Dialogue Workbench<\/a>/);
+  assert.match(html, /<meta http-equiv="refresh" content="0; url=\.\.\/research\/tools\/dialogue-workbench\/">/);
+  assert.match(html, /<a href="\.\.\/research\/tools\/dialogue-workbench\/">Dialogue Workbench<\/a>/);
   assert.doesNotMatch(html, /class="eigetsu-theme-control"/);
   assert.doesNotMatch(html, /class="eigetsu-moon"/);
 });

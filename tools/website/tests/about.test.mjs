@@ -141,5 +141,5 @@ test("Phase F registry and sitemap are consistent and boundaries remain intact",
   const legacy = await readFile(resolve(root, "website/dialogue/archive.html"), "utf8");
   assert.match(legacy, /<title>Dialogue Workbench has moved · EIGETSU<\/title>/);
   assert.match(legacy, /<meta name="robots" content="noindex, follow">/);
-  assert.match(legacy, /<meta http-equiv="refresh" content="0; url=\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">/);
+  assert.match(legacy, /<meta http-equiv="refresh" content="0; url=\.\.\/research\/tools\/dialogue-workbench\/">/);
 });

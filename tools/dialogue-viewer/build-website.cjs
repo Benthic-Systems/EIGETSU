@@ -20,7 +20,7 @@ const workbenchDir = path.join(root, "website", "research", "tools", "dialogue-w
 const redirectFile = path.join(targetDir, "archive.html");
 const WORKBENCH_BASE = "../../..";
 const WORKBENCH_CANONICAL = "https://benthic-systems.github.io/EIGETSU/research/tools/dialogue-workbench/";
-const WORKBENCH_TARGET = "../../research/tools/dialogue-workbench/";
+const WORKBENCH_TARGET = "../research/tools/dialogue-workbench/";
 const check = process.argv.includes("--check");
 
 const read = name => fs.readFileSync(path.join(sourceDir, name), "utf8");

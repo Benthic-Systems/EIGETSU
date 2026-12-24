@@ -60,10 +60,10 @@ GitHub Pages serves static files and has no server-side redirects, so a move lea
   <title>Dialogue Workbench has moved · EIGETSU</title>
   <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/research/tools/dialogue-workbench/">
   <meta name="robots" content="noindex, follow">
-  <meta http-equiv="refresh" content="0; url=../../research/tools/dialogue-workbench/">
+  <meta http-equiv="refresh" content="0; url=../research/tools/dialogue-workbench/">
 </head>
 <body>
-  <p>This page has moved to the <a href="../../research/tools/dialogue-workbench/">Dialogue Workbench</a>.</p>
+  <p>This page has moved to the <a href="../research/tools/dialogue-workbench/">Dialogue Workbench</a>.</p>
 </body>
 </html>
 ```

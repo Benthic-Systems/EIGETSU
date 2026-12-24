@@ -13,7 +13,7 @@ const workbenchDir = path.join(root, "website", "research", "tools", "dialogue-w
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), "utf8");
 const WORKBENCH_URL = "/research/tools/dialogue-workbench/";
 const CANONICAL = "https://benthic-systems.github.io/EIGETSU" + WORKBENCH_URL;
-const REDIRECT_TARGET = "../../research/tools/dialogue-workbench/";
+const REDIRECT_TARGET = "../research/tools/dialogue-workbench/";
 
 function localAssets(html, baseDir) {
   return [...html.matchAll(/(?:href|src)="([^"]+)"/g)]
@@ -55,13 +55,17 @@ test("the redirect stub matches the registry and resolves to the live target", (
   assert.match(stub, /<title>Dialogue Workbench has moved · EIGETSU<\/title>/);
   assert.match(stub, /<link rel="canonical" href="https:\/\/benthic-systems\.github\.io\/EIGETSU\/research\/tools\/dialogue-workbench\/">/);
   assert.match(stub, /<meta name="robots" content="noindex, follow">/);
-  assert.match(stub, /<meta http-equiv="refresh" content="0; url=\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">/);
-  assert.match(stub, /<a href="\.\.\/\.\.\/research\/tools\/dialogue-workbench\/">Dialogue Workbench<\/a>/);
+  assert.match(stub, /<meta http-equiv="refresh" content="0; url=\.\.\/research\/tools\/dialogue-workbench\/">/);
+  assert.match(stub, /<a href="\.\.\/research\/tools\/dialogue-workbench\/">Dialogue Workbench<\/a>/);
   // Resolve the redirect target the same way a browser resolves it from
   // /EIGETSU/dialogue/archive.html when the site is served at its base path.
   const fromUrl = new URL("https://benthic-systems.github.io/EIGETSU/dialogue/archive.html");
   const resolvedUrl = new URL(REDIRECT_TARGET, fromUrl);
-  assert.equal(resolvedUrl.pathname, "/research/tools/dialogue-workbench/");
+  assert.equal(resolvedUrl.href, CANONICAL);
+  for (const raw of [stub.match(/http-equiv="refresh" content="0; url=([^"]+)"/)[1], stub.match(/<a href="([^"]+)">Dialogue Workbench<\/a>/)[1]]) {
+    assert.equal(raw, REDIRECT_TARGET);
+    assert.equal(new URL(raw, fromUrl).href, CANONICAL);
+  }
   // The registry target maps to the generated workbench directory.
   const target = path.join(root, "website", registry.to.replace(/^\//, ""), "index.html");
   assert.equal(target, path.join(workbenchDir, "index.html"));
