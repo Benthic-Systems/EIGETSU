@@ -135,3 +135,24 @@ test("no stages or no textures yields an empty assignment list", () => {
   assert.deepEqual(stageAssignments({textureStages: null, textureItems: [g1t("a", [texture()])]}), []);
   assert.deepEqual(assignableTargets(stageAssignments({textureStages: [stage(0)], textureItems: []})), []);
 });
+
+test("one G1T shared across materials and repeated chain slots resolves every target",()=>{
+  // The same G1T id occupies chain slots 0..1 and slot 3 without dedupe.
+  const textureItems=[g1t("shared",[texture(),texture()]),g1t("other",[texture()]),g1t("shared",[texture()])];
+  const entries=textureEntries(textureItems);
+  assert.deepEqual(entries.map(e=>e.itemId+":"+e.index),["shared:0","shared:1","other:0","shared:0"]);
+  const stages=[
+    {...stage(0,1),material:0},{...stage(0,1),material:1},
+    {...stage(3,1),material:2},{...stage(1,1),material:3}
+  ];
+  const rows=stageAssignments({textureStages:stages,materialCount:4,textureItems});
+  assert.deepEqual(rows.map(r=>r.status),["assigned","assigned","assigned","assigned"]);
+  assert.deepEqual(assignableTargets(rows),[
+    {material:0,itemId:"shared",index:0},{material:1,itemId:"shared",index:0},
+    {material:2,itemId:"shared",index:0},{material:3,itemId:"shared",index:1}
+  ]);
+  const index=stageAssignmentIndex(rows);
+  assert.equal(index.get("0:shared:0").material,0);
+  assert.equal(index.get("2:shared:0").material,2);
+  assert.equal(index.get("3:shared:1").material,3);
+});
