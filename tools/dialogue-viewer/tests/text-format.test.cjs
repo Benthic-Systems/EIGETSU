@@ -70,16 +70,16 @@ test("deliberate and unusual readings are preserved exactly", () => {
     }
   }
 });
-test("MASTER's exact furigana and control examples are preserved", () => {
-  // 我が妻よ is deliberately read わたしのたいせつなきみ: never substitute a
+test("synthetic long-reading furigana and control examples are preserved", () => {
+  // A synthetic long reading over a short base: never substitute a
   // conventional kanji reading.
-  const gloss = format.parseText("^8D我が妻よ^8E~わたしのたいせつなきみ~……");
-  assert.deepEqual(gloss.ruby.map(span => [span.base, span.reading]), [["我が妻よ", "わたしのたいせつなきみ"]]);
-  assert.equal(format.readable(gloss, "base"), "我が妻よ……");
-  assert.equal(format.readable(gloss, "reading"), "わたしのたいせつなきみ……");
-  assert.equal(format.reconstruct(gloss), "^8D我が妻よ^8E~わたしのたいせつなきみ~……");
-  // The reported controls keep their exact raw source as unnamed markers.
-  for (const raw of ["^50ごめん。", "^78No, get off me! Please!^81", "^78Mother! MOTHER!!^81", "^83……こらー！^8C", "^83...Hey!^8C"]) {
+  const gloss = format.parseText("^8D蒼穹^8E~あおぞらのはてまでひろがるひかり~……");
+  assert.deepEqual(gloss.ruby.map(span => [span.base, span.reading]), [["蒼穹", "あおぞらのはてまでひろがるひかり"]]);
+  assert.equal(format.readable(gloss, "base"), "蒼穹……");
+  assert.equal(format.readable(gloss, "reading"), "あおぞらのはてまでひろがるひかり……");
+  assert.equal(format.reconstruct(gloss), "^8D蒼穹^8E~あおぞらのはてまでひろがるひかり~……");
+  // Synthetic controls keep their exact raw source as unnamed markers.
+  for (const raw of ["^50ごめん。", "^78Step back! Please!^81", "^78Captain! CAPTAIN!!^81", "^83待て！^8C", "^83...Wait!^8C"]) {
     const document = format.parseText(raw);
     assert.equal(format.reconstruct(document), raw);
     assert.ok(document.commands.length > 0, raw);
@@ -87,9 +87,9 @@ test("MASTER's exact furigana and control examples are preserved", () => {
   }
 });
 test("adjacent ruby spans stay separate and sequential", () => {
-  const document = format.parseText("^8Dソ^8E~・~^8Dレ^8E~・~");
+  const document = format.parseText("^8D苍^8E~・~^8D穹^8E~・~");
   assert.equal(document.ruby.length, 2);
-  assert.deepEqual(document.ruby.map(span => span.base), ["ソ", "レ"]);
+  assert.deepEqual(document.ruby.map(span => span.base), ["苍", "穹"]);
   assert.deepEqual(document.ruby.map(span => span.reading), ["・", "・"]);
   assert.equal(kinds(document, "ruby").length, 2);
   assert.equal(kinds(document, "text").length, 0);
@@ -192,7 +192,7 @@ test("multilingual, multiline and very long strings survive", () => {
     "川沿い^8D灯り^8E~あかり~は、今夜も^50消えない。",
     "^8D소원을 비는 자^8E~마스터~^50",
     "^8D祈愿者^8E~御主~^4F",
-    "^78Flamme Pays Étranger^81",
+    "^78Lanterns of the East^81",
     "line one\nline two^50\nline three",
     "長".repeat(10000) + "^8D" + "x".repeat(5000) + "^8E~" + "y".repeat(5000) + "~end"
   ];
@@ -216,4 +216,91 @@ test("round-trip holds for arbitrary caret-heavy input", () => {
     const document = format.parseText(raw);
     assert.equal(format.reconstruct(document), raw);
   }
+});
+
+test("presentation roles are explicit and separate from names", () => {
+  assert.equal(format.presentationOf("8D"), "ruby");
+  assert.equal(format.presentationOf("50"), "pause");
+  assert.equal(format.presentationOf("4F"), "pause");
+  assert.equal(format.presentationOf("78"), "annotation");
+  assert.equal(format.presentationOf("81"), "annotation");
+  assert.equal(format.presentationOf("A8"), "ui-glyph");
+  assert.equal(format.presentationOf("83"), "marker");
+  assert.equal(format.presentationOf("52"), "marker");
+  assert.equal(format.presentationOf("EE"), "marker");
+  // Names stay reserved for Verified ruby delimiters.
+  assert.equal(format.codeInfo("50").name, null);
+  assert.equal(format.codeInfo("78").name, null);
+});
+
+test("pause boundaries adapt to context without inserting characters", () => {
+  const cases = [
+    ["^50", { betweenWords: false, only: true }, "", ""],
+    ["^50。", { betweenWords: false, only: false }, "。", "。", /\^/],
+    ["^50ごめん。", { betweenWords: false, only: false }, "ごめん。", "ごめん。", /\^/],
+    ["We are^50a team.", { betweenWords: true, only: false }, "We area team.", "We are a team.", /\^/],
+    ["すべてを^50等しく", { betweenWords: true, only: false }, "すべてを等しく", "すべてを 等しく", /\^/],
+    ["^83^1B^50?^8C", { betweenWords: false, only: false }, "?", "⟨^83⟩⟨^1B⟩?⟨^8C⟩", null],
+    ["^50^8D由井^8E~ゆい ~", { betweenWords: false, only: false }, "由井", "由井 (ゆい )", /\^/]
+  ];
+  for (const [raw, flags, base, copy, noCaret] of cases) {
+    const document = format.parseText(raw);
+    const pause = document.commands.find(command => command.code === "50" || command.code === "4F");
+    assert.ok(pause, raw);
+    assert.equal(pause.presentation, "pause", raw);
+    assert.deepEqual(pause.pause, flags, raw);
+    assert.equal(document.pauseOnly, flags.only, raw);
+    assert.equal(format.readable(document, "base"), base, raw);
+    assert.equal(format.readable(document, "copy"), copy, raw);
+    if (noCaret) assert.doesNotMatch(format.readable(document, "copy"), noCaret, raw);
+    assert.equal(format.reconstruct(document), raw);
+  }
+  // copy keeps unknown markers and never invents ellipses or spaces where a
+  // pause sits before punctuation or a line edge.
+  assert.equal(format.readable("^4F！", "copy"), "！");
+  assert.equal(format.readable("A^50\nB", "copy"), "A\nB");
+});
+
+test("balanced annotation pairs are neutral spans; malformed input stays markers", () => {
+  const raw = "A^78exactly^81B ^78 two ^81C ^78line one\nline two^81D";
+  const document = format.parseText(raw);
+  const annotations = document.commands.filter(command => command.presentation === "annotation");
+  assert.equal(annotations.filter(command => command.annotationRole === "open").length, 3);
+  assert.equal(annotations.filter(command => command.annotationRole === "close").length, 3);
+  assert.equal(format.readable(document, "base"), "AexactlyB  two C line one\nline twoD");
+  assert.equal(format.readable(document, "copy"), "AexactlyB  two C line one\nline twoD");
+  assert.equal(format.reconstruct(document), raw);
+  // Empty, nested, stray and unclosed delimiters are markers in copy and
+  // never swallow surrounding text.
+  for (const bad of ["^78open", "close^81", "^78^81", "^78a^78b^81^81"]) {
+    const badDocument = format.parseText(bad);
+    assert.equal(format.reconstruct(badDocument), bad);
+    assert.equal(badDocument.commands.some(command => command.annotationRole), false, bad);
+    assert.match(format.readable(badDocument, "copy"), /⟨\^(?:78|81)⟩/, bad);
+    assert.doesNotMatch(format.readable(badDocument, "base"), /\^/, bad);
+  }
+  // A balanced pair followed by a stray close keeps the pair and the stray
+  // close stays an inspectable marker.
+  const mixed = format.parseText("^78a^81^81");
+  assert.equal(format.readable(mixed, "copy"), "a⟨^81⟩");
+  assert.equal(format.reconstruct(mixed), "^78a^81^81");
+});
+
+test("copy readable keeps unknown and UI markers separate from raw", () => {
+  const raw = "^78Note^81: We are^50a team. ^52。 ^83止まれ！^8C ^A8";
+  const document = format.parseText(raw);
+  assert.equal(format.reconstruct(document), raw);
+  assert.equal(format.readable(document, "copy"), "Note: We are a team. ⟨^52⟩。 ⟨^83⟩止まれ！⟨^8C⟩ ⟨^A8⟩");
+  assert.equal(format.readable(document, "base"), "Note: We area team. 。 止まれ！ ");
+  assert.equal(format.readable(document, "annotated"), "⟨^78⟩Note⟨^81⟩: We are⟨^50⟩a team. ⟨^52⟩。 ⟨^83⟩止まれ！⟨^8C⟩ ⟨^A8⟩");
+});
+
+test("search keys index both compact and word-spaced pause forms", () => {
+  const key = format.searchKey(["We are^50a team.", "すべてを^50等しく", "^4F！"]);
+  assert.match(key, /we area team\./);
+  assert.match(key, /we are a team\./);
+  assert.match(key, /すべてを等しく/);
+  assert.match(key, /すべてを 等しく/);
+  assert.match(key, /!/);
+  assert.doesNotMatch(key, /\^/);
 });

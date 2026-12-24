@@ -39,10 +39,12 @@ navigation with a label; `strongly-supported` entries are candidates;
 `hypothesis` and `unknown` stay raw and visibly marked.
 
 Text is interpreted by one shared layer (`text-format.js`): verified ruby
-renders as native ruby markup, every other control code is preserved as an
-inspectable marker, and the raw string is always reconstructible. Reader and
-Research use it now; Story adopts the same layer when it resumes, with no
-redesign.
+renders as native ruby markup; pause boundaries (`^50`/`^4F`) render as an
+empty CSS gap and paired English annotation spans (`^78...^81`) as a neutral
+unstyled span; every other control code is preserved as a visible,
+inspectable marker; and the raw string is always reconstructible. Reader,
+Story and Research Rendered use the same layer; Research Raw shows the exact
+source.
 
 ## Shared navigation state
 

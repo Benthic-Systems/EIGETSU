@@ -129,43 +129,68 @@ The page groups its tools into three modes that share one loaded container, one 
 Stored lines carry inline control codes (`^` followed by two hex digits). The
 shared layer in `text-format.js` parses them without ever changing the raw
 string: every segment keeps its exact source and offsets, so the document
-reconstructs losslessly. The only structure verified in the corpus is ruby
-(`^8D base ^8E ~ reading ~`), rendered as native HTML ruby; every other code
-keeps its raw source and appears as a small, inspectable marker whose meaning
-is left unstated. The complete registry - every code with its counts,
-structure, evidence grade and language behaviour - is in `docs/CONTROLS.md`;
-a grade is never promoted into rendering. `^52`, which MASTER associated with
-ellipses, is documented there: the English slot localizes it as dots (90 of
-109 aligned lines, and `^52。` as nine dots in 50/50), but it is never adjacent
-to a literal ellipsis and substitutes with the pause family across slots, so
-the best reading is a pause/timing variant (Hypothesis), not an ellipsis
-operation. Story, Reader and Research render the same interpretation by
-default; Research has a Rendered / Raw toggle so the stored characters are one
-click away, the detail panel lists each language's control codes, and copying
-offers raw or readable text. Search matches both the raw text and the
-interpreted base text (so a query can span a control), while ruby readings stay
-searchable through the raw text. The line detail lists every control code per
-language and each ruby base with its reading (an empty reading is shown as
-`(empty reading)`); more than two pairs expand into the complete list. The
-layer is mode-independent and is the intended input for Story when that work
-resumes.
+reconstructs losslessly. The complete registry - every code with its counts,
+structure, evidence grade and language behaviour - is in `docs/CONTROLS.md`.
+Story, Reader and Research Rendered share the same interpretation:
 
-The reading never sizes the base: the annotation is laid out above the base,
-centred and out of flow, so every base character keeps its natural advance.
-Chromium's default ruby alignment instead stretches the base to the
-annotation's width (我が妻よ becomes 我 が 妻 よ under a long reading). A reading
-longer than its base overhangs symmetrically - about 40% of corpus spans have a
-longer reading - so the base reserves that overhang as inline margins: the
-reading stays inside its own box, never clipped by the list and never painted
-over the neighbouring column. The base never breaks mid-word (`word-break:
-keep-all`; its inherited `pre-wrap` space handling is untouched), so wrapping
-cannot separate a reading from its base. Verified in Brave at 1920, 900 and
-480px in all three modes: no stretched base (native ruby stretched up to
-79.9px), annotation centred within 0.1px, no missing readings, no
-cross-column or cross-card leakage. The
-annotation remains real text for assistive technology; `ruby-overhang` is not
-supported by Brave, so the out-of-flow placement is used rather than guessing
-a per-character reading.
+- **Ruby** (`^8D base ^8E ~ reading ~`, structure Verified) renders as native
+  HTML ruby with no change to the accepted in-flow layout or exact readings.
+- **Pause/timing boundaries** (`^50`, `^4F`, Strongly supported; exact engine
+  effect unverified) render as an empty CSS gap, never as a character or raw
+  chip. The gap is zero-width at line edges and punctuation boundaries, and
+  word-adjacent in English/Korean/Japanese/Chinese so adjacent words do not
+  fuse; a pause-only line shows a neutral two-bar fallback instead of vanishing.
+- **Paired English annotation/emphasis spans** (`^78...^81`, structure
+  Verified, annotation role Strongly supported, intended style unverified)
+  render as a neutral unstyled span: content, whitespace and newlines are
+  preserved and no italic/bold/colour is invented. Unpaired, nested, empty or
+  malformed delimiters stay inspectable markers.
+- **Every other control** (`^52`, `^51`, wrappers `^83/^84/^8C`, `^1B/^1C`,
+  `^17`, inline spans, UI glyph placeholders and unknown glyphs) keeps its
+  exact `^XX` text as a focusable, inspectable marker with a role label in its
+  accessible name, the registry note in its tooltip and full grade/family/note
+  in the detail panel. The 23 UI glyph
+  placeholder codes use a distinct solid-border marker class; their button
+  identities are not guessed. `^52` is never converted to an ellipsis: English
+  localizes it as dots on 90/109 aligned lines, but it is never adjacent to a
+  literal ellipsis and its literal meaning is not established.
+- **Raw source** is immutable in every mode: Research has Rendered / Raw so the
+  exact stored characters (including every `^XX`, whitespace and newline) are
+  one click away; Copy Raw is the exact source; Copy Readable is a separate
+  serialization (ruby base with reading, word-adjacent pause as a space,
+  paired annotation content, unknown/UI controls kept as `⟨^XX⟩` markers so
+  nothing is silently dropped).
+- **Search** matches the raw key and the interpreted key; the interpreted key
+  includes both compact and word-spaced pause variants, so `すべてを等しく`
+  and `I am a god` find lines across controls while ruby readings stay
+  searchable through the raw text. The line detail lists every control code per
+  language with its grade and each ruby base with its reading (an empty reading
+  is shown as `(empty reading)`); more than two pairs expand into the complete list.
+
+The layer is mode-independent: Story, Reader and Research Rendered apply the
+same interpretation, and the Research Raw toggle never changes stored text.
+
+An annotation sits above its base without resizing it. Native Chromium ruby
+alignment stretches base advances to the reading's width (我が妻よ becomes
+我 が 妻 よ under a long reading), so each ruby renders as an in-flow
+inline-flex column (`flex-direction: column-reverse; align-items: center;
+max-width: 100%; vertical-align: bottom`): the base is one `.ruby-base` block
+and the reading is an `rt` block above it. Because the reading participates in
+normal flow, line boxes include its height and it cannot collide with the
+previous line or inline controls. The unit reserves `max(base, reading)` width,
+capped at `max-width: 100%`; `rt` uses `white-space: pre-wrap; overflow-wrap:
+anywhere; text-align: center`, so long readings wrap inside the unit, trailing
+and internal spaces are preserved, and readings never clip or leak into a
+neighbouring column. The base keeps `word-break: keep-all; overflow-wrap:
+normal` (its inherited `pre-wrap` space handling is untouched), so characters
+never split or stretch; a base containing spaces can wrap, and its reading
+stays centred over the whole base box. Verified in Brave at 1920, 900 and
+480px in Story, Reader and Research: no stretched bases, previous-line or
+control overlaps, scroll overflow, or cross-column leakage, with exact
+base/reading pairs. The annotation remains real text for assistive
+technology; an extremely long unbreakable base (none in the audited corpus)
+would overflow because the base intentionally keeps `keep-all` and normal
+wrapping.
 
 ### Hosted dialogue
 
@@ -193,7 +218,7 @@ Feasible and read-only. The browser can take the file through a file input or dr
 
 - The index has no file names. Line IDs are `fatesr/<container>/<resource index>/<line>`.
 - Han-only text cannot be assigned to Japanese or either Chinese variant by script alone; language labels are positional for those members.
-- Control tags inside lines (for example `^50`) are preserved verbatim in the stored data; the rendering layer interprets only verified ruby and marks every other code (see Text formatting).
+- Control tags inside lines (for example `^50`) are preserved verbatim in the stored data. Rendering applies only the supported non-lexical interpretations (ruby, pause boundary, paired neutral annotation); every other code remains an inspectable marker and the exact raw source is always available (see Text formatting).
 - The browser view keeps every line with text in any language; the CLI collection keeps lines with Japanese or English (the browser shows Japanese and English by default and any of the five can be enabled).
 - A game update can change resource positions; re-run the importer and check the report.
 - Folder persistence needs Chromium's File System Access API; other browsers load the folder for the session through the standard folder input or drag-and-drop, and a single .bin container is not remembered at all.

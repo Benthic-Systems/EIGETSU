@@ -971,9 +971,7 @@
       control.textContent = label();
       card.classList.toggle("revealed", next);
       if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
-      // The revealed translation's annotations were measured while hidden;
-      // reserve their room now, before the row height is measured.
-      if (next) reserveAnnotations(card);
+      // The revealed translation is in flow: its annotations grow the row.
       // The row height changed: keep the Fenwick index accurate at the
       // filtered position, not the source-line index.
       const height = card.offsetHeight || 0;
@@ -1052,30 +1050,69 @@
   // keeps the raw text.
   const textFormatApi = () => globalThis.DialogueTextFormat || null;
 
-  // Maps query matches over the interpreted text (ruby base, control codes
-  // omitted - the text the interpreted search key holds) back to [start, end)
-  // ranges inside each parsed segment, so a match spanning a control is
-  // marked on the visible text on both sides.
+  // Maps query matches over the interpreted text (ruby base, controls
+  // omitted; plus the pause-as-space variant) back to [start, end) ranges
+  // inside each parsed segment, so a match spanning a control is marked on
+  // the visible text on both sides.
   function segmentMatchRanges(segments, query) {
-    let plain = "";
-    const origin = [];
-    segments.forEach((segment, index) => {
-      const piece = segment.kind === "ruby" ? segment.base : segment.kind === "command" ? "" : segment.raw;
-      for (let at = 0; at < piece.length; at++) origin.push([index, at]);
-      plain += piece;
-    });
     const ranges = new Map();
-    for (const [start, end] of matchRanges(plain, query)) {
-      for (let at = start; at < end; at++) {
-        const [index, offset] = origin[at];
-        if (!ranges.has(index)) ranges.set(index, []);
-        const list = ranges.get(index);
-        const last = list[list.length - 1];
-        if (last && last[1] === offset) last[1] = offset + 1;
-        else list.push([offset, offset + 1]);
+    const addOffset = (index, offset) => {
+      if (!ranges.has(index)) ranges.set(index, []);
+      const list = ranges.get(index);
+      const last = list[list.length - 1];
+      if (last && offset <= last[1]) {
+        if (offset + 1 > last[1]) last[1] = offset + 1;
+      } else {
+        list.push([offset, offset + 1]);
+      }
+    };
+    for (const spaced of [false, true]) {
+      let plain = "";
+      const origin = [];
+      segments.forEach((segment, index) => {
+        let piece = "";
+        if (segment.kind === "ruby") piece = segment.base;
+        else if (segment.kind === "command") {
+          if (spaced && segment.presentation === "pause" && segment.pause && segment.pause.betweenWords) piece = " ";
+        } else piece = segment.raw;
+        for (let at = 0; at < piece.length; at++) {
+          origin.push(segment.kind === "command" ? [index, -1] : [index, at]);
+          plain += piece[at];
+        }
+      });
+      for (const [start, end] of matchRanges(plain, query)) {
+        for (let at = start; at < end; at++) {
+          const [index, offset] = origin[at];
+          if (offset >= 0) addOffset(index, offset);
+        }
       }
     }
+    for (const list of ranges.values()) {
+      list.sort((a, b) => a[0] - b[0]);
+      let write = 0;
+      for (let k = 0; k < list.length; k++) {
+        if (write > 0 && list[write - 1][1] >= list[k][0]) {
+          if (list[k][1] > list[write - 1][1]) list[write - 1][1] = list[k][1];
+        } else {
+          list[write++] = list[k];
+        }
+      }
+      list.length = write;
+    }
     return ranges;
+  }
+
+  function markerLabel(segment) {
+    if (segment.presentation === "ui-glyph") {
+      return "UI glyph " + segment.raw + ", button or icon identity not verified";
+    }
+    if (segment.code === "83" || segment.code === "84" || segment.code === "8C") {
+      return "control " + segment.raw + ", wrapper " + (segment.code === "8C" ? "end" : "start") + "; meaning not verified";
+    }
+    if (segment.presentation === "ruby") {
+      return "control " + segment.raw + ", unpaired ruby delimiter; meaning not verified";
+    }
+    return "control " + segment.raw + ", meaning not verified";
   }
 
   function appendFormatted(parent, text, query, focusable) {
@@ -1091,28 +1128,61 @@
       return;
     }
     const marked = query ? segmentMatchRanges(parsed.segments, query) : null;
+    const containers = [parent];
+    const current = () => containers[containers.length - 1];
     parsed.segments.forEach((segment, index) => {
       const ranges = marked && marked.get(index);
+      const host = current();
       if (segment.kind === "ruby") {
         const ruby = element("ruby", "dialogue-ruby");
-        renderText(ruby, segment.base, ranges);
+        const base = element("span", "ruby-base");
+        renderText(base, segment.base, ranges);
+        ruby.append(base);
         if (segment.reading) {
           const rt = element("rt");
           renderText(rt, segment.reading, query ? matchRanges(segment.reading, query) : null);
           ruby.append(rt);
         }
-        parent.append(ruby);
+        host.append(ruby);
       } else if (segment.kind === "command") {
-        const marker = element("span", "text-control", segment.raw);
-        marker.dataset.code = segment.code;
-        marker.title = segment.raw + " - " + (segment.name || "meaning not verified");
-        marker.setAttribute("aria-label", "control " + segment.raw + (segment.name ? " " + segment.name : ", meaning not verified"));
-        if (focusable) marker.setAttribute("tabindex", "0");
-        parent.append(marker);
+        if (segment.annotationRole === "open") {
+          const close = parsed.segments[segment.annotationPartner];
+          const closeRaw = close ? close.raw : "^81";
+          const span = element("span", "dialogue-annotation");
+          span.dataset.code = segment.code + ":" + (close ? close.code : "81");
+          span.dataset.openCode = segment.code;
+          if (close) span.dataset.closeCode = close.code;
+          span.title = segment.raw + " ... " + closeRaw + " - annotation/emphasis span; role strongly supported; intended style not verified";
+          span.setAttribute("role", "group");
+          span.setAttribute("aria-label", "annotation/emphasis span " + segment.raw + " to " + closeRaw + "; intended style not verified");
+          host.append(span);
+          containers.push(span);
+        } else if (segment.annotationRole === "close") {
+          if (containers.length > 1) containers.pop();
+        } else if (segment.presentation === "pause") {
+          const classes = ["text-pause"];
+          if (parsed.pauseOnly) classes.push("text-pause-only");
+          else if (segment.pause && segment.pause.betweenWords) classes.push("text-pause-gap");
+          const pause = element("span", classes.join(" "));
+          pause.dataset.code = segment.code;
+          pause.title = segment.raw + " - pause/timing boundary; exact effect not verified" + (segment.note ? " (" + segment.note + ")" : "");
+          pause.setAttribute("role", "img");
+          pause.setAttribute("aria-label", "pause or timing boundary " + segment.raw + "; exact effect not verified");
+          host.append(pause);
+        } else {
+          const marker = element("span", "text-control" + (segment.presentation === "ui-glyph" ? " text-control-ui" : ""), segment.raw);
+          marker.dataset.code = segment.code;
+          marker.dataset.presentation = segment.presentation || "marker";
+          const label = markerLabel(segment);
+          marker.title = segment.raw + " - " + label + (segment.note ? " (" + segment.note + ")" : "");
+          marker.setAttribute("aria-label", label);
+          if (focusable) marker.setAttribute("tabindex", "0");
+          host.append(marker);
+        }
       } else if (ranges && ranges.length) {
-        appendRanges(parent, segment.raw, ranges);
+        appendRanges(host, segment.raw, ranges);
       } else {
-        parent.append(document.createTextNode(segment.raw));
+        host.append(document.createTextNode(segment.raw));
       }
     });
   }
@@ -1917,50 +1987,6 @@
   const OVERSCAN_PX = 360;
   const MAX_OVERSCAN = 12;
 
-  // The inline room a centred annotation needs on each side of its base.
-  // Reserving it keeps the reading inside its own box: never clipped by the
-  // list and never painted over the neighbouring column.
-  function annotationOverhang(baseBox, annotationBox) {
-    if (!baseBox || !annotationBox || !annotationBox.width) return { start: 0, end: 0 };
-    return {
-      start: Math.max(0, baseBox.left - annotationBox.left),
-      end: Math.max(0, annotationBox.right - baseBox.right)
-    };
-  }
-
-  // Reserves each annotation's overhang as inline margins (it is never
-  // shifted or clipped) and its vertical headroom when the reading is taller
-  // than the space above its base. Every box is read before anything is
-  // written, so the result does not depend on write order. Runs for the
-  // virtual window, a revealed translation and the detail dialog alike.
-  function reserveAnnotations(root) {
-    if (!root || typeof root.querySelectorAll !== "function") return;
-    const reads = [];
-    const headroom = new Map();
-    for (const ruby of root.querySelectorAll(".dialogue-ruby")) {
-      const rt = typeof ruby.querySelector === "function" ? ruby.querySelector("rt") : null;
-      if (!rt || typeof rt.getBoundingClientRect !== "function" || typeof ruby.getBoundingClientRect !== "function") continue;
-      const rubyBox = ruby.getBoundingClientRect();
-      const rtBox = rt.getBoundingClientRect();
-      if (!rtBox.width && !rtBox.height) continue;
-      reads.push([ruby, annotationOverhang(rubyBox, rtBox)]);
-      const text = typeof ruby.closest === "function" ? ruby.closest(".line-text, .reader-primary, .reader-secondary") : null;
-      if (!text || typeof text.getBoundingClientRect !== "function") continue;
-      const textBox = text.getBoundingClientRect();
-      const base = typeof getComputedStyle === "function" ? parseFloat(getComputedStyle(text).paddingTop) || 0 : 0;
-      // Space already above the ruby box, then what the annotation still needs.
-      const needed = base + (rtBox.height - (rubyBox.top - textBox.top));
-      if (needed > (headroom.get(text) || 0)) headroom.set(text, needed);
-    }
-    for (const [ruby, overhang] of reads) {
-      ruby.style.marginInlineStart = overhang.start.toFixed(1) + "px";
-      ruby.style.marginInlineEnd = overhang.end.toFixed(1) + "px";
-    }
-    for (const [text, value] of headroom) {
-      if (value > 0) text.style.paddingTop = value.toFixed(1) + "px";
-    }
-  }
-
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
@@ -2002,9 +2028,7 @@
     // rows is included so a long list's offsets do not drift.
     const rows = windowNode.children || [];
     const gap = rowGap();
-    // Reserve each annotation's room before the height pass, so the measured
-    // height already includes the final line breaking.
-    reserveAnnotations(windowNode);
+    // Annotations are in flow; the height pass measures their expanded lines.
     let correction = 0;
     let measuredCount = 0;
     let measuredSum = 0;
@@ -2033,12 +2057,16 @@
     const value = (state.texts[languageIndex] && state.texts[languageIndex][index]) || "";
     // The same predicate as the filters and the Reader: a bare number is a
     // placeholder, not dialogue.
-    if (!isPlaceholderText(value)) {
-      // One shared rendering for Story, Reader and Research: verified ruby is
-      // rendered and unverified controls stay markers. Research alone offers
-      // the Raw toggle; the raw string is never altered.
-      if (state.mode === "research" && !state.rendered) highlight(text, value, state.query.trim());
-      else appendFormatted(text, value, state.query.trim(), true);
+    if (state.mode === "research" && !state.rendered) {
+      // Raw view shows every stored character verbatim, including empty,
+      // whitespace-only and numeric placeholders. No explanatory message is
+      // substituted into the raw payload.
+      highlight(text, value, state.query.trim());
+    } else if (!isPlaceholderText(value)) {
+      // One shared rendering for Story, Reader and Research: ruby, pause
+      // boundaries and paired neutral annotation spans render; every other
+      // control stays an inspectable marker.
+      appendFormatted(text, value, state.query.trim(), true);
     } else { text.classList.add("missing"); text.textContent = MISSING_TEXT; }
     cell.append(text);
     return cell;
@@ -2092,32 +2120,59 @@
     return card;
   }
 
-  // Raw is the default: copying never loses the stored string. The readable
-  // mode keeps ruby base and reading and omits control codes.
+  // Exact stored string for one language. Copy Raw uses this directly so no
+  // identifier, language label, explanation or formatting is ever added.
+  function storedRawText(index, languageIndex) {
+    const column = state.texts[languageIndex];
+    return (column && column[index]) || "";
+  }
+
+  // Detailed labelled overview for the inspection UI. Never used for Copy Raw.
+  // The readable mode keeps ruby base and reading and omits control codes.
   function detailText(index, mode = "raw") {
     const parts = ["ID: " + state.ids[index]];
     if (state.eventIds[index]) parts.push("Event: " + state.eventIds[index]);
     const api = textFormatApi();
     for (let l = 0; l < state.languages.length; l++) {
       if (!state.enabled[l]) continue;
-      const value = state.texts[l][index] || "";
-      const readable = mode === "readable" && api ? api.readable(value, "base-reading") : value;
+      const value = storedRawText(index, l);
+      const readable = mode === "readable" && api ? api.readable(value, "copy") : value;
       parts.push(LABELS[state.languages[l]] + ": " + readable);
     }
     return parts.join("\n");
   }
 
-  function fallbackCopy(text) {
+  // Textarea values normalize CR and CRLF to LF per the HTML spec. Never claim
+  // an exact copy when the source cannot be represented unchanged. Raw copies
+  // must be byte-for-byte identical to the stored string; Readable serialization
+  // uses the same helper but has no CR bytes of its own.
+  function fallbackCopy(text, label) {
     const area = document.createElement("textarea");
     area.value = text;
+    // Deterministic preflight: if the textarea normalizes the source, refuse
+    // to attempt a lossy copy and report the failure honestly.
+    if (area.value !== text) {
+      toast("Exact copy unavailable in this browser (line endings would change)");
+      return false;
+    }
     area.style.position = "fixed";
     area.style.opacity = "0";
     document.body.append(area);
     area.select();
+    const selected = area.value;
     let copied = false;
-    try { copied = document.execCommand("copy"); } catch (_) { /* the browser may block copying */ }
+    try { copied = Boolean(document.execCommand("copy")); } catch (_) { /* the browser may block copying */ }
     area.remove();
-    toast(copied ? "Line copied" : "Clipboard unavailable in this browser");
+    if (!copied) {
+      toast("Clipboard unavailable in this browser");
+      return false;
+    }
+    if (selected !== text) {
+      toast("Exact copy unavailable in this browser (selected text differs)");
+      return false;
+    }
+    toast((label || "Line") + " copied");
+    return true;
   }
 
   // A bounded preview for the neighbor list: the shared interpretation's
@@ -2143,12 +2198,34 @@
     return parts.length > 90 ? parts.slice(0, 90).join("") + "…" : sample;
   }
 
-  function copyDetail(index, mode = "raw") {
-    const text = detailText(index, mode);
-    const done = () => toast(mode === "readable" ? "Readable line copied" : "Raw line copied");
+  // Copy Raw returns the exact original stored string for one language with
+  // no ID, label, explanation or whitespace change. Language identity stays
+  // in the surrounding UI (the detail dialog and the language cell).
+  function bindingForCopy(index, languageIndex) {
+    const cell = languageCell(index, languageIndex);
+    const copy = element("button", "text-button copy-language-raw", "Copy raw");
+    copy.type = "button";
+    copy.dataset.copyIndex = String(index);
+    copy.dataset.copyLanguage = String(languageIndex);
+    copy.setAttribute("aria-label", "Copy raw " + LABELS[state.languages[languageIndex]] + " line");
+    copy.addEventListener("click", () => copyDetail(index, "raw", languageIndex));
+    cell.append(copy);
+    return cell;
+  }
+
+  function copyExact(text, label) {
+    const done = () => toast(label + " copied");
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text));
-    } else fallbackCopy(text);
+      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, label));
+    } else fallbackCopy(text, label);
+  }
+
+  function copyDetail(index, mode = "raw", languageIndex = 0) {
+    if (mode === "raw") {
+      copyExact(storedRawText(index, languageIndex), "Raw line");
+      return;
+    }
+    copyExact(detailText(index, "readable"), "Readable line");
   }
 
   // Raw identifiers live here, in an on-demand panel, not in the row itself.
@@ -2178,7 +2255,10 @@
         for (let l = 0; l < state.languages.length; l++) {
           if (!state.enabled[l]) continue;
           const summary = format.controlSummary(state.texts[l][index] || "");
-          const parts = Object.keys(summary.codes).map(code => "^" + code + (summary.unnamed[code] ? " (unverified)" : "") + " ×" + summary.codes[code]);
+          const parts = Object.keys(summary.codes).map(code => {
+            const info = format.codeInfo(code);
+            return "^" + code + " ×" + summary.codes[code] + " — " + info.grade + (info.family ? " " + info.family : "") + "; " + info.note.replace(/\.$/, "");
+          });
           if (summary.ruby) parts.push("ruby ×" + summary.ruby);
           if (!parts.length) continue;
           fields.push(["Controls · " + LABELS[state.languages[l]], parts.join(", ")]);
@@ -2228,15 +2308,12 @@
     }
     const body = $("detail-body");
     body.replaceChildren();
-    for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(languageCell(index, l));
+    for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(bindingForCopy(index, l));
     const dialog = $("detail-dialog");
-    $("detail-copy").onclick = () => copyDetail(index);
     if ($("detail-copy-readable")) $("detail-copy-readable").onclick = () => copyDetail(index, "readable");
     // The shared reading position belongs to Reader navigation: inspecting a
     // line here must not overwrite where the reader actually is.
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
-    // The dialog is only visible now, so this is the first measurable frame.
-    reserveAnnotations(body);
   }
 
   // ---- Game folder -------------------------------------------------------
@@ -2904,14 +2981,14 @@
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection, connectFiles,
-    appendFormatted, detailText, plainKeysFor,
+    appendFormatted, detailText, storedRawText, copyDetail, plainKeysFor,
     readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
     renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
     updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,
     stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,
     readInContext, openInStory, inspectInResearch, selectReaderChapter, stepReaderChapter,
     readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
-    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW, annotationOverhang,
-    rowGap, reserveAnnotations, saveChapterPositions, sectionKeysAt
+    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW,
+    rowGap, saveChapterPositions, sectionKeysAt
   };
 })();

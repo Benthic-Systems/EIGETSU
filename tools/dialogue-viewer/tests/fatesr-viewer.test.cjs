@@ -10,6 +10,8 @@ function stubElement() {
   const listeners = {};
   const element = {
     textContent: "", hidden: false, checked: false, dataset: {}, attributes: {},
+    get className() { return [...this.classList.set].join(" "); },
+    set className(value) { this.classList.set = new Set(String(value || "").split(/\s+/).filter(Boolean)); },
     style: { setProperty(name, value) { this[name] = value; } },
     scrollTop: 0, clientHeight: 0, offsetHeight: 0, children: [],
     classList: {
@@ -50,6 +52,12 @@ function byTag(node, tag) {
   return (node.children || []).find(child => child.tagName === String(tag).toUpperCase());
 }
 
+// Base text of a ruby (the sandbox stub models base as a child span).
+function rubyBase(ruby) {
+  const base = (ruby.children || []).find(child => String(child.className || "").split(" ").includes("ruby-base"));
+  return base ? base.textContent : ruby.textContent;
+}
+
 // Concatenated rendered text of a stub subtree.
 function textOf(node) {
   if (!node) return "";
@@ -61,6 +69,21 @@ function textOf(node) {
 
 function createViewer(options = {}) {
   const elements = new Map();
+  // HTML textarea.value normalizes CRLF and bare CR to LF. Model that in the
+  // DOM stub so fallback-copy tests exercise the real browser constraint.
+  function createElement(tag) {
+    const node = stubElement();
+    node.tagName = String(tag || "").toUpperCase();
+    if (options.rowHeight) node.offsetHeight = options.rowHeight;
+    if (node.tagName === "TEXTAREA" && options.normalizeTextarea !== false) {
+      let raw = "";
+      Object.defineProperty(node, "value", {
+        get() { return raw; },
+        set(v) { raw = String(v).replace(/\r\n?/g, "\n"); }
+      });
+    }
+    return node;
+  }
   const get = id => { if (!elements.has(id)) elements.set(id, stubElement()); return elements.get(id); };
   const workers = [];
   class FakeWorker {
@@ -79,17 +102,20 @@ function createViewer(options = {}) {
   }
   const document = {
     getElementById: get,
-    createElement: tag => { const node = stubElement(); node.tagName = String(tag || "").toUpperCase(); if (options.rowHeight) node.offsetHeight = options.rowHeight; return node; },
+    createElement,
+    execCommand: options.execCommand ? (...args) => options.execCommand(document, copied)(...args) : undefined,
     createTextNode: text => ({ text }),
     createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
     querySelectorAll: () => [],
     body: stubElement(),
     documentElement: stubElement()
   };
+  const copied = [];
+  const clipboard = options.clipboard || { writeText: async text => { copied.push(text); } };
   const sandbox = {
     document,
     Worker: FakeWorker,
-    navigator: { clipboard: { writeText: async () => {} } },
+    navigator: { clipboard },
     performance: { now: () => 0 },
     console,
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; },
@@ -107,7 +133,7 @@ function createViewer(options = {}) {
   sandbox.DialogueTextFormat = require("../text-format.js");
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.resolve(__dirname, "..", "fatesr.js"), "utf8"), sandbox);
-  return { sandbox, workers, get };
+  return { sandbox, workers, get, copied };
 }
 
 // Option texts of a select, flattened through optgroups.
@@ -328,7 +354,7 @@ test("verified chapters drive navigation; everything else is Unclassified", () =
 test("event ID search matches full or partial prefixes", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
-  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["ADV006_001", "TEV00_01_000", "ADV006_002", null] }));
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], { eventIds: ["ADV006_001", "ZEV00_01_000", "ADV006_002", null] }));
   const viewer = sandbox.DialogueFatesr;
   viewer.state.query = "ADV006";
   viewer.applyFilters();
@@ -339,7 +365,7 @@ test("event ID search matches full or partial prefixes", () => {
   viewer.state.query = "adv006_002";
   viewer.applyFilters();
   assert.equal(get("result-count").textContent, "1");
-  viewer.state.query = "TEV00";
+  viewer.state.query = "ZEV00";
   viewer.applyFilters();
   assert.equal(get("result-count").textContent, "1");
   viewer.state.query = "";
@@ -1114,18 +1140,20 @@ test("reader renders verified ruby and keeps unverified controls inspectable", (
   const ruby = byTag(primary, "ruby");
   assert.ok(ruby, "ruby element rendered");
   assert.equal(ruby.className, "dialogue-ruby");
-  assert.equal(ruby.textContent, "鬼事");
+  assert.equal(rubyBase(ruby), "鬼事");
   const rt = byTag(ruby, "rt");
   assert.equal(rt.textContent, "おにごと");
-  // Unverified controls stay visible markers carrying their code.
+  // Unknown wrapper controls stay visible markers carrying their code.
   const markers = primary.children.filter(child => String(child.className || "").includes("text-control"));
   assert.deepEqual(Array.from(markers.map(marker => marker.textContent)), ["^83", "^8C"]);
   assert.equal(markers[0].dataset.code, "83");
   assert.match(markers[0].title, /meaning not verified/);
-  // The English translation keeps its control as a marker too.
+  // The English translation's pause is a non-lexical boundary, not a marker.
   const secondary = byClass(row, "reader-secondary");
-  const pause = (secondary.children || []).find(child => String(child.className || "").includes("text-control"));
-  assert.equal(pause.textContent, "^50");
+  const pause = (secondary.children || []).find(child => String(child.className || "").includes("text-pause"));
+  assert.ok(pause, "pause boundary rendered");
+  assert.equal(pause.dataset.code, "50");
+  assert.equal((secondary.children || []).some(child => String(child.className || "").includes("text-control")), false);
 });
 
 test("malformed ruby stays text plus markers, nothing is lost", () => {
@@ -1150,13 +1178,12 @@ test("research renders text by default and offers a raw toggle", () => {
   let cell = get("virtual-window").children[0].children[1].children[0];
   const ruby = byTag(cell.children[1], "ruby");
   assert.ok(ruby);
-  assert.equal(ruby.textContent, "鬼事");
+  assert.equal(rubyBase(ruby), "鬼事");
   assert.equal(byTag(ruby, "rt").textContent, "おにごと");
-  // Markers stay inspectable.
-  const marker = (cell.children[1].children || []).find(child => String(child.className || "").includes("text-control"));
-  assert.ok(marker);
-  assert.equal(marker.attributes.tabindex, "0");
-  assert.equal(marker.textContent, "^50");
+  // The trailing pause is a non-lexical boundary, not a marker.
+  const pause = (cell.children[1].children || []).find(child => String(child.className || "").includes("text-pause"));
+  assert.ok(pause);
+  assert.equal(pause.dataset.code, "50");
   // Raw shows the exact stored characters and can be switched back.
   get("text-view-raw").fire("click");
   assert.equal(viewer.state.rendered, false);
@@ -1211,7 +1238,7 @@ test("copy offers raw and readable text", () => {
   const viewer = sandbox.DialogueFatesr;
   assert.match(viewer.detailText(0, "raw"), /\^8D鬼事\^8E~おにごと~\^50後/);
   const readable = viewer.detailText(0, "readable");
-  assert.match(readable, /鬼事 \(おにごと\)後/);
+  assert.match(readable, /鬼事 \(おにごと\) 後/);
   assert.doesNotMatch(readable, /\^/);
 });
 
@@ -1260,7 +1287,7 @@ test("the same line renders consistently in Research, Story and Reader", () => {
   viewer.applyFilters();
   const researchRuby = byTag(firstCell().children[1], "ruby");
   assert.ok(researchRuby, "Research renders by default");
-  assert.equal(researchRuby.textContent, "術");
+  assert.equal(rubyBase(researchRuby), "術");
   assert.equal(byTag(researchRuby, "rt").textContent, "すべ");
   // An explicit Raw choice is Research-only; Story keeps rendering.
   get("text-view-raw").fire("click");
@@ -1268,7 +1295,7 @@ test("the same line renders consistently in Research, Story and Reader", () => {
   viewer.applyFilters();
   const storyRuby = byTag(firstCell().children[1], "ruby");
   assert.ok(storyRuby, "Story uses the same shared rendering");
-  assert.equal(storyRuby.textContent, researchRuby.textContent);
+  assert.equal(rubyBase(storyRuby), rubyBase(researchRuby));
   assert.equal(byTag(storyRuby, "rt").textContent, "すべ");
   viewer.setMode("reader");
   viewer.state.readerLanguage = 0;
@@ -1276,7 +1303,7 @@ test("the same line renders consistently in Research, Story and Reader", () => {
   const row = get("virtual-window").children[0];
   const readerRuby = byTag(byClass(row, "reader-primary"), "ruby");
   assert.ok(readerRuby, "Reader uses the same shared rendering");
-  assert.equal(readerRuby.textContent, researchRuby.textContent);
+  assert.equal(rubyBase(readerRuby), rubyBase(researchRuby));
   assert.equal(byTag(readerRuby, "rt").textContent, "すべ");
 });
 
@@ -1533,7 +1560,7 @@ test("ruby keeps one base and one reading in every mode, never per character", (
   for (const mode of ["research", "reader", "story"]) {
     const { workers, get, sandbox } = createViewer();
     get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
-    workers[0].fire("message", doneMessage(["a"], { texts: [["^8D我が妻よ^8E~わたしのたいせつなきみ~……"], [], [], [], []], eventIds: ["TEV01_00_001"] }));
+    workers[0].fire("message", doneMessage(["a"], { texts: [["^8D蒼穹^8E~あおぞらのはてまでひろがるひかり~……"], [], [], [], []], eventIds: ["ZEV01_00_001"] }));
     const viewer = sandbox.DialogueFatesr;
     viewer.setMode(mode);
     if (mode === "reader") {
@@ -1543,68 +1570,54 @@ test("ruby keeps one base and one reading in every mode, never per character", (
     const ruby = findTag(get("virtual-window"), "ruby");
     assert.ok(ruby, mode + ": ruby rendered");
     assert.equal(ruby.className.includes("dialogue-ruby"), true, mode);
-    // The stub models the base as the ruby's own text; in the browser it is
-    // the ruby's single text child. Either way it is one run, never one
-    // element per character.
-    assert.equal(ruby.textContent, "我が妻よ", mode);
-    assert.equal(ruby.children.length, 1, mode);
-    const rt = ruby.children[0];
-    assert.equal(rt.tagName, "RT", mode);
-    assert.equal(rt.textContent, "わたしのたいせつなきみ", mode);
+    // One base run in its own element and one reading, never one element per
+    // character or one wrapper per base glyph.
+    assert.equal(rubyBase(ruby), "蒼穹", mode);
+    assert.equal(ruby.children.length, 2, mode);
+    assert.equal(ruby.children[0].className, "ruby-base", mode);
+    const rt = byTag(ruby, "rt");
+    assert.ok(rt, mode);
+    assert.equal(rt.textContent, "あおぞらのはてまでひろがるひかり", mode);
   }
 });
 
-test("the ruby annotation is laid out without stretching its base", () => {
+test("the ruby annotation is in flow above an unstretched base", () => {
   const css = fs.readFileSync(path.join(__dirname, "..", "fatesr.css"), "utf8");
   const rubyRule = css.match(/\.dialogue-ruby\s*\{([^}]*)\}/);
   assert.ok(rubyRule, ".dialogue-ruby rule");
-  assert.match(rubyRule[1], /position:\s*relative/);
-  // The base keeps its inherited pre-wrap spaces but never breaks mid-word.
-  assert.match(rubyRule[1], /word-break:\s*keep-all/);
-  assert.match(rubyRule[1], /overflow-wrap:\s*normal/);
+  for (const declaration of ["display: inline-flex", "flex-direction: column-reverse", "align-items: center", "max-width: 100%", "vertical-align: bottom", "word-break: keep-all", "overflow-wrap: normal"]) {
+    assert.ok(rubyRule[1].includes(declaration), declaration);
+  }
+  const baseRule = css.match(/\.dialogue-ruby \.ruby-base\s*\{([^}]*)\}/);
+  assert.ok(baseRule, ".ruby-base rule");
+  assert.match(baseRule[1], /display:\s*block/);
   const rtRule = css.match(/\.dialogue-ruby rt\s*\{([^}]*)\}/);
   assert.ok(rtRule, ".dialogue-ruby rt rule");
-  // Out of flow: the reading must never size the base (Chromium's default
-  // space-around stretches 我が妻よ to 我 が 妻 よ). The shift is the measured
-  // clamp that keeps the annotation inside the clipping list.
-  for (const declaration of ["position: absolute", "left: 50%", "bottom: 100%", "translateX(-50%)", "white-space: nowrap"]) {
+  for (const declaration of ["display: block", "white-space: pre-wrap", "overflow-wrap: anywhere", "max-width: 100%", "text-align: center"]) {
     assert.ok(rtRule[1].includes(declaration), declaration);
   }
+  assert.doesNotMatch(rtRule[1], /position:\s*absolute|white-space:\s*nowrap/);
+  // Reading height/width is in flow; no fixed line-height or padding hacks.
+  assert.doesNotMatch(css, /\.line-text:has\(ruby\)\s*\{[^}]*line-height/);
+  assert.doesNotMatch(css, /\.line-text:has\(ruby\)\s*\{[^}]*padding-top/);
+  assert.doesNotMatch(css, /\.reader-line:has\(\.dialogue-ruby\)\s*\{[^}]*padding-top/);
 });
-
-test("annotationOverhang reserves the reading's inline room", () => {
-  const { sandbox } = createViewer();
-  const overhang = sandbox.DialogueFatesr.annotationOverhang;
-  // The returned object comes from the viewer's VM realm, so compare fields.
-  const check = (base, annotation, start, end) => {
-    const got = overhang(base, annotation);
-    assert.equal(+got.start.toFixed(1), start);
-    assert.equal(+got.end.toFixed(1), end);
-  };
-  const base = { left: 200, right: 268, width: 68 };
-  // A reading wider than the base reserves equal room on both sides.
-  check(base, { left: 170.4, right: 297.6, width: 127.2 }, 29.6, 29.6);
-  // A narrower reading needs no room.
-  check(base, { left: 210, right: 258, width: 48 }, 0, 0);
-  // Asymmetric overhang is reserved exactly.
-  check(base, { left: 190, right: 290, width: 100 }, 10, 22);
-  // Hidden or absent boxes reserve nothing.
-  check(base, { left: 0, right: 0, width: 0 }, 0, 0);
-  check(base, null, 0, 0);
-});
-test("the reported controls render as markers and the exact text stays recoverable", () => {
+test("supported controls render naturally and unknown controls stay recoverable", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
-  const ja = ["^50ごめん。", "^8D我が妻よ^8E~わたしのたいせつなきみ~……", "^83……こらー！^8C"];
-  const en = ["^78No, get off me! Please!^81", "^78Mother! MOTHER!!^81", "^83...Hey!^8C"];
+  const ja = ["^50ごめん。", "^8D蒼穹^8E~あおぞらのはてまでひろがるひかり~……", "^83待て！^8C"];
+  const en = ["^78Step back! Please!^81", "^78Captain! CAPTAIN!!^81", "^83...Wait!^8C"];
   workers[0].fire("message", doneMessage(["a", "b", "c"], { texts: [ja, en, [], [], []] }));
   const viewer = sandbox.DialogueFatesr;
-  // Rendered Research view: unverified controls are inspectable markers.
+  // Rendered Research view: pause is a non-lexical boundary, annotation is
+  // neutral, and unverified wrapper delimiters remain inspectable markers.
   const firstRow = get("virtual-window").children[0];
-  const jaCell = firstRow.children[1].children[0];
-  const marker = (jaCell.children[1].children || []).find(child => String(child.className || "").includes("text-control"));
-  assert.equal(marker.textContent, "^50");
-  assert.equal(marker.dataset.code, "50");
+  const jaText = firstRow.children[1].children[0].children[1];
+  const pause = (jaText.children || []).find(child => String(child.className || "").includes("text-pause"));
+  assert.ok(pause);
+  assert.equal(pause.dataset.code, "50");
+  assert.equal(pause.textContent, "");
+  assert.equal((jaText.children || []).some(child => String(child.className || "").includes("text-control")), false);
   // Raw view returns the exact stored string.
   get("text-view-raw").fire("click");
   assert.equal(get("virtual-window").children[0].children[1].children[0].children[1].textContent, "^50ごめん。");
@@ -1612,10 +1625,21 @@ test("the reported controls render as markers and the exact text stays recoverab
   // The intentional reading is rendered as ruby, unmodified.
   const rubyRow = get("virtual-window").children[1];
   const ruby = byTag(rubyRow.children[1].children[0].children[1], "ruby");
-  assert.equal(ruby.textContent, "我が妻よ");
-  assert.equal(byTag(ruby, "rt").textContent, "わたしのたいせつなきみ");
-  // English controls stay markers too, and raw copy keeps the source.
-  assert.match(viewer.detailText(0, "raw"), /\^50ごめん。/);
+  assert.equal(rubyBase(ruby), "蒼穹");
+  assert.equal(byTag(ruby, "rt").textContent, "あおぞらのはてまでひろがるひかり");
+  // The English annotation is a paired neutral span with no raw delimiter chips.
+  const enText = rubyRow.children[1].children[1].children[1];
+  const annotation = (enText.children || []).find(child => String(child.className || "").includes("dialogue-annotation"));
+  assert.ok(annotation);
+  assert.equal(annotation.children.length, 1);
+  assert.equal(annotation.children[0].text, "Captain! CAPTAIN!!");
+  assert.equal((enText.children || []).some(child => String(child.className || "").includes("text-control")), false);
+  // Wrapper delimiters stay markers, and raw copy keeps the source.
+  const wrapperRow = get("virtual-window").children[2];
+  const wrapperMarkers = (wrapperRow.children[1].children[0].children[1].children || [])
+    .filter(child => String(child.className || "").includes("text-control"));
+  assert.deepEqual(wrapperMarkers.map(marker => marker.textContent), ["^83", "^8C"]);
+  assert.equal(viewer.storedRawText(0, 0), ja[0]);
   assert.doesNotMatch(viewer.detailText(0, "readable"), /\^/);
 });
 test("story entries keep provisional groups separate from mapped chapters", () => {
@@ -1677,26 +1701,55 @@ test("selecting a story grouping filters the lines and syncs the chapter select"
 // same source line must render the same ruby, the same inspectable markers
 // and the same visible text in Story, Reader and Research.
 
-// Visible text without annotation readings, control markers in order, and
-// base/reading pairs in order.
+// Visible text (no annotation readings, no control tokens, no pause
+// character), control markers in order, ruby pairs, pause boundaries,
+// annotations and UI glyph markers in order.
 function inspectRendering(node) {
-  const out = { text: "", codes: [], rubies: [] };
+  const out = { text: "", codes: [], uiCodes: [], rubies: [], pauses: [], annotations: [] };
+  const merge = inner => {
+    out.text += inner.text;
+    out.codes.push(...inner.codes);
+    out.uiCodes.push(...inner.uiCodes);
+    out.rubies.push(...inner.rubies);
+    out.pauses.push(...inner.pauses);
+    out.annotations.push(...inner.annotations);
+  };
   const visit = child => {
     if (!child) return;
     if (child.text !== undefined) { out.text += child.text; return; }
     const classes = String(child.className || "").split(" ");
     if (child.tagName === "RT") return;
-    if (classes.includes("text-control")) { out.codes.push(child.textContent); return; }
-    if (classes.includes("dialogue-ruby")) {
-      const rt = byTag(child, "rt");
-      out.rubies.push([child.textContent, rt ? rt.textContent : null]);
-      out.text += child.textContent;
+    if (classes.includes("text-control")) {
+      out.codes.push(child.textContent);
+      if (classes.includes("text-control-ui")) out.uiCodes.push(child.textContent);
       return;
     }
-    out.text += child.textContent || "";
-    for (const grandchild of child.children || []) visit(grandchild);
+    if (classes.includes("text-pause")) {
+      const variant = classes.includes("text-pause-only") ? "only" : classes.includes("text-pause-gap") ? "gap" : "zero";
+      out.pauses.push({ code: child.dataset && child.dataset.code, variant });
+      return;
+    }
+    if (classes.includes("dialogue-ruby")) {
+      const rt = byTag(child, "rt");
+      const base = rubyBase(child);
+      out.rubies.push([base, rt ? rt.textContent : null]);
+      out.text += base;
+      return;
+    }
+    if (classes.includes("dialogue-annotation")) {
+      const inner = inspectRendering(child);
+      out.annotations.push({ code: child.dataset && child.dataset.code, text: inner.text });
+      merge(inner);
+      return;
+    }
+    if (child.children && child.children.length) {
+      for (const grandchild of child.children) visit(grandchild);
+    } else if (child.textContent) {
+      out.text += child.textContent;
+    }
   };
-  visit(node);
+  for (const child of node.children || []) visit(child);
+  if ((!node.children || !node.children.length) && node.textContent) out.text += node.textContent;
   return out;
 }
 
@@ -1725,6 +1778,9 @@ function assertRendering(host, slot, where) {
   // A marker shows the exact raw representation, caret included.
   for (const marker of got.codes) assert.match(marker, /^\^[0-9A-F]{2}$/, where + ": marker is a raw code");
   assert.deepEqual(got.codes.map(marker => marker.slice(1)), slot.expected.codes, where + ": control markers");
+  assert.deepEqual(got.uiCodes.map(marker => marker.slice(1)), slot.expected.uiCodes || [], where + ": UI glyph markers");
+  assert.deepEqual(got.pauses, slot.expected.pauses || [], where + ": pause boundaries");
+  assert.deepEqual(got.annotations, slot.expected.annotations || [], where + ": annotation spans");
   assert.deepEqual(got.rubies, slot.expected.rubies, where + ": ruby pairs");
   assert.equal(got.text, slot.expected.plain, where + ": visible text");
 }
@@ -1806,11 +1862,7 @@ test("every fixture's raw text stays exactly recoverable", () => {
     const body = byClass(rows.get(f), "line-body");
     for (let l = 0; l < dialogueFixtures.LANGUAGES.length; l++) {
       const host = byClass(body.children[l], "line-text");
-      if (!fixture.texts[l]) {
-        assert.equal(host.textContent, "(no text in this language)");
-        continue;
-      }
-      assert.equal(host.textContent, fixture.texts[l], fixture.id + " language " + l + " raw");
+      assert.equal(host.textContent, fixture.texts[l] || "", fixture.id + " language " + l + " exact raw");
     }
   }
   // The copy payloads: raw keeps every code, readable keeps no code and
@@ -1819,7 +1871,10 @@ test("every fixture's raw text stays exactly recoverable", () => {
     const fixture = dialogueFixtures.FIXTURES[f];
     const raw = viewer.detailText(f, "raw");
     const readable = viewer.detailText(f, "readable");
-    assert.doesNotMatch(readable, /\^/, fixture.id + " readable copy has no control code");
+    // Readable copy keeps unknown/UI controls as angle-bracket markers, but
+    // never as bare raw codes (and supported controls are serialized).
+    assert.doesNotMatch(readable.replace(/\u27e8\^[0-9A-F]{2}\u27e9/g, ""), /\^/, fixture.id + " readable copy has no bare control code");
+    assert.doesNotMatch(readable, /[-]/, fixture.id + " readable copy has no private-use guess");
     for (const slot of dialogueFixtures.slots(fixture)) {
       assert.ok(raw.includes(slot.raw), fixture.id + " raw copy keeps language " + slot.language);
       for (const [, reading] of slot.expected.rubies) {
@@ -1832,7 +1887,7 @@ test("every fixture's raw text stays exactly recoverable", () => {
 test("MASTER's 我が妻よ fixture keeps its exact pair in every mode", () => {
   const { get, sandbox } = loadFixtures();
   const viewer = sandbox.DialogueFatesr;
-  const index = dialogueFixtures.FIXTURES.findIndex(fixture => fixture.id === "master-wagatsuma");
+  const index = dialogueFixtures.FIXTURES.findIndex(fixture => fixture.id === "long-reading-short-base");
   assert.ok(index >= 0);
   const pair = () => {
     const rows = fixtureRows(get);
@@ -1847,7 +1902,7 @@ test("MASTER's 我が妻よ fixture keeps its exact pair in every mode", () => {
     viewer.state.enabled = [true, true, true, true, true];
     if (mode === "reader") viewer.state.readerLanguage = 0;
     viewer.applyFilters();
-    assert.deepEqual(pair(), [["我が妻よ", "わたしのたいせつなきみ"]], mode);
+    assert.deepEqual(pair(), [["蒼穹", "あおぞらのはてまでひろがるひかり"]], mode);
   }
 });
 
@@ -1958,8 +2013,8 @@ test("the Reader marks its translation and keeps markers focusable", () => {
   const { workers, get, sandbox } = createViewer();
   get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
   workers[0].fire("message", doneMessage(["a"], {
-    texts: [["alpha ^50原文"], ["alpha beta"], [], [], []],
-    keys: ["alpha ^50原文\nalpha beta"],
+    texts: [["alpha ^1B原文"], ["alpha beta"], [], [], []],
+    keys: ["alpha ^1B原文\nalpha beta"],
     plainKeys: ["alpha 原文\nalpha beta"]
   }));
   const viewer = sandbox.DialogueFatesr;
@@ -2055,22 +2110,48 @@ test("Story shows verified speakers and keeps the group as a fallback", () => {
   assert.equal(byClass(byClass(rows[1], "line-header"), "line-speaker").textContent, "Group 7");
 });
 
-test("annotation reservation measures overhang and headroom without shifting", () => {
-  const { sandbox } = createViewer();
+test("ruby annotations need no post-layout margins or padding", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["^8D蒼穹^8E~あおぞらのはてまでひろがるひかり~……"], [], [], [], []] }));
   const viewer = sandbox.DialogueFatesr;
-  const text = { style: {}, getBoundingClientRect: () => ({ top: 100, left: 0, right: 400, bottom: 130, width: 400, height: 30 }) };
-  const rt = { getBoundingClientRect: () => ({ top: 96, left: 170.4, right: 297.6, bottom: 108, width: 127.2, height: 12 }) };
-  const ruby = {
-    style: {},
-    getBoundingClientRect: () => ({ top: 108, left: 200, right: 268, bottom: 130, width: 68 }),
-    querySelector: () => rt,
-    closest: () => text
+  viewer.setMode("story");
+  viewer.applyFilters();
+  assert.equal(viewer.reserveAnnotations, undefined);
+  assert.equal(viewer.annotationOverhang, undefined);
+  let ruby = null;
+  const findRuby = node => {
+    if (node.tagName === "RUBY" && ruby === null) ruby = node;
+    for (const child of node.children || []) findRuby(child);
   };
-  viewer.reserveAnnotations({ querySelectorAll: () => [ruby] });
-  assert.equal(ruby.style.marginInlineStart, "29.6px");
-  assert.equal(ruby.style.marginInlineEnd, "29.6px");
-  // The 12px reading has only 8px above the base: 4px more headroom.
-  assert.equal(text.style.paddingTop, "4.0px");
+  findRuby(get("virtual-window"));
+  assert.ok(ruby);
+  assert.equal(ruby.style.marginInlineStart, undefined);
+  assert.equal(ruby.style.marginInlineEnd, undefined);
+  const cell = get("virtual-window").children[0].children[1].children[0];
+  assert.equal(cell.children[1].style.paddingTop, undefined);
+});
+
+test("ruby readings keep trailing and internal spaces and wrapped bases", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raw = "^8D蒼^8E~あお ~^8D穹^8E~そら ~\n^8DEvery word here becomes a shield^8E~every　　word　　a　　shield~";
+  workers[0].fire("message", doneMessage(["a"], { texts: [[raw], [], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.applyFilters();
+  const rubies = [];
+  const walk = node => {
+    if (node.tagName === "RUBY") rubies.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(get("virtual-window"));
+  assert.equal(rubies.length, 3);
+  assert.deepEqual(rubies.map(rt => byTag(rt, "rt").textContent), ["あお ", "そら ", "every　　word　　a　　shield"]);
+  assert.deepEqual(rubies.map(rubyBase), ["蒼", "穹", "Every word here becomes a shield"]);
+  for (const ruby of rubies) assert.equal(ruby.children.length, 2);
+  // Raw source stays untouched and recoverable.
+  assert.equal(viewer.state.texts[0][0], raw);
 });
 
 test("the search timing label covers filtering and rendering", () => {
@@ -2084,4 +2165,345 @@ test("the search timing label covers filtering and rendering", () => {
 test("the local page loads the Reading theme script it offers", () => {
   const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
   assert.match(html, /<script src="reading-theme\.js"><\/script>/);
+});
+
+test("standalone page resolves every shared semantic token used by fatesr.css in light and dark", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.html"), "utf8");
+  const fatesr = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
+  const styles = fs.readFileSync(path.resolve(__dirname, "..", "styles.css"), "utf8");
+  const shared = fs.readFileSync(path.resolve(__dirname, "..", "..", "..", "website/shared/theme/tokens.css"), "utf8");
+  // Standalone page must load its own stylesheets, not the shared website tokens.
+  assert.match(html, /<link rel="stylesheet" href="styles\.css">/);
+  assert.match(html, /<link rel="stylesheet" href="fatesr\.css">/);
+  assert.doesNotMatch(html, /shared\/theme\/tokens\.css/);
+  const used = [...new Set(fatesr.match(/--eigetsu-[a-z0-9-]+/g) || [])].sort();
+  assert.ok(used.length > 0, "fatesr.css uses shared semantic tokens");
+  const defined = token => styles.includes(token + ":");
+  for (const token of used) {
+    assert.ok(defined(token), "standalone styles.css defines " + token);
+    assert.ok(shared.includes(token + ":"), "shared design system defines " + token);
+  }
+  // Guarded so the bridge never overrides the hosted design system.
+  assert.match(styles, /:root:not\(\[data-eigetsu-theme\]\)/);
+  // Both standalone light and dark themes define the status token overrides.
+  assert.match(styles, /:root:not\(\[data-eigetsu-theme\]\)\[data-theme="dark"\]\s*\{[^}]*--eigetsu-status-success-text:/);
+  assert.match(styles, /:root:not\(\[data-eigetsu-theme\]\)\[data-theme="dark"\]\s*\{[^}]*--eigetsu-status-danger-text:/);
+  // Every token value resolves without referencing an undefined variable.
+  const standaloneDefined = new Set([...styles.matchAll(/(--[a-z0-9-]+)\s*:/g)].map(m => m[1]));
+  const bridge = styles.slice(styles.indexOf(":root:not([data-eigetsu-theme])"));
+  for (const [, value] of bridge.matchAll(/var\((--[a-z0-9-]+)\)/g)) {
+    assert.ok(standaloneDefined.has(value), "standalone bridge var " + value + " is defined");
+  }
+});
+
+// ---- 2026-12-23 control-sequence rendering contract --------------------
+
+test("control presentation CSS is non-lexical and invents no styling", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
+  const pause = css.match(/\.text-pause\s*\{([^}]*)\}/);
+  assert.ok(pause, ".text-pause rule");
+  assert.match(pause[1], /display:\s*inline-block/);
+  assert.match(pause[1], /width:\s*0/);
+  assert.match(css, /\.text-pause-gap\s*\{[^}]*width:\s*\.28em/);
+  assert.match(css, /\.text-pause-only\s*\{[^}]*background:/);
+  const annotation = css.match(/\.dialogue-annotation\s*\{([^}]*)\}/);
+  assert.ok(annotation, ".dialogue-annotation rule");
+  for (const invented of ["font-style", "font-weight", "color:", "text-decoration", "background"]) {
+    assert.doesNotMatch(annotation[1], new RegExp(invented), invented);
+  }
+  assert.match(css, /\.text-control-ui\s*\{[^}]*border-style:\s*solid/);
+  // Reader's quieter marker style keeps UI-glyph borders and an explicit
+  // focus-visible state so keyboard inspection is visible.
+  assert.match(css, /:root\[data-mode="reader"\] \.text-control-ui\s*\{[^}]*border-color:/);
+  assert.match(css, /:root\[data-mode="reader"\] \.text-control:focus-visible\s*\{[^}]*border-color:/);
+  // Accepted ruby CSS remains in place.
+  assert.match(css, /\.dialogue-ruby\s*\{[^}]*display:\s*inline-flex/);
+});
+
+test("pause boundaries preserve visible text, variants and raw source in every mode", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raw = "먼^50후 / ^50가 / We hold^50the line.";
+  workers[0].fire("message", doneMessage(["a"], { texts: [[raw], ["same"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  for (const mode of ["research", "story", "reader"]) {
+    viewer.setMode(mode);
+    viewer.state.enabled = [true, true, true, true, true];
+    if (mode === "reader") viewer.state.readerLanguage = 0;
+    viewer.applyFilters();
+    const row = get("virtual-window").children[0];
+    const host = mode === "reader" ? byClass(row, "reader-primary") : byClass(byClass(row, "line-body").children[0], "line-text");
+    const got = inspectRendering(host);
+    assert.equal(got.text, "먼후 / 가 / We holdthe line.", mode);
+    assert.deepEqual(got.pauses, [
+      { code: "50", variant: "gap" },
+      { code: "50", variant: "zero" },
+      { code: "50", variant: "gap" }
+    ], mode);
+    assert.deepEqual(got.codes, [], mode + ": pause is never a raw chip");
+    // Rendering never mutates the stored source.
+    assert.equal(viewer.state.texts[0][0], raw, mode);
+  }
+});
+
+test("annotation spans are neutral, preserve whitespace, and malformed pairs stay markers", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raws = ["A^78 two words ^81B", "^78line one\nline two^81", "^78^81", "^78open", "close^81", "^78a^81^78b^81"];
+  const expectedText = ["A two words B", "line one\nline two", "", "open", "close", "ab"];
+  const expectedAnnotations = [
+    [{ code: "78:81", text: " two words " }],
+    [{ code: "78:81", text: "line one\nline two" }],
+    [], [], [],
+    [{ code: "78:81", text: "a" }, { code: "78:81", text: "b" }]
+  ];
+  const expectedCodes = [[], [], ["^78", "^81"], ["^78"], ["^81"], []];
+  workers[0].fire("message", doneMessage(raws, { texts: [raws, ["x", "x", "x", "x", "x", "x"], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  for (const mode of ["research", "story", "reader"]) {
+    viewer.setMode(mode);
+    viewer.state.enabled = [true, true, true, true, true];
+    if (mode === "reader") viewer.state.readerLanguage = 0;
+    viewer.applyFilters();
+    const rows = get("virtual-window").children;
+    for (let i = 0; i < raws.length; i++) {
+      const row = rows[i];
+      const host = mode === "reader" ? byClass(row, "reader-primary") : byClass(byClass(row, "line-body").children[0], "line-text");
+      const got = inspectRendering(host);
+      assert.equal(got.text, expectedText[i], mode + " row " + i);
+      assert.deepEqual(got.annotations, expectedAnnotations[i], mode + " row " + i);
+      assert.deepEqual(got.codes, expectedCodes[i], mode + " row " + i + ": malformed pairs remain markers");
+    }
+  }
+});
+
+test("UI glyph markers stay distinct and expose family and grade", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a", "b", "c"], {
+    texts: [["Hold the ^A8 to guard", "^83ない！^8C", "^52。"], ["x", "y", "z"], [], [], []]
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.state.enabled = [true, false, false, false, false];
+  viewer.applyFilters();
+  const rows = get("virtual-window").children;
+  const firstText = byClass(byClass(rows[0], "line-body").children[0], "line-text");
+  const uiMarker = (firstText.children || []).find(child => String(child.className || "").includes("text-control-ui"));
+  assert.ok(uiMarker, "UI glyph marker has its own class");
+  assert.equal(uiMarker.textContent, "^A8");
+  assert.equal(uiMarker.dataset.presentation, "ui-glyph");
+  assert.match(uiMarker.title, /UI glyph/);
+  assert.match(uiMarker.title, /identity not verified/);
+  assert.equal(uiMarker.attributes.tabindex, "0");
+  const wrapperText = byClass(byClass(rows[1], "line-body").children[0], "line-text");
+  const wrapperMarkers = (wrapperText.children || []).filter(child => String(child.className || "").includes("text-control"));
+  assert.equal(wrapperMarkers.length, 2);
+  assert.match(wrapperMarkers[0].title, /wrapper start/);
+  assert.match(wrapperMarkers[0].title, /meaning not verified/);
+  assert.match(wrapperMarkers[1].title, /wrapper end/);
+  const beatText = byClass(byClass(rows[2], "line-body").children[0], "line-text");
+  const beat = (beatText.children || []).find(child => String(child.className || "").includes("text-control"));
+  assert.equal(beat.textContent, "^52");
+  assert.match(beat.title, /speech-beat|pause-class/i);
+  assert.match(beat.title, /literal ellipsis not established/i);
+  // The detail panel lists every code with its grade and family note.
+  viewer.openDetail(0);
+  const tech = get("tech-list").children;
+  const at = tech.findIndex(child => child.textContent.startsWith("Controls"));
+  assert.ok(at >= 0, "controls field exists");
+  assert.match(tech[at + 1].textContent, /^\^A8 ×1 — Strongly supported glyph/);
+  assert.match(tech[at + 1].textContent, /which button is unknown/);
+});
+
+test("copy raw and copy readable stay separate for controls", () => {
+  const { workers, sandbox, copied } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raw = "^78Note^81: We hold^50the line. ^52、 ^83마지막 경계!^8C ^A8";
+  workers[0].fire("message", doneMessage(["a"], { texts: [[raw], [""], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  assert.equal(viewer.storedRawText(0, 0), raw);
+  viewer.copyDetail(0, "raw", 0);
+  assert.equal(copied[0], raw, "copied raw equals the exact stored string");
+  const readableCopy = viewer.detailText(0, "readable");
+  assert.ok(readableCopy.includes("Note: We hold the line. ⟨^52⟩、 ⟨^83⟩마지막 경계!⟨^8C⟩ ⟨^A8⟩"), readableCopy);
+  assert.doesNotMatch(readableCopy, /…/, "no ellipsis is invented for ^52");
+  assert.notEqual(copied[0], readableCopy);
+  // No bare control code remains outside the explicit discrepancy markers.
+  assert.doesNotMatch(readableCopy.replace(/⟨\^[0-9A-F]{2}⟩/g, ""), /\^/);
+});
+
+test("copy raw returns the exact stored string in all five languages, including placeholders", () => {
+  const { workers, sandbox, get, copied } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  // Language-major: five arrays, one per language, three stored rows each.
+  const stored = [
+    ["^8D蒼天の誓い^8E~そうてんのちかい~ ^50と", "", "\t"],
+    ["", "  \u00a0  ", "\u3000"],
+    ["0", "0", "^50"],
+    ["   ", "42", "1"],
+    ["\n\t", "", " \n "]
+  ];
+  workers[0].fire("message", doneMessage(["a", "b", "c"], { texts: stored }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.state.enabled = [true, true, true, true, true];
+  for (let index = 0; index < stored.length; index++) {
+    for (let language = 0; language < 5; language++) {
+      const originalStoredString = stored[language][index] || "";
+      assert.equal(viewer.storedRawText(index, language), originalStoredString, "storedRawText language " + language + " row " + index);
+      copied.length = 0;
+      viewer.copyDetail(index, "raw", language);
+      assert.equal(copied.length, 1, "one clipboard write");
+      const copiedRaw = copied[0];
+      assert.equal(copiedRaw, originalStoredString, "copiedRaw === originalStoredString (language " + language + ", row " + index + ")");
+      assert.doesNotMatch(copiedRaw, /^(ID:|Event:|ja:|en:|ko:|zh-Hans:|zh-Hant:|\(no text)/);
+      assert.ok(!copiedRaw.includes("id/"), "no line ID in raw payload");
+    }
+  }
+  viewer.openDetail(0);
+  const detailBody = get("detail-body");
+  assert.equal(detailBody.children.length, 5, "one language cell per enabled language; got " + detailBody.children.length + " (languages " + viewer.state.languages.length + ")");
+  const buttons = detailBody.children.flatMap(cell => (cell.children || []).filter(child => child && child.dataset && child.dataset.copyLanguage !== undefined));
+
+  assert.equal(buttons.length, 5, "one Copy raw control per language");
+  assert.equal(buttons[2].dataset.copyLanguage, "2");
+  copied.length = 0;
+  buttons[2].fire("click");
+  assert.equal(copied[0], stored[2][0], "korean Copy raw button copies its own original string");
+});
+
+test("direct clipboard API preserves exact CR, CRLF, LF, whitespace-only and empty raw strings", async () => {
+  const { workers, sandbox, copied } = createViewer();
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const cases = [" \r\n\t", "\r", "\r\n", "\n", "   ", "\t", "\u3000", "", "line\rbreak\r\nend", " ^50\r\n "];
+  workers[0].fire("message", doneMessage(cases, { texts: [cases, cases, cases, cases, cases] }));
+  const viewer = sandbox.DialogueFatesr;
+  for (let index = 0; index < cases.length; index++) {
+    for (let language = 0; language < 5; language++) {
+      const originalStoredString = cases[index];
+      assert.equal(viewer.storedRawText(index, language), originalStoredString);
+      copied.length = 0;
+      viewer.copyDetail(index, "raw", language);
+      await Promise.resolve();
+      assert.equal(copied.length, 1, "one direct clipboard write (row " + index + ", language " + language + ")");
+      assert.equal(copied[0], originalStoredString, "direct copiedRaw === originalStoredString (row " + index + ", language " + language + ")");
+    }
+  }
+});
+
+test("textarea fallback never silently normalizes CR/CRLF and reports exact-copy failure honestly", async () => {
+  const failing = [];
+  const { workers, sandbox, copied, get } = createViewer({
+    clipboard: { writeText: async () => { throw new Error("clipboard API blocked"); } },
+    execCommand: (doc, out) => () => { out.push(doc.body.children[doc.body.children.length - 1].value); return true; }
+  });
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const cases = [" \r\n\t", "\r", "\r\n", "\n", "   ", "", "plain text"];
+  workers[0].fire("message", doneMessage(cases, { texts: [cases, cases, cases, cases, cases] }));
+  const viewer = sandbox.DialogueFatesr;
+  for (let index = 0; index < cases.length; index++) {
+    copied.length = 0;
+    viewer.copyDetail(index, "raw", 0);
+    await Promise.resolve();
+    await Promise.resolve();
+    const originalStoredString = cases[index];
+    const hasCR = originalStoredString.includes("\r");
+    const toastText = get("toast").textContent;
+    if (hasCR) {
+      assert.equal(copied.length, 0, "lossy fallback must not claim an exact copy (row " + index + ")");
+      assert.match(toastText, /Exact copy unavailable|Clipboard unavailable/, "honest failure reported (row " + index + "): " + toastText);
+      failing.push({ index, toastText });
+    } else {
+      assert.equal(copied.length, 1, "fallback wrote to selected textarea (row " + index + ")");
+      assert.equal(copied[0], originalStoredString, "fallback copiedRaw === originalStoredString (row " + index + ")");
+      assert.match(toastText, /Raw line copied/, "exact success reported (row " + index + ")");
+    }
+  }
+  assert.equal(failing.length, 3, "CR, CRLF and mixed CRLF cases all refused");
+});
+
+test("fallback refuses when execCommand fails and keeps Readable serialization separate", async () => {
+  const { workers, sandbox, get } = createViewer({
+    clipboard: { writeText: async () => { throw new Error("blocked"); } },
+    execCommand: () => false
+  });
+  sandbox.document.getElementById("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"], { texts: [["plain text"], [], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.copyDetail(0, "raw", 0);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.match(get("toast").textContent, /Clipboard unavailable/);
+  assert.equal(viewer.detailText(0, "readable"), "ID: id/0\nJapanese · 原文: plain text\nEnglish: ");
+  assert.notEqual(viewer.detailText(0, "readable"), viewer.storedRawText(0, 0), "Readable stays separate from Raw");
+});
+
+test("search spans annotation, wrapper and pause boundaries and marks both sides", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raws = ["A^78annotated^81B", "We are^50a team.", "すべてを^50等しく", "x^83wrap^8C"];
+  const keys = raws.map(raw => raw);
+  const plainKeys = raws.map(raw => sandbox.DialogueTextFormat.searchKey([raw]));
+  workers[0].fire("message", doneMessage(["a", "b", "c", "d"], {
+    texts: [raws, ["", "", "", ""], [], [], []], keys, plainKeys
+  }));
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.state.enabled = [true, false, false, false, false];
+  const marksFor = query => {
+    viewer.state.query = query;
+    viewer.applyFilters();
+    const cell = get("virtual-window").children[0].children[1].children[0];
+    const marks = [];
+    const walk = node => {
+      if (node.tagName === "MARK") marks.push(node.textContent);
+      for (const child of node.children || []) walk(child);
+    };
+    walk(cell);
+    return { count: get("result-count").textContent, marks };
+  };
+  assert.deepEqual(marksFor("AannotatedB"), { count: "1", marks: ["A", "annotated", "B"] });
+  assert.deepEqual(marksFor("We are a team"), { count: "1", marks: ["We are", "a team"] });
+  assert.deepEqual(marksFor("すべてを等しく"), { count: "1", marks: ["すべてを", "等しく"] });
+  assert.deepEqual(marksFor("xwrap"), { count: "1", marks: ["x", "wrap"] });
+  // A raw code query still finds the stored source key.
+  viewer.state.query = "^83";
+  viewer.applyFilters();
+  assert.equal(get("result-count").textContent, "1");
+});
+
+test("mode switching preserves the shared control interpretation and Research Raw exactness", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  const raw = "^78Note^81 We are^50a team. ^83止まれ！^8C";
+  workers[0].fire("message", doneMessage(["a"], { texts: [[raw], [""], [], [], []] }));
+  const viewer = sandbox.DialogueFatesr;
+  const signature = () => {
+    viewer.state.enabled = [true, false, false, false, false];
+    viewer.applyFilters();
+    const row = get("virtual-window").children[0];
+    const host = viewer.state.mode === "reader" ? byClass(row, "reader-primary") : byClass(byClass(row, "line-body").children[0], "line-text");
+    return inspectRendering(host);
+  };
+  viewer.setMode("story");
+  const story = signature();
+  viewer.setMode("research");
+  const research = signature();
+  assert.deepEqual(research, story);
+  // Research Raw shows the exact stored string, without interpretation.
+  get("text-view-raw").fire("click");
+  const rawCell = byClass(byClass(get("virtual-window").children[0], "line-body").children[0], "line-text");
+  assert.equal(rawCell.textContent, raw);
+  // Story and Reader ignore the Research-only Raw toggle and keep the same
+  // interpretation.
+  viewer.setMode("story");
+  assert.deepEqual(signature(), story);
+  viewer.setMode("reader");
+  viewer.state.readerLanguage = 0;
+  assert.deepEqual(signature(), story);
+  // Returning to Research Rendered applies the same interpretation again.
+  viewer.setMode("research");
+  get("text-view-rendered").fire("click");
+  assert.deepEqual(signature(), story);
+  assert.equal(viewer.state.texts[0][0], raw);
 });

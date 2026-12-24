@@ -22,7 +22,6 @@
   --sidebar-surface: #eeebe3;
 }
 
-/* Dark mode is owned by the shared EIGETSU theme (site.css). */
 
 :root[data-theme="dark"] .button-primary { color: #1a1a24; }
 :root[data-theme="dark"] .topbar .button-primary { color: #252332; }
@@ -241,11 +240,9 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px;
   padding: 1px 7px; font-size: 10px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
 }
-.evidence-chip.verified { color: #2f6b3a; }
-:root[data-theme="dark"] .evidence-chip.verified { color: #a8e0b0; }
+.evidence-chip.verified { color: var(--eigetsu-status-success-text); }
 .evidence-chip.candidate { color: var(--accent); }
-.evidence-chip.provisional { color: #a05a4e; }
-:root[data-theme="dark"] .evidence-chip.provisional { color: #d9a878; }
+.evidence-chip.provisional { color: var(--eigetsu-status-danger-text); }
 .evidence-chip.unknown, .evidence-chip.source { color: var(--muted); }
 
 .reader-settings {
@@ -341,40 +338,59 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   }
 }
 
-/* ---- Text interpretation: ruby and control markers --------------------- */
-/* Verified ruby uses native HTML ruby markup. Every unverified control stays a
-   visible, inspectable marker - never silently removed. */
-.dialogue-ruby { ruby-position: over; position: relative; word-break: keep-all; overflow-wrap: normal; }
-/* The annotation must never size the base. Chromium's default ruby-align
-   (space-around) stretches every base character to the annotation's width -
-   我 が 妻 よ under わたしのたいせつなきみ - which distorts the original text.
-   Keeping the reading out of flow leaves the base at its natural advances
-   and centres the reading above it (ruby-position is inert for it, kept for
-   the markup contract). Overhang is inherent to a reading longer than its
-   base and is preferred to any distortion. */
-.dialogue-ruby rt {
-  position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
-  white-space: nowrap;
-  font-size: .68em; line-height: 1; font-weight: 400; color: var(--muted); letter-spacing: 0;
+/* ---- Text interpretation: ruby, pause/annotation, control markers ------ */
+/* Verified ruby uses native HTML ruby markup. The corpus also supports two
+   minimal non-lexical presentations (control evidence 2026-12-23): a pause/
+   timing boundary (^50, ^4F) rendered as an empty CSS gap, and paired
+   English annotation spans (^78...^81) rendered neutral with no invented
+   style. Every other control stays a visible, inspectable marker. */
+/* A ruby is one inline-level unit: the reading sits above the base and both
+   are in normal flow, so line boxes reserve the annotation height and the unit
+   reserves max(base, reading) width. Keeping the reading in flow avoids native
+   ruby-align stretching of the base, and gives wrapped bases, long readings,
+   preserved spaces and narrow columns one layout answer without JS margins or
+   fixed line-height hacks. */
+.dialogue-ruby {
+  display: inline-flex; flex-direction: column-reverse; align-items: center;
+  max-width: 100%; vertical-align: bottom;
+  ruby-position: over;
+  word-break: keep-all; overflow-wrap: normal;
 }
-/* A ruby annotation is taller than its base: give those rows their headroom
-   inside the measured height so nothing is clipped. */
-.reader-line:has(.dialogue-ruby) { padding-top: 4px; }
-/* Research and Story have the language label directly above the text, so the
-   annotation gets its own headroom instead of touching the label. */
-.line-card .line-text:has(ruby) { padding-top: 4px; }
-.line-text:has(ruby) { line-height: 1.9; }
+.dialogue-ruby .ruby-base { display: block; white-space: inherit; }
+.dialogue-ruby rt {
+  display: block; max-width: 100%;
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; text-align: center;
+  font-size: .68em; line-height: 1.12; font-weight: 400; color: var(--muted); letter-spacing: 0;
+}
+/* Pause/timing boundary: an empty inline gap, never a character. Zero width
+   at line edges and punctuation boundaries; word-adjacent gaps match a normal
+   inter-word space so Latin/Hangul words do not fuse. A pause-only line shows
+   a neutral two-bar pause fallback rather than vanishing. */
+.text-pause {
+  display: inline-block; width: 0; height: 0; vertical-align: baseline;
+}
+.text-pause-gap { width: .28em; }
+.text-pause-only {
+  width: 1.1em; height: .72em; vertical-align: -0.08em; opacity: .6;
+  background: linear-gradient(to right, currentColor 0 26%, transparent 26% 74%, currentColor 74% 100%);
+}
+/* Paired ^78...^81 annotation span: structure and role are strongly supported,
+   exact in-game style is unverified, so no italic/bold/colour is invented. */
+.dialogue-annotation { display: inline; }
 .text-control {
   display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px dotted var(--line);
   border-radius: 4px; background: var(--chip); color: var(--muted);
   font: 10px/1.5 Consolas, ui-monospace, monospace; vertical-align: 1px; opacity: .8;
 }
+.text-control-ui { border-style: solid; background: var(--panel); }
 .text-control:hover, .text-control:focus-visible { opacity: 1; border-color: var(--accent); }
 /* Reader prioritizes uninterrupted reading: the same markers, quieter. */
 :root[data-mode="reader"] .text-control {
   border-color: transparent; background: transparent; padding: 0 1px; opacity: .55;
 }
-:root[data-mode="reader"] .text-control:hover { opacity: 1; }
+:root[data-mode="reader"] .text-control-ui { border-color: var(--line); }
+:root[data-mode="reader"] .text-control:hover,
+:root[data-mode="reader"] .text-control:focus-visible { opacity: 1; border-color: var(--accent); }
 
 /* Distraction-free: the contents rail is hidden and the column is centred. */
 :root[data-mode="reader"][data-reader-focus="true"] .workspace { grid-template-columns: minmax(0, 1fr); }
@@ -414,7 +430,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   border: 0; background: transparent; color: var(--muted); border-radius: 6px;
   padding: 4px 12px; font-size: 12px; font-weight: 650;
 }
-.text-view-toggle button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px #00000022; }
+.text-view-toggle button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: var(--eigetsu-shadow-1); }
 
 /* ---- Research ---------------------------------------------------------- */
 .research-card {
