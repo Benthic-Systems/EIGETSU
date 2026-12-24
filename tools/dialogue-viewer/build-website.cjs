@@ -165,6 +165,7 @@ function outputs() {
     "fatesr-worker.js": read("fatesr-worker.js"),
     "hosted-client.js": read("hosted-client.js"),
     "reading-state.js": read("reading-state.js"),
+    "text-format.js": read("text-format.js"),
     // The import-based archive shell and its dependencies.
     "archive.html": archivePage(),
     "reading-theme.js": read("reading-theme.js"),

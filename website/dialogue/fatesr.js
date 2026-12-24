@@ -5,7 +5,6 @@
   "use strict";
 
   const $ = id => document.getElementById(id);
-  const OVERSCAN = 3;
   const ESTIMATED_ROW = 150;
   const PREFERENCES = {
     languages: "eigetsu-dialogue-languages",
@@ -14,17 +13,33 @@
     remember: "eigetsu-dialogue-remember",
     hosted: "eigetsu-dialogue-hosted-base",
     mode: "eigetsu-dialogue-mode",
-    readerLanguage: "eigetsu-dialogue-reader-language"
+    readerLanguage: "eigetsu-dialogue-reader-language",
+    readerTranslation: "eigetsu-dialogue-reader-translation",
+    readerReveal: "eigetsu-dialogue-reader-reveal",
+    readerSize: "eigetsu-dialogue-reader-size",
+    readerMeasure: "eigetsu-dialogue-reader-measure",
+    readerFocus: "eigetsu-dialogue-reader-focus",
+    preview: "eigetsu-dialogue-render-preview"
   };
   const LABELS = {
     ja: "Japanese · 原文", en: "English", ko: "Korean",
     "zh-Hans": "Chinese · Simplified", "zh-Hant": "Chinese · Traditional"
   };
+  // One label for a slot without text, in every mode.
+  const MISSING_TEXT = "(no text in this language)";
   const state = {
-    ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], languages: [],
+    ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], plainKeys: [], languages: [],
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
-    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1
+    groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1,
+    // Reader presentation and navigation. Preferences are mode-specific
+    // state; the position line is part of the shared reading state.
+    readerTranslation: "auto", readerReveal: "demand", readerSize: 17, readerMeasure: "68ch", readerFocus: false,
+    readerAnchor: null, lastLinePercent: 0, rendered: true,
+    // Chapter-scoped Reader: one evidence-graded section at a time, its
+    // position remembered by stable line ID. reveal/navTarget are transient
+    // navigation state, never filters.
+    readerChapter: null, reveal: null, navTarget: null
   };
 
   // ---- Preferences -------------------------------------------------------
@@ -50,15 +65,106 @@
   const MODES = ["story", "reader", "research"];
   const MODE_NOTES = {
     story: "Navigate the derived groupings - provisional unless a verified mapping is loaded.",
-    reader: "One language at a time; reveal a line's translation on hover or tap.",
+    reader: "Continuous reading: one primary language, translations on demand, and corpus progress.",
     research: "The complete multilingual viewer: search, filters, statistics and identifiers."
   };
   let storyEntries = null;
   const outlineButtons = new Map();
 
+  // ---- Mode-specific interface state --------------------------------------
+  // The corpus, the text layer and the folder connection are shared; queries,
+  // filters, enabled languages, the text view, and each mode's scroll/reading
+  // position are not. Switching modes snapshots the outgoing mode and restores
+  // the incoming one, so Research never filters Story or Reader.
+  const savedModes = {};
+  let startupEnabled = null;
+  let searchTimer = null;
+
+  // Commits a debounced Research search before leaving the mode, so it can
+  // neither leak into Story/Reader nor be silently lost.
+  function flushPendingSearch() {
+    if (!searchTimer) return;
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    if (state.mode === "research" && $("search")) {
+      state.query = $("search").value;
+      clearReveal();
+      applyFilters();
+    }
+  }
+
+  function captureModeState(mode) {
+    if (!MODES.includes(mode)) return;
+    savedModes[mode] = {
+      query: state.query, chapter: state.chapter, coverage: state.coverage,
+      enabled: state.enabled.slice(), groupFilter: state.groupFilter,
+      languageFilter: state.languageFilter, sort: state.sort, rendered: state.rendered,
+      scrollTop: $("result-list") ? ($("result-list").scrollTop || 0) : 0,
+      // The live reading line, not only the last value the scroll handler stored.
+      anchor: mode === "reader" && readingLinePosition() >= 0 ? state.filtered[readingLinePosition()] : state.readerAnchor
+    };
+  }
+
+  function modeSnapshot(mode) {
+    if (savedModes[mode]) return savedModes[mode];
+    // A mode's first visit starts from neutral interface defaults, never from
+    // another mode's filters.
+    return {
+      query: "", chapter: "", coverage: "",
+      enabled: (startupEnabled || [true, true, false, false, false]).slice(),
+      groupFilter: "", languageFilter: "", sort: "resource", rendered: true,
+      scrollTop: 0, anchor: null
+    };
+  }
+
+  // Positions are indices into the loaded corpus: a new corpus invalidates
+  // them, while the filters remain valid.
+  function resetModePositions() {
+    for (const [mode, snapshot] of Object.entries(savedModes)) {
+      if (mode === state.mode) continue;
+      snapshot.scrollTop = 0;
+      snapshot.anchor = null;
+    }
+  }
+
+  function applyModeSnapshot(saved) {
+    state.query = saved.query;
+    state.chapter = saved.chapter;
+    state.coverage = saved.coverage;
+    state.enabled = saved.enabled.slice();
+    state.groupFilter = saved.groupFilter;
+    state.languageFilter = saved.languageFilter;
+    state.sort = saved.sort;
+    state.rendered = saved.rendered !== false;
+    state.readerAnchor = saved.anchor === undefined ? null : saved.anchor;
+  }
+
+  // The mode controls mirror the restored snapshot (the checkboxes, search
+  // field and selects are one set of DOM controls over per-mode state).
+  function syncModeControls() {
+    if ($("search")) $("search").value = state.query;
+    if ($("coverage-filter")) $("coverage-filter").value = state.coverage;
+    if ($("group-filter")) $("group-filter").value = state.groupFilter;
+    if ($("language-filter")) $("language-filter").value = state.languageFilter;
+    if ($("sort-order")) $("sort-order").value = state.sort;
+    if ($("chapter-filter")) {
+      const values = chapterOptionValues();
+      if (values.includes(state.chapter)) $("chapter-filter").value = state.chapter;
+      else state.chapter = "";
+    }
+    document.querySelectorAll("[data-language]").forEach(box => { box.checked = !!state.enabled[Number(box.dataset.language)]; });
+    if ($("text-view-rendered")) $("text-view-rendered").setAttribute("aria-pressed", String(state.rendered));
+    if ($("text-view-raw")) $("text-view-raw").setAttribute("aria-pressed", String(!state.rendered));
+    syncStorySelection();
+  }
+
   function setMode(mode, options) {
     if (!MODES.includes(mode)) mode = "research";
     const previous = state.mode;
+    if (previous !== mode) {
+      flushPendingSearch();
+      captureModeState(previous);
+    }
     state.mode = mode;
     document.documentElement.dataset.mode = mode;
     for (const name of MODES) {
@@ -72,27 +178,48 @@
     if (note) note.textContent = MODE_NOTES[mode];
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
     setSourceLabel(!!(hosted && hosted.manifest));
-    if (mode === "story") syncStorySelection();
-    // Reader rows and research rows have different heights: re-measure.
+    if ($("mobile-filter-label")) $("mobile-filter-label").textContent = mode === "reader" ? "Contents and Settings" : "Filters and Settings";
+    if ($("results-heading")) $("results-heading").textContent = mode === "reader" ? "Reading" : "Dialogue lines";
     if (previous !== mode) {
-      metricReset(state.filtered.length);
-      renderWindow();
-      saveReadingState();
+      // Each mode reads its own filters and returns to its own position; the
+      // loaded corpus is never reloaded.
+      state.reveal = null;
+      state.navTarget = null;
+      const saved = modeSnapshot(mode);
+      applyModeSnapshot(saved);
+      if (mode === "reader") ensureReaderChapter();
+      syncModeControls();
+      // Rendering updates the live anchor, so the snapshot's anchor is kept
+      // locally and restored after the document has been rebuilt.
+      applyFilters();
+      // The exact offset is restored for every mode: re-anchoring a line can
+      // clamp to the end of a short chapter and lose the position.
+      if ($("result-list")) {
+        $("result-list").scrollTop = saved.scrollTop || 0;
+        renderWindow();
+      }
+      if (mode === "reader") {
+        const anchorPosition = saved.anchor === null || saved.anchor === undefined ? -1 : state.filtered.indexOf(saved.anchor);
+        updateReaderPosition(anchorPosition >= 0 ? anchorPosition : undefined);
+      }
+      if (!options || !options.silent) saveReadingState();
     }
+    if (mode === "story") syncStorySelection();
+    if (mode === "reader") { renderReaderToc(); updateChapterNav(); }
   }
 
   // One pass over the loaded lines gives every navigable association and the
   // unclassified remainder their counts.
+  // Counts by the canonical association set (sectionKeysAt), so the outline,
+  // the chapter select, the Reader contents and the position bar describe the
+  // same sets. A line with two chapter associations counts in both chapters;
+  // primarySection records which one the Reader labels it with.
   function associationCounts() {
     const counts = new Map();
-    let unclassified = 0;
     for (let i = 0; i < state.ids.length; i++) {
-      const navigable = navigableAssociations(i);
-      if (!navigable.length) { unclassified++; continue; }
-      const keys = new Set(navigable.map(a => a.kind + ":" + a.id));
-      for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+      for (const key of sectionKeysAt(i)) counts.set(key, (counts.get(key) || 0) + 1);
     }
-    return { counts, unclassified };
+    return { counts, unclassified: counts.get("unclassified") || 0 };
   }
 
   // The grouping model behind both the chapter select and the story outline:
@@ -105,15 +232,18 @@
     if (!state.ids.length) return entries;
     const { counts, unclassified } = associationCounts();
     for (const major of [...state.provisional.keys()].sort(compareEventIds)) {
+      const count = counts.get("provisional:" + major) || 0;
+      // A group whose every line is now a verified chapter has nothing left.
+      if (!count) continue;
       entries.provisional.push({
-        value: "provisional:" + major, label: major, count: state.provisional.get(major),
+        value: "provisional:" + major, label: major, count,
         note: "Provisional event grouping from event-ID prefixes - not a verified chapter."
       });
     }
     if (state.provisional.size || associations.mapping) {
       entries.unclassified = {
         value: "unclassified", label: "Unclassified", count: unclassified,
-        note: "Lines without a verified or candidate association."
+        note: "Lines without any association - no chapter, candidate or provisional event group."
       };
     }
     if (associations.mapping) {
@@ -161,6 +291,7 @@
     if (select) select.value = value;
     syncStorySelection();
     applyFilters();
+    saveReadingState();
   }
 
   function renderStoryOutline(entries) {
@@ -195,51 +326,644 @@
     addSection("Chapters", "Verified chapters from the loaded association mapping.", storyEntries.chapters);
     addSection("Candidates", "Strongly supported, not verified.", storyEntries.candidates);
     addSection("Provisional event groupings", "Derived from event-ID prefixes - not verified chapters.", storyEntries.provisional);
-    addSection("Unclassified", "Lines without a verified or candidate association.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
+    addSection("Unclassified", "Lines without any association - no chapter, candidate or provisional event group.", storyEntries.unclassified ? [storyEntries.unclassified] : []);
     updateStoryHeading(state.chapter);
   }
 
-  // ---- Reader mode (preliminary) -----------------------------------------
-  // One primary language at a time; a line's translation is revealed on
-  // hover of its control or by tapping it. The final reading layout is a
-  // separate design brief.
+  // ---- Reader mode -------------------------------------------------------
+  // One continuous reading document over the ordered lines: a primary
+  // language, translation reveals (on demand, always or hidden), a contents
+  // rail and a position bar whose section, TOC highlight and corpus
+  // percentage all come from one reading line.
   const LANGUAGE_ORDER = ["ja", "en", "ko", "zh-Hans", "zh-Hant"];
   const LANGUAGE_SHORT = { ja: "日本語", en: "English", ko: "한국어", "zh-Hans": "简体中文", "zh-Hant": "繁體中文" };
+  const READER_SIZES = [15, 16, 17, 18, 19, 20, 21];
+  const READER_MEASURES = ["58ch", "68ch", "74ch"];
+  const REVEAL_MODES = ["demand", "always", "hidden"];
   const revealedTranslations = new Set();
+  let readerCatalog = null;
+  let readerTocButtons = new Map();
+  let readingSaveTimer = null;
 
   function readerPrimary() {
     const value = state.readerLanguage;
-    return Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+    const index = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+    // A language the dataset does not carry falls back to English, then
+    // Japanese, so the column is never empty just because of a stale choice.
+    const present = tag => !state.languages.length || state.languages.includes(tag);
+    if (present(LANGUAGE_ORDER[index])) return index;
+    if (present("en")) return 1;
+    if (present("ja")) return 0;
+    return index;
   }
 
-  function translationFor(index, primary) {
-    // English first, then Japanese, then any other language - never the primary.
-    const order = [1, 0, 2, 3, 4].filter(language => language !== primary);
+  function translationFor(index, primary = readerPrimary()) {
+    // Auto offers English first, then Japanese, then any other language;
+    // an explicit preference offers exactly that language. Never the primary.
+    const order = state.readerTranslation === "auto" ? [1, 0, 2, 3, 4] : [Number(state.readerTranslation)];
     for (const language of order) {
+      if (!Number.isInteger(language) || language < 0 || language >= LANGUAGE_ORDER.length) continue;
+      if (language === primary) continue;
       const text = (state.texts[language] && state.texts[language][index]) || "";
       if (!isPlaceholderText(text)) return { language, text };
     }
     return null;
   }
 
-  function renderReaderRow(index) {
+  // The primary section of a line uses the same evidence-graded association
+  // list as Story and Research: a verified labelled entry first, then a
+  // strongly supported candidate, then the provisional event-ID group, then
+  // Unclassified. New association kinds flow in without a Reader change.
+  function primarySection(index) {
+    const navigable = navigableAssociations(index);
+    const verified = navigable.find(a => a.status === "verified" && a.label);
+    if (verified) return { key: verified.kind + ":" + verified.id, label: verified.label, chip: "verified", note: "" };
+    const candidate = navigable.find(a => a.status === "strongly-supported");
+    if (candidate) {
+      return { key: candidate.kind + ":" + candidate.id, label: candidate.id + " (candidate)", chip: "candidate", note: "Strongly supported - not a verified chapter." };
+    }
+    const major = majorOf(state.eventIds[index]);
+    if (major) return { key: "provisional:" + major, label: major, chip: "provisional", note: "Provisional event group from event-ID prefixes - not a verified chapter." };
+    return { key: "unclassified", label: "Unclassified", chip: "unknown", note: "No verified or candidate association." };
+  }
+
+  // Every verified speaker label attached to the line. Anything below
+  // verified is never shown as a speaker.
+  function verifiedSpeakers(index) {
+    return lineAssociations(index)
+      .filter(a => a.kind === "speaker" && a.status === "verified" && a.label)
+      .map(a => a.label);
+  }
+
+  function evidenceChip(level) {
+    return element("span", "evidence-chip " + level, level === "unknown" ? "unclassified" : level);
+  }
+
+  let sectionKeys = null;
+
+  // The canonical chapter-association set of a line, primary first: every
+  // navigable chapter it carries (a line that genuinely belongs to two
+  // chapters is not lost from either), else its provisional event group,
+  // else "unclassified". Every mode consumes this one set; primarySection
+  // names the first entry for the Reader's section label. Cached for the
+  // filter pass; invalidated with the catalog.
+  function sectionKeysAt(index) {
+    if (!sectionKeys || sectionKeys.length !== state.ids.length) sectionKeys = new Array(state.ids.length).fill(undefined);
+    if (sectionKeys[index] === undefined) {
+      const keys = [];
+      const seen = new Set();
+      for (const association of navigableAssociations(index)) {
+        const key = association.kind + ":" + association.id;
+        if (!seen.has(key)) { seen.add(key); keys.push(key); }
+      }
+      if (!keys.length) {
+        const major = majorOf(state.eventIds[index]);
+        keys.push(major ? "provisional:" + major : "unclassified");
+      } else {
+        // The Reader labels the line with its primary association: keep it first.
+        const primary = primarySection(index).key;
+        const at = keys.indexOf(primary);
+        if (at > 0) keys.unshift(...keys.splice(at, 1));
+      }
+      sectionKeys[index] = keys;
+    }
+    return sectionKeys[index];
+  }
+
+  function readerSectionCatalog() {
+    if (readerCatalog) return readerCatalog;
+    const order = [];
+    const byKey = new Map();
+    const add = (key, label, chip, note) => {
+      if (!byKey.has(key)) { byKey.set(key, { value: key, label, chip, note, count: 0 }); order.push(key); }
+      return byKey.get(key);
+    };
+    const entries = chapterEntries();
+    for (const entry of entries.chapters) add(entry.value, entry.label, "verified", "");
+    for (const entry of entries.candidates) add(entry.value, entry.label, "candidate", "Strongly supported - not a verified chapter.");
+    for (const entry of entries.provisional) add(entry.value, entry.label, "provisional", "Provisional event group from event-ID prefixes - not a verified chapter.");
+    add("unclassified", "Unclassified", "unknown", "No verified or candidate association.");
+    for (let i = 0; i < state.ids.length; i++) {
+      const section = primarySection(i);
+      for (const key of sectionKeysAt(i)) {
+        // Every key is normally listed already; the primary's label is the
+        // fallback for one that is not.
+        const entry = byKey.get(key) || add(key, key === section.key ? section.label : key, key === section.key ? section.chip : "verified", "");
+        entry.count++;
+      }
+    }
+    readerCatalog = order.map(key => byKey.get(key));
+    return readerCatalog;
+  }
+
+  function renderReaderToc() {
+    const root = $("reader-toc");
+    if (!root) return;
+    readerTocButtons = new Map();
+    root.replaceChildren();
+    if (!state.ids.length) {
+      root.append(element("p", "field-note", "Open your game folder to build the contents."));
+      return;
+    }
+    for (const entry of readerSectionCatalog()) {
+      if (!entry.count) continue;
+      const button = element("button", "reader-toc-entry");
+      button.type = "button";
+      button.dataset.value = entry.value;
+      button.append(element("span", "reader-toc-label", entry.label), evidenceChip(entry.chip), element("span", "reader-toc-count", number(entry.count)));
+      button.addEventListener("click", () => selectReaderChapter(entry.value));
+      readerTocButtons.set(entry.value, button);
+      root.append(button);
+    }
+  }
+
+  function updateReaderTocCurrent(key) {
+    for (const [value, button] of readerTocButtons) button.setAttribute("aria-current", String(value === key));
+  }
+
+  function goToReaderSection(value) {
+    const position = state.filtered.findIndex(index => primarySection(index).key === value);
+    if (position < 0) { toast("That section is not among the current lines."); return; }
+    scrollToRowTop(position);
+    updateReaderPosition();
+  }
+
+  // ---- Reading position ---------------------------------------------------
+  // The line at the viewport's reading anchor (35% of the list height) is the
+  // single source of truth; at the end of the list the last line is the
+  // position, so 100% always matches the final section. The percentage is the
+  // line's place in the corpus - reading position, never verified narrative
+  // completion (which needs a verified story sequence or chapter set).
+  function readerAnchorOffset() {
+    return Math.round(($("result-list").clientHeight || 600) * 0.35);
+  }
+
+  function readingLinePosition() {
+    const total = state.filtered.length;
+    if (!total) return -1;
+    const scroller = $("result-list");
+    const scrollTop = scroller.scrollTop || 0;
+    const height = metricPrefix(metrics.count);
+    const max = Math.max(0, height - (scroller.clientHeight || 0));
+    if (max <= 0 || scrollTop >= max - 2) return total - 1;
+    const position = metricIndexAt(scrollTop + readerAnchorOffset());
+    return Math.max(0, Math.min(total - 1, position));
+  }
+
+  function captureReaderAnchor() {
+    const position = readingLinePosition();
+    if (position < 0) return null;
+    const scroller = $("result-list");
+    const max = Math.max(0, metricPrefix(metrics.count) - (scroller.clientHeight || 0));
+    return { index: state.filtered[position], atEnd: max <= 0 || (scroller.scrollTop || 0) >= max - 2 };
+  }
+
+  // Sets scrollTop so a filtered position sits at the reading anchor. Row
+  // heights are measured as they render, so a few passes converge on the
+  // exact position instead of trusting the initial estimates.
+  function scrollToReaderPosition(position, offset = readerAnchorOffset()) {
+    const scroller = $("result-list");
+    for (let pass = 0; pass < 6; pass++) {
+      scroller.scrollTop = Math.max(0, metricPrefix(position) - offset);
+      renderWindow();
+      if (readingLinePosition() === position) break;
+    }
+  }
+
+  // Puts a row at the top of the list (used by contents navigation), correcting
+  // the estimate drift over a few measured passes.
+  function scrollToRowTop(position, margin = 8) {
+    const scroller = $("result-list");
+    for (let pass = 0; pass < 4; pass++) {
+      scroller.scrollTop = Math.max(0, metricPrefix(position) - margin);
+      renderWindow();
+    }
+  }
+
+  function restoreReaderAnchor(anchor) {
+    if (!anchor || anchor.index === undefined) return;
+    const position = state.filtered.indexOf(anchor.index);
+    if (position < 0) return;
+    if (anchor.atEnd) {
+      const scroller = $("result-list");
+      scroller.scrollTop = Math.max(0, metricPrefix(metrics.count) - (scroller.clientHeight || 0));
+      renderWindow();
+    } else {
+      scrollToReaderPosition(position);
+    }
+    updateReaderPosition();
+  }
+
+  // A presentation change (language columns, text size, translation mode or
+  // visibility, identifiers, resize) changes row heights: re-measure the
+  // whole list and keep the Reader's reading line in place, instead of
+  // trusting a mix of old and new heights.
+  function invalidateMetrics(anchor = undefined) {
+    const keep = anchor !== undefined ? anchor : state.mode === "reader" ? captureReaderAnchor() : null;
+    metricReset(state.filtered.length);
+    renderWindow();
+    if (keep) restoreReaderAnchor(keep);
+    if (state.mode === "reader") updateReaderPosition();
+  }
+
+  function narrativeLabel() {
+    return associations.mapping
+      ? "verified narrative: chapter labels only - not measured"
+      : "verified narrative: none loaded";
+  }
+
+  function updateReaderPosition(fixedPosition) {
+    if (state.mode !== "reader") return;
+    const position = fixedPosition === undefined ? readingLinePosition() : fixedPosition;
+    if (position < 0) {
+      $("reader-position-label").textContent = "No lines";
+      $("reader-position-percent").textContent = state.readerChapter ? "0% chapter" : "0% corpus";
+      $("reader-position-line").textContent = "Line 0 of 0";
+      $("reader-narrative").textContent = narrativeLabel();
+      return;
+    }
+    const index = state.filtered[position];
+    const section = primarySection(index);
+    // The bar measures the chapter being read; the corpus position stays in
+    // lastLinePercent for the shared reading state.
+    const chapterLocal = state.mode === "reader" && !!state.readerChapter;
+    const percent = chapterLocal && state.filtered.length
+      ? ((position + 1) / state.filtered.length) * 100
+      : state.ids.length ? ((index + 1) / state.ids.length) * 100 : 0;
+    $("reader-position-label").textContent = section.label;
+    const chip = $("reader-position-chip");
+    chip.className = "evidence-chip " + section.chip;
+    chip.textContent = section.chip === "unknown" ? "unclassified" : section.chip;
+    $("reader-progress-fill").style.width = Math.min(100, percent).toFixed(2) + "%";
+    $("reader-position-percent").textContent = Math.round(percent) + (chapterLocal ? "% chapter" : "% corpus");
+    $("reader-position-line").textContent = "Line " + number(position + 1) + " of " + number(state.filtered.length);
+    $("reader-narrative").textContent = narrativeLabel();
+    updateReaderTocCurrent(section.key);
+    if (state.readerChapter) chapterPositions[state.readerChapter] = state.ids[index];
+    state.readerAnchor = index;
+    state.lastLineId = state.ids[index];
+    state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
+    scheduleReadingSave();
+  }
+
+  function scheduleReadingSave() {
+    if (readingSaveTimer) clearTimeout(readingSaveTimer);
+    readingSaveTimer = setTimeout(() => { readingSaveTimer = null; saveReadingState(); saveChapterPositions(); }, 350);
+  }
+
+  // ---- Reader keyboard and navigation ------------------------------------
+  function stepReading(delta) {
+    const position = readingLinePosition();
+    if (position < 0) return;
+    const next = Math.max(0, Math.min(state.filtered.length - 1, position + delta));
+    scrollToReaderPosition(next);
+    updateReaderPosition();
+  }
+
+  function jumpReaderSection(direction) {
+    const position = readingLinePosition();
+    if (position < 0) return;
+    const current = primarySection(state.filtered[position]).key;
+    let target = -1;
+    if (direction > 0) {
+      for (let p = position + 1; p < state.filtered.length; p++) {
+        if (primarySection(state.filtered[p]).key !== current) { target = p; break; }
+      }
+    } else {
+      for (let p = position - 1; p >= 0; p--) {
+        const key = primarySection(state.filtered[p]).key;
+        if (key !== current) {
+          let start = p;
+          while (start > 0 && primarySection(state.filtered[start - 1]).key === key) start--;
+          target = start;
+          break;
+        }
+      }
+    }
+    if (target < 0) return;
+    scrollToRowTop(target);
+    updateReaderPosition();
+  }
+
+  function toggleReadingLineTranslation() {
+    const position = readingLinePosition();
+    if (position < 0) return;
+    const index = state.filtered[position];
+    const row = [...($("virtual-window").children || [])]
+      .find(child => child.dataset && child.dataset.index === String(index));
+    const control = row && [...(row.children || [])]
+      .find(child => String(child.className || "").split(" ").includes("reader-reveal"));
+    if (control && typeof control.click === "function") { control.click(); return; }
+    if (revealedTranslations.has(index)) revealedTranslations.delete(index);
+    else revealedTranslations.add(index);
+    renderWindow();
+    updateReaderPosition();
+  }
+
+  function showReaderContents() {
+    if (state.readerFocus) {
+      state.readerFocus = false;
+      writePreference(PREFERENCES.readerFocus, "off");
+      applyReaderPreferences();
+      invalidateMetrics();
+    }
+    const narrow = typeof innerWidth === "number" && innerWidth < 901;
+    if (narrow) {
+      if ($("sidebar")) $("sidebar").classList.add("is-open");
+      if ($("mobile-filter-toggle")) $("mobile-filter-toggle").setAttribute("aria-expanded", "true");
+      if ($("reader-contents")) $("reader-contents").setAttribute("aria-expanded", "true");
+    }
+    const first = [...($("reader-toc").children || [])]
+      .find(child => String(child.className || "").includes("reader-toc-entry"));
+    if (first && typeof first.focus === "function") first.focus();
+    else toast("The contents are empty until dialogue is loaded.");
+  }
+
+  function readerKeydown(event) {
+    if (state.mode !== "reader") return;
+    const target = event.target || {};
+    const tag = (target.tagName || "").toUpperCase();
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(tag) || target.isContentEditable) return;
+    const prevent = () => { if (event.preventDefault) event.preventDefault(); };
+    const key = event.key;
+    if (key === "j" || key === "ArrowDown") { prevent(); stepReading(1); }
+    else if (key === "k" || key === "ArrowUp") { prevent(); stepReading(-1); }
+    else if (key === "]") { prevent(); stepReaderChapter(1); }
+    else if (key === "[") { prevent(); stepReaderChapter(-1); }
+    else if (key === "t") { prevent(); toggleReadingLineTranslation(); }
+    else if (key === "g") { prevent(); showReaderContents(); }
+  }
+
+
+  // ---- Cross-mode navigation --------------------------------------------
+  // Explicit navigation uses stable line IDs, unlike an ordinary mode switch:
+  // it opens a mode at one entry and leaves the other modes' sessions intact.
+
+  let storyEntryKeys = null;
+
+  function storyEntryValues() {
+    if (!storyEntryKeys) {
+      const entries = chapterEntries();
+      storyEntryKeys = new Set([
+        ...entries.chapters.map(entry => entry.value),
+        ...entries.candidates.map(entry => entry.value),
+        ...entries.provisional.map(entry => entry.value)
+      ]);
+    }
+    return storyEntryKeys;
+  }
+
+  function storyEntryFor(index) {
+    const key = primarySection(index).key;
+    if (key === "unclassified") return null;
+    return storyEntryValues().has(key) ? key : null;
+  }
+
+  function readInContext(index) {
+    if (index < 0 || index >= state.ids.length) return false;
+    const lineId = state.ids[index];
+    const chapter = primarySection(index).key;
+    setMode("reader");
+    // Explicit navigation overrides the mode's own restored chapter.
+    state.readerChapter = chapter;
+    applyFilters();
+    if (!state.filtered.includes(index)) {
+      // Navigation must land on the entry: Reader's own filters are not
+      // user-facing in this mode, so they are neutralised if they exclude it.
+      state.query = ""; state.coverage = ""; state.groupFilter = ""; state.languageFilter = ""; state.chapter = ""; state.sort = "resource";
+      applyFilters();
+    }
+    const position = state.filtered.indexOf(index);
+    if (position >= 0) scrollToReaderPosition(position);
+    state.navTarget = lineId;
+    updateReaderPosition();
+    renderReaderToc();
+    updateChapterNav();
+    renderWindow();
+    toast("Opened in Reader at " + lineId);
+    return true;
+  }
+
+  function openInStory(index) {
+    const key = storyEntryFor(index);
+    if (!key) { toast("No established Story association for this line"); return false; }
+    setMode("story");
+    selectStory(key);
+    const position = state.filtered.indexOf(index);
+    if (position >= 0) scrollToRowTop(position);
+    state.navTarget = state.ids[index];
+    renderWindow();
+    toast("Opened in Story");
+    return true;
+  }
+
+  function inspectInResearch(index) {
+    if (index < 0 || index >= state.ids.length) return false;
+    setMode("research");
+    // The Research session is restored unchanged; an entry its filters
+    // exclude is shown as an explicit reveal instead of changing the filters.
+    const visible = state.filtered.includes(index);
+    state.reveal = visible ? null : index;
+    if (!visible) applyFilters();
+    const position = state.filtered.indexOf(index);
+    if (position >= 0) scrollToRowTop(position);
+    state.navTarget = state.ids[index];
+    renderWindow();
+    toast(visible ? "Opened in Research" : "Opened in Research - outside the current filters");
+    return true;
+  }
+  // ---- Reader preferences ------------------------------------------------
+  function applyReaderPreferences() {
+    const root = document.documentElement;
+    if (root && root.style && typeof root.style.setProperty === "function") {
+      root.style.setProperty("--reader-size", state.readerSize + "px");
+      root.style.setProperty("--reader-measure", state.readerMeasure);
+    }
+    if (root && root.dataset) root.dataset.readerFocus = state.readerFocus ? "true" : "false";
+    const set = (id, value) => { const node = $(id); if (node) node.value = value; };
+    set("reader-language", String(readerPrimary()));
+    set("reader-translation", state.readerTranslation);
+    set("reader-visibility", state.readerReveal);
+    set("reader-measure", state.readerMeasure);
+    const focus = $("reader-focus");
+    if (focus) focus.setAttribute("aria-pressed", String(state.readerFocus));
+    const down = $("reader-size-down"), up = $("reader-size-up");
+    if (down) down.disabled = state.readerSize <= READER_SIZES[0];
+    if (up) up.disabled = state.readerSize >= READER_SIZES[READER_SIZES.length - 1];
+  }
+
+  // Options for languages the loaded dataset does not carry are disabled;
+  // the visible selection falls back without overwriting the preference.
+  function updateReaderLanguageOptions() {
+    const select = $("reader-language");
+    if (!select) return;
+    const tags = state.languages.length ? state.languages : LANGUAGE_ORDER;
+    for (const option of select.children || []) {
+      const tag = LANGUAGE_ORDER[Number(option.value)];
+      if (tag) option.disabled = !tags.includes(tag);
+    }
+    select.value = String(readerPrimary());
+  }
+
+  // ---- Chapter-scoped reading -------------------------------------------
+  // Reader reads one evidence-graded section at a time (verified chapter,
+  // candidate, provisional event group or Unclassified). Positions are
+  // remembered per chapter as stable line IDs, and the whole corpus stays in
+  // memory: changing chapter is a filter, never a reload.
+  const CHAPTER_POSITIONS_KEY = "eigetsu-dialogue-reader-chapters";
+  let chapterPositions = {};
+
+  // Chapter positions are per dataset: the same chapter key in another
+  // container must not inherit a line ID that does not exist there. A legacy
+  // flat map (one dataset per install) is adopted for the current dataset.
+  function chapterDatasetKey() {
+    const dataset = datasetIdentity();
+    return dataset ? dataset.name + "@" + dataset.version : "unloaded";
+  }
+
+  function loadChapterPositions() {
+    try {
+      const raw = localStorage.getItem(CHAPTER_POSITIONS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const store = parsed.datasets && typeof parsed.datasets === "object" ? parsed.datasets[chapterDatasetKey()] : parsed;
+      if (!store || typeof store !== "object" || Array.isArray(store)) return {};
+      const clean = {};
+      for (const [key, value] of Object.entries(store).slice(0, 200)) {
+        if (typeof key === "string" && key.length <= 200 && typeof value === "string" && value.length <= 200) clean[key] = value;
+      }
+      return clean;
+    } catch { return {}; }
+  }
+
+  function saveChapterPositions() {
+    try {
+      const raw = localStorage.getItem(CHAPTER_POSITIONS_KEY);
+      let parsed = null;
+      try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = null; }
+      const datasets = parsed && typeof parsed === "object" && parsed.datasets && typeof parsed.datasets === "object" ? parsed.datasets : {};
+      datasets[chapterDatasetKey()] = chapterPositions;
+      localStorage.setItem(CHAPTER_POSITIONS_KEY, JSON.stringify({ datasets }));
+    } catch { /* blocked storage */ }
+  }
+
+  // Swaps in the current dataset's positions without replacing the object
+  // other code and the tests hold a reference to.
+  function reloadChapterPositions() {
+    for (const key of Object.keys(chapterPositions)) delete chapterPositions[key];
+    Object.assign(chapterPositions, loadChapterPositions());
+  }
+
+  function readerChapterEntries() {
+    return readerSectionCatalog().filter(entry => entry.count > 0);
+  }
+
+  function readerChapterIndex() {
+    return readerChapterEntries().findIndex(entry => entry.value === state.readerChapter);
+  }
+
+  function ensureReaderChapter() {
+    const entries = readerChapterEntries();
+    if (!entries.length) return null;
+    if (!entries.some(entry => entry.value === state.readerChapter)) state.readerChapter = entries[0].value;
+    return state.readerChapter;
+  }
+
+  function updateChapterNav() {
+    const entries = readerChapterEntries();
+    const at = readerChapterIndex();
+    if ($("reader-prev-chapter")) $("reader-prev-chapter").disabled = at <= 0;
+    if ($("reader-next-chapter")) $("reader-next-chapter").disabled = at < 0 || at >= entries.length - 1;
+  }
+
+  function selectReaderChapter(value, options = {}) {
+    const entries = readerChapterEntries();
+    if (!entries.some(entry => entry.value === value)) return false;
+    if (state.readerChapter === value && !options.line) return true;
+    // Read the remembered position before applyFilters updates the map for
+    // the chapter being entered.
+    const remembered = options.line || chapterPositions[value] || null;
+    state.readerChapter = value;
+    state.navTarget = options.line || null;
+    applyFilters();
+    const lineId = remembered;
+    const index = lineId ? state.ids.indexOf(lineId) : -1;
+    const position = index >= 0 ? state.filtered.indexOf(index) : 0;
+    if (position >= 0) scrollToReaderPosition(position);
+    updateReaderPosition();
+    saveChapterPositions();
+    renderReaderToc();
+    updateChapterNav();
+    return true;
+  }
+
+  function stepReaderChapter(delta) {
+    const entries = readerChapterEntries();
+    if (!entries.length) return false;
+    const at = readerChapterIndex();
+    const next = at < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, at + delta));
+    if (next === at) return false;
+    return selectReaderChapter(entries[next].value);
+  }
+
+  function updateReaderMeta() {
+    const title = $("reader-title");
+    if (title) title.textContent = hosted.manifest ? hosted.manifest.dataset + " · Dialogue" : (state.sourceName ? "Fate/Samurai Remnant · Dialogue" : "Dialogue");
+    const chip = $("reader-source-chip");
+    if (chip) {
+      const kind = hosted.manifest && hosted.manifest.source ? hosted.manifest.source.kind : null;
+      chip.textContent = hosted.manifest ? "hosted" + (kind === "synthetic" ? " · synthetic" : "") : (state.sourceName ? "local" : "no source");
+    }
+    const total = $("reader-line-total");
+    if (total) total.textContent = number(state.ids.length) + " lines";
+    const order = $("reader-order-note");
+    if (order) order.textContent = state.sort === "event" ? "Event ID order (display only) - no verified story sequence" : "Resource order - no verified story sequence";
+  }
+
+  function renderReaderRow(index, position) {
     const primary = readerPrimary();
     const card = element("article", "reader-line virtual-row");
+    card.dataset.index = String(index);
+    if (state.navTarget && state.ids[index] === state.navTarget) card.classList.add("nav-target");
+    // A section heading opens each run of lines that share the same section -
+    // a named section is never hidden silently.
+    const section = primarySection(index);
+    const previous = position > 0 ? primarySection(state.filtered[position - 1]) : null;
+    if (!previous || previous.key !== section.key) {
+      const head = element("header", "reader-section-head");
+      head.append(element("h2", "reader-section-title", section.label), evidenceChip(section.chip));
+      if (section.note) head.append(element("p", "reader-section-note", section.note));
+      card.append(head);
+    }
+    // Verified speaker labels only; no association means nothing is shown.
+    const speakers = verifiedSpeakers(index);
+    if (speakers.length) card.append(element("p", "reader-speaker", speakers.join(", ")));
     const text = (state.texts[primary] && state.texts[primary][index]) || "";
     const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
-    highlight(line, text || "(no text in this language)", searchQuery());
+    if (isPlaceholderText(text)) {
+      line.classList.add("missing");
+      line.textContent = MISSING_TEXT;
+    } else {
+      appendFormatted(line, text, searchQuery(), true);
+    }
     card.append(line);
+    if (state.readerReveal === "hidden") return card;
     const translation = translationFor(index, primary);
     if (!translation) return card;
-    const open = revealedTranslations.has(index);
+    const id = "reader-translation-" + index;
+    const open = state.readerReveal === "always" || revealedTranslations.has(index);
     if (open) card.classList.add("revealed");
     const control = element("button", "reader-reveal");
     control.type = "button";
     let expanded = open;
     control.setAttribute("aria-expanded", String(expanded));
+    control.setAttribute("aria-controls", id);
     const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[translation.language]];
     control.textContent = label();
-    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""), translation.text);
+    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""));
+    secondary.id = id;
+    appendFormatted(secondary, translation.text, searchQuery(), true);
     control.addEventListener("click", () => {
       const next = !expanded;
       expanded = next;
@@ -247,11 +971,12 @@
       control.textContent = label();
       card.classList.toggle("revealed", next);
       if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
-      // The row height changed: keep the virtual index accurate. The Fenwick
-      // tree is indexed by filtered position, not by source-line index.
+      // The revealed translation is in flow: its annotations grow the row.
+      // The row height changed: keep the Fenwick index accurate at the
+      // filtered position, not the source-line index.
       const height = card.offsetHeight || 0;
-      const position = state.filtered.indexOf(index);
-      if (height > 0 && position >= 0) metricSet(position, height);
+      const at = state.filtered.indexOf(index);
+      if (height > 0 && at >= 0) metricSet(at, height + rowGap());
       const spacer = $("virtual-spacer");
       if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
     });
@@ -283,12 +1008,19 @@
       } else if (data.type === "done") {
         Object.assign(state, {
           ids: data.ids, groupStarts: data.groupStarts, lineNumbers: data.lineNumbers, eventIds: data.eventIds,
-          texts: data.texts, keys: data.keys, languages: data.languages
+          texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages
         });
+        // Chapter positions belong to this dataset now.
+        reloadChapterPositions();
         $("progress").hidden = true;
         renderStats(data.stats, data.timings);
         rebuildProvisional();
         applyFilters();
+        updateReaderMeta();
+        updateReaderLanguageOptions();
+        if (state.mode === "reader") renderReaderToc();
+        restoreReadingState();
+        updateReaderPosition();
         if ($("drop-zone")) $("drop-zone").hidden = true; // the source area collapses after loading
         toast("Loaded " + number(data.stats.lines) + " lines from " + number(data.stats.entries) + " resources");
       } else if (data.type === "error") {
@@ -311,6 +1043,150 @@
     return node;
   }
 
+  // ---- Shared text interpretation ---------------------------------------
+  // text-format.js parses the game's inline control codes. Raw strings are
+  // never modified: verified ruby renders as native ruby markup, every
+  // unverified command stays a visible, inspectable marker, and Research
+  // keeps the raw text.
+  const textFormatApi = () => globalThis.DialogueTextFormat || null;
+
+  // Maps query matches over the interpreted text (ruby base, controls
+  // omitted; plus the pause-as-space variant) back to [start, end) ranges
+  // inside each parsed segment, so a match spanning a control is marked on
+  // the visible text on both sides.
+  function segmentMatchRanges(segments, query) {
+    const ranges = new Map();
+    const addOffset = (index, offset) => {
+      if (!ranges.has(index)) ranges.set(index, []);
+      const list = ranges.get(index);
+      const last = list[list.length - 1];
+      if (last && offset <= last[1]) {
+        if (offset + 1 > last[1]) last[1] = offset + 1;
+      } else {
+        list.push([offset, offset + 1]);
+      }
+    };
+    for (const spaced of [false, true]) {
+      let plain = "";
+      const origin = [];
+      segments.forEach((segment, index) => {
+        let piece = "";
+        if (segment.kind === "ruby") piece = segment.base;
+        else if (segment.kind === "command") {
+          if (spaced && segment.presentation === "pause" && segment.pause && segment.pause.betweenWords) piece = " ";
+        } else piece = segment.raw;
+        for (let at = 0; at < piece.length; at++) {
+          origin.push(segment.kind === "command" ? [index, -1] : [index, at]);
+          plain += piece[at];
+        }
+      });
+      for (const [start, end] of matchRanges(plain, query)) {
+        for (let at = start; at < end; at++) {
+          const [index, offset] = origin[at];
+          if (offset >= 0) addOffset(index, offset);
+        }
+      }
+    }
+    for (const list of ranges.values()) {
+      list.sort((a, b) => a[0] - b[0]);
+      let write = 0;
+      for (let k = 0; k < list.length; k++) {
+        if (write > 0 && list[write - 1][1] >= list[k][0]) {
+          if (list[k][1] > list[write - 1][1]) list[write - 1][1] = list[k][1];
+        } else {
+          list[write++] = list[k];
+        }
+      }
+      list.length = write;
+    }
+    return ranges;
+  }
+
+  function markerLabel(segment) {
+    if (segment.presentation === "ui-glyph") {
+      return "UI glyph " + segment.raw + ", button or icon identity not verified";
+    }
+    if (segment.code === "83" || segment.code === "84" || segment.code === "8C") {
+      return "control " + segment.raw + ", wrapper " + (segment.code === "8C" ? "end" : "start") + "; meaning not verified";
+    }
+    if (segment.presentation === "ruby") {
+      return "control " + segment.raw + ", unpaired ruby delimiter; meaning not verified";
+    }
+    return "control " + segment.raw + ", meaning not verified";
+  }
+
+  function appendFormatted(parent, text, query, focusable) {
+    const api = textFormatApi();
+    if (!api) { parent.textContent = text; return; }
+    let parsed;
+    try { parsed = api.parseText(text); } catch { parsed = null; }
+    if (!parsed) { parent.textContent = text; return; }
+    // A string without formatting keeps the plain fast path.
+    if (parsed.segments.length === 1 && parsed.segments[0].kind === "text") {
+      if (query) highlight(parent, text, query);
+      else parent.textContent = text;
+      return;
+    }
+    const marked = query ? segmentMatchRanges(parsed.segments, query) : null;
+    const containers = [parent];
+    const current = () => containers[containers.length - 1];
+    parsed.segments.forEach((segment, index) => {
+      const ranges = marked && marked.get(index);
+      const host = current();
+      if (segment.kind === "ruby") {
+        const ruby = element("ruby", "dialogue-ruby");
+        const base = element("span", "ruby-base");
+        renderText(base, segment.base, ranges);
+        ruby.append(base);
+        if (segment.reading) {
+          const rt = element("rt");
+          renderText(rt, segment.reading, query ? matchRanges(segment.reading, query) : null);
+          ruby.append(rt);
+        }
+        host.append(ruby);
+      } else if (segment.kind === "command") {
+        if (segment.annotationRole === "open") {
+          const close = parsed.segments[segment.annotationPartner];
+          const closeRaw = close ? close.raw : "^81";
+          const span = element("span", "dialogue-annotation");
+          span.dataset.code = segment.code + ":" + (close ? close.code : "81");
+          span.dataset.openCode = segment.code;
+          if (close) span.dataset.closeCode = close.code;
+          span.title = segment.raw + " ... " + closeRaw + " - annotation/emphasis span; role strongly supported; intended style not verified";
+          span.setAttribute("role", "group");
+          span.setAttribute("aria-label", "annotation/emphasis span " + segment.raw + " to " + closeRaw + "; intended style not verified");
+          host.append(span);
+          containers.push(span);
+        } else if (segment.annotationRole === "close") {
+          if (containers.length > 1) containers.pop();
+        } else if (segment.presentation === "pause") {
+          const classes = ["text-pause"];
+          if (parsed.pauseOnly) classes.push("text-pause-only");
+          else if (segment.pause && segment.pause.betweenWords) classes.push("text-pause-gap");
+          const pause = element("span", classes.join(" "));
+          pause.dataset.code = segment.code;
+          pause.title = segment.raw + " - pause/timing boundary; exact effect not verified" + (segment.note ? " (" + segment.note + ")" : "");
+          pause.setAttribute("role", "img");
+          pause.setAttribute("aria-label", "pause or timing boundary " + segment.raw + "; exact effect not verified");
+          host.append(pause);
+        } else {
+          const marker = element("span", "text-control" + (segment.presentation === "ui-glyph" ? " text-control-ui" : ""), segment.raw);
+          marker.dataset.code = segment.code;
+          marker.dataset.presentation = segment.presentation || "marker";
+          const label = markerLabel(segment);
+          marker.title = segment.raw + " - " + label + (segment.note ? " (" + segment.note + ")" : "");
+          marker.setAttribute("aria-label", label);
+          if (focusable) marker.setAttribute("tabindex", "0");
+          host.append(marker);
+        }
+      } else if (ranges && ranges.length) {
+        appendRanges(host, segment.raw, ranges);
+      } else {
+        host.append(document.createTextNode(segment.raw));
+      }
+    });
+  }
+
   const number = value => Number(value).toLocaleString("en-US");
 
   let toastTimer = null;
@@ -329,6 +1205,11 @@
     if (hosted.manifest) clearHosted();
     state.sourceSize = file.size;
     state.sourceName = file.name;
+    // The dataset is known now: never write one container's chapter
+    // positions under another's key.
+    reloadChapterPositions();
+    clearReveal();
+    resetModePositions();
     $("progress").hidden = false;
     $("progress-fill").style.width = "0%";
     $("source-name").textContent = path || file.name;
@@ -419,6 +1300,9 @@
       // are clamped below, not discarded. A range starting past the group is junk.
       if (maxRow < 0 || mapping.associations.some(a => a.from > maxRow)) mapping = null;
     }
+    readerCatalog = null;
+    storyEntryKeys = null;
+    sectionKeys = null;
     associations.mapping = mapping;
     associations.byLine = new Map();
     if (mapping) {
@@ -433,6 +1317,7 @@
     }
     refreshChapterOptions();
     applyFilters();
+    if (state.mode === "reader") renderReaderToc();
     const status = $("mapping-status");
     if (status) {
       status.hidden = !mapping;
@@ -464,6 +1349,9 @@
   }
 
   function rebuildProvisional() {
+    readerCatalog = null;
+    storyEntryKeys = null;
+    sectionKeys = null;
     state.provisional = new Map();
     for (const eventId of state.eventIds) {
       const major = majorOf(eventId);
@@ -472,13 +1360,10 @@
     refreshChapterOptions();
   }
 
+  // A chapter filter selects exactly the lines whose canonical association
+  // set contains it - the same set the outline counts and the Reader scopes.
   function matchesChapter(index) {
-    if (state.chapter.startsWith("provisional:")) {
-      return majorOf(state.eventIds[index]) === state.chapter.slice("provisional:".length);
-    }
-    const navigable = navigableAssociations(index);
-    if (state.chapter === "unclassified") return navigable.length === 0;
-    return navigable.some(a => a.kind + ":" + a.id === state.chapter);
+    return sectionKeysAt(index).includes(state.chapter);
   }
 
   function refreshChapterOptions() {
@@ -634,10 +1519,14 @@
         if (!distinct.has(key)) distinct.set(key, association);
       }
     });
+    readerCatalog = null;
+    storyEntryKeys = null;
+    sectionKeys = null;
     associations.mapping = distinct.size ? { hosted: true, associations: [...distinct.values()] } : null;
     associations.byLine = byLine;
     refreshChapterOptions();
     applyFilters();
+    if (state.mode === "reader") renderReaderToc();
     const status = $("mapping-status");
     if (status) {
       status.hidden = !associations.mapping;
@@ -656,7 +1545,29 @@
   const readerApi = () => globalThis.DialogueReaderState || null;
 
   function datasetIdentity() {
-    return hosted.manifest ? { name: hosted.manifest.dataset, version: hosted.manifest.version } : null;
+    if (hosted.manifest) return { name: hosted.manifest.dataset, version: hosted.manifest.version };
+    // A local container is a dataset too: the container file name and size
+    // survive a reload (the folder itself is remembered separately), so the
+    // reading position can be restored for it as well.
+    if (state.sourceName) {
+      const base = String(state.sourceName).split(/[\\/]/).pop() || "container";
+      const clean = (base.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[^A-Za-z0-9]+/, "") || "container").slice(0, 48);
+      return { name: "fatesr-local", version: (clean + "-" + Number(state.sourceSize || 0)).slice(0, 64) };
+    }
+    return null;
+  }
+
+  // Interpreted search keys for a line set (used for hosted data, whose
+  // client returns texts only; the worker builds its own with the same helper).
+  // A transient navigation reveal ends as soon as the user changes a filter.
+  function clearReveal() {
+    if (state.reveal !== null) state.reveal = null;
+  }
+
+  function plainKeysFor(texts) {
+    const api = textFormatApi();
+    if (!api || !texts || !texts.length) return [];
+    return texts[0].map((_, i) => api.searchKey(texts.map(column => column[i] || "")));
   }
 
   function saveReadingState() {
@@ -665,11 +1576,13 @@
     if (!api || !dataset) return;
     try {
       const languages = state.languages.filter((tag, index) => state.enabled[index]);
+      const lineId = state.lastLineId || null;
       api.save(globalThis.localStorage, {
         ...api.empty(dataset, state.mode),
-        lineId: state.lastLineId || null,
+        lineId,
         filters: { query: state.query, chapter: state.chapter, coverage: state.coverage, languages },
-        progress: state.lastLineId ? { lineId: state.lastLineId, percent: 0, updated: new Date().toISOString() } : null
+        // Real progress from the reading line's corpus position, not a placeholder.
+        progress: lineId ? { lineId, percent: state.lastLinePercent || 0, updated: new Date().toISOString() } : null
       });
     } catch { /* reading state must never break the viewer */ }
   }
@@ -686,11 +1599,14 @@
   function restoreReadingState() {
     const api = readerApi();
     const dataset = datasetIdentity();
-    if (!api || !dataset) return;
+    if (!api || !dataset) return false;
     let storage;
-    try { storage = globalThis.localStorage; } catch { return; }
+    try { storage = globalThis.localStorage; } catch { return false; }
     const saved = api.load(storage, dataset);
-    if (!saved) return;
+    if (!saved) return false;
+    // The record is a hand-off for one mode: switch first so its filters land
+    // there only, never in the other modes.
+    if (saved.mode && saved.mode !== state.mode) setMode(saved.mode, { persist: true, silent: true });
     state.query = saved.filters.query;
     if ($("search")) $("search").value = saved.filters.query;
     state.coverage = saved.filters.coverage;
@@ -699,12 +1615,34 @@
       state.chapter = saved.filters.chapter;
       $("chapter-filter").value = saved.filters.chapter;
     }
+    // Enabled languages hand off too: the record stores tags, not indices.
+    if (saved.filters.languages.length) {
+      const enabled = [false, false, false, false, false];
+      for (const tag of saved.filters.languages) {
+        const at = LANGUAGE_ORDER.indexOf(tag);
+        if (at >= 0) enabled[at] = true;
+      }
+      if (enabled.some(Boolean)) {
+        state.enabled = enabled;
+        document.querySelectorAll("[data-language]").forEach(box => { box.checked = !!state.enabled[Number(box.dataset.language)]; });
+      }
+    }
     state.lastLineId = saved.lineId;
+    state.lastLinePercent = saved.progress ? saved.progress.percent : 0;
+    const index = saved.lineId ? state.ids.indexOf(saved.lineId) : -1;
+    // Reader is chapter-scoped: the saved line selects its chapter first.
+    if (state.mode === "reader" && index >= 0) state.readerChapter = primarySection(index).key;
     applyFilters();
     // Bring the saved line back into view when the filters still show it.
-    const index = saved.lineId ? state.ids.indexOf(saved.lineId) : -1;
     const position = index >= 0 ? state.filtered.indexOf(index) : -1;
-    if (position >= 0) $("result-list").scrollTop = metricPrefix(position);
+    if (position >= 0) {
+      scrollToReaderPosition(position);
+      state.readerAnchor = index;
+    }
+    syncModeControls();
+    updateReaderPosition();
+    saveReadingState();
+    return true;
   }
 
   function renderHostedStats(started) {
@@ -764,16 +1702,21 @@
       // bound to a different container and must not leak onto it.
       associations.mapping = null;
       associations.byLine = new Map();
+      clearReveal();
+      resetModePositions();
       state.ids = lines.ids;
       state.groupStarts = lines.groupStarts;
       state.lineNumbers = lines.lineNumbers;
       state.eventIds = lines.eventIds;
       state.texts = lines.texts;
       state.keys = lines.keys;
+      state.plainKeys = plainKeysFor(lines.texts);
       state.languages = lines.languages;
       state.sourceSize = 0;
       state.sourceName = "";
       hosted.manifest = result.manifest;
+      // Chapter positions are per dataset: swap in the hosted dataset's own.
+      reloadChapterPositions();
       hosted.requests = result.requests;
       hosted.bytes = result.bytes;
       hosted.hashesVerified = result.hashesVerified;
@@ -797,7 +1740,11 @@
         if (mapped) break;
       }
       if (!mapped) applyHostedAssociations(lines.associations);
+      updateReaderMeta();
+      updateReaderLanguageOptions();
+      if (state.mode === "reader") renderReaderToc();
       restoreReadingState();
+      updateReaderPosition();
       if ($("drop-zone")) $("drop-zone").hidden = true;
       hostedStatus("Hosted dataset loaded · " + result.manifest.dataset + " " + result.manifest.version +
         " · " + result.records.length + " lines · " + result.shardsLoaded + " of " + result.shardsTotal + " shards" +
@@ -847,6 +1794,8 @@
     const query = searchQuery();
     const eventQuery = state.query.trim().toUpperCase();
     const groups = groupFilterSet();
+    // Reader is chapter-scoped; the rest of the corpus stays in memory.
+    const chapterScope = state.mode === "reader" ? ensureReaderChapter() : null;
     const languageIndex = ["ja", "en", "ko", "zh-Hans", "zh-Hant"].indexOf(state.languageFilter);
     // A programmatic value the select cannot produce must match nothing.
     const languageUnknown = !!state.languageFilter && languageIndex < 0;
@@ -857,7 +1806,7 @@
     for (let i = 0; i < state.ids.length; i++) {
       // The search box matches text in any language or an event ID prefix
       // (ADV006 selects every ADV006_* entry).
-      if (query && !state.keys[i].includes(query) &&
+      if (query && !state.keys[i].includes(query) && !(state.plainKeys[i] && state.plainKeys[i].includes(query)) &&
           !(eventQuery && state.eventIds[i] && state.eventIds[i].toUpperCase().startsWith(eventQuery))) continue;
       if (groups && !groups.has(state.groupStarts[i])) continue;
       if (languageUnknown) continue;
@@ -865,27 +1814,41 @@
       const translated = !isPlaceholderText(en[i]);
       if (state.coverage === "untranslated" && (isPlaceholderText(ja[i]) || translated)) continue;
       if (state.coverage === "translated" && !translated) continue;
-      if (state.chapter && !matchesChapter(i)) continue;
+      if (state.chapter && state.mode !== "reader" && !matchesChapter(i)) continue;
+      if (chapterScope && !sectionKeysAt(i).includes(chapterScope)) continue;
       filtered.push(i);
     }
     // Sorting is a display choice only: it never changes line text or which
     // lines match. Ties keep the original resource order.
     if (state.sort === "event") filtered.sort((a, b) => compareEventIds(state.eventIds[a], state.eventIds[b]) || a - b);
+    // An explicitly navigated entry is shown even when the Research filters
+    // exclude it - the session itself is never changed by navigation.
+    if (state.mode === "research" && state.reveal !== null && !filtered.includes(state.reveal)) {
+      const at = filtered.findIndex(value => value > state.reveal);
+      if (state.sort === "resource" && at >= 0) filtered.splice(at, 0, state.reveal);
+      else filtered.push(state.reveal);
+    }
     state.filtered = filtered;
-    state.searchMs = performance.now() - started;
-    $("search-time").textContent = state.searchMs.toFixed(1) + " ms search";
     $("result-count").textContent = number(filtered.length);
     $("result-list").scrollTop = 0;
     metricReset(filtered.length);
     renderWindow();
+    if (state.mode === "reader") updateReaderPosition();
+    // Time the whole change: filtering, the height index and rendering.
+    state.searchMs = performance.now() - started;
+    $("search-time").textContent = state.searchMs.toFixed(1) + " ms filter + render";
   }
 
   // Normalizes like the search keys (NFKC then lowercase) while remembering
   // the original range of every produced character, so highlights are drawn
-  // on the untouched original string. Combining marks stay with their base
-  // character, so a half-width "ﾊﾞ" normalizes to "バ" as a whole, exactly as
-  // the whole-string search key does.
+  // on the untouched original string. A cluster stays together when a later
+  // code point could compose with it: combining marks with their base, and
+  // Hangul jamo with their syllable - so a cluster normalizes exactly as the
+  // whole string does, and key matches can always be marked.
   const COMBINING = /[\p{M}\uFF9E\uFF9F]/u;
+  const HANGUL_L = /[\u1100-\u115F\uA960-\uA97C]/u;
+  const HANGUL_V = /[\u1160-\u11A7]/u;
+  const HANGUL_T = /[\u11A8-\u11FF]/u;
 
   function normalizeWithMap(text) {
     let normalized = "";
@@ -893,9 +1856,16 @@
     let at = 0;
     while (at < text.length) {
       const start = at;
-      at += text.codePointAt(at) > 0xffff ? 2 : 1;
-      while (at < text.length && COMBINING.test(String.fromCodePoint(text.codePointAt(at)))) {
-        at += text.codePointAt(at) > 0xffff ? 2 : 1;
+      const first = String.fromCodePoint(text.codePointAt(at));
+      at += first.length;
+      const hasL = HANGUL_L.test(first);
+      let hasV = false;
+      while (at < text.length) {
+        const next = String.fromCodePoint(text.codePointAt(at));
+        if (COMBINING.test(next)) { at += next.length; continue; }
+        if (hasL && !hasV && HANGUL_V.test(next)) { hasV = true; at += next.length; continue; }
+        if (hasL && hasV && HANGUL_T.test(next)) at += next.length;
+        break;
       }
       const piece = text.slice(start, at).normalize("NFKC").toLowerCase();
       for (let k = 0; k < piece.length; k++) spans.push([start, at]);
@@ -904,23 +1874,44 @@
     return { normalized, spans };
   }
 
-  function highlight(parent, text, query) {
+  // Every [start, end) range where the normalized query matches, using the
+  // same whole-string normalization as the search keys.
+  function matchRanges(text, query) {
     const needle = query ? query.normalize("NFKC").toLowerCase() : "";
-    if (!needle) { parent.textContent = text; return; }
+    if (!needle) return [];
     const { normalized, spans } = normalizeWithMap(text);
-    let last = 0;
+    const ranges = [];
     let at = 0;
     let found = normalized.indexOf(needle, at);
     while (found >= 0) {
-      const start = spans[found][0];
-      const end = spans[found + needle.length - 1][1];
-      if (start > last) parent.append(document.createTextNode(text.slice(last, start)));
-      parent.append(element("mark", null, text.slice(start, end)));
-      last = end;
+      ranges.push([spans[found][0], spans[found + needle.length - 1][1]]);
       at = found + needle.length;
       found = normalized.indexOf(needle, at);
     }
-    parent.append(document.createTextNode(text.slice(last)));
+    return ranges;
+  }
+
+  // Appends text to a parent that may already have children, wrapping the
+  // given ranges in marks and leaving everything else untouched.
+  function appendRanges(parent, text, ranges) {
+    let last = 0;
+    for (const [start, end] of ranges || []) {
+      if (start > last) parent.append(document.createTextNode(text.slice(last, start)));
+      parent.append(element("mark", null, text.slice(start, end)));
+      last = end;
+    }
+    if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+  }
+
+  // A fresh parent: no ranges means the plain text, exactly as before.
+  function renderText(parent, text, ranges) {
+    if (!ranges || !ranges.length) { parent.textContent = text; return; }
+    appendRanges(parent, text, ranges);
+  }
+
+  function highlight(parent, text, query) {
+    if (!query) { parent.textContent = text; return; }
+    appendRanges(parent, text, matchRanges(text, query));
   }
 
   // ---- Variable-height virtual list -------------------------------------
@@ -928,10 +1919,32 @@
   // offsets, the item at a scroll position and the total height are all
   // O(log n). Unmeasured rows use an estimate.
   const metrics = { count: 0, values: [], tree: [] };
+  // A mode's measured average height replaces the fixed estimate after the
+  // first render, so unmeasured regions start closer to the truth.
+  const estimates = { research: 0, story: 0, reader: 0 };
+
+
+  // The grid gap between rows is part of each row's stride. It is read from
+  // the stylesheet so a CSS change can never desync the measured heights;
+  // the per-mode constants are only a fallback for environments without
+  // computed styles (the test harness).
+  function rowGap() {
+    const node = $("virtual-window");
+    if (node && typeof getComputedStyle === "function") {
+      const value = parseFloat(getComputedStyle(node).rowGap);
+      if (Number.isFinite(value)) return value;
+    }
+    return state.mode === "reader" ? 0 : 12;
+  }
+
+  function estimateForMode() {
+    return estimates[state.mode] || ESTIMATED_ROW;
+  }
 
   function metricReset(count) {
     metrics.count = count;
-    metrics.values = new Array(count).fill(ESTIMATED_ROW);
+    const estimate = estimateForMode();
+    metrics.values = new Array(count).fill(estimate);
     metrics.tree = new Array(count + 1).fill(0);
     for (let i = 1; i <= count; i++) {
       metrics.tree[i] += metrics.values[i - 1];
@@ -969,6 +1982,11 @@
     return Math.min(metrics.count - 1, position);
   }
 
+  // Overscan is a pixel buffer (about half a viewport), bounded in rows so the
+  // DOM and memory stay bounded - not a blind increase of the row count.
+  const OVERSCAN_PX = 360;
+  const MAX_OVERSCAN = 12;
+
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
@@ -984,23 +2002,51 @@
     scroller.hidden = false;
     $("empty-state").hidden = true;
     const scrollTop = scroller.scrollTop || 0;
-    const first = Math.max(0, metricIndexAt(scrollTop) - OVERSCAN);
-    const offset = metricPrefix(first);
     const viewport = scroller.clientHeight || 600;
-    let last = first;
-    while (last < total && metricPrefix(last) - offset < viewport + OVERSCAN * ESTIMATED_ROW) last++;
-    if (last === first) last = first + 1;
+    const visible = metricIndexAt(scrollTop);
+    const estimate = estimateForMode();
+    // Half a viewport of buffer above and below, bounded in rows.
+    let first = visible;
+    let buffer = 0;
+    while (first > 0 && visible - first < MAX_OVERSCAN && buffer < OVERSCAN_PX) {
+      buffer += metrics.values[first - 1] || estimate;
+      first--;
+    }
+    let last = visible;
+    let covered = 0;
+    while (last < total && covered < viewport + OVERSCAN_PX) {
+      covered += metrics.values[last] || estimate;
+      last++;
+    }
+    if (last <= visible) last = Math.min(total, visible + 1);
+    const offset = metricPrefix(first);
     const fragment = document.createDocumentFragment();
     for (let i = first; i < last; i++) fragment.append(renderRow(state.filtered[i], i));
     windowNode.replaceChildren(fragment);
     windowNode.style.transform = "translateY(" + offset + "px)";
-    // Measure what was rendered and correct the estimates.
+    // Measure what was rendered and correct the estimates. The gap between
+    // rows is included so a long list's offsets do not drift.
     const rows = windowNode.children || [];
+    const gap = rowGap();
+    // Annotations are in flow; the height pass measures their expanded lines.
+    let correction = 0;
+    let measuredCount = 0;
+    let measuredSum = 0;
     for (let k = 0; k < rows.length; k++) {
       const height = rows[k].offsetHeight || 0;
-      if (height > 0) metricSet(first + k, height);
+      if (height <= 0) continue;
+      const index = first + k;
+      const previous = metrics.values[index] || estimate;
+      if (metricSet(index, height + gap) && index < visible) correction += (height + gap) - previous;
+      measuredCount++;
+      measuredSum += height + gap;
     }
+    if (measuredCount) estimates[state.mode] = Math.round(((estimates[state.mode] || ESTIMATED_ROW) + measuredSum / measuredCount) / 2);
+    // The spacer is updated before the correction, so the corrected offset is
+    // never clamped against the old scroll height.
     spacer.style.height = metricPrefix(total) + "px";
+    // Keep the content under the viewport still when rows above it change.
+    if (correction) scroller.scrollTop = scrollTop + correction;
   }
 
   // ---- Rows --------------------------------------------------------------
@@ -1009,65 +2055,177 @@
     cell.append(element("span", "language-label", LABELS[state.languages[languageIndex]]));
     const text = element("p", "line-text");
     const value = (state.texts[languageIndex] && state.texts[languageIndex][index]) || "";
-    if (value.trim()) highlight(text, value, state.query.trim());
-    else { text.classList.add("missing"); text.textContent = "Untranslated placeholder"; }
+    // The same predicate as the filters and the Reader: a bare number is a
+    // placeholder, not dialogue.
+    if (state.mode === "research" && !state.rendered) {
+      // Raw view shows every stored character verbatim, including empty,
+      // whitespace-only and numeric placeholders. No explanatory message is
+      // substituted into the raw payload.
+      highlight(text, value, state.query.trim());
+    } else if (!isPlaceholderText(value)) {
+      // One shared rendering for Story, Reader and Research: ruby, pause
+      // boundaries and paired neutral annotation spans render; every other
+      // control stays an inspectable marker.
+      appendFormatted(text, value, state.query.trim(), true);
+    } else { text.classList.add("missing"); text.textContent = MISSING_TEXT; }
     cell.append(text);
     return cell;
   }
 
   function renderRow(index, position) {
-    if (state.mode === "reader") return renderReaderRow(index);
+    if (state.mode === "reader") return renderReaderRow(index, position);
     const card = element("article", "line-card virtual-row");
+    card.dataset.index = String(index);
     const header = element("div", "line-header");
-    header.append(
-      element("span", "line-number", "#" + String(position + 1).padStart(5, "0")),
-      element("span", "line-speaker", "Group " + state.groupStarts[index])
-    );
+    header.append(element("span", "line-number", "#" + String(position + 1).padStart(5, "0")));
+    // Verified speakers are the canonical speaker association (the same one
+    // the Reader shows); without one the resource group is kept as a neutral
+    // fallback instead of pretending to be a name.
+    const speakers = verifiedSpeakers(index);
+    header.append(element("span", "line-speaker", speakers.length ? speakers.join(", ") : "Group " + state.groupStarts[index]));
     if (state.tech) {
       header.append(
         element("span", "line-meta", state.eventIds[index] || "line " + state.lineNumbers[index]),
         element("span", "line-id", state.ids[index])
       );
     }
+    // Cross-mode navigation is explicit and identity-based; a Story action
+    // exists only where an association has been established.
+    const nav = (kind, label) => {
+      const button = element("button", "text-button nav-button", label);
+      button.type = "button";
+      button.dataset.nav = kind;
+      button.dataset.line = String(index);
+      return button;
+    };
+    if (state.mode === "research") {
+      header.append(nav("reader", "Read in context"));
+      if (storyEntryFor(index)) header.append(nav("story", "Open in Story"));
+    } else if (state.mode === "story") {
+      header.append(nav("research", "Inspect in Research"));
+    }
+    if (state.reveal !== null && index === state.reveal) {
+      card.classList.add("revealed-entry");
+      header.append(element("span", "reveal-badge", "selected entry"));
+    }
     const expand = element("button", "text-button expand-button", "Expand");
     expand.type = "button";
     expand.dataset.expand = String(index);
     expand.setAttribute("aria-label", "Expand line " + state.ids[index]);
     header.append(expand);
+    if (state.navTarget && state.ids[index] === state.navTarget) card.classList.add("nav-target");
     const body = element("div", "line-body");
     for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(languageCell(index, l));
     card.append(header, body);
     return card;
   }
 
-  function detailText(index) {
+  // Exact stored string for one language. Copy Raw uses this directly so no
+  // identifier, language label, explanation or formatting is ever added.
+  function storedRawText(index, languageIndex) {
+    const column = state.texts[languageIndex];
+    return (column && column[index]) || "";
+  }
+
+  // Detailed labelled overview for the inspection UI. Never used for Copy Raw.
+  // The readable mode keeps ruby base and reading and omits control codes.
+  function detailText(index, mode = "raw") {
     const parts = ["ID: " + state.ids[index]];
     if (state.eventIds[index]) parts.push("Event: " + state.eventIds[index]);
+    const api = textFormatApi();
     for (let l = 0; l < state.languages.length; l++) {
       if (!state.enabled[l]) continue;
-      parts.push(LABELS[state.languages[l]] + ": " + state.texts[l][index]);
+      const value = storedRawText(index, l);
+      const readable = mode === "readable" && api ? api.readable(value, "copy") : value;
+      parts.push(LABELS[state.languages[l]] + ": " + readable);
     }
     return parts.join("\n");
   }
 
-  function fallbackCopy(text) {
+  // Textarea values normalize CR and CRLF to LF per the HTML spec. Never claim
+  // an exact copy when the source cannot be represented unchanged. Raw copies
+  // must be byte-for-byte identical to the stored string; Readable serialization
+  // uses the same helper but has no CR bytes of its own.
+  function fallbackCopy(text, label) {
     const area = document.createElement("textarea");
     area.value = text;
+    // Deterministic preflight: if the textarea normalizes the source, refuse
+    // to attempt a lossy copy and report the failure honestly.
+    if (area.value !== text) {
+      toast("Exact copy unavailable in this browser (line endings would change)");
+      return false;
+    }
     area.style.position = "fixed";
     area.style.opacity = "0";
     document.body.append(area);
     area.select();
+    const selected = area.value;
     let copied = false;
-    try { copied = document.execCommand("copy"); } catch (_) { /* the browser may block copying */ }
+    try { copied = Boolean(document.execCommand("copy")); } catch (_) { /* the browser may block copying */ }
     area.remove();
-    toast(copied ? "Line copied" : "Clipboard unavailable in this browser");
+    if (!copied) {
+      toast("Clipboard unavailable in this browser");
+      return false;
+    }
+    if (selected !== text) {
+      toast("Exact copy unavailable in this browser (selected text differs)");
+      return false;
+    }
+    toast((label || "Line") + " copied");
+    return true;
   }
 
-  function copyDetail(index) {
-    const text = detailText(index);
+  // A bounded preview for the neighbor list: the shared interpretation's
+  // base text over the enabled languages, truncated by grapheme so a control
+  // code or a surrogate pair is never cut in half.
+  function neighborSample(index) {
+    const api = textFormatApi();
+    let sample = "";
+    for (let l = 0; l < state.languages.length; l++) {
+      if (!state.enabled[l]) continue;
+      const value = (state.texts[l] && state.texts[l][index]) || "";
+      if (isPlaceholderText(value)) continue;
+      const readable = api ? api.readable(value, "base") : value;
+      if (readable.trim()) { sample = readable.trim(); break; }
+    }
+    if (!sample) return "No text";
+    let parts;
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      parts = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(sample)].map(part => part.segment);
+    } else {
+      parts = Array.from(sample);
+    }
+    return parts.length > 90 ? parts.slice(0, 90).join("") + "…" : sample;
+  }
+
+  // Copy Raw returns the exact original stored string for one language with
+  // no ID, label, explanation or whitespace change. Language identity stays
+  // in the surrounding UI (the detail dialog and the language cell).
+  function bindingForCopy(index, languageIndex) {
+    const cell = languageCell(index, languageIndex);
+    const copy = element("button", "text-button copy-language-raw", "Copy raw");
+    copy.type = "button";
+    copy.dataset.copyIndex = String(index);
+    copy.dataset.copyLanguage = String(languageIndex);
+    copy.setAttribute("aria-label", "Copy raw " + LABELS[state.languages[languageIndex]] + " line");
+    copy.addEventListener("click", () => copyDetail(index, "raw", languageIndex));
+    cell.append(copy);
+    return cell;
+  }
+
+  function copyExact(text, label) {
+    const done = () => toast(label + " copied");
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => toast("Line copied"), () => fallbackCopy(text));
-    } else fallbackCopy(text);
+      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, label));
+    } else fallbackCopy(text, label);
+  }
+
+  function copyDetail(index, mode = "raw", languageIndex = 0) {
+    if (mode === "raw") {
+      copyExact(storedRawText(index, languageIndex), "Raw line");
+      return;
+    }
+    copyExact(detailText(index, "readable"), "Readable line");
   }
 
   // Raw identifiers live here, in an on-demand panel, not in the row itself.
@@ -1089,9 +2247,45 @@
         if (!hosted.hashesVerified) fields.push(["Integrity", "shard hashes not verified by this browser"]);
       }
       for (const [label, value] of associationFields(index)) fields.push([label, value]);
+      // Every control code per language, unnamed ones included, so nothing is
+      // only visible through its rendering.
+      const format = textFormatApi();
+      const rubyFields = [];
+      if (format) {
+        for (let l = 0; l < state.languages.length; l++) {
+          if (!state.enabled[l]) continue;
+          const summary = format.controlSummary(state.texts[l][index] || "");
+          const parts = Object.keys(summary.codes).map(code => {
+            const info = format.codeInfo(code);
+            return "^" + code + " ×" + summary.codes[code] + " — " + info.grade + (info.family ? " " + info.family : "") + "; " + info.note.replace(/\.$/, "");
+          });
+          if (summary.ruby) parts.push("ruby ×" + summary.ruby);
+          if (!parts.length) continue;
+          fields.push(["Controls · " + LABELS[state.languages[l]], parts.join(", ")]);
+          if (summary.ruby) rubyFields.push({ language: l, spans: format.parseText(state.texts[l][index] || "").ruby });
+        }
+      }
       const major = majorOf(state.eventIds[index]);
       if (major) fields.push(["Provisional grouping", major + " · event-ID prefix, not a verified chapter"]);
       for (const [label, value] of fields) tech.append(element("dt", null, label), element("dd", null, value));
+      // Every ruby association is inspectable: the first pairs inline and all
+      // of them in an expandable list. An empty reading is named, and the
+      // stored text is never altered to display it.
+      for (const { language, spans } of rubyFields) {
+        const pairLabel = span => (span.reading ? span.base + " → " + span.reading : span.base + " → (empty reading)");
+        const dd = element("dd");
+        if (spans.length <= 2) dd.textContent = spans.map(pairLabel).join("; ");
+        else {
+          dd.textContent = pairLabel(spans[0]) + "; ";
+          const details = element("details", "ruby-pairs");
+          details.append(element("summary", null, "All " + spans.length + " pairs"));
+          const list = element("ol", "ruby-pair-list");
+          for (const span of spans) list.append(element("li", null, pairLabel(span)));
+          details.append(list);
+          dd.append(details);
+        }
+        tech.append(element("dt", null, "Ruby · " + LABELS[state.languages[language]]), dd);
+      }
     }
     // Neighbors come from the original resource order, so a line is always
     // shown with its surroundings even when a search hides them.
@@ -1105,21 +2299,20 @@
         item.type = "button";
         item.dataset.neighbor = String(i);
         if (i === index) item.setAttribute("aria-current", "true");
-        const sample = state.texts[0][i].trim() || state.texts[1][i].trim() || "";
         item.append(
           element("span", "neighbor-position", "Line " + (i + 1) + (state.eventIds[i] ? " · " + state.eventIds[i] : "")),
-          element("span", "neighbor-text", sample ? (sample.length > 90 ? sample.slice(0, 90) + "…" : sample) : "No text")
+          element("span", "neighbor-text", neighborSample(i))
         );
         neighbors.append(item);
       }
     }
     const body = $("detail-body");
     body.replaceChildren();
-    for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(languageCell(index, l));
+    for (let l = 0; l < state.languages.length; l++) if (state.enabled[l]) body.append(bindingForCopy(index, l));
     const dialog = $("detail-dialog");
-    $("detail-copy").onclick = () => copyDetail(index);
-    state.lastLineId = state.ids[index];
-    saveReadingState();
+    if ($("detail-copy-readable")) $("detail-copy-readable").onclick = () => copyDetail(index, "readable");
+    // The shared reading position belongs to Reader navigation: inspecting a
+    // line here must not overwrite where the reader actually is.
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
   }
 
@@ -1136,11 +2329,23 @@
     if (node) node.textContent = message;
   }
 
+  // The banner names the action it can actually perform: re-selecting is not
+  // reconnecting (the Asset Viewer's wording for Brave).
+  let folderReselect = false;
+
+  function updateRestoreAction() {
+    const button = $("restore-connect");
+    if (!button) return;
+    const canReconnect = !!(savedFolder && savedFolder.dir) && !folderReselect;
+    button.textContent = canReconnect ? "Reconnect" : "Choose game folder";
+  }
+
   function showRestore(index, note) {
     if (!$("restore-banner")) return;
     $("restore-banner").hidden = false;
     if ($("restore-title")) $("restore-title").textContent = "Saved game folder · " + index.folderName;
     if ($("restore-note")) $("restore-note").textContent = note;
+    updateRestoreAction();
   }
 
   function hideRestore() {
@@ -1160,7 +2365,7 @@
       folderStatus("Saved folder: " + savedFolder.index.folderName);
       if (!savedFolder.dir) {
         folderStatus("Saved folder index found. Choose the game folder again to open it.");
-        showRestore(savedFolder.index, "Choose the folder again to restore it - this browser did not keep the folder handle.");
+        showRestore(savedFolder.index, "This browser did not keep folder access. Choose the game folder once - the saved index reopens the container without rescanning.");
         return;
       }
       // Query only: a permission request needs a user gesture, so startup
@@ -1173,10 +2378,14 @@
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
         folderStatus("Saved folder found. Reconnect to allow access.");
         showRestore(savedFolder.index, "The browser needs your permission again. Reconnect to restore the folder.");
-      } else {
+      } else if (permission === "denied") {
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
         folderStatus("Saved folder access is blocked. Choose the game folder again.");
         showRestore(savedFolder.index, "Access is blocked. Choose the game folder again, or Forget the saved entry.");
+      } else {
+        if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
+        folderStatus("This browser cannot restore folder access by itself. Choose the game folder again.");
+        showRestore(savedFolder.index, "Choose the game folder again - the saved index reopens it without rescanning.");
       }
     } catch (error) {
       folderStatus("Folder persistence unavailable: " + (error && error.message ? error.message : error));
@@ -1194,7 +2403,8 @@
       size: container.file.size, lastModified: container.file.lastModified
     };
     try {
-      const result = await folderStore.save(record, handle, storageVersion);
+      // The store is revisioned: an empty store starts at 0.
+      const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
       if (!result.ok) {
         storageVersion = result.revision;
         toast("Another tab changed the saved folder. Choose the folder again.");
@@ -1202,6 +2412,7 @@
       }
       storageVersion = result.revision;
       savedFolder = { index: record, dir: result.keptHandle ? handle : null };
+      folderReselect = false;
       if ($("forget-folder")) $("forget-folder").hidden = false;
       folderStatus(result.keptHandle
         ? "Game folder remembered. Access may need confirmation after a refresh."
@@ -1217,6 +2428,21 @@
     if ($("progress")) $("progress").hidden = false;
     folderStatus("Reading " + (handle.name || "the folder") + "…");
     try {
+      // Saved-index reuse (the Asset Viewer's mechanism): a remembered
+      // container is reopened directly instead of walking the whole folder.
+      if (savedFolder && savedFolder.index) {
+        try {
+          const found = await api.locateInFolder(handle, savedFolder.index);
+          if (attempt === connectAttempt && found && found.file) {
+            if ($("progress")) $("progress").hidden = true;
+            hideRestore();
+            folderStatus("Reopened the saved dialogue container: " + savedFolder.index.containerPath);
+            loadFile(found.file, savedFolder.index.containerPath);
+            if (found.changed && persist) await saveFolder(handle, { path: savedFolder.index.containerPath, file: found.file });
+            return;
+          }
+        } catch { /* a moved or unreadable file falls back to discovery */ }
+      }
       const result = await api.discoverContainer(handle, {
         shouldContinue: () => attempt === connectAttempt,
         onProgress: p => {
@@ -1247,11 +2473,15 @@
 
   async function reconnectFolder(automatic = false) {
     const api = folderApi();
-    if (!savedFolder || !savedFolder.dir) { await pickFolder(); return; }
+    // No usable handle (or a reconnect that already failed): re-selecting the
+    // folder is the recovery action, and the saved index makes it fast.
+    if (folderReselect || !savedFolder || !savedFolder.dir) { await pickFolder(); return; }
     const handle = savedFolder.dir;
     // A blocked permission cannot be re-prompted usefully; select again.
     const permission = await api.accessState(handle, !automatic);
     if (permission !== "granted") {
+      folderReselect = true;
+      updateRestoreAction();
       folderStatus(permission === "denied"
         ? "Folder access is blocked. Choose the game folder again."
         : "Folder access was not granted. Choose the game folder again.");
@@ -1261,6 +2491,7 @@
       const found = await api.locateInFolder(handle, savedFolder.index);
       if (found.file) {
         loadFile(found.file, savedFolder.index.containerPath);
+        hideRestore();
         folderStatus("Reconnected to the saved game folder.");
         // A moved or updated file is re-indexed under its new identity.
         if (found.changed) await saveFolder(handle, { path: savedFolder.index.containerPath, file: found.file });
@@ -1269,6 +2500,8 @@
       folderStatus("The saved container is no longer at its old path. Searching the folder again…");
       await connectHandle(handle);
     } catch (error) {
+      folderReselect = true;
+      updateRestoreAction();
       folderStatus("The saved folder is no longer available. Choose the game folder again.");
     }
   }
@@ -1292,23 +2525,85 @@
     return connectFiles([...files].map(file => ({ path: file.webkitRelativePath || file.name, name: file.name, file })));
   }
 
+  // The saved index names the container, so a re-selected folder reopens it
+  // without walking every file (the Asset Viewer's saved-index reuse).
+  function findSavedContainer(listing) {
+    const saved = savedFolder && savedFolder.index;
+    if (!saved || !listing) return null;
+    const segments = saved.containerPath.split("/").filter(Boolean);
+    const name = segments[segments.length - 1];
+    const tail = segments.slice(-2).join("/");
+    const matches = listing.filter(item => item.name === name ||
+      (item.path && (item.path === saved.containerPath || item.path.endsWith("/" + tail))));
+    if (!matches.length) return null;
+    return matches.find(item => item.file && item.file.size === saved.size && item.file.lastModified === saved.lastModified) || matches[0];
+  }
+
+  // Records the container identity even when the browser kept no directory
+  // handle (Brave without File System Access), so the next visit can offer a
+  // one-click re-selection instead of a full folder scan.
+  async function saveIndexOnly(container, folderName) {
+    if (!folderStore || !container || !container.file) return;
+    if ($("folder-remember") && !$("folder-remember").checked) return;
+    // A handle belongs to the folder it was chosen for: never pair it with a
+    // different selection (the Asset Viewer requires the folder name to match).
+    const previous = savedFolder;
+    const handle = previous && previous.dir && previous.index.folderName === folderName ? previous.dir : null;
+    const record = {
+      version: 1,
+      folderName: folderName || "Game folder",
+      containerPath: container.path,
+      size: container.file.size,
+      lastModified: container.file.lastModified
+    };
+    try {
+      const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
+      if (!result.ok) { storageVersion = result.revision; return; }
+      storageVersion = result.revision;
+      savedFolder = { index: record, dir: result.keptHandle ? handle : null };
+      folderReselect = false;
+      if ($("forget-folder")) $("forget-folder").hidden = false;
+      updateRestoreAction();
+    } catch { /* remembering is a convenience; loading already succeeded */ }
+  }
+
   async function connectFiles(listing) {
     const api = folderApi();
     if (!api || !listing || !listing.length) return;
     const attempt = ++connectAttempt;
     if ($("progress")) $("progress").hidden = false;
     try {
+      const firstPath = listing[0].path || "";
+      const folderName = firstPath.includes("/") ? firstPath.split("/")[0] : "Game folder";
+      const reused = findSavedContainer(listing);
+      if (reused) {
+        if ($("progress")) $("progress").hidden = true;
+        hideRestore();
+        folderStatus("Reopened the saved dialogue container: " + reused.path);
+        loadFile(reused.file, reused.path);
+        await saveIndexOnly(reused, folderName);
+        return;
+      }
       const result = await api.discoverFromFiles(listing, { shouldContinue: () => attempt === connectAttempt });
       if (attempt !== connectAttempt) return;
       if ($("progress")) $("progress").hidden = true;
-      if (!result.container) { folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + "."); return; }
+      if (!result.container) {
+        folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + ".");
+        toast("No dialogue container was found in that folder");
+        return;
+      }
+      hideRestore();
       folderStatus("Found the dialogue container: " + result.container.path);
       loadFile(result.container.file, result.container.path);
-      folderStatus("Loaded from the folder. This browser cannot remember the folder across refreshes; folder restore needs File System Access support.");
+      await saveIndexOnly(result.container, folderName);
+      if ($("folder-remember") && !$("folder-remember").checked) folderStatus("Loaded from the folder. Remembering is off, so it will not be restored next time.");
+      else if (savedFolder && savedFolder.dir) folderStatus("Loaded from the folder.");
+      else folderStatus("Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.");
     } catch (error) {
       if ($("progress")) $("progress").hidden = true;
       if (attempt !== connectAttempt) return;
       folderStatus("Could not read the folder: " + (error && error.message ? error.message : error));
+      toast("Could not read the folder");
     }
   }
 
@@ -1439,12 +2734,33 @@
     }
     if ($("restore-connect")) $("restore-connect").addEventListener("click", () => void reconnectFolder(false));
     if ($("restore-forget")) $("restore-forget").addEventListener("click", () => void forgetFolder());
+    // Research: Rendered is the default view; Raw keeps every stored
+    // character visible. Story and Reader always render.
+    const syncTextView = () => {
+      if ($("text-view-rendered")) $("text-view-rendered").setAttribute("aria-pressed", String(state.rendered));
+      if ($("text-view-raw")) $("text-view-raw").setAttribute("aria-pressed", String(!state.rendered));
+    };
+    const setTextView = value => {
+      state.rendered = value !== "raw";
+      writePreference(PREFERENCES.preview, state.rendered ? "on" : "off");
+      syncTextView();
+      // Rows change height with the formatting: keep the reading line in place.
+      invalidateMetrics();
+    };
+    if ($("text-view-rendered")) $("text-view-rendered").addEventListener("click", () => setTextView("rendered"));
+    if ($("text-view-raw")) $("text-view-raw").addEventListener("click", () => setTextView("raw"));
+    syncTextView();
+    // Bundled fonts may settle after the first measurement: re-measure once
+    // they are ready, keeping the reading line.
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+      document.fonts.ready.then(() => invalidateMetrics()).catch(() => {});
+    }
     if ($("tech-toggle")) {
       $("tech-toggle").checked = state.tech;
       $("tech-toggle").addEventListener("change", event => {
         state.tech = event.target.checked;
         writePreference(PREFERENCES.technical, state.tech ? "on" : "off");
-        renderWindow();
+        invalidateMetrics();
       });
     }
     for (const name of MODES) {
@@ -1465,30 +2781,80 @@
         if (target && typeof target.focus === "function") target.focus();
       });
     }
-    if ($("reader-language")) {
-      $("reader-language").value = String(state.readerLanguage);
-      $("reader-language").addEventListener("change", event => {
-        const value = Number(event.target.value);
-        state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
-        writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
-        metricReset(state.filtered.length);
-        renderWindow();
-      });
-    }
+    // ---- Reader controls -------------------------------------------------
+    if ($("reader-language")) $("reader-language").addEventListener("change", event => {
+      const value = Number(event.target.value);
+      state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
+      writePreference(PREFERENCES.readerLanguage, String(state.readerLanguage));
+      revealedTranslations.clear();
+      invalidateMetrics();
+    });
+    if ($("reader-translation")) $("reader-translation").addEventListener("change", event => {
+      const value = event.target.value;
+      state.readerTranslation = value === "auto" ? "auto" : String(Number(value));
+      writePreference(PREFERENCES.readerTranslation, state.readerTranslation);
+      revealedTranslations.clear();
+      invalidateMetrics();
+    });
+    if ($("reader-visibility")) $("reader-visibility").addEventListener("change", event => {
+      if (!REVEAL_MODES.includes(event.target.value)) return;
+      state.readerReveal = event.target.value;
+      writePreference(PREFERENCES.readerReveal, state.readerReveal);
+      invalidateMetrics();
+    });
+    if ($("reader-measure")) $("reader-measure").addEventListener("change", event => {
+      if (!READER_MEASURES.includes(event.target.value)) return;
+      state.readerMeasure = event.target.value;
+      writePreference(PREFERENCES.readerMeasure, state.readerMeasure);
+      applyReaderPreferences();
+      invalidateMetrics();
+    });
+    const changeReaderSize = delta => {
+      const at = READER_SIZES.indexOf(state.readerSize);
+      const next = READER_SIZES[Math.max(0, Math.min(READER_SIZES.length - 1, (at < 0 ? 2 : at) + delta))];
+      if (next === state.readerSize) return;
+      state.readerSize = next;
+      writePreference(PREFERENCES.readerSize, String(next));
+      applyReaderPreferences();
+      invalidateMetrics();
+    };
+    if ($("reader-size-down")) $("reader-size-down").addEventListener("click", () => changeReaderSize(-1));
+    if ($("reader-size-up")) $("reader-size-up").addEventListener("click", () => changeReaderSize(1));
+    if ($("reader-focus")) $("reader-focus").addEventListener("click", () => {
+      state.readerFocus = !state.readerFocus;
+      writePreference(PREFERENCES.readerFocus, state.readerFocus ? "on" : "off");
+      applyReaderPreferences();
+      invalidateMetrics();
+    });
+    if ($("reader-prev-chapter")) $("reader-prev-chapter").addEventListener("click", () => stepReaderChapter(-1));
+    if ($("reader-next-chapter")) $("reader-next-chapter").addEventListener("click", () => stepReaderChapter(1));
+    if ($("reader-inspect")) $("reader-inspect").addEventListener("click", () => {
+      const position = readingLinePosition();
+      if (position >= 0) inspectInResearch(state.filtered[position]);
+    });
+    if ($("reader-contents")) $("reader-contents").addEventListener("click", () => {
+      showReaderContents();
+      $("reader-contents").setAttribute("aria-expanded", "true");
+    });
     if ($("group-filter")) $("group-filter").addEventListener("input", event => {
       state.groupFilter = event.target.value;
+      clearReveal();
       applyFilters();
     });
     if ($("language-filter")) $("language-filter").addEventListener("change", event => {
       state.languageFilter = event.target.value;
+      clearReveal();
       applyFilters();
     });
     if ($("sort-order")) $("sort-order").addEventListener("change", event => {
       state.sort = event.target.value;
+      clearReveal();
       applyFilters();
+      updateReaderMeta();
     });
     if ($("chapter-filter")) $("chapter-filter").addEventListener("change", event => {
       state.chapter = event.target.value;
+      clearReveal();
       syncStorySelection();
       applyFilters();
       saveReadingState();
@@ -1503,11 +2869,16 @@
     if ($("reset-reading-state")) $("reset-reading-state").addEventListener("click", () => {
       const api = readerApi();
       const dataset = datasetIdentity();
-      if (!api || !dataset) { toast("Load a hosted dataset first"); return; }
+      if (!api || !dataset) { toast("Load dialogue first"); return; }
       let cleared = false;
       try { cleared = api.clear(globalThis.localStorage, dataset); } catch { cleared = false; }
       if (!cleared) { toast("Reading state could not be cleared"); return; }
       state.lastLineId = null;
+      // Chapter positions and per-mode scroll snapshots are part of the
+      // reading state too.
+      for (const key of Object.keys(chapterPositions)) delete chapterPositions[key];
+      saveChapterPositions();
+      for (const snapshot of Object.values(savedModes)) { snapshot.scrollTop = 0; snapshot.anchor = null; }
       toast("Reading state cleared");
     });
     if ($("hosted-base")) {
@@ -1521,15 +2892,15 @@
       $("coverage-filter").addEventListener("change", event => {
         state.coverage = event.target.value;
         writePreference(PREFERENCES.coverage, state.coverage);
+        clearReveal();
         applyFilters();
         saveReadingState();
       });
     }
-    let searchTimer = null;
     $("search").addEventListener("input", event => {
       const value = event.target.value;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { state.query = value; applyFilters(); saveReadingState(); }, 120);
+      searchTimer = setTimeout(() => { state.query = value; clearReveal(); applyFilters(); saveReadingState(); }, 120);
     });
     document.querySelectorAll("[data-language]").forEach(box => {
       box.checked = !!state.enabled[Number(box.dataset.language)];
@@ -1537,11 +2908,26 @@
         state.enabled[Number(box.dataset.language)] = box.checked;
         if (!state.enabled.some(Boolean)) { box.checked = true; state.enabled[Number(box.dataset.language)] = true; }
         writePreference(PREFERENCES.languages, JSON.stringify(state.enabled));
-        renderWindow();
+        clearReveal();
+        invalidateMetrics();
       });
     });
-    $("result-list").addEventListener("scroll", () => requestAnimationFrame(renderWindow), { passive: true });
+    // One render per frame, however many scroll events arrive.
+    let scrollFrame = 0;
+    $("result-list").addEventListener("scroll", () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; renderWindow(); updateReaderPosition(); });
+    }, { passive: true });
+    $("result-list").addEventListener("keydown", readerKeydown);
     $("result-list").addEventListener("click", event => {
+      const nav = event.target.closest("[data-nav]");
+      if (nav) {
+        const index = Number(nav.dataset.line);
+        if (nav.dataset.nav === "reader") readInContext(index);
+        else if (nav.dataset.nav === "story") openInStory(index);
+        else if (nav.dataset.nav === "research") inspectInResearch(index);
+        return;
+      }
       const button = event.target.closest("[data-expand]");
       if (button) openDetail(Number(button.dataset.expand));
     });
@@ -1550,19 +2936,42 @@
       const button = event.target.closest("[data-neighbor]");
       if (button) openDetail(Number(button.dataset.neighbor));
     });
-    window.addEventListener("resize", renderWindow);
+    // A resize reflows every row: debounce, then re-measure the whole list.
+    // The viewport height has already changed when the event fires, so the
+    // reading line is the last known anchor, not a fresh computation.
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+      const anchor = state.mode === "reader" && state.readerAnchor !== null ? { index: state.readerAnchor } : null;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => invalidateMetrics(anchor), 120);
+    });
     setInterval(updateMemory, 2000);
   }
 
   state.enabled = savedLanguages() || state.enabled;
+  startupEnabled = state.enabled.slice();
   const storedCoverage = readPreference(PREFERENCES.coverage);
   state.coverage = ["untranslated", "translated"].includes(storedCoverage) ? storedCoverage : "";
   state.tech = readPreference(PREFERENCES.technical) === "on";
+  // Rendered is the default; only an explicit Raw choice turns it off.
+  state.rendered = readPreference(PREFERENCES.preview) !== "off";
   const storedReaderLanguage = Number(readPreference(PREFERENCES.readerLanguage));
   if (readPreference(PREFERENCES.readerLanguage) !== null && Number.isInteger(storedReaderLanguage) && storedReaderLanguage >= 0 && storedReaderLanguage < 5) state.readerLanguage = storedReaderLanguage;
+  const storedTranslation = readPreference(PREFERENCES.readerTranslation);
+  if (storedTranslation === "auto") state.readerTranslation = "auto";
+  else if (storedTranslation !== null && Number.isInteger(Number(storedTranslation)) && Number(storedTranslation) >= 0 && Number(storedTranslation) < 5) state.readerTranslation = String(Number(storedTranslation));
+  const storedReveal = readPreference(PREFERENCES.readerReveal);
+  if (REVEAL_MODES.includes(storedReveal)) state.readerReveal = storedReveal;
+  const storedSize = Number(readPreference(PREFERENCES.readerSize));
+  if (READER_SIZES.includes(storedSize)) state.readerSize = storedSize;
+  const storedMeasure = readPreference(PREFERENCES.readerMeasure);
+  if (READER_MEASURES.includes(storedMeasure)) state.readerMeasure = storedMeasure;
+  state.readerFocus = readPreference(PREFERENCES.readerFocus) === "on";
   prefillHostedBase();
   metricReset(0);
   bindEvents();
+  applyReaderPreferences();
+  updateReaderMeta();
   setMode(readPreference(PREFERENCES.mode) || "research", { persist: false });
   renderStoryOutline(chapterEntries());
   renderWindow();
@@ -1571,8 +2980,15 @@
   globalThis.DialogueFatesr = {
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
-    setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection,
-    readerPrimary, translationFor,
-    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW
+    setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection, connectFiles,
+    appendFormatted, detailText, storedRawText, copyDetail, plainKeysFor,
+    readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
+    renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
+    updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,
+    stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,
+    readInContext, openInStory, inspectInResearch, selectReaderChapter, stepReaderChapter,
+    readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
+    metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW,
+    rowGap, saveChapterPositions, sectionKeysAt
   };
 })();

@@ -3,7 +3,7 @@
    ~210 MB container is never fully loaded. Nothing leaves the device. */
 "use strict";
 
-importScripts("arch-core.js");
+importScripts("arch-core.js", "text-format.js");
 
 const WINDOW_BYTES = 16 * 1024 * 1024;
 
@@ -78,6 +78,18 @@ function searchKeys(texts, count) {
   return keys;
 }
 
+// The same lines with the interpreted base text (ruby base kept, control codes
+// omitted), so a query can match across a control or a ruby annotation while
+// the raw key still matches the original text and the ruby readings.
+function plainSearchKeys(texts, count) {
+  const format = self.DialogueTextFormat;
+  const keys = new Array(count);
+  for (let i = 0; i < count; i++) {
+    keys[i] = format ? format.searchKey(texts.map(column => column[i])) : "";
+  }
+  return keys;
+}
+
 self.onmessage = async event => {
   const data = event.data || {};
   if (data.type !== "load") return;
@@ -117,11 +129,12 @@ self.onmessage = async event => {
     const lines = buildLines(groups, data.file.name || "container", events);
     const indexedAt = performance.now();
     const keys = searchKeys(lines.texts, lines.ids.length);
+    const plainKeys = plainSearchKeys(lines.texts, lines.ids.length);
     const keysAt = performance.now();
     self.postMessage({
       type: "done",
       ids: lines.ids, groupStarts: lines.groupStarts, lineNumbers: lines.lineNumbers, eventIds: lines.eventIds,
-      texts: lines.texts, keys,
+      texts: lines.texts, keys, plainKeys,
       languages: DialogueArch.LANGUAGES,
       stats: {
         entries: archive.count,

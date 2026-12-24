@@ -22,7 +22,6 @@
   --sidebar-surface: #eeebe3;
 }
 
-/* Dark mode is owned by the shared EIGETSU theme (site.css). */
 
 :root[data-theme="dark"] .button-primary { color: #1a1a24; }
 :root[data-theme="dark"] .topbar .button-primary { color: #252332; }
@@ -103,6 +102,9 @@
 .tech-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 9px 0 2px; }
 .tech-details dt { color: var(--muted); font-size: 12px; }
 .tech-details dd { margin: 0; font: 12px/1.5 Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
+.ruby-pairs { margin-top: 4px; }
+.ruby-pairs summary { cursor: pointer; color: var(--muted); font: 12px/1.5 var(--sans); }
+.ruby-pair-list { margin: 4px 0 0; padding-left: 18px; font: 12px/1.6 var(--sans); }
 
 /* ---- Folder controls --------------------------------------------------- */
 .folder-actions { display: grid; gap: 2px; margin-top: 4px; }
@@ -205,37 +207,230 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .story-heading h2 { margin: 2px 0 4px; font-size: 24px; }
 .story-heading .field-note { margin: 0; }
 
-/* ---- Reader: one language with a revealable translation ---------------- */
-.reader-bar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
-  margin-bottom: 14px; padding: 12px 16px; border: 1px solid var(--line);
-  border-radius: 12px; background: var(--panel);
+/* ---- Reader: continuous reading document -------------------------------- */
+:root[data-mode="reader"] .hero { display: none; }
+:root[data-mode="reader"] .results { margin-top: 8px; }
+:root[data-mode="reader"] .virtual-window { gap: 0; max-width: var(--reader-measure, 68ch); margin-inline: auto; }
+:root[data-mode="reader"] .search-meta { display: none; }
+:root[data-mode="reader"] .results-header { display: none; }
+:root[data-mode="reader"] .virtual { min-height: 320px; max-height: none; }
+/* Source management stays one click away (the topbar's Open game folder and
+   the Research mode) instead of dominating the reading rail. */
+:root[data-mode="reader"] #source-block { display: none; }
+
+/* One scroll surface: the reading list fills the window and the contents
+   rail scrolls independently, so the page itself never scrolls. */
+@media (min-width: 901px) {
+  :root[data-mode="reader"] body { height: 100vh; overflow: hidden; }
+  :root[data-mode="reader"] .workspace { height: calc(100vh - 128px); min-height: 0; }
+  :root[data-mode="reader"] .main-content { min-height: 0; }
+  :root[data-mode="reader"] .main-inner { height: 100%; min-height: 0; padding-top: 12px; padding-bottom: 12px; }
+  :root[data-mode="reader"] .results { flex: 1 1 0; min-height: 0; margin-top: 0; }
+  :root[data-mode="reader"] .virtual { flex: 1 1 0; min-height: 0; }
+  :root[data-mode="reader"] .sidebar { height: 100%; overflow-y: auto; }
+  :root[data-mode="reader"] .sidebar-inner { position: static; max-height: none; overflow: visible; }
 }
-.reader-bar .field-label { margin: 0; }
-.reader-bar select.compact { width: auto; min-width: 180px; margin: 0; }
-.reader-bar .field-note { margin: 0; }
-.reader-line {
-  position: relative; padding: 14px 18px; border: 1px solid var(--line-soft);
-  border-radius: 12px; background: var(--panel);
+
+.reader-doc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
+.reader-doc-title { display: flex; align-items: baseline; gap: 10px; }
+.reader-doc-title .section-kicker { margin: 0; font-size: 9px; }
+.reader-doc-title h1 { margin: 0; font: 500 21px/1.15 var(--serif); letter-spacing: -.02em; }
+.reader-doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 11px; }
+.evidence-chip {
+  display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px;
+  padding: 1px 7px; font-size: 10px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
 }
-.reader-primary { margin: 0; font-size: 16px; line-height: 1.7; }
-.reader-primary.ja, .reader-secondary.ja { font-family: var(--jp); }
+.evidence-chip.verified { color: var(--eigetsu-status-success-text); }
+.evidence-chip.candidate { color: var(--accent); }
+.evidence-chip.provisional { color: var(--eigetsu-status-danger-text); }
+.evidence-chip.unknown, .evidence-chip.source { color: var(--muted); }
+
+.reader-settings {
+  position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 6px 12px; padding: 7px 10px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+}
+.reader-field { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; color: var(--muted); }
+.reader-field select.compact { width: auto; min-width: 108px; margin: 0; min-height: 28px; font-size: 12px; padding: 3px 22px 3px 8px; }
+.reader-size-field .size-button {
+  border: 1px solid var(--line); background: var(--hover); color: var(--ink);
+  border-radius: 7px; min-width: 28px; padding: 3px 6px; font-size: 11px; font-weight: 700;
+}
+.reader-size-field .size-button:disabled { opacity: .45; }
+.reader-focus-button, .reader-contents-button {
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 650;
+}
+.reader-focus-button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft-gold); }
+.reader-contents-button { display: none; }
+
+/* Slim bottom position bar: the approved prototype's footer. */
+.reader-position { display: none; }
+:root[data-mode="reader"] .reader-position {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 10px;
+  flex: none; padding: 4px 14px; border-top: 1px solid var(--line);
+  background: var(--panel); font-size: 11px; color: var(--muted);
+}
+.reader-position-section { display: inline-flex; align-items: center; gap: 7px; min-width: 140px; color: var(--ink); font-weight: 650; }
+.reader-progress-track { flex: 1 1 140px; height: 3px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.reader-progress-track i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .15s linear; }
+.reader-position-metrics { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.reader-corpus { color: var(--accent); }
+.chapter-step {
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 6px; min-width: 22px; height: 22px; padding: 0 6px; font-size: 13px; line-height: 1;
+}
+.chapter-step:disabled { opacity: .4; }
+.reader-inspect { border: 0; background: none; color: var(--accent); font-size: 11px; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; padding: 0; }
+.reader-narrative { border-left: 1px solid var(--line); padding-left: 12px; }
+
+.reader-toc { display: grid; gap: 3px; margin-top: 6px; }
+.reader-toc-entry {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  border: 1px solid transparent; border-radius: 8px; background: none;
+  color: var(--muted); padding: 7px 8px; font-size: 13px;
+}
+.reader-toc-entry:hover { background: var(--hover); color: var(--ink); }
+.reader-toc-entry[aria-current="true"] { border-color: var(--accent); background: var(--soft-gold); color: var(--ink); font-weight: 650; }
+.reader-toc-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.reader-toc-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Paragraph rhythm instead of per-line rules. The bottom padding is part of
+   the row, so the measured height (and the Fenwick index) includes it. */
+.reader-line { position: relative; margin: 0; padding: 0 18px 22px; border: 0; background: none; }
+.reader-section-head { padding-top: 10px; margin-bottom: 8px; }
+.reader-section-head:first-child { padding-top: 0; }
+.reader-section-title { display: inline; margin: 0; font: 500 24px/1.2 var(--serif); }
+.reader-section-head .evidence-chip { margin-left: 10px; }
+.reader-section-note { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.reader-speaker { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .02em; }
+.reader-primary {
+  margin: 0; font-size: var(--reader-size, 17px); line-height: 1.85;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.reader-primary.ja, .reader-secondary.ja, .reader-speaker.ja { font-family: var(--jp); }
+.reader-primary.missing { color: var(--muted); font-style: italic; }
 .reader-reveal {
-  margin-top: 8px; padding: 2px 0; border: 0; background: none; color: var(--accent);
-  font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px;
+  margin-top: 2px; min-height: 26px; padding: 2px 9px; border: 1px solid transparent;
+  border-radius: 999px; background: none; color: var(--accent); opacity: .6;
+  font-size: 11px; font-weight: 650;
 }
-.reader-reveal:hover { color: var(--accent-dark); }
-.reader-secondary { display: none; margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.reader-reveal:hover, .reader-reveal:focus-visible { opacity: 1; border-color: var(--line); }
+@media (pointer: coarse) {
+  .reader-reveal { min-height: 40px; padding: 2px 12px; opacity: .85; }
+  .reader-size-field .size-button, .reader-focus-button, .reader-contents-button, .reader-toc-entry { min-height: 44px; }
+}
+.reader-secondary {
+  display: none; margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--accent);
+  color: var(--muted); font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.75;
+  /* The same text semantics as .line-text: stored newlines and runs of
+     spaces are content, and a long token still wraps. */
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
+}
 .reader-line.revealed .reader-secondary { display: block; }
-/* Desktop hover previews the translation as an overlay, so hovering never
-   changes the measured row height. */
+/* Desktop hover previews the translation as an overlay, so it never changes
+   the measured row height. */
 @media (hover: hover) {
   .reader-line:not(.revealed) .reader-reveal:hover ~ .reader-secondary {
-    display: block; position: absolute; z-index: 2; left: 16px; right: 16px; top: calc(100% - 4px);
+    display: block; position: absolute; z-index: 2; left: 18px; right: 18px; top: calc(100% - 6px);
     margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--panel); box-shadow: 0 12px 32px #0006;
   }
 }
+
+/* ---- Text interpretation: ruby, pause/annotation, control markers ------ */
+/* Verified ruby uses native HTML ruby markup. The corpus also supports two
+   minimal non-lexical presentations (control evidence 2026-12-23): a pause/
+   timing boundary (^50, ^4F) rendered as an empty CSS gap, and paired
+   English annotation spans (^78...^81) rendered neutral with no invented
+   style. Every other control stays a visible, inspectable marker. */
+/* A ruby is one inline-level unit: the reading sits above the base and both
+   are in normal flow, so line boxes reserve the annotation height and the unit
+   reserves max(base, reading) width. Keeping the reading in flow avoids native
+   ruby-align stretching of the base, and gives wrapped bases, long readings,
+   preserved spaces and narrow columns one layout answer without JS margins or
+   fixed line-height hacks. */
+.dialogue-ruby {
+  display: inline-flex; flex-direction: column-reverse; align-items: center;
+  max-width: 100%; vertical-align: bottom;
+  ruby-position: over;
+  word-break: keep-all; overflow-wrap: normal;
+}
+.dialogue-ruby .ruby-base { display: block; white-space: inherit; }
+.dialogue-ruby rt {
+  display: block; max-width: 100%;
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; text-align: center;
+  font-size: .68em; line-height: 1.12; font-weight: 400; color: var(--muted); letter-spacing: 0;
+}
+/* Pause/timing boundary: an empty inline gap, never a character. Zero width
+   at line edges and punctuation boundaries; word-adjacent gaps match a normal
+   inter-word space so Latin/Hangul words do not fuse. A pause-only line shows
+   a neutral two-bar pause fallback rather than vanishing. */
+.text-pause {
+  display: inline-block; width: 0; height: 0; vertical-align: baseline;
+}
+.text-pause-gap { width: .28em; }
+.text-pause-only {
+  width: 1.1em; height: .72em; vertical-align: -0.08em; opacity: .6;
+  background: linear-gradient(to right, currentColor 0 26%, transparent 26% 74%, currentColor 74% 100%);
+}
+/* Paired ^78...^81 annotation span: structure and role are strongly supported,
+   exact in-game style is unverified, so no italic/bold/colour is invented. */
+.dialogue-annotation { display: inline; }
+.text-control {
+  display: inline-block; margin: 0 1px; padding: 0 3px; border: 1px dotted var(--line);
+  border-radius: 4px; background: var(--chip); color: var(--muted);
+  font: 10px/1.5 Consolas, ui-monospace, monospace; vertical-align: 1px; opacity: .8;
+}
+.text-control-ui { border-style: solid; background: var(--panel); }
+.text-control:hover, .text-control:focus-visible { opacity: 1; border-color: var(--accent); }
+/* Reader prioritizes uninterrupted reading: the same markers, quieter. */
+:root[data-mode="reader"] .text-control {
+  border-color: transparent; background: transparent; padding: 0 1px; opacity: .55;
+}
+:root[data-mode="reader"] .text-control-ui { border-color: var(--line); }
+:root[data-mode="reader"] .text-control:hover,
+:root[data-mode="reader"] .text-control:focus-visible { opacity: 1; border-color: var(--accent); }
+
+/* Distraction-free: the contents rail is hidden and the column is centred. */
+:root[data-mode="reader"][data-reader-focus="true"] .workspace { grid-template-columns: minmax(0, 1fr); }
+:root[data-mode="reader"][data-reader-focus="true"] .sidebar { display: none; }
+
+@media (max-width: 900px) {
+  /* One scroll surface on narrow screens too: the page is fixed and the
+     reading list scrolls; the contents stay in the drawer. */
+  :root[data-mode="reader"] body { height: 100dvh; overflow: hidden; }
+  :root[data-mode="reader"] .workspace { height: calc(100dvh - 118px); min-height: 0; }
+  :root[data-mode="reader"] .main-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  :root[data-mode="reader"] .main-inner { flex: 1 1 auto; min-height: 0; height: auto; overflow: hidden; padding-top: 8px; padding-bottom: 8px; }
+  :root[data-mode="reader"] .results { min-height: 0; }
+  :root[data-mode="reader"] .virtual { height: auto; flex: 1 1 0; min-height: 200px; }
+  :root[data-mode="reader"] .sidebar { flex: none; max-height: 100%; overflow-y: auto; }
+  :root[data-mode="reader"] .virtual-window { max-width: none; }
+  .reader-settings { position: static; }
+  .reader-contents-button { display: inline-flex; }
+  :root[data-mode="reader"] .reader-position { flex-wrap: wrap; }
+  .reader-narrative { display: none; }
+  .reader-line { padding-inline: 18px; }
+}
+
+.skip-link {
+  position: absolute; left: 12px; top: -48px; z-index: 30; padding: 8px 12px;
+  border: 1px solid var(--accent); border-radius: 8px; background: var(--panel);
+  color: var(--ink); font-size: 13px; font-weight: 650; text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
+
+/* ---- Research: rendered text by default, raw one click away ------------ */
+.research-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 2px; }
+.research-tools .field-label { margin: 0; }
+.research-tools .field-note { margin: 0; }
+.text-view-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); padding: 2px; }
+.text-view-toggle button {
+  border: 0; background: transparent; color: var(--muted); border-radius: 6px;
+  padding: 4px 12px; font-size: 12px; font-weight: 650;
+}
+.text-view-toggle button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: var(--eigetsu-shadow-1); }
 
 /* ---- Research ---------------------------------------------------------- */
 .research-card {

@@ -132,8 +132,21 @@ separate design briefs and MASTER's visual approval.
 - Accessibility: the sidebar mode panels are not associated with the mode
   tablist (only the main panels are tabpanels).
 - Pre-existing: the `/` key hint in the search box has no shortcut handler.
-- Pre-existing: the virtual window's 12px grid gap is not represented in the
-  Fenwick metrics, so offsets can drift on very long lists.
+- Resolved: the virtual window's grid gap is part of the Fenwick metrics
+  (measured stride), and it is now read from the stylesheet instead of a
+  second hard-coded constant.
+- Language identity is positional (PA-12): the five-member order is strongly
+  supported, not verified per run, the slots are not script-validated in the
+  browser, and the language list exists in several modules.
+- Event association is a 32-bit hash lookup over every non-pointer word of
+  every table (PA-15). No collision has been observed; a collision would
+  attach a wrong event ID, so it must be measured across the corpus before
+  the lookup is changed.
+- Accessibility (PA-16): virtualized rows expose no set size or position, and
+  every control marker is a tab stop.
+- An annotation's measured vertical headroom is applied to its paragraph, so
+  it protects the paragraph's first visual line; a tall reading on a later
+  wrapped line has no reserved headroom (no visible overlap was reproduced).
 
 ## Follow-ups - PR #99 review (for the final Story and Reader design)
 
@@ -146,3 +159,31 @@ separate design briefs and MASTER's visual approval.
   active mode, but `restoreReadingState` does not switch mode (the mode comes
   from its own preference). Language restore and `progress.percent` are
   tracked in the P4 follow-ups above.
+
+## Reader Mode implementation (2026-12-22)
+
+The accepted Reader design (`READER-MODE-BRIEF.md`, MASTER-approved prototype)
+is implemented in the dialogue viewer.
+
+Closed from the follow-ups above:
+
+- The translation reveal is a real toggle (click, tap, keyboard,
+  `aria-expanded` + `aria-controls`); hover is only a desktop overlay preview.
+- Primary language, translation preference, reveal mode (on demand / always /
+  hidden), text size, measure and distraction-free state persist as
+  mode-specific preferences.
+- Restoring a reading-state record restores its mode, enabled languages and
+  position; `progress.percent` is the real corpus position.
+- One reading line drives the section label, contents highlight and corpus
+  percentage; at the end 100% always matches the final section. Verified
+  narrative completion is a separate metric and is never implied.
+- Measured row heights include the 12px list gap in the card layouts (Reader
+  has no gap: its paragraph spacing is inside the row).
+- Local containers join the reading state, keyed by container file name and
+  size, so a reload restores the position without a hosted API.
+
+Still open (unchanged):
+
+- The hover preview remains CSS-only; the toggle path is covered by tests.
+- The website visual test still does not read the dialogue page.
+- Manual checks on real mobile devices and non-Chromium browsers.
