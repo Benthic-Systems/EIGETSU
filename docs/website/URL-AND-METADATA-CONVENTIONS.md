@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Approved architecture; specification only |
+| Status | Approved architecture; implemented on the four Explore pages (Phase D); phased rollout continues |
 | Date | 2026-12-23 |
 | Companion | `PAGE-REGISTRY.md`, `NAVIGATION-AND-SHELL.md`, `RESEARCH-PUBLICATION-STANDARD.md` |
 

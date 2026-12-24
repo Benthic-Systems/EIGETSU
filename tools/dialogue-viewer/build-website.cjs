@@ -74,6 +74,7 @@ function page(shell) {
   const description = "Read, search and research dialogue from your own Fate/Samurai Remnant installation or the hosted sample dataset.";
   html = html.replace(/<title>[^<]*<\/title>/, [
     "<title>Dialogue Viewer · EIGETSU</title>",
+    '  <meta name="theme-color" content="#EDE6DA">',
     '  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/dialogue/">',
     '  <meta name="description" content="' + description + '">',
     '  <meta property="og:title" content="Dialogue Viewer · EIGETSU">',

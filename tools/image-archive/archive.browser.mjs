@@ -328,7 +328,10 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     assert.equal(layout.sortVisible,true);assert.equal(layout.filterVisible,true);assert.equal(layout.overflow,false);
     if(width===390){
       t.diagnostic("First thumbnail top at 390px: "+layout.tileTop+"px");
-      assert.ok(layout.tileTop<420,"First thumbnail should appear early on mobile: "+layout.tileTop);
+      // The shared header (brand/theme/menu row) plus breadcrumbs add ~33px
+      // above the old compact header; 400px still keeps the first thumbnail
+      // well within the first 844px mobile viewport without scrolling.
+      assert.ok(layout.tileTop<400,"First thumbnail should appear early on mobile: "+layout.tileTop);
     }
   }
   assert.ok(requests.every(url=>url.startsWith("/archive/")||url.startsWith("/fonts/")||url.startsWith("/shared/")||url==="/favicon.ico"),
