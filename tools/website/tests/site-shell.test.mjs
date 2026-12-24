@@ -142,6 +142,43 @@ test("the global static files match the registry", async () => {
   assert.match(notFound, /class="eigetsu-site-footer"/);
 });
 
+test("internal links resolve to live pages or explicitly planned registry entries", async () => {
+  const root = new URL("../../../", import.meta.url);
+  const registry = JSON.parse(await readFile(new URL("website/pages.json", root), "utf8"));
+  const known = new Set(registry.pages.map((page) => page.url));
+  const planned = new Set(registry.pages.filter((page) => page.status === "planned").map((page) => page.url));
+  const pages = [
+    "website/index.html",
+    "website/archive/index.html",
+    "website/viewer/index.html",
+    "website/dialogue/index.html",
+    "website/404.html",
+  ];
+  for (const file of pages) {
+    const html = await readFile(new URL(file, root), "utf8");
+    for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      const raw = match[1];
+      if (/^(?:https?:|mailto:|#|data:)/.test(raw)) continue;
+      const pathname = raw.split("#")[0].split("?")[0];
+      if (pathname === "" || pathname.startsWith("/shared/")) continue;
+      // Resolve relative links from the page's own directory (404.html is
+      // served at the requested missing URL; its links are root-absolute).
+      const segments = (file === "website/404.html" ? "/EIGETSU/" : "/" + file.slice("website/".length))
+        .replace(/[^/]*$/, "");
+      const resolved = pathname.startsWith("/")
+        ? pathname.replace(/^\/EIGETSU/, "")
+        : new URL(pathname, "https://example.invalid" + segments).pathname.replace(/\/$/, "/") || "/";
+      if (/\.[a-z0-9]+$/i.test(resolved)) continue; // static assets, not page links
+      const url = resolved.endsWith("/") ? resolved : resolved + "/";
+      assert.ok(known.has(url), `${file}: unregistered internal target "${raw}" -> ${url}`);
+    }
+  }
+  // Planned section and footer destinations currently return 404 until Phases C/F;
+  // assert the allowlist is explicit and that no unregistered link slipped through.
+  assert.ok(planned.has("/research/") && planned.has("/about/"));
+  assert.ok(planned.has("/research/tools/dialogue-workbench/"));
+});
+
 test("the shell stylesheet uses no named colour values", async () => {
   const css = await readFile(new URL("../../../website/shared/site/site-shell.css", import.meta.url), "utf8");
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");

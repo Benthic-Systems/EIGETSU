@@ -16,7 +16,7 @@ Registration is inventory, not permission: a `planned` entry does not authorize 
 
 ## 2. Machine-readable form
 
-When the shared shell is implemented (phase B), this table is mirrored to `website/pages.json` so the build can validate the site. Until then, this Markdown table is canonical. The JSON contract:
+This table is canonical; `website/pages.json` is its machine-readable mirror, validated by `tools/website/tests/site-shell.test.mjs`. The JSON contract:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
