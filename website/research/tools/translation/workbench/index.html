@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en" data-theme-fixed="shared">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="../../../../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../../../../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../../../../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../../../../shared/theme/themes.css">
+  <link rel="stylesheet" href="../../../../shared/theme/components.css">
+  <link rel="stylesheet" href="../../../../shared/site/site-shell.css">
+  <link rel="stylesheet" href="../style.css">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Edit and review Spanish dialogue locally with Japanese and English context, chapter filters and CSV export.">
+  <title>Translation Workbench · EIGETSU</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/research/tools/translation/workbench/">
+  <meta property="og:title" content="Translation Workbench · EIGETSU">
+  <meta property="og:description" content="Edit and review Spanish dialogue locally with Japanese and English context, chapter filters and CSV export.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/research/tools/translation/workbench/">
+</head>
+<body>
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="../../../../" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="../../../../shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="../../../../">Explore</a></li>
+        <li><a href="../../../../research/" aria-current="page">Research</a></li>
+        <li><a href="../../../../about/">About</a></li>
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+    </div>
+  </div>
+</header>
+<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="../../../../research/">Research</a></li>
+    <li><a href="../../../../research/tools/">Development Tools</a></li>
+    <li><a href="../../../../research/tools/translation/">Translation Hub</a></li>
+    <li aria-current="page">Translation Workbench</li>
+  </ol>
+</nav>
+<main id="main" class="translation-main" tabindex="-1">
+  <div class="workbench-intro">
+    <p class="eyebrow">Human localization · Local workspace</p>
+    <h1>Translation Workbench</h1>
+    <p class="intro-copy">Compare source context, edit Spanish, and move lines through human review. Files and drafts stay in this browser.</p>
+  </div>
+  <section class="project-bar" aria-label="Local project controls">
+    <div class="project-identity"><span class="eyebrow">Active project</span><strong id="project-name">Moonlit Atlas</strong><span id="project-type" class="muted">Fictional demo</span></div>
+    <label class="language-control">Target language
+      <select id="language"><option value="es">Spanish · offline candidate</option><option disabled>Extended Latin · planned</option><option disabled>Cyrillic · planned</option><option disabled>Greek · planned</option></select>
+    </label>
+    <div class="toolbar-actions">
+      <button id="import-button" class="primary-button" type="button">Import chapter CSV</button>
+      <button id="export-button" type="button">Export chapter CSV</button>
+      <button id="handoff-button" type="button">Export handoff</button>
+    </div>
+    <input id="csv-input" type="file" accept=".csv,text/csv" multiple hidden>
+    <input id="capability-input" type="file" accept=".json,application/json" hidden>
+  </section>
+  <p class="save-state" id="save-state" role="status" aria-live="polite">Opening local draft storage…</p>
+  <div class="workbench-grid">
+    <aside class="browse-panel" aria-label="Browse lines">
+      <div class="panel-heading"><p class="eyebrow">Project progress</p><h2>Chapters</h2></div>
+      <div class="progress-summary"><strong id="progress-text">0 of 0 approved</strong><progress id="project-progress" max="1" value="0" aria-label="Approved project lines"></progress></div>
+      <details id="browser-details" open>
+        <summary>Browse lines and filters</summary>
+      <details class="chapter-details">
+        <summary>Chapter progress</summary>
+        <div id="chapter-progress-list"></div>
+      </details>
+      <label>Chapter<select id="chapter-filter"><option value="">All chapters</option></select></label>
+      <p id="chapter-progress-note" class="muted"></p>
+      <label>Status<select id="status-filter"><option value="">All statuses</option></select></label>
+      <label>Find a line<input id="line-search" type="search" placeholder="ID or source text"></label>
+      <p id="line-count" class="muted" role="status" aria-live="polite"></p>
+      <div id="line-list" class="line-list" aria-label="Matching lines"></div>
+      <button id="more-lines" type="button" hidden>Show more lines</button>
+      </details>
+    </aside>
+    <section class="editor-panel" aria-labelledby="editor-title">
+      <div class="editor-heading">
+        <div><p class="eyebrow">Line editor</p><h2 id="editor-title">Source and target</h2></div>
+        <span class="status-pill" id="row-status">Draft</span>
+      </div>
+      <p class="muted" id="row-identity"></p>
+      <div id="editor-fields">
+        <div class="source-grid">
+          <div class="source-box"><h3>Japanese <span lang="ja">原文</span></h3><p id="source-ja" lang="ja"></p></div>
+          <div class="source-box"><h3>English</h3><p id="source-en" lang="en"></p></div>
+        </div>
+        <label class="target-label" for="target-text">Spanish translation <span class="muted">Editable</span></label>
+        <textarea id="target-text" lang="es" rows="4" spellcheck="true" aria-describedby="target-help advisory-list"></textarea>
+        <p id="target-help" class="muted">Editing a reviewed line returns it to Draft.</p>
+        <div id="advisory-list" class="advisory" role="status" aria-live="polite"></div>
+        <div class="review-box">
+          <label>Translator note<textarea id="translator-note" rows="2" placeholder="Context or wording decisions"></textarea></label>
+          <label>Reviewer note<textarea id="review-note" rows="2" placeholder="Required when requesting changes"></textarea></label>
+          <div class="review-actions">
+            <button id="submit-review" class="primary-button" type="button">Submit for review</button>
+            <button id="approve-review" type="button">Approve</button>
+            <button id="return-review" type="button">Request changes</button>
+          </div>
+          <p class="muted">Review roles are self-declared in this local draft. Shared contributor review is planned.</p>
+        </div>
+        <div class="line-navigation"><button id="prev-line" type="button">← Previous</button><button id="next-line" type="button">Next →</button></div>
+      </div>
+      <p id="empty-editor" hidden>No lines match the current filters. Change the filters to continue.</p>
+    </section>
+  </div>
+  <div class="support-grid">
+    <section class="support-panel">
+      <p class="eyebrow">Reference</p><h2>Project glossary</h2>
+      <p class="muted">Keep terminology consistent across chapters.</p>
+      <div id="glossary-list"></div>
+      <form id="glossary-form">
+        <label>Source term<input id="term-source" required></label>
+        <label>Spanish term<input id="term-target" required></label>
+        <label>Usage note<input id="term-note"></label>
+        <button type="submit">Add term</button>
+      </form>
+    </section>
+    <section class="support-panel">
+      <p class="eyebrow">Validation and handoff</p><h2>Runtime checks</h2>
+      <p>Spanish is an offline candidate. The Spanish glyph coverage and other UI fonts require runtime validation.</p>
+      <p id="capability-state" class="muted">No scoped capability manifest loaded.</p>
+      <button id="capability-button" type="button">Load capability manifest</button>
+      <button id="clear-capability" type="button" hidden>Remove manifest</button>
+      <p class="muted">Formatting and glyph checks are advisory. The offline ARCH repacker currently accepts one mapped edit at a time. Versioned handoff files carry chapter CSV and review metadata for the packaging team.</p>
+      <details>
+        <summary>Export one mapped ARCH edit</summary>
+        <p class="muted">Enter coordinates verified outside this page for the selected approved line. CSV IDs are not ARCH coordinates.</p>
+        <label>ARCH entry index<input id="arch-entry" type="number" min="0" step="1"></label>
+        <label>Table row<input id="arch-row" type="number" min="0" step="1"></label>
+        <button id="arch-export" type="button">Export single-edit manifest</button>
+        <p id="arch-message" role="status"></p>
+      </details>
+      <button id="restore-handoff" type="button">Restore handoff JSON</button>
+      <input id="handoff-input" type="file" accept=".json,application/json" hidden>
+      <button id="reset-demo" type="button">Restore fictional demo</button>
+    </section>
+  </div>
+  <dialog id="import-dialog">
+    <form id="import-form">
+      <h2>Import chapters locally</h2>
+      <p>Each CSV needs <code>id, dialogue_id, ja, en, es</code>. The filename becomes the chapter name. Review names before replacing the active project.</p>
+      <label>Project name<input id="import-name" value="Local translation" required></label>
+      <div id="import-preview"></div>
+      <p id="import-error" role="alert"></p>
+      <div class="review-actions"><button class="primary-button" type="submit">Replace active project</button><button id="cancel-import" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+
+</main>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../../../../viewer/">Asset Viewer</a></li>
+          <li><a href="../../../../dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../../../../archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../../../../research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../../../../research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../../../../research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../../../../research/community-modding/">Community and Modding</a></li>
+          <li><a href="../../../../research/tools/">Development Tools</a></li>
+          <li><a href="../../../../research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../../../../about/#overview">Project Overview</a></li>
+          <li><a href="../../../../about/#roadmap">Roadmap</a></li>
+          <li><a href="../../../../about/#contributing">Contributing</a></li>
+          <li><a href="../../../../about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../../../../about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../../../../about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
+<script type="module" src="../../../../shared/theme/theme.js"></script>
+<script src="../../../../shared/site/site-menu.js"></script>
+<script type="module" src="../app.mjs"></script>
+</body>
+</html>
