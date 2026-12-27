@@ -18,7 +18,7 @@ This roadmap describes the intended direction of the Fate/Samurai Remnant ecosys
 - [ ] Characterize visible aliasing, shimmering, blur, and temporal instability.
 - [ ] Identify the game's rendering API, presentation path, and relevant rendering stages.
 - [ ] Determine which diagnostic captures and resources are available.
-- [x] Evaluate external post-processing and driver-level approaches (documented as options; not yet measured).
+- [x] Evaluate external post-processing and driver-level approaches. A spatial prototype has limited documented results; broader compatibility and measurement validation remain open.
 - [ ] Evaluate feasibility of temporal reconstruction and native integration.
 - [ ] Compare candidate approaches for image quality, performance, stability, and compatibility.
 - [ ] Publish a validated solution only when evidence supports it.
@@ -87,22 +87,18 @@ Potential projects:
 
 ## Stage 6: Community ecosystem
 
-- [ ] Public documentation site.
+- [x] Public documentation site implementation. Live-site acceptance remains a separate check.
   - [x] Phase A - canonical website architecture (PR #118).
   - [x] Phase B - shared navigation and page components (PR #125).
   - [x] Phase C - Research section and publication infrastructure (PR #135). Public examples remain synthetic.
   - [x] Phase D - Explore integration and existing application links (PR #134).
   - [x] Phase E - Dialogue Workbench relocation and legacy redirect (PR #137).
   - [x] Phase F - About page (PR #136).
-  - [ ] Phase G - accessibility, regression testing and deployment verification. Local candidate awaits independent review and deployment approval.
-  - Phase G candidate preserves the approved architecture and rights decisions. Deployment is a separate approval.
-- [x] Translation Hub and local human Translation Workbench baseline (PR #138). Spanish review and release remain pending. Installer integration and ARCH runtime validation remain proposed.
+  - [x] Phase G - accessibility and regression work merged in PR #139. The Pages workflow succeeded at the baseline recorded in the [maintenance handoff](../docs/maintenance/README.md). Live-site acceptance is a separate check.
+- [x] Translation Hub and local human Translation Workbench baseline (PR #138). PR #142 added a fictional, offline installer preview. Issue #143 awaits a reviewed Spanish pack and authorized runtime validation. Release remains separate.
 - [ ] Character Studio remains proposed pending separate scope and rights approval.
-- [ ] Asset Viewer finish line, issue #144. The Phase 4 navigation integration is prepared for review. Character-first acceptance remains pending.
-  - Proposed next steps for translation are to define installer handoff and verify ARCH coordinates and runtime behavior before any release decision.
-  - Asset Viewer milestone 1 preserves the current rendering, stage and performance work while adding Standard/Research navigation, favorites, recent items, thumbnails and deep links. Synthetic verification and known limitations are recorded with the integration.
-  - Synthetic checks cover mode and camera preservation, navigation, favorites, thumbnails and website output. Optional corpus checks remain skipped. The prior catalog help text encoding defect was corrected, and the session restore test now waits for the restored controls.
-  - Milestone 2 remains separate. Verify representative character visibility, materials, poses and static exports before declaring the viewer stable. Stage expansion is outside this finish line.
+- [ ] Asset Viewer finish line, issue #144. PR #145 merged Phase 4 navigation and PR #146 merged character visibility and selection recovery. Synthetic checks passed as reported in the PRs. Real-character acceptance remains open.
+  - Verify representative character visibility, materials, poses, static exports, folder reopening and bounded resource use using the [acceptance checklist](../docs/maintenance/character-acceptance.md). Stage expansion is outside this finish line.
 - [ ] Searchable mod catalogue or distribution integration.
 - [ ] Compatibility reporting and release feeds.
 - [ ] Contributor guidelines and review process.
