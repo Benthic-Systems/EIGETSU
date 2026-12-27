@@ -1,0 +1,1 @@
+"""Offline EIGETSU installer preview."""
