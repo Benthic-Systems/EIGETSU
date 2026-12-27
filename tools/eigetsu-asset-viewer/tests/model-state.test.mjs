@@ -220,7 +220,7 @@ test("evidence labels are explicit and the default is never called the game defa
     {partIds: "Verified", grpPartition: "Verified", hiAppearance: "Inferred", defaultSelection: "Unknown"});
   assert.equal(DEFAULT_STATE_LABEL, "Inferred default (render-parts Hi set)");
   const hint = defaultStateHint();
-  assert.ok(hint.startsWith(DEFAULT_STATE_LABEL));
+  assert.match(hint, /shared folder parts/);
   assert.match(hint, /Verified/);
   assert.match(hint, /Inferred/);
   assert.match(hint, /Unknown/);
@@ -552,3 +552,18 @@ test("real corpus: Saber Folder S0/S4 are identical and reference visibility mat
     assert.match(summary,/Unknown/);
     assert.match(summary,/58 of 64 submesh/);
   });
+
+test("shared parts infer only a distinguishable base and reject missing evidence", async () => {
+  const {sharedPartsVisibility,sharedPartsSummary}=await import("../src/model-state.js");
+  const blocks=[{hash:1,sources:[0,1]},{hash:2,sources:[2]},{hash:3,sources:[3]},{hash:4,sources:[4]}];
+  const sets=[{partHashes:[1,2,99]},{partHashes:[1,3]},{partHashes:[1,2]}];
+  const result=sharedPartsVisibility(sets,blocks);
+  assert.equal(result.ok,true);
+  assert.deepEqual([...result.visibleSources],[0,1]);
+  assert.deepEqual([...result.hiddenSources],[2,3,4]);
+  assert.equal(result.variantCount,2);
+  assert.match(sharedPartsSummary(result),/Inferred.*Unknown.*All/);
+  assert.equal(sharedPartsVisibility([sets[0],sets[2]],blocks).ok,false);
+  assert.equal(sharedPartsVisibility([{partHashes:[2]},{partHashes:[3]}],blocks).ok,false);
+  assert.equal(sharedPartsVisibility(Array(129).fill(sets[0]),blocks).ok,false);
+});

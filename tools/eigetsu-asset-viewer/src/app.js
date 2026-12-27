@@ -64,8 +64,8 @@ import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDEN
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
-import {DEFAULT_STATE_LABEL,defaultStateHint,defaultStateSummary,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,resolvePartsChain,grpPartRanges,validateGrpPartition,defaultVisibleKeys,
-  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys} from "./model-state.js";
+import {defaultStateHint,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,
+  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys,sharedPartsVisibility,sharedPartsSummary} from "./model-state.js";
 import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
@@ -5550,7 +5550,7 @@ function meshGroupView(item){
   let view=item?meshGroupViews.get(item):null;
   if(!view){
     view={list:"all",query:"",collapsed:new Set(),sets:[],generation:0,lastApplied:false,
-      modelState:"all",modelStateNotice:"",stateRequest:0,customSelection:null};
+      modelState:"all",modelStateNotice:"",stateRequest:0,customSelection:null,initialChecked:false};
     if(item)meshGroupViews.set(item,view);
   }
   return view;
@@ -5599,7 +5599,7 @@ function applyMeshVisibilityAction(){
   if(select.value!=="-1"){select.value="-1";viewport?.selectSubmesh(-1);}
   applyMeshGroups();
 }
-// Resolve the loaded model's render-parts chain against this folder. The
+// Resolve shared model parts against this folder. The
 // result is cached per folder generation and G1M id; a failed chain is not
 // cached. Everything is read-only: one kidsobjdb object index and one GRP file.
 async function resolveModelState(item,{fresh=false}={}){
@@ -5609,40 +5609,34 @@ async function resolveModelState(item,{fresh=false}={}){
   if(!folder.connected)return fallback("Open the game folder to resolve the model's parts data.");
   const g1m=item?.fileId?parseInt(item.fileId,16):null;
   if(!Number.isSafeInteger(g1m))return fallback("This model has no G1M file ID.");
-  const generation=folderGeneration,key=generation+":"+g1m;
+  const generation=folderGeneration,key="base:"+generation+":"+g1m;
   if(!fresh&&modelStateResolutions.has(key))return modelStateResolutions.get(key);
   const task=(async()=>{
-    // The autolink index may be mid-build; a token change aborts it, so retry
-    // once against the current token instead of reporting a false failure.
     let objects=await objectIndex(autoLinkToken);
     if(!objects&&generation===folderGeneration)objects=await objectIndex(autoLinkToken);
     if(generation!==folderGeneration)return fallback("The folder changed while resolving parts data.");
-    if(!objects)return fallback("The object database index is unavailable.");
-    if(!objects.records)return fallback("No kidsobjdb records are indexed in this folder.");
-    if(objects.truncated)return fallback("The object database index is incomplete: "+(objects.reason??"a size cap was reached")+".");
-    const chain=resolvePartsChain(objects.objectsByHash,g1m);
-    if(!chain.ok)return chain;
-    const entry=folderAssetMap().get(chain.grpFileId);
+    if(!objects||!objects.records||objects.truncated)return fallback("The object database index is unavailable or incomplete.");
+    const sets=resolveFolderPartsSets(objects.objectsByHash,g1m);
+    if(!sets.ok)return sets;
+    const entry=folderAssetMap().get(sets.grpFileId);
     if(!entry||entry.ext!=="grp")return fallback("The model's GRP group table is not in this folder.");
-    let bytes;
-    try{bytes=await readFolderEntryBytes(entry);}
+    let grp;
+    try{grp=parseGRP(await readFolderEntryBytes(entry));}
     catch(error){return fallback("The GRP group table could not be read: "+(error?.message||error));}
     if(generation!==folderGeneration)return fallback("The folder changed while resolving parts data.");
-    let grp;
-    try{grp=parseGRP(bytes);}
-    catch(error){return fallback("The GRP group table is invalid: "+(error?.message||error));}
-    const ranges=grpPartRanges(grp.records);
-    const list1=(item.data.meshGroups??[]).filter(group=>group.list===1);
-    const partition=validateGrpPartition(grp.records,list1);
+    const partition=grpPartBlocks(grp.records,item.data.meshGroups??[]);
     if(!partition.ok)return fallback(partition.reason);
-    const visible=defaultVisibleKeys(meshGroupRows(item.data.meshGroups??[]),chain.partHashes,ranges.ranges);
-    if(!visible.matchedParts)return fallback("The Hi parts set names no part of this model's GRP table.");
-    if(!visible.keys.size)return fallback("The Hi parts set selects no mesh group of this model.");
-    return {ok:true,chain,visible,totalGroups:ranges.totalGroups};
+    return sharedPartsVisibility(sets.partsSets,partition.blocks);
   })();
-  modelStateResolutions.set(key,task);
-  task.then(result=>{if(!result?.ok&&modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);});
+  cacheModelStateResolution(key,task);
   return task;
+}
+function cacheModelStateResolution(key,task){
+  modelStateResolutions.delete(key);
+  modelStateResolutions.set(key,task);
+  while(modelStateResolutions.size>32)modelStateResolutions.delete(modelStateResolutions.keys().next().value);
+  task.then(result=>{if(!result?.ok&&modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);},
+    ()=>{if(modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);});
 }
 // Resolve the separate INFERRED reference appearance: Model -> Folder ->
 // PartsSets -> S0/S4 candidate -> exact GRP part blocks (list 1 + list 2).
@@ -5682,8 +5676,7 @@ async function resolveReferenceAppearance(item,{fresh=false}={}){
     const hiddenSources=new Set([...reference.hiddenSources].filter(index=>groupedSources.has(index)));
     return {ok:true,folderSets,partition,reference,hiddenSources};
   })();
-  modelStateResolutions.set(key,task);
-  task.then(result=>{if(!result?.ok&&modelStateResolutions.get(key)===task)modelStateResolutions.delete(key);});
+  cacheModelStateResolution(key,task);
   return task;
 }
 function buildMeshGroups(item){
@@ -5746,7 +5739,7 @@ function buildMeshGroups(item){
   });
   const counter=node("span",undefined,"mesh-group-counter");counter.id="mesh-group-visible";toolbar.append(counter);
 
-  // Model state: Default resolves the render-parts Hi set, All shows every
+  // Model state: Default resolves shared folder parts, All shows every
   // group, Custom keeps the manual selection and Reset re-applies Default.
   // The resolved set is an Inferred default, never the game default: no
   // initialization evidence exists (see model-state.js).
@@ -5755,7 +5748,7 @@ function buildMeshGroups(item){
   const stateButtons={};
   let resetButton=null;
   for(const [action,label,title] of [
-    ["default","Default","Show the groups named by the model's render-parts Hi set. This is an Inferred default (render-parts Hi set), not the game default."],
+    ["default","Default","Show parts shared across distinct folder part sets when available. This is an Inferred base selection; the game default is Unknown."],
     ["all","All","Show every mesh group."],
     ["coherent",COHERENT_LABEL,COHERENT_HINT],
     ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()],
@@ -5869,7 +5862,7 @@ function buildMeshGroups(item){
     if(target==="coherent"){showCoherentPreview();return;}
     if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
     const isReference=target==="reference";
-    // Default and Reset resolve the 6C/Hi chain; Reference resolves the
+    // Default and Reset resolve shared folder parts; Reference resolves the
     // separate Folder PartsSet chain. Reset ignores the cache.
     setModelState(target,RESOLVING_NOTICE);
     setStateBusy(true);
@@ -5908,13 +5901,11 @@ function buildMeshGroups(item){
     const outcome=modelStateOutcome(action,result);
     if(outcome.state==="default"){
       meshGroupIsolates.delete(item);submeshHidden.clear();
-      for(const row of meshGroupState){row.checked=row.synthetic?true:result.visible.keys.has(row.key);checks.set(row.key,row.checked);}
-      // The chain is list 1 only: a merged tag that also has list-2 records
-      // keeps the row but its list-2 submeshes stay hidden.
-      for(const source of result.visible.hiddenSources??[])submeshHidden.add(source);
+      for(const source of result.hiddenSources)submeshHidden.add(source);
+      const keys=referenceVisibleKeys(meshGroupState,result.visibleSources);
+      for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
       renderGroups();syncListControls();applyMeshVisibilityAction();
-      setModelState(nextModelState(view.modelState,"default"),
-        defaultStateSummary(result.chain,result.visible,result.totalGroups));
+      setModelState(nextModelState(view.modelState,"default"),sharedPartsSummary(result));
     }else{
       setAllGroups();
       setModelState(nextModelState(view.modelState,"all"),outcome.notice);
@@ -6179,7 +6170,12 @@ function buildMeshGroups(item){
 
   list.append(toolbar,stateBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
   renderListControls();renderGroups();applyMeshGroups();
-  void refreshSets();
+  void refreshSets().finally(()=>{
+    if(view.initialChecked)return;
+    view.initialChecked=true;
+    if(!view.stateRequest&&!view.lastApplied&&folder.connected&&!item?.demo&&
+      stateStatus.isConnected&&(previewModelItem??selected())===item)void chooseModelState("default");
+  });
 }
 $("ktsr-entry").addEventListener("change",()=>{stopKtsrAudio();ktsrCache=null;
   const entry=selected()?.kind==="ktsr"?selected().data.entries[ktsrEntryIndex()]:null;
