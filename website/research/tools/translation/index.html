@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en" data-theme-fixed="shared">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="../../../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../../../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../../../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../../../shared/theme/themes.css">
+  <link rel="stylesheet" href="../../../shared/theme/components.css">
+  <link rel="stylesheet" href="../../../shared/site/site-shell.css">
+  <link rel="stylesheet" href="./style.css">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Track EIGETSU and independent language projects and open the private human translation workbench.">
+  <title>Translation Hub · EIGETSU</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/research/tools/translation/">
+  <meta property="og:title" content="Translation Hub · EIGETSU">
+  <meta property="og:description" content="Track EIGETSU and independent language projects and open the private human translation workbench.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/research/tools/translation/">
+</head>
+<body>
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="../../../" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="../../../shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="../../../">Explore</a></li>
+        <li><a href="../../../research/" aria-current="page">Research</a></li>
+        <li><a href="../../../about/">About</a></li>
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+    </div>
+  </div>
+</header>
+<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="../../../research/">Research</a></li>
+    <li><a href="../../../research/tools/">Development Tools</a></li>
+    <li aria-current="page">Translation Hub</li>
+  </ol>
+</nav>
+<main id="main" class="translation-main" tabindex="-1">
+  <section class="hub-intro">
+    <div>
+      <p class="eyebrow">Development tools · Localization</p>
+      <h1>Translation Hub</h1>
+      <p class="intro-copy">Track language projects and prepare human translations with Japanese and English context. Work privately in your browser and hand off reviewed text for offline packaging.</p>
+      <a class="primary-link" href="./workbench/">Open Translation Workbench <span aria-hidden="true">→</span></a>
+    </div>
+    <aside class="focus-panel" aria-label="Current EIGETSU focus">
+      <p class="eyebrow">Current EIGETSU focus</p>
+      <h2>Spanish</h2>
+      <p><span class="status-pill">Offline candidate</span></p>
+      <p>Spanish glyph coverage and other UI fonts require runtime validation.</p>
+      <p class="muted">Human translation and review remain separate from font testing.</p>
+      <p class="local-progress" id="local-progress" role="status">Open the workbench to start a local draft.</p>
+    </aside>
+  </section>
+  <section class="tracker" aria-labelledby="tracker-title">
+    <div class="section-heading"><div><p class="eyebrow">Project directory</p><h2 id="tracker-title">Language project tracker</h2></div><p class="muted">Source-backed project information</p></div>
+    <p class="section-copy">EIGETSU work and independent fan projects are listed separately. External projects are unaffiliated, and progress is shown only when reported by a source.</p>
+    <div class="tracker-filters">
+      <label>Search projects<input id="project-search" type="search" placeholder="Language, author or scope"></label>
+      <label>Project type<select id="project-kind"><option value="">All projects</option><option value="eigetsu">EIGETSU</option><option value="community">Independent community</option></select></label>
+      <label>Method<select id="project-method"><option value="">All methods</option><option>Human-led</option><option>Machine-assisted</option><option>Unknown</option></select></label>
+    </div>
+    <p id="project-count" class="muted" role="status" aria-live="polite">5 projects</p>
+    <div class="project-grid"><article class="project-card" data-project-card data-kind="eigetsu" data-method="Human-led" data-language="es">
+  <div class="card-top"><span class="project-kind">EIGETSU project</span><span class="status-pill">Private draft</span></div>
+  <h3>Spanish</h3>
+  <p class="card-author">EIGETSU contributors · Human-led</p>
+  <dl class="project-meta">
+    <div><dt>Version</dt><dd>Unpublished</dd></div>
+    <div><dt>Release</dt><dd>Unknown</dd></div>
+    <div class="wide"><dt>Scope</dt><dd>Chapter dialogue · offline candidate</dd></div>
+    <div class="wide"><dt>Progress</dt><dd>Unknown</dd></div>
+  </dl>
+  <p class="card-note">Human review and release approval remain pending. Spanish glyph coverage and other UI fonts require separate runtime validation.</p>
+  <div class="card-foot"><a href="./workbench/">Open local workbench →</a>
+    
+    <span>Checked 2026-12-26</span></div>
+</article>
+<article class="project-card" data-project-card data-kind="community" data-method="Machine-assisted" data-language="it">
+  <div class="card-top"><span class="project-kind">Independent community</span><span class="status-pill">Human review ongoing</span></div>
+  <h3>Italian</h3>
+  <p class="card-author">Traduzioni Giochi · Machine-assisted</p>
+  <dl class="project-meta">
+    <div><dt>Version</dt><dd>1.0</dd></div>
+    <div><dt>Release</dt><dd>2026-08-28</dd></div>
+    <div class="wide"><dt>Scope</dt><dd>Steam build 15597839</dd></div>
+    <div class="wide"><dt>Progress</dt><dd>Unknown</dd></div>
+  </dl>
+  <p class="card-note">The author page lists version 1.0 with human review ongoing.</p>
+  <div class="card-foot"><a href="https://traduzionegiochi.it/traduzioni/fate-samurai-remnant" target="_blank" rel="noopener noreferrer">Project information ↗</a>
+    
+    <span>Checked 2026-12-26</span></div>
+</article>
+<article class="project-card" data-project-card data-kind="community" data-method="Machine-assisted" data-language="es">
+  <div class="card-top"><span class="project-kind">Independent community</span><span class="status-pill">Beta</span></div>
+  <h3>Spanish</h3>
+  <p class="card-author">Yuzuy · Machine-assisted</p>
+  <dl class="project-meta">
+    <div><dt>Version</dt><dd>0.9</dd></div>
+    <div><dt>Release</dt><dd>2026-10-18</dd></div>
+    <div class="wide"><dt>Scope</dt><dd>PC</dd></div>
+    <div class="wide"><dt>Progress</dt><dd>Unknown</dd></div>
+  </dl>
+  <p class="card-note">Catalog lists a beta. The author discusses Spanish glyphs in the linked forum. Current completion is unknown.</p>
+  <div class="card-foot"><a href="https://bibliotecadetraducciones.com/juego/pc/fate-samurai-remnant/" target="_blank" rel="noopener noreferrer">Project information ↗</a>
+    <a href="https://www.elotrolado.net/hilo_algunas-traducciones-de-juegos_2470501_s6300" target="_blank" rel="noopener noreferrer">Author forum ↗</a>
+    <span>Checked 2026-12-26</span></div>
+</article>
+<article class="project-card" data-project-card data-kind="community" data-method="Unknown" data-language="pt-BR">
+  <div class="card-top"><span class="project-kind">Independent community</span><span class="status-pill">Release listed</span></div>
+  <h3>Portuguese (Brazil)</h3>
+  <p class="card-author">Traduções PKG · Unknown</p>
+  <dl class="project-meta">
+    <div><dt>Version</dt><dd>Unknown</dd></div>
+    <div><dt>Release</dt><dd>Unknown</dd></div>
+    <div class="wide"><dt>Scope</dt><dd>PC / Nintendo Switch</dd></div>
+    <div class="wide"><dt>Progress</dt><dd>Translation 100% · Review 100% (Author-reported)</dd></div>
+  </dl>
+  <p class="card-note">The project page reports translation and review at 100%. Release access is described by the author.</p>
+  <div class="card-foot"><a href="https://pkgtraducoes.com.br/traducoes/fate-samurai-remnant-pc-nx/" target="_blank" rel="noopener noreferrer">Project information ↗</a>
+    
+    <span>Checked 2026-12-26</span></div>
+</article>
+<article class="project-card" data-project-card data-kind="community" data-method="Machine-assisted" data-language="tr">
+  <div class="card-top"><span class="project-kind">Independent community</span><span class="status-pill">Release announced</span></div>
+  <h3>Turkish</h3>
+  <p class="card-author">PunpunElla · Machine-assisted</p>
+  <dl class="project-meta">
+    <div><dt>Version</dt><dd>Unknown</dd></div>
+    <div><dt>Release</dt><dd>2026-10-01</dd></div>
+    <div class="wide"><dt>Scope</dt><dd>Main story, dialogue and most menus · platform unknown</dd></div>
+    <div class="wide"><dt>Progress</dt><dd>Unknown</dd></div>
+  </dl>
+  <p class="card-note">The author describes machine translation followed by editing and checks. Version and completion percentage are unknown.</p>
+  <div class="card-foot"><a href="https://forum.donanimhaber.com/fate-samurai-remnant-turkce-yama--164152889" target="_blank" rel="noopener noreferrer">Project information ↗</a>
+    
+    <span>Checked 2026-12-26</span></div>
+</article></div>
+    <p id="no-projects" hidden>No projects match these filters.</p>
+    <p class="muted directory-note">Links lead to project information. No game files or language packs are hosted here. Dates reflect the latest source review, and external claims may change.</p>
+  </section>
+</main>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../../../viewer/">Asset Viewer</a></li>
+          <li><a href="../../../dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../../../archive/">Image Archive</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../../../research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../../../research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../../../research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../../../research/community-modding/">Community and Modding</a></li>
+          <li><a href="../../../research/tools/">Development Tools</a></li>
+          <li><a href="../../../research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../../../about/#overview">Project Overview</a></li>
+          <li><a href="../../../about/#roadmap">Roadmap</a></li>
+          <li><a href="../../../about/#contributing">Contributing</a></li>
+          <li><a href="../../../about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../../../about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../../../about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
+<script type="module" src="../../../shared/theme/theme.js"></script>
+<script src="../../../shared/site/site-menu.js"></script>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>
