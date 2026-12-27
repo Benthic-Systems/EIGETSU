@@ -117,6 +117,14 @@ function renderCategoryHub({ category, entries }) {
   const cards = entries.length
     ? entries.map((entry) => entryCard(entry, { base })).join("\n")
     : '      <li class="eigetsu-result-item eigetsu-empty">No public publications in this category yet.</li>';
+  const toolsSection = category.id === "development-tools" ? `
+  <h2 class="eigetsu-section-heading">Tools</h2>
+  <div class="eigetsu-card-grid">
+    <a class="eigetsu-tool-card" href="${escapeHtml(href(base, "research/tools/translation/"))}">
+      <h3>Translation Hub</h3>
+      <p>Track language projects and open the local human translation workbench.</p>
+    </a>
+  </div>` : "";
   return pageHead({
     title: `${category.label} · EIGETSU Research`,
     description: `${category.description} Browse EIGETSU research publications in ${category.label}.`,
@@ -130,6 +138,7 @@ ${crumbs}
     <h1>${escapeHtml(category.label)}</h1>
     <p class="eigetsu-lede">${escapeHtml(category.description)}</p>
   </div>
+  ${toolsSection}
   <h2 class="eigetsu-section-heading">Publications (${entries.length})</h2>
   <ul class="eigetsu-result-list">
 ${cards}
