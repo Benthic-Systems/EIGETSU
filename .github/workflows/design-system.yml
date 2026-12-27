@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
@@ -47,6 +47,11 @@ jobs:
         run: node --test tools/website/tests/accessibility.test.mjs tools/website/tests/site-shell.test.mjs tools/website/tests/about.test.mjs
       - name: Static files are current
         run: node tools/website/build-static.mjs --check
+      - name: Install pinned browser test dependencies
+        working-directory: tools/website
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
       - name: Responsive browser smoke test
         run: node --test tools/website/tests/phase-g.browser.mjs
       - name: Dialogue website copy is current

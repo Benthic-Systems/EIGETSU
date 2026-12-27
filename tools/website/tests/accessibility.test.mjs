@@ -26,7 +26,7 @@ test('mobile disclosure restores focus on escape and breakpoint changes', async 
   const source = await read('website/shared/site/site-menu.js');
   const handlers = {};
   const attrs = {};
-  const doc = { activeElement: null, addEventListener: (k, fn) => handlers['doc:' + k] = fn };
+  const doc = { activeElement: null, body: {}, addEventListener: (k, fn) => handlers['doc:' + k] = fn };
   const element = name => ({
     setAttribute: (k, v) => attrs[name + ':' + k] = v,
     addEventListener: (k, fn) => handlers[name + ':' + k] = fn,
@@ -55,6 +55,22 @@ test('mobile disclosure restores focus on escape and breakpoint changes', async 
   media.matches = true;
   handlers.change();
   assert.equal(doc.activeElement, toggle);
+  // Browsers may blur a hidden control before delivering the media event.
+  media.matches = false;
+  handlers.change();
+  link.focus();
+  handlers['doc:focusin']({ target: link });
+  media.matches = true;
+  doc.activeElement = doc.body;
+  handlers['doc:focusout']({ relatedTarget: null });
+  handlers.change();
+  assert.equal(doc.activeElement, toggle);
+  handlers['doc:focusin']({ target: toggle });
+  media.matches = false;
+  doc.activeElement = doc.body;
+  handlers['doc:focusout']({ relatedTarget: null });
+  handlers.change();
+  assert.equal(doc.activeElement, link);
   handlers['toggle:click']();
   handlers['header:focusout']({ relatedTarget: {} });
   assert.equal(attrs['toggle:aria-expanded'], 'false');

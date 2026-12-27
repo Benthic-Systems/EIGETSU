@@ -208,6 +208,18 @@ export const viewerTests = [...new Set([
   ...modules.map(module => module.test).filter(Boolean),
   ...sharedTests
 ])];
+// Corpus-dependent tests stay in the repository. The public source download
+// contains only tests that can run without local game files or private paths.
+const repositoryOnlyTests = new Set([
+  "kidsobjdb.test.mjs", "stage-tree.test.mjs", "stage-placement.test.mjs",
+  "stage-bossroom.test.mjs", "model-state.test.mjs", "coherent-preset.test.mjs",
+  "g1a.test.mjs", "dxbc-glsl.test.mjs", "wasm-service.test.mjs", "efpl.test.mjs",
+  "skin-1w2j.test.mjs", "g1mm-bind.test.mjs", "input-layout.browser.mjs",
+  "dxbc-glsl.browser.mjs", "coherent-iori-46.browser.mjs", "stage-bossroom.browser.mjs",
+  "explore-camera-defects.test.mjs", "wasm-translated-render.browser.mjs",
+  "modules.test.mjs", "website.integration.mjs"
+]);
+export const sourceArchiveTests = viewerTests.filter(name => !repositoryOnlyTests.has(name));
 const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};
 export const previewTypes = new Map([
   ...modules.map(({file, mime}) => [file, mime]),

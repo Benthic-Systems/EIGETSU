@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Deterministic, uncompressed ZIP files for the corresponding source download.
+// Canonicalize text so Windows and Linux produce the same download.
+export function sourceArchiveBytes(name, bytes) {
+  if (name.endsWith(".ttf")) return Buffer.from(bytes);
+  const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+  const privateCorpus = ["Private", "Extraction"].join("-");
+  if (text.includes("\0") || text.includes(privateCorpus) || /BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i.test(text) ||
+      /[A-Z]:[\\/](?:Users|Documents and Settings)[\\/]|\/(?:Users|home)\/[^/\s]+/i.test(text)) {
+    throw new Error("Private or binary content is not allowed in the source archive: " + name);
+  }
+  return Buffer.from(text.replaceAll("\r\n", "\n"));
+}
 const table=Uint32Array.from({length:256},(_,i)=>{
   let n=i;for(let k=0;k<8;k++)n=(n&1)?0xedb88320^(n>>>1):n>>>1;return n>>>0;
 });

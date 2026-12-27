@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { resolve, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findChromium, launchChromium, connectCDP, waitFor } from '../../eigetsu-asset-viewer/tools/browser-harness.mjs';
+import { chromium } from 'playwright';
+import { waitFor } from '../../eigetsu-asset-viewer/tools/browser-harness.mjs';
 
 test('Phase G website entry and responsive navigation', { timeout: 120000 }, async () => {
   const root = fileURLToPath(new URL('../../../website/', import.meta.url));
@@ -30,15 +30,15 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
   });
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
   const base = `http://127.0.0.1:${server.address().port}/EIGETSU/`;
-  const profile = await mkdtemp(join(tmpdir(), 'eigetsu-phase-g-'));
-  let browser, cdp;
+  let browser;
   try {
-    const launched = await launchChromium(await findChromium(), profile);
-    browser = launched.browser;
-    cdp = await connectCDP(launched.endpoint);
-    const { targetId } = await cdp.call('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await cdp.call('Target.attachToTarget', { targetId, flatten: true });
-    const send = (method, params = {}) => cdp.call(method, params, sessionId);
+    // Playwright installs its matching Chromium revision and manages the
+    // isolated browser profile and platform launch requirements.
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    const send = (method, params = {}) => cdp.send(method, params);
     const evaluate = async expression => {
       const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (result.exceptionDetails) throw Error(result.exceptionDetails.text);
@@ -52,6 +52,13 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, ...(key === 'Enter' ? { text: '\r' } : {}) });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
     };
+    await page.setViewportSize({ width: 721, height: 900 });
+    await go('');
+    await page.locator('#eigetsu-primary-nav a').nth(1).focus();
+    await page.setViewportSize({ width: 720, height: 900 });
+    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-eigetsu-menu-toggle'));
+    await page.setViewportSize({ width: 721, height: 900 });
+    await page.waitForFunction(() => document.activeElement === document.querySelector('#eigetsu-primary-nav [aria-current="page"]'));
     for (const width of [390, 768, 1024, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
       await go('');
@@ -79,12 +86,21 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
       const entry = path === 'research/tools/translation/workbench/' ? 'research/tools/translation/'
         : path.startsWith('research/tools/') ? 'research/tools/' : '';
       await go(entry);
-      assert.equal(await evaluate(`Array.from(document.querySelectorAll('a[href]')).some(a => a.href === ${JSON.stringify(base + path)})`) || path === 'dialogue/archive.html', true, `entry link ${path}`);
       if (path === 'dialogue/archive.html') {
         await send('Page.navigate', { url: base + path });
         await waitFor(() => evaluate(`location.href === ${JSON.stringify(base + 'research/tools/dialogue-workbench/')}`), 'legacy redirect');
       } else {
-        await go(path);
+        const links = page.locator('a[href]');
+        const visibleLink = () => links.evaluateAll((elements, href) => elements.findIndex(a => a.href === href && a.getClientRects().length > 0), base + path);
+        let index = await visibleLink();
+        if (index < 0 && width === 390) {
+          await page.locator('[data-eigetsu-menu-toggle]').click();
+          index = await visibleLink();
+        }
+        assert.ok(index >= 0, `visible entry link ${path}`);
+        await links.nth(index).click();
+        await page.waitForURL(base + path);
+        await page.waitForLoadState('load');
         assert.equal(await evaluate('!!document.querySelector("main#main")'), true, path);
         assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `${path} at ${width}`);
       }
@@ -95,9 +111,7 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
     assert.equal(await evaluate('document.activeElement.id'), 'main', '404 skip target');
     }
   } finally {
-    if (cdp) { try { await cdp.call('Browser.close'); } catch {} cdp.close(); }
-    if (browser && browser.exitCode === null) browser.kill();
+    if (browser) await browser.close();
     await new Promise(ok => server.close(ok));
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

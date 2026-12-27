@@ -13,6 +13,7 @@ Desktop.ini
 *.tmp
 *.log
 .cache/
+node_modules/
 build/
 dist/
 __pycache__/

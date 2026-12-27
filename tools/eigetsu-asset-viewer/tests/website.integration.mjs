@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFile, readdir} from "node:fs/promises";
-import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, sharedShell, viewerTests as tests, generatedOutputs} from "../tools/modules.mjs";
+import {readFile, readdir, mkdtemp, mkdir, writeFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join, dirname, resolve, sep} from "node:path";
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
+import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, sharedShell, sourceArchiveTests as tests, generatedOutputs} from "../tools/modules.mjs";
+import {sourceArchiveBytes} from "../source-archive.mjs";
 
 const site = new URL("../../../website/", import.meta.url);
 const source = new URL("../src/", import.meta.url);
@@ -63,11 +68,28 @@ test("published files match the viewer source and include matching GPL source", 
   assert.deepEqual([...entries.keys()].sort(), expected.sort(), "Source ZIP file set");
   for (const name of expected) {
     const url = name.startsWith("fonts/") || name.startsWith("shared/") ? new URL(name, site) : new URL("../" + name, import.meta.url);
-    assert.deepEqual(entries.get(name), await readFile(url), "Source ZIP: " + name);
+    assert.deepEqual(entries.get(name), sourceArchiveBytes(name, await readFile(url)), "Source ZIP: " + name);
+    if (!name.endsWith(".ttf")) {
+      assert.doesNotMatch(entries.get(name).toString("utf8"), /Private-Extraction|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i, name);
+    }
   }
   const css = await readFile(new URL("style.css", viewer), "utf8");
   for (const name of fonts.filter(n => n.endsWith(".ttf"))) {
     assert.ok(css.includes('url("../fonts/' + name + '")'), name);
   }
   assert.deepEqual(await readFile(new URL("LICENSE.txt", viewer)), await readFile(new URL("../LICENSE", import.meta.url)));
+  // The downloaded source must rebuild without a repository checkout.
+  const temporary = await mkdtemp(join(tmpdir(), "eigetsu-source-check-"));
+  try {
+    for (const [name, bytes] of entries) {
+      const file = resolve(temporary, name);
+      assert.ok(file.startsWith(resolve(temporary) + sep), "Unsafe archive entry");
+      await mkdir(dirname(file), {recursive:true});
+      await writeFile(file, bytes);
+    }
+    await promisify(execFile)(process.execPath, ["build.mjs"], {cwd:temporary});
+    assert.deepEqual(await readFile(join(temporary, "dist/eigetsu-source.zip")), zip, "Standalone source rebuild");
+  } finally {
+    await rm(temporary, {recursive:true, force:true, maxRetries:5, retryDelay:200});
+  }
 });

@@ -34,19 +34,32 @@
     header.addEventListener("keydown", closeOnEscape);
 
     var media = window.matchMedia(MOBILE);
+    var wasMobile = media.matches;
+    var lastMenuFocus = null;
+    // CSS can hide the focused element before the media change event fires.
+    // Remember it until the transition so focus can move to a visible control.
+    document.addEventListener("focusin", function (event) {
+      if (event.target === document.body && media.matches !== wasMobile) return;
+      lastMenuFocus = event.target === toggle || nav.contains(event.target) ? event.target : null;
+    });
+    document.addEventListener("focusout", function (event) {
+      if (!event.relatedTarget && media.matches === wasMobile) lastMenuFocus = null;
+    });
     function sync() {
+      var focused = document.activeElement;
+      if (focused === document.body) focused = lastMenuFocus;
       if (media.matches) {
-        // A desktop link may have focus when the mobile disclosure closes.
-        if (nav.contains(document.activeElement)) toggle.focus();
         setOpen(false);
+        if (focused && nav.contains(focused)) toggle.focus();
       } else {
         // The toggle is hidden on desktop. Keep focus in the visible navigation.
-        if (document.activeElement === toggle) {
+        if (focused === toggle) {
           var current = nav.querySelector('[aria-current="page"]') || nav.querySelector("a");
           if (current) current.focus();
         }
         setOpen(false);
       }
+      wasMobile = media.matches;
     }
     if (media.addEventListener) media.addEventListener("change", sync);
     else if (media.addListener) media.addListener(sync);
