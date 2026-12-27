@@ -112,7 +112,9 @@
       "status": "live",
       "owner": "Dialogue Viewer team",
       "source": "tools/dialogue-viewer/build-website.cjs -> website/research/tools/dialogue-workbench/",
-      "redirects": ["/dialogue/archive.html"]
+      "redirects": [
+        "/dialogue/archive.html"
+      ]
     },
     {
       "id": "publications-index",
@@ -153,6 +155,26 @@
       "status": "redirect",
       "owner": "Dialogue Viewer team",
       "source": "website/dialogue/archive.html (permanent redirect stub)"
+    },
+    {
+      "id": "translation-hub",
+      "url": "/research/tools/translation/",
+      "title": "Translation Hub · EIGETSU",
+      "section": "research",
+      "parent": "research-tools",
+      "status": "live",
+      "owner": "Website maintainers",
+      "source": "tools/translation-workbench/build.mjs"
+    },
+    {
+      "id": "translation-workbench",
+      "url": "/research/tools/translation/workbench/",
+      "title": "Translation Workbench · EIGETSU",
+      "section": "research",
+      "parent": "translation-hub",
+      "status": "live",
+      "owner": "Website maintainers",
+      "source": "tools/translation-workbench/build.mjs"
     }
   ],
   "templates": [

@@ -126,6 +126,10 @@ function renderCategoryHub({ category, entries }) {
         <h3>Dialogue Workbench</h3>
         <p>Local browser workbench for importing, merging, filtering and exporting bilingual dialogue collections from your own permitted scripts. Files stay on your device.</p>
       </a>
+      <a class="eigetsu-tool-card" href="${escapeHtml(href(base, "research/tools/translation/"))}">
+        <h3>Translation Hub</h3>
+        <p>Track language projects and open the local human translation workbench.</p>
+      </a>
   </div>` : "";
   return pageHead({
     title: `${category.label} · EIGETSU Research`,

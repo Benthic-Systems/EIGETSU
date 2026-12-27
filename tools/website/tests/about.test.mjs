@@ -52,9 +52,10 @@ test("the About page has the canonical metadata and shared shell", async () => {
   assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
   assert.equal([...html.matchAll(/aria-current="page"/g)].length, 2); // primary nav + breadcrumb
 
-  assert.ok(html.includes(renderHeader({ section: "about", base: ".." })));
-  assert.ok(html.includes(renderBreadcrumbs([{ label: "About" }], { base: ".." })));
-  assert.ok(html.includes(renderFooter({ base: ".." })));
+  const normalize = text => text.replaceAll("\r\n", "\n");
+  assert.ok(normalize(html).includes(normalize(renderHeader({ section: "about", base: ".." }))));
+  assert.ok(normalize(html).includes(normalize(renderBreadcrumbs([{ label: "About" }], { base: ".." }))));
+  assert.ok(normalize(html).includes(normalize(renderFooter({ base: ".." }))));
   assert.match(html, /class="eigetsu-skip" href="#main"/);
   assert.match(html, /<main id="main"[^>]*tabindex="-1">/);
 });

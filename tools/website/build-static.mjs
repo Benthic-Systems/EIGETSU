@@ -72,7 +72,7 @@ for (const [relative, content] of outputs) {
   if (check) {
     let current = "";
     try { current = await readFile(file, "utf8"); } catch (error) { if (error.code !== "ENOENT") throw error; }
-    if (current !== content) {
+    if (current.replaceAll("\r\n", "\n") !== content.replaceAll("\r\n", "\n")) {
       console.error(`Stale: ${relative} - run node tools/website/build-static.mjs`);
       stale++;
     }
