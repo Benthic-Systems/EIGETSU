@@ -31,7 +31,7 @@ Source: <RESEARCH_ROOT>/workstream-contact-sheet-audit (local workspace; media a
 | 25_refined_sample.mjs | 2 KB | script |
 | 26_refined_compare.py | 1 KB | script |
 | AUDIT.md | 5 KB | doc |
-| serve-audit.js | 3 KB | script |
+| serve-audit.js | 4 KB | script |
 
 ## Kept local (not committed)
 
@@ -41,4 +41,4 @@ Source: <RESEARCH_ROOT>/workstream-contact-sheet-audit (local workspace; media a
 | data record (preserved in the private archive) | 10 | 23.8 MB |
 | gallery page (references uncommitted imagery) | 6 | 2.3 MB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

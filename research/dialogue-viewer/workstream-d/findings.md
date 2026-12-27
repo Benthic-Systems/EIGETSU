@@ -22,7 +22,7 @@ Evidence labels: **Verified** = directly observed and counted in the data, repro
 | 4 | Dialogue line -> event ID -> sound descriptor -> Ogg stream is validated independently by duration vs text length (r = 0.77-0.94 for the main groups; shuffled control ~0) | **Verified** statistic; **Strongly supported** interpretation |
 | 5 | Speaker identity is **Unknown**. No CH companion list exists, the object DB has no voice property, and no u16 column is validated as a speaker/character index | **Verified negatives**; column candidates stay **Hypothesis** |
 | 6 | The object DB has a 602-entry character setting database, but its name array is 602 UTF-16 spaces and none of its hashes link to dialogue, G1M file ids or text names | **Verified** counts; semantics **Unknown** |
-| 7 | Character-name text exists in the object DB (1,163 text objects, e.g. [game text], [game text], [game text]), correcting the earlier "no character names anywhere" report - but it is UI text, not referenced by dialogue records | **Verified** |
+| 7 | Character-name text exists in the object DB (1,163 text objects), correcting the earlier "no character names anywhere" report - but it is UI text, not referenced by dialogue records | **Verified** |
 | 8 | 62,143 of 92,484 dialogue lines have no companion ID list at all, so their voice association cannot be established from this container | **Verified** count; association **Unknown** |
 | 9 | Unvoiced vs unknown: lines with ID `0` never have a sound; text lines with no sound are a mix of narration/ellipsis and possible missing voice and cannot be split per line | **Verified** counts; per-line cause **Unknown** |
 
@@ -101,8 +101,7 @@ Cross-tests (25_character_db.cjs): 0 of the 602 model hashes are G1M file ids in
 0 of the 602 keys or setting hashes occur in the dialogue container; 0 text names hash to any of the three
 602-entry sets. The database exists but its names and its links are **Unknown**.
 
-The 1,163 text objects in `.kidsobjdb` do contain real UTF-16 character names ([game text], [game text], [game text],
-[game text]) - **Verified**. They are UI text (name plates, menu labels), not a
+The 1,163 text objects in `.kidsobjdb` do contain real UTF-16 character names - **Verified**. They are UI text (name plates, menu labels), not a
 speaker table; no dialogue record references them.
 
 ---
@@ -132,7 +131,7 @@ text line (group, line) -> record ID word = ktHash(companion ID)   Verified for 
   -> playable Ogg Vorbis stream in a .file bank                       Verified decode
 ```
 
-Worked example (TEV group line 0, text "[game text]…"):
+Worked example (TEV group line 0, text omitted):
 `TEV00_00_000` -> 0xf9351aeb -> descriptor sample count 244,793 -> `0xe43e617e.file` stream 0 ->
 decoded mono Vorbis 48 kHz, 244,793 samples = 5.0999 s.
 
@@ -190,8 +189,7 @@ Within the TEV group (13,000 lines):
   (Strongly supported).
 * 529 lines have empty English text: 402 zero-ID without sound, 126 with a real ID and no sound,
   1 with sound. The zero-ID ones are unvoiced placeholders; the 126 real-ID ones are **Unknown**.
-* 159 text lines have no sound descriptor. Examples are ".........", narration ("On the morning
-  following the monster incident"), diary text - clearly text-only in part - but others are ordinary
+* 159 text lines have no sound descriptor. Examples include punctuation-only text, narration and diary text - clearly text-only in part - but others are ordinary
   spoken lines, so the set is a mix. **Per-line unvoiced vs missing voice cannot be decided.**
 * 1 line has a stream with empty English text (Japanese may be present) - a voice-only or partially
   translated line.

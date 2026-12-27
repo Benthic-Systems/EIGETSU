@@ -19,4 +19,4 @@ Source: <RESEARCH_ROOT>/workstream-p2-speaker (local workspace; media and dumps 
 |---|---|---|
 | data record (preserved in the private archive) | 3 | 63 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

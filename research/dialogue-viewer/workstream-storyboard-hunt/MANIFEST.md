@@ -51,7 +51,7 @@ Source: <RESEARCH_ROOT>/workstream-storyboard-hunt (local workspace; media and d
 | 54_op_ends.py | 1 KB | script |
 | 55_op_copies.py | 2 KB | script |
 | candidates.py | 1 KB | script |
-| FINDINGS.md | 4 KB | doc |
+| FINDINGS.md | 5 KB | doc |
 | match_opening.py | 2 KB | script |
 | movie_sheet.py | 4 KB | script |
 | OP-FINDINGS.md | 2 KB | doc |
@@ -65,4 +65,4 @@ Source: <RESEARCH_ROOT>/workstream-storyboard-hunt (local workspace; media and d
 | data record (preserved in the private archive) | 10 | 6.9 MB |
 | gallery page (references uncommitted imagery) | 1 | 8 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

@@ -33,8 +33,8 @@ Read-only documentation consolidation. I read the findings, errata and JSON arti
 - "ADV = gameplay context" was downgraded from Strongly supported to Hypothesis.
 - w3.hi is a weak block signal (permutation p=1e-4 under the stated null), not a coincidence.
 - Shared block-constant values argue against a distinct 1:1 block -> speaker mapping only - not against one speaker per block, since a speaker can recur.
-- "ADV006 is therefore not Iori" is narrowed to the 6 of 19 ADV006 lines that name [game text]; the block-level reading is conditional on the one-speaker hypothesis.
-- The A05 content-clue scan was kanji-only and missed katakana; it was regenerated and ADV006 reports [game text] 6.
+- "ADV006 is therefore not Iori" is narrowed to the 6 of 19 ADV006 lines that address Iori by name; the block-level reading is conditional on the one-speaker hypothesis.
+- The A05 content-clue scan was kanji-only and missed katakana; it was regenerated and ADV006 reports six matches.
 - ADV minors range 1..62 (ADV123 spans 58-62); 118 major numbers are absent.
 - .kts is a GSTK texture-slot table, not a sound format.
 

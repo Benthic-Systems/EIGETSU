@@ -9,7 +9,7 @@ Source: <RESEARCH_ROOT>/workstream-voice-pilot (local workspace; media and dumps
 |---|---|---|
 | analyse.py | 1 KB | script |
 | extract.mjs | 3 KB | script |
-| FINDINGS.md | 2 KB | doc |
+| FINDINGS.md | 3 KB | doc |
 
 ## Kept local (not committed)
 
@@ -19,4 +19,4 @@ Source: <RESEARCH_ROOT>/workstream-voice-pilot (local workspace; media and dumps
 | data record (preserved in the private archive) | 4 | 4.1 MB |
 | embeds game text or an unsanitized path (private archive) | 3 | 6 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

@@ -19,7 +19,7 @@ Source: <RESEARCH_ROOT>/workstream-e (local workspace; media and dumps stay ther
 | E14-verify-review.cjs | 3 KB | script |
 | ERRATA.md | 6 KB | doc |
 | FEASIBILITY.md | 5 KB | doc |
-| FINDINGS.md | 9 KB | doc |
+| FINDINGS.md | 10 KB | doc |
 | lib.cjs | 1 KB | script |
 
 ## Kept local (not committed)
@@ -29,4 +29,4 @@ Source: <RESEARCH_ROOT>/workstream-e (local workspace; media and dumps stay ther
 | data record (preserved in the private archive) | 5 | 195 KB |
 | embeds game text or an unsanitized path (private archive) | 3 | 16 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

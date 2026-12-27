@@ -181,10 +181,7 @@ has nothing to operate on; that is the result, not a skipped step.
   Vorbis stream in this bank.
 - **Verified:** duration vs Japanese text length over the 822 pairs: r = **0.887** (shuffled control
   0.066). Workstream D measured 0.883 for the same group. This is the signature of voiced text lines.
-- **Verified:** the content is conversational story/tutorial dialogue, e.g. row 0-7: an old man explaining
-  the map of Yoshiwara to Iori ("By the way, how many days' travel is Yoshiwara from Edo?", "Here, take
-  a look at this map"), later battle lines ("Well done! That's every last foe!"), character scenes
-  (Aria, Shousetsu) and a shop mention at row 872. Character names appear in the text.
+- **Verified:** the content is conversational story/tutorial dialogue. Rows 0-7 concern a map, with later battle and character scenes and a shop mention at row 872. Character names appear in the text.
   What the lines *are for* is read from their text - that part is **Hypothesis**.
 - **Verified:** `STRTG00608` is the only ID without text or audio - a placeholder.
 

@@ -23,9 +23,9 @@ Original claims are quoted exactly; the reviewer's evidence and the applied corr
 - **Correction:** narrowed to the 6 named lines ("those lines cannot be spoken by Iori") and the block-level reading is explicitly stated as conditional on the one-speaker hypothesis, in both files.
 
 ## 5. Kanji-only name scan
-- **Original:** A05-content-clues.json reported no names for ADV006, because the scan list held only kanji forms (e.g. [game text]) and missed katakana mentions ([game text]).
+- **Original:** A05 reported no names for ADV006 because its scan omitted katakana forms.
 - **Reviewer evidence:** the name counts are kanji-only; FINDINGS already reported the katakana mentions correctly, but the artifact alone would mislead.
-- **Correction:** A05-content-clues.cjs now scans kanji, katakana and mixed forms ([game text], [game text], [game text], [game text], servant classes, ...) and the JSON was regenerated; ADV006 now reports {"[game text]": 6} and ADV001 still reports no names.
+- **Correction:** A05 now scans kanji, katakana and mixed forms. ADV006 reports six matches; ADV001 still reports none.
 
 ## 12. ADV006 summary row wording (final review)
 - **Original:** "| ADV006 = Saber | **UNKNOWN** | Content excludes Iori (speaker addresses him) and fits a companion, but cannot pick Saber over other companions ... |" (FINDINGS.md section 5).

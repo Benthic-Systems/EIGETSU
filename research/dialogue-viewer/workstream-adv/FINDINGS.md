@@ -49,9 +49,9 @@ The entire ADV namespace lives in one 195-line table. A property of individual s
 Source: A05-content-clues.json, A08-adv001-006-lines.cjs.
 
 - Each block is stylistically coherent: shopkeeper greetings (ADV143/145/147/148), power-up quotes (ADV001, 006, 047-053), battle taunts (ADV091-094), companion chatter (ADV006). This supports "one block = one character in one situation" but names nobody.
-- On **6 of 19 ADV006 lines** the speaker addresses [game text] by name (e.g. "[game text]", "[game text]", "[game text]"): those lines cannot be spoken by Iori. Extending that to the whole block assumes one speaker per block, which is exactly what is unknown - so the block-level reading is **conditional on the one-speaker hypothesis**. The speaker behaves like a close companion - consistent with Saber but equally with other companions.
-- ADV042/044/045 address "[game text]"; ADV050 and ADV064 mention [game text] as a third person.
-- **ADV001** (rows 0-17) is a set of sword-maintenance/polishing lines ("[game text]", "[game text]", "[game text]"): no pronouns, no personal names, no English. Nothing ties it to Iori or excludes him.
+- On **6 of 19 ADV006 lines** the speaker addresses [game text] by name: those lines cannot be spoken by Iori. Extending that to the whole block assumes one speaker per block, which is exactly what is unknown - so the block-level reading is **conditional on the one-speaker hypothesis**. The speaker behaves like a close companion - consistent with Saber but equally with other companions.
+- ADV042/044/045 address a named character; ADV050 and ADV064 mention a character in the third person.
+- **ADV001** (rows 0-17) is a set of sword-maintenance/polishing lines: no pronouns, no personal names, no English. Nothing ties it to Iori or excludes him.
 - Speech style is supporting evidence only; per the assignment it cannot verify a name.
 
 ## 5. Verdicts

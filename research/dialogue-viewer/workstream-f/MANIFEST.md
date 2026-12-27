@@ -29,7 +29,7 @@ Source: <RESEARCH_ROOT>/workstream-f (local workspace; media and dumps stay ther
 | F13_mv_coverage.cjs | 1 KB | script |
 | F14_poc_timeline.cjs | 3 KB | script |
 | F15_kovs_offset.cjs | 1 KB | script |
-| FINDINGS.md | 13 KB | doc |
+| FINDINGS.md | 14 KB | doc |
 | OP-BGM-CANDIDATES.md | 3 KB | doc |
 | poc-MV00_03.md | 4 KB | doc |
 | README.md | 4 KB | doc |
@@ -43,4 +43,4 @@ Source: <RESEARCH_ROOT>/workstream-f (local workspace; media and dumps stay ther
 | media/imagery | 5 | 7.2 MB |
 | game-derived dump | 4 | 317 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

@@ -9,15 +9,14 @@
 
 Two genuinely interesting cases from the TEV group:
 - **Same Japanese, different English in one block (TEV02_04):**
-  - \`20077/1429\` **TEV02_04_005** - \`^50[game text]\n[game text]\` -> "...How did things go on your end? You said you were to head south."
-  - \`20077/1455\` **TEV02_04_031** - same Japanese -> "...So, what did you find out? You said you were going to search to the south, yes?"
+  - 20077/1429 (TEV02_04_005) and 20077/1455 (TEV02_04_031) share Japanese text but differ in English wording.
   - Context: both sit in a long Iori conversation about an enemy Master near Todoroki Fudoson and Yoshiwara; the second reads as a revised translation of the first. Both rows are in the live block - this is a localization inconsistency, not unused content.
-- **Corrupted line:** \`20077/1447\` **TEV02_04_023** English reads \`To summar^50we^50erker^50of^50\` - control codes embedded in the text. Candidate extraction or source glitch; flagged, not explained.
+- **Corrupted line:** 20077/1447 (TEV02_04_023) contains embedded English control codes. Candidate extraction or source glitch; cause unknown.
 
 ## 2. Alternative English for other UI text
 
-- \`19884/0186\` vs \`19884/0188\`: "Battle Recollections with a new character" vs "new characters" - singular/plural variants of one Japanese line (a game-mode unlock notice).
-- \`19884/*\`: money templates where \`^17\` control codes sit inside the numbers ("You acquired ^175,000.") - text control codes, not amounts.
+- 19884/0186 vs 19884/0188: singular/plural variants of one Japanese game-mode unlock notice.
+- 19884/*: money templates contain control codes inside numbers; these do not represent literal amounts.
 
 ## 3. Unreferenced TEV identifiers (50)
 
@@ -29,18 +28,18 @@ The worker only builds lines for five-member groups, so these tables are invisib
 
 | Entry | Rows / non-empty | What the text is |
 |---|---|---|
-| 19651 | 1,001 / 32 | **Quest objectives**: [game text] ("survive after defeating the assassins"), [game text] ("escape with Saber"), [game text] ("defeat the black warrior"), [game text] ("leave Asakusa"), [game text] ("escort the client to the destination") |
-| 19731 | 51 / 50 | **Job/mission names**: [game text]("defeat the thugs"), [game text]("deliver the specified item"), [game text]4..14 |
-| 20012 | 11 / 3 | **DLC chapter names with ruby**: ^8D[game text]^8E~[game text]~[game text]^8D[game text]^8E~[game text]~ (and [game text], [game text]) |
-| 22146 | 101 / 11 | **Spirit-vein tutorial**: instructions for resonance gauge, support attire ([game text]/[game text]), stray Servants, bounded fields |
-| 22465 | 381 / 254 | **Takeru animation names**: Takeru_dome00, Takeru_eddy00, Takeru_exp00, ... |
-| 22146 others | - | circled-number glyphs, "[game text]" (invalid), printf templates, all-zero rows |
+| 19651 | 1,001 / 32 | **Quest objectives**: combat, escape, travel and escort objectives |
+| 19731 | 51 / 50 | **Job/mission names**: defeat and delivery objectives |
+| 20012 | 11 / 3 | **DLC chapter names** with ruby formatting |
+| 22146 | 101 / 11 | **Spirit-vein tutorial**: resonance gauge, support attire, stray Servants and bounded fields |
+| 22465 | 381 / 254 | **Animation identifiers** |
+| 22146 others | - | Circled-number glyphs, invalid entries, printf templates and zero rows |
 
 **Interpretation:** these are used by game subsystems (they are plain data tables), but the viewer cannot display them. That is a viewer coverage gap, not evidence of unused content. Their in-game usage is Unknown.
 
 ## 5. Lines without event associations
 
-35,904 lines carry no event id; 7,540 of them have English text. Samples are UI and battle commands ("Charge"/"[game text]", "Follow Up"/"[game text]"), not conversations. A "fully localized conversation with no event association" was not found among them.
+35,904 lines carry no event id; 7,540 have English text. Samples are UI and battle commands rather than conversations. No fully localized conversation without an event association was found.
 
 ## 6. Unreferenced voice recordings containing meaningful speech
 

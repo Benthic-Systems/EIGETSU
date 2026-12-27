@@ -7,9 +7,9 @@ Source: <RESEARCH_ROOT>/workstream-character-consolidation (local workspace; med
 
 | File | Size | Kind |
 |---|---|---|
-| CHARACTER-ASSOCIATIONS.md | 11 KB | doc |
+| CHARACTER-ASSOCIATIONS.md | 12 KB | doc |
 | ERRATA.md | 2 KB | doc |
-| README.md | 3 KB | doc |
+| README.md | 4 KB | doc |
 
 ## Kept local (not committed)
 
@@ -17,4 +17,4 @@ Source: <RESEARCH_ROOT>/workstream-character-consolidation (local workspace; med
 |---|---|---|
 | data record (preserved in the private archive) | 1 | 12 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

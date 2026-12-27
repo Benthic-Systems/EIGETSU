@@ -13,7 +13,7 @@
 |---|---|---|
 | 1 | Of the 10 u16 columns of the 195 ADV rows, four are block-constant: `w2.hi`, `w2.lo`, `w3.lo`, `w4.hi` (`w0.hi` is constant everywhere). **No column partitions the 30 blocks 1:1 except `w2.hi`, which is the block label itself.** | Verified |
 | 2 | `w3.lo` is constant in 30/30 blocks (permutation mean 3.1, p = 1e-4) but has only 21 values - value 0 is shared by 10 blocks. `w2.lo` is constant in 27/30 (perm 1.5). `w4.hi` is 30/30 (perm 18.8) but value 0 is shared by 26 blocks. Shared values argue against one speaker per block. | Verified |
-| 3 | `w2.lo` and `w3.lo` are the only columns whose per-block values index the character-name table 21247 (24/25 and 20/21 values; Monte-Carlo p = 0.0026 / 0.0083 under a uniform null). For the two pre-registered blocks the values are 1 = [game text] (ADV001) and 21 = [game text] (ADV006). Consistent with a character index; **not proof of a speaker**. | Hypothesis |
+| 3 | `w2.lo` and `w3.lo` are the only columns whose per-block values index the character-name table 21247 (24/25 and 20/21 values; Monte-Carlo p = 0.0026 / 0.0083 under a uniform null). For the two pre-registered blocks the values are 1 (ADV001) and 21 (ADV006). Consistent with a character index; **not proof of a speaker**. | Hypothesis |
 | 4 | The 49 texinfo indices are the union of 8 sprite families and align with the index space of name table 21247: 48/49 are non-empty rows (the one miss, 110, is an empty slot). | Strongly supported |
 | 5 | The 602-entry character DB does not join to the texinfo indices: no hash of a 21247 name (UTF-8 or UTF-16LE), no texinfo sprite string and no `chara_<n>` pattern equals a DB value. | Verified negative |
 | 6 | The DB's setting and model hashes are KTIDs of real kidsobjdb records (602/602 and 602/602; chance 0.06 hits per set). Record 29's setting array lists the 602 records that each carry one model hash. The key hashes are record KTIDs 0/602. | Verified |
@@ -70,7 +70,7 @@ Yes: every block-constant column reuses values across blocks, so **none of them 
 
 ### 1.4 Auxiliary: membership of column values in name table 21247
 
-21247 is an index-addressable table of 751 slots with 591 non-empty Japanese names (character names such as [game text], [game text], [game text]). Expected hits are the permutation-free Monte-Carlo mean of drawing the same number of distinct values uniformly from 0..max (capped at 750), 20,000 draws:
+21247 is an index-addressable table of 751 slots with 591 non-empty Japanese names. Expected hits are the permutation-free Monte-Carlo mean of drawing the same number of distinct values uniformly from 0..max (capped at 750), 20,000 draws:
 
 | column | values in 21247 / distinct | expected | MC p |
 |---|---|---|---|
@@ -87,8 +87,8 @@ Ten correlated columns are tested; under a Bonferroni factor of 10 only `w2.lo` 
 ### 1.5 What Task 1 does and does not establish
 
 - **Does establish (Verified):** `w2.lo`, `w3.lo` and `w4.hi` are block-constant far beyond chance; `w2.lo` and `w3.lo` carry small-value character-table-like indices; no column except the block label is a 1:1 block partition.
-- **Does not establish:** that any column is the speaker. A block-constant column is consistent with one speaker per block, but equally with one *scene*, one *portrait set*, one *opponent* or one *chapter* per block. The one-speaker-per-block hypothesis is itself unproven (and the ADV006 lines that address [game text] by name show at least that not every line in a block is spoken by Iori, not that a block has a single speaker).
-- The ADV001 -> 1 ([game text]) and ADV006 -> 21 ([game text]) values match the two pre-registered hypotheses, but two matches out of 30 blocks and 10 columns is weak, post-selection-prone evidence. They raise `w2.lo`/`w3.lo` to the top of the speaker-candidate list; they do not identify a speaker.
+- **Does not establish:** that any column is the speaker. A block-constant column is consistent with one speaker per block, but equally with one *scene*, one *portrait set*, one *opponent* or one *chapter* per block. The one-speaker-per-block hypothesis is itself unproven (and the ADV006 lines that address Iori by name show at least that not every line in a block is spoken by Iori, not that a block has a single speaker).
+- The ADV001 -> 1 and ADV006 -> 21 values match the two pre-registered hypotheses, but two matches out of 30 blocks and 10 columns is weak, post-selection-prone evidence. They raise `w2.lo`/`w3.lo` to the top of the speaker-candidate list; they do not identify a speaker.
 
 ---
 
@@ -137,7 +137,7 @@ So record 29 is a 602-row character table whose rows pair a *key hash* (opaque) 
 ### 2.5 What Task 2 does and does not establish
 
 - **Does establish:** the texinfo index space and the 21247 character-name index space align (48/49, Strongly supported); the 8 families agree with each other (Jaccard 0.69-0.92 among the 7 larger families; the 8-index memberchat family is a subset of them); the DB's setting/model hashes resolve to real object records (Verified); there is no hash or positional join between the texinfo indices and the 602 DB rows (Verified negative for the tested families).
-- **Does not establish:** that a texinfo index names a speaker, or that name-table entry 21 ([game text]) is the speaker of ADV006. Naming a portrait, cut-in face, eye texture or name sprite identifies a **character asset** - it says which character the asset depicts, not who speaks any dialogue line. A character can appear as an opponent, a topic or a portrait without speaking, and the same character can speak in many blocks.
+- **Does not establish:** that a texinfo index names a speaker, or that name-table entry 21 is the speaker of ADV006. Naming a portrait, cut-in face, eye texture or name sprite identifies a **character asset** - it says which character the asset depicts, not who speaks any dialogue line. A character can appear as an opponent, a topic or a portrait without speaking, and the same character can speak in many blocks.
 - The DB join does not make the DB a speaker table either: nothing connects its 602 rows to dialogue lines or to the name table.
 
 ---

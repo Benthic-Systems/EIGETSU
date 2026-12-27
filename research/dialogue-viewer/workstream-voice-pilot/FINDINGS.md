@@ -19,7 +19,7 @@
 
 - `0xd5ab1f60#16` (152.8 s, 20 segments): **10 segments match the SP00_01 monologue** (ratios 0.96, 1.0, 0.89 ...). The stream is a KNOWN scene whose event id is in no companion list - not undiscovered dialogue.
 - `0xd5ab1f60#20` (66.0 s): one merged segment, ratio 0.38 - inconclusive (Whisper produced a single 66 s segment).
-- `0x9261d6d6#8` (16.6 s): "[game text]" - no corpus match; a credits/thank-you voice, not story dialogue.
+- `0x9261d6d6#8` (16.6 s): no corpus match; a credits/thank-you voice, not story dialogue.
 
 ## What this establishes
 

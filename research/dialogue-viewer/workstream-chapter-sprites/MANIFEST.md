@@ -13,7 +13,7 @@ Source: <RESEARCH_ROOT>/workstream-chapter-sprites (local workspace; media and d
 | 04_contact_sheets.mjs | 5 KB | script |
 | 05_sibling_name_scan.mjs | 1 KB | script |
 | ERRATA.md | 2 KB | doc |
-| FINDINGS.md | 15 KB | doc |
+| FINDINGS.md | 14 KB | doc |
 | png-zlib.mjs | 1 KB | script |
 | README.md | 3 KB | doc |
 
@@ -24,4 +24,4 @@ Source: <RESEARCH_ROOT>/workstream-chapter-sprites (local workspace; media and d
 | media/imagery | 236 | 11.1 MB |
 | data record (preserved in the private archive) | 6 | 2.4 MB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

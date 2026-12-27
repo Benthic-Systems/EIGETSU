@@ -20,8 +20,8 @@ Source: <RESEARCH_ROOT>/workstream-adv (local workspace; media and dumps stay th
 | A07-summary.cjs | 3 KB | script |
 | A08-adv001-006-lines.cjs | 569 B | script |
 | commands.md | 1 KB | doc |
-| ERRATA.md | 3 KB | doc |
-| FINDINGS.md | 8 KB | doc |
+| ERRATA.md | 4 KB | doc |
+| FINDINGS.md | 9 KB | doc |
 | lib.cjs | 1 KB | script |
 
 ## Kept local (not committed)
@@ -31,4 +31,4 @@ Source: <RESEARCH_ROOT>/workstream-adv (local workspace; media and dumps stay th
 | data record (preserved in the private archive) | 4 | 53 KB |
 | embeds game text or an unsanitized path (private archive) | 2 | 8 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

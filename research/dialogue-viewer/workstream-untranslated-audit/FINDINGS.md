@@ -37,16 +37,11 @@ Mask census: ja only 7,607; ja+zh-Hans+zh-Hant 112; ja+ko+zh-Hans+zh-Hant 6 (= 7
 ## 5. Genuine untranslated character lines (the interesting findings)
 
 ADV group 19436 (speech busts; every row voiced, 179 uniquely linked):
-- \`fatesr/170b1e1e.bin/19436/0000\` **ADV001_001** [game text]……[game text] -> "Power surges through me..." (voiced)
-- \`fatesr/170b1e1e.bin/19436/0001\` **ADV001_002** [game text] -> "This is going well."
-- \`fatesr/170b1e1e.bin/19436/0002\` **ADV001_003** [game text] -> "The training paid off."
-- \`fatesr/170b1e1e.bin/19436/0003\` **ADV001_004** [game text] -> "Let's begin."
-- \`fatesr/170b1e1e.bin/19436/0004\` **ADV001_005** [game text] -> "Right, let's do this."
+- Rows 19436/0000–0004 correspond to ADV001_001 through ADV001_005. These rows are voiced and have empty English slots.
 These are Iori's sword-training/practice lines (ADV001 block per workstream ADV), not story conversation.
 
 TEV group 20077:
-- \`fatesr/170b1e1e.bin/20077/7324\` **TEV400_041_001** [game text] -> "(Audience: Uwoooo!!)"
-- \`fatesr/170b1e1e.bin/20077/7336\` **TEV400_041_013** [game text] -> "(Audience: cheering!!)"
+- Rows 20077/7324 (TEV400_041_001) and 20077/7336 (TEV400_041_013) have empty English slots.
 Crowd annotations for the arena tournament (the 07_00 Keian Command Championship context), not character dialogue.
 
 ## 6. Unusual groups (existing records, no new claims)

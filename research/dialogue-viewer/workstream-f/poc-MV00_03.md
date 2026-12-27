@@ -38,17 +38,17 @@ id is present as a stream header in `0xe43e617e.file` (#68-76), so the voice fil
 playable; the association with MV00_03 is **not** established - it rests only on the shared
 `major_minor` numbering shape.
 
-| Line | TEV id | Voice stream | Seconds | Japanese (excerpt) |
+| Line | TEV id | Voice stream | Seconds |
 |---:|---|---|---:|---|
-| 72 | TEV00_03_000 | 0xe43e617e.file#68 | 7.226 | [game text]… |
-| 73 | TEV00_03_001 | 0xe43e617e.file#69 | 3.749 | [game text] |
-| 74 | TEV00_03_002 | 0xe43e617e.file#70 | 1.055 | [game text]……[game text] |
-| 75 | TEV00_03_003 | 0xe43e617e.file#71 | 4.003 | [game text] |
-| 76 | TEV00_03_004 | 0xe43e617e.file#72 | 3.195 | [game text] |
-| 77 | TEV00_03_005 | 0xe43e617e.file#73 | 3.212 | [game text] |
-| 78 | TEV00_03_006 | 0xe43e617e.file#74 | 6.037 | [game text]…[game text] |
-| 79 | TEV00_03_007 | 0xe43e617e.file#75 | 2.702 | ……[game text] |
-| 80 | TEV00_03_008 | 0xe43e617e.file#76 | 8.774 | [game text]……[game text] |
+| 72 | TEV00_03_000 | 0xe43e617e.file#68 | 7.226 |
+| 73 | TEV00_03_001 | 0xe43e617e.file#69 | 3.749 |
+| 74 | TEV00_03_002 | 0xe43e617e.file#70 | 1.055 |
+| 75 | TEV00_03_003 | 0xe43e617e.file#71 | 4.003 |
+| 76 | TEV00_03_004 | 0xe43e617e.file#72 | 3.195 |
+| 77 | TEV00_03_005 | 0xe43e617e.file#73 | 3.212 |
+| 78 | TEV00_03_006 | 0xe43e617e.file#74 | 6.037 |
+| 79 | TEV00_03_007 | 0xe43e617e.file#75 | 2.702 |
+| 80 | TEV00_03_008 | 0xe43e617e.file#76 | 8.774 |
 
 Total voice 39.953 s - about half the movie's length. That is plausible but is not evidence: no
 reference between the movie and the TEV block was found.

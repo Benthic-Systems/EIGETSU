@@ -9,7 +9,7 @@ The verified extraction covers all 141,499 `.fdata` entries and all 53 `.file` c
 
 ## 2. Metadata search (no storyboard-named resources)
 
-Searched all existing string records for [game text], [game text], storyboard, animatic, previs, rough (notes, EDO records, workstream dumps, texinfo names, repo docs): **no matching resource name exists**. The texinfo corpus holds 7,448 records; its cinematic names are `stl_mov_AC#_#` (273) and `stl_mov_DLC_AC#_#` (94) - movie thumbnails, plus `image_mov_dummy`.
+Searched all existing string records for localized storyboard terms, storyboard, animatic, previs, rough (notes, EDO records, workstream dumps, texinfo names, repo docs): **no matching resource name exists**. The texinfo corpus holds 7,448 records; its cinematic names are `stl_mov_AC#_#` (273) and `stl_mov_DLC_AC#_#` (94) - movie thumbnails, plus `image_mov_dummy`.
 
 ## 3. The reference matches the opening animatic
 
@@ -47,7 +47,7 @@ the project owner identified the animatic as the first meeting of Iori and Saber
 
 - **Best candidate: MV00_02 (`d9fdc8e8.bin`, 100.1 s)** - Strongly supported visual correspondence:
   - animatic @68.3 s (Iori seated left, Saber standing with sword right) matches MV00_02 @90.8 s (Iori crouched left, Saber standing with sword right, night courtyard);
-  - animatic @73.1 s carries the subtitle [game text] before Saber's face close-up, and MV00_02 @65.7 s is Saber's face close-up.
+  - animatic @73.1 s carries a subtitle before Saber's face close-up, and MV00_02 @65.7 s is Saber's face close-up.
 - **Not Verified as a resource reference:** no hash or record links the animatic to MV00_02; the correspondence is staging and dialogue context, chosen post hoc. The finished scene is longer (100.1 s vs 75.4 s), so it contains material the animatic does not show.
 - The animatic (MV00_03, ordinal 7) depicts a scene whose finished version sits in MV00_02 (ordinal 6) - the numbering does not place them in the same slot.
 - Correlation was not used as evidence of absence: earlier low numerical correlation was discarded per the project owner's direction.

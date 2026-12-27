@@ -39,4 +39,4 @@ Source: <RESEARCH_ROOT>/workstream-cue-state (local workspace; media and dumps s
 | data record (preserved in the private archive) | 19 | 7.7 MB |
 | game-derived dump | 2 | 20 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

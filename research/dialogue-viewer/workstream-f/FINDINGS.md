@@ -59,7 +59,7 @@ sample count at +0x44 (voice: +0x48 and +0x4C). +0x44 equals the stream granule 
 ### 2.2 Group 19712 (Verified title list, alignment Unknown)
 
 Entry 19712 is a 160-row, 4-byte table: row 0 empty, rows 1-159 Japanese titles
-("[game text]", "[game text] (feat.[game text])", "[game text]", ...). It is a music-title list. There is no ID column,
+The entries include song titles and an artist credit. It is a music-title list. There is no ID column,
 and the number of titles (159) differs from the number of identified bgm ids (96), so **title[i] = bgm(i)
 is a Hypothesis only** and is not used anywhere in the mapping. The BGM ids are named by hash, not by title.
 

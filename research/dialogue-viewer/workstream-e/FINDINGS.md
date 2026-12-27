@@ -60,7 +60,7 @@ Classification vocabulary for catalogue entries: `CONFIRMED UNUSED`, `POTENTIALL
 
 ## 6. Developer test strings and debugging remnants
 
-**Verified** (E06, E09): 92 distinct strings matching developer markers, in groups 22450 (71), 22443 (19), 21231 (1, the literal `dummy`), 19719 (1). Samples (short): `[Debug] output motions in use`, `[game text]`, `[game text]ASSERT[game text]`, `dummy`. They are real shipped text, probably for debug menus; reachability in the retail build is unknown, so they are **POTENTIALLY UNUSED**, not CONFIRMED UNUSED.
+**Verified** (E06, E09): 92 distinct strings matching developer markers, in groups 22450 (71), 22443 (19), 21231 (1, the literal `dummy`), 19719 (1). Examples contain debug markers, assertions and placeholder labels. They are real shipped text, probably for debug menus; reachability in the retail build is unknown, so they are **POTENTIALLY UNUSED**, not CONFIRMED UNUSED.
 
 ## 7. Potentially unused voice recordings
 
@@ -68,9 +68,9 @@ Classification vocabulary for catalogue entries: `CONFIRMED UNUSED`, `POTENTIALL
 
 ## 8. Hidden events, easter eggs and references to other Fate works
 
-**Verified** (E08): no occurrences of distinctive names from other Fate works (Gilgamesh, Emiya, Artoria, Mash, Da Vinci, Tsukihime, FGO/Grand Order, Atlantis, Olympus, Hollow). Universe terms are common in this game itself (Servant 287, Master 342, Saber 776, [game text] 198 ...), so they are not cross-work evidence.
-- `[game text]` appears on 3 lines in 3 groups (one is a quest objective phrasing). It is a Fate-franchise name from outside this game's core cast, but the context does not decide whether it is a cameo, a DLC opponent or a historical mention: **UNKNOWN** (3 catalogue entries).
-- `[game text]` (10 lines) and `[game text]` (6 lines) are used in the game's own text (one line jokes about the Grail War and then corrects to the in-game ritual name): **Hypothesis** at most, not a verified cross-work reference.
+**Verified** (E08): no occurrences of distinctive names from other Fate works (Gilgamesh, Emiya, Artoria, Mash, Da Vinci, Tsukihime, FGO/Grand Order, Atlantis, Olympus, Hollow). Universe terms are common in this game itself (Servant 287, Master 342, Saber 776, another in-game term 198 ...), so they are not cross-work evidence.
+- A distinctive external character name appears on 3 lines in 3 groups (one is a quest objective phrasing). It is a Fate-franchise name from outside this game's core cast, but the context does not decide whether it is a cameo, a DLC opponent or a historical mention: **UNKNOWN** (3 catalogue entries).
+- Two ritual terms (10 and 6 lines respectively) are used in the game's own text (one line jokes about the Grail War and then corrects to the in-game ritual name): **Hypothesis** at most, not a verified cross-work reference.
 - No verified easter egg. The debug text (section 6) is the closest thing to hidden content.
 
 ## Contradictions and caveats preserved

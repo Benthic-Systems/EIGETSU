@@ -21,7 +21,7 @@ Source: <RESEARCH_ROOT>/workstream-production-art (local workspace; media and du
 | 16_iori_trace.mjs | 2 KB | script |
 | 17_bust_header.mjs | 886 B | script |
 | 18_bust_decode.mjs | 904 B | script |
-| bc7-browser-tool/server.js | 2 KB | script |
+| bc7-browser-tool/server.js | 4 KB | script |
 | IORI-PORTRAIT-FINDINGS.md | 3 KB | doc |
 | PRODUCTION-ART-CATALOGUE.md | 4 KB | doc |
 | README.md | 6 KB | doc |
@@ -35,4 +35,4 @@ Source: <RESEARCH_ROOT>/workstream-production-art (local workspace; media and du
 | gallery page (references uncommitted imagery) | 4 | 13 KB |
 | embeds game text or an unsanitized path (private archive) | 1 | 3 KB |
 
-Excluded material is regenerable from a lawful game installation/extraction with the scripts in this folder (see the findings documents). No game assets, movies, audio, contact-sheet imagery or personal installation paths are committed.
+Private inputs and preparation steps are omitted. See [reproduction requirements](../REPRODUCING.md) for public checks and limits.

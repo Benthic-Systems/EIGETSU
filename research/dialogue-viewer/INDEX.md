@@ -55,7 +55,7 @@ Evidence legend: **Verified** (directly reproduced) · **Strongly supported** (m
 
 **Focus:** Chapter title sprite extraction, naming and pairing.
 
-**Evidence labels in the record:** Verified ×12 · Strongly supported ×2 · Hypothesis ×3 · Unknown ×3 · Disproven ×0
+**Evidence labels in the record:** Verified ×12 · Strongly supported ×2 · Hypothesis ×2 · Unknown ×3 · Disproven ×0
 
 **Summary:** # Chapter-title sprites (`stl_chapter_*`) in the FSR UI texinfo tables - **Corpus:** `<EXTRACTION_ROOT>` (payloads tree, read in place; nothing copied into a repository). - **Deliverable root:** `<RESEARCH_ROOT>\workstream-chapter-sprites\` (git-ignored local data). - **Viewer sources inspected (never modified):** EIGETSU checkout `<PROJECT_WORKSPACE>\worktrees\fatesr-tier2\tools\eigetsu-asset-viewer\src\` - `texinfo.js` (record layout), `formats.js` (`parseG1T`, `decodeTexture`), `png.js`.
 
