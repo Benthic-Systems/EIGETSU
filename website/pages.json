@@ -109,9 +109,9 @@
       "title": "Dialogue Workbench · EIGETSU",
       "section": "research",
       "parent": "research-tools",
-      "status": "planned",
+      "status": "live",
       "owner": "Dialogue Viewer team",
-      "source": "tools/dialogue-viewer/build-website.cjs",
+      "source": "tools/dialogue-viewer/build-website.cjs -> website/research/tools/dialogue-workbench/",
       "redirects": [
         "/dialogue/archive.html"
       ]
@@ -133,7 +133,7 @@
       "section": "about",
       "parent": null,
       "status": "live",
-      "owner": "Website maintainers; licensing text approved by project approval",
+      "owner": "Website maintainers; licensing text approved by MASTER",
       "source": "tools/website/build-about.mjs + tools/website/templates/about-body.html -> website/about/index.html"
     },
     {
@@ -154,7 +154,7 @@
       "parent": null,
       "status": "redirect",
       "owner": "Dialogue Viewer team",
-      "source": "website/dialogue/archive.html (redirect stub, planned)"
+      "source": "website/dialogue/archive.html (permanent redirect stub)"
     },
     {
       "id": "translation-hub",
@@ -162,7 +162,7 @@
       "title": "Translation Hub · EIGETSU",
       "section": "research",
       "parent": "research-tools",
-      "status": "planned",
+      "status": "live",
       "owner": "Website maintainers",
       "source": "tools/translation-workbench/build.mjs"
     },
@@ -172,7 +172,7 @@
       "title": "Translation Workbench · EIGETSU",
       "section": "research",
       "parent": "translation-hub",
-      "status": "planned",
+      "status": "live",
       "owner": "Website maintainers",
       "source": "tools/translation-workbench/build.mjs"
     }

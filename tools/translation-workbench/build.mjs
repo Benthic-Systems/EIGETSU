@@ -58,8 +58,7 @@ const card = p => `<article class="project-card" data-project-card data-kind="${
     <div class="wide"><dt>Progress</dt><dd>${p.progress ? `Translation ${p.progress.translation}% · Review ${p.progress.review}% (${esc(p.progress.basis)})` : "Unknown"}</dd></div>
   </dl>
   <p class="card-note">${esc(p.note)}</p>
-  <div class="card-foot">${p.source ? `<a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">Project information ↗</a>` : '<a href="./workbench/">Open local workbench →</a>'}
-    ${p.authorSource ? `<a href="${esc(p.authorSource)}" target="_blank" rel="noopener noreferrer">Author forum ↗</a>` : ""}
+  <div class="card-foot">${p.source ? `<a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">Project information ↗</a>` : '<a href="./workbench/">Open local workbench →</a>'}${p.authorSource ? `\n    <a href="${esc(p.authorSource)}" target="_blank" rel="noopener noreferrer">Author forum ↗</a>` : ""}
     <span>Checked ${esc(p.checked)}</span></div>
 </article>`;
 const sharedCrumbs = [

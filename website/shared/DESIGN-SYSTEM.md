@@ -205,7 +205,7 @@ Typography, spacing and shape are theme-independent:
 
 ### 5.1 Shared top bar
 
-- Background `surface-chrome`; text `text-on-chrome`; bottom border 1px `accent-warm`. This chrome treatment is the same on every page in both themes: the landing's horizon begins at the same slate, and the viewer, dialogue, dialogue archive and image archive share the dark bar. Actions placed on chrome use the chrome tokens, never the content action tokens.
+- Background `surface-chrome`; text `text-on-chrome`; bottom border 1px `accent-warm`. This chrome treatment is the same on every page in both themes: the landing's horizon begins at the same slate, and the viewer, dialogue, dialogue workbench and image archive share the dark bar. Actions placed on chrome use the chrome tokens, never the content action tokens.
 - Brand: full moon SVG (Section 5.8) with `aria-label` home link, 44px minimum target. All pages use the same moon; the Dialogue Archive's book mark is retired.
 - Navigation: one link list, current page marked `aria-current="page"`, links `chrome-muted` -> `text-on-chrome` on hover with underline.
 - Actions on chrome: `chrome-action-fill` / `chrome-action-text` (never the content action tokens - a dark fill on dark chrome disappears).
@@ -275,7 +275,7 @@ No transition on theme change. Existing app animations are unchanged. Respect `p
 - One mark for the whole site: a minimal full moon, `<circle>` filled with a radial gradient - upper-left `#F1E9DB`, middle `#E6D8C5`, outer `#BFB2A2`.
 - No craters, outline, glow, stars or animation. The shading must be barely perceptible at 24-34px.
 - Same mark in both themes; it is ivory, not a theme-coloured glyph, so it does not change with `currentColor`.
-- Used as the home link icon on every page. The Dialogue Archive's book mark is retired.
+- Used as the home link icon on every page. The legacy Dialogue Archive book mark is retired.
 - Favicon: the slate-backed variant (`#35424B` rounded square, 9.5px moon in a 32 viewBox) is used, because the transparent moon nearly disappears at 16px on light browser chrome. The size evaluation is retained in the ERD proposal `prototypes/eigetsu-first-light-2026-12-22/previews/moon-mark-sizes.png`.
 
 ### 5.9 Landing hero and compact header
@@ -423,7 +423,7 @@ A change that fails a gate is not merged.
 1. **Foundation (this proposal):** new files + tests + this document. No page changes.
 2. **Landing + Image Archive:** hand-written, low churn.
 3. **Asset Viewer:** after open viewer PRs merge; update source, build allowlist, integration test, regenerate.
-4. **Dialogue Viewer + Dialogue Archive:** after dialogue PRs; reconcile the hidden Appearance selector; regenerate.
+4. **Dialogue Viewer + Dialogue Workbench:** both carry the shared shell; the Workbench lives at `/research/tools/dialogue-workbench/` and the legacy `/dialogue/archive.html` is a redirect stub.
 5. **Cleanup:** delete bridges and dead tokens, extend lint/visual tests to all pages, update the cross-browser matrix.
 
 Branches touching an app's stylesheet are rebased after the foundation lands and before that app's migration PR. No app migration runs concurrently with another PR in the same files.

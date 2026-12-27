@@ -31,6 +31,17 @@ try {
   await page.goto(url);
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Research" }).click();
   await page.getByRole("link", { name: /Development Tools/ }).first().click();
+  assert.equal(await page.locator("a.eigetsu-tool-card").filter({ hasText: "Dialogue Workbench" }).count(), 1);
+  await page.locator("a.eigetsu-tool-card").filter({ hasText: "Dialogue Workbench" }).click();
+  await page.getByRole("heading", { name: "Dialogue Workbench", exact: true }).waitFor();
+  await page.goto(url + "/dialogue/archive.html");
+  await page.waitForURL("**/research/tools/dialogue-workbench/");
+  await page.goto(url + "/dialogue/");
+  await page.locator("#reading-theme").selectOption("paper");
+  assert.equal(await page.locator(".main-content").getAttribute("data-eigetsu-reading-theme"), "paper");
+  await page.reload();
+  assert.equal(await page.locator(".main-content").getAttribute("data-eigetsu-reading-theme"), "paper");
+  await page.goto(url + "/research/tools/");
   await page.locator("a.eigetsu-tool-card").filter({ hasText: "Translation Hub" }).click();
   await page.getByRole("heading", { name: "Translation Hub", exact: true }).waitFor();
   await page.screenshot({ path: resolve(evidence, "translation-hub-desktop.png") });

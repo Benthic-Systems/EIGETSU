@@ -152,6 +152,9 @@ test("internal links resolve to live pages or explicitly planned registry entrie
     "website/archive/index.html",
     "website/viewer/index.html",
     "website/dialogue/index.html",
+    "website/dialogue/archive.html",
+    "website/research/tools/dialogue-workbench/index.html",
+    "website/research/tools/index.html",
     "website/about/index.html",
     "website/404.html",
   ];
@@ -174,11 +177,12 @@ test("internal links resolve to live pages or explicitly planned registry entrie
       assert.ok(known.has(url), `${file}: unregistered internal target "${raw}" -> ${url}`);
     }
   }
-  // Planned destinations currently return 404 until Phase E; assert the
-  // allowlist is explicit and that no unregistered link slipped through.
+  // Phase E moved the Workbench to a live URL and registered the legacy
+  // redirect; the planned allowlist remains explicit.
   const live = new Set(registry.pages.filter((page) => page.status === "live").map((page) => page.url));
   assert.ok(live.has("/about/"));
-  assert.ok(planned.has("/research/tools/dialogue-workbench/"));
+  assert.ok(live.has("/research/tools/dialogue-workbench/"));
+  assert.ok(!planned.has("/research/tools/dialogue-workbench/"));
   for (const page of registry.pages.filter((p) => p.status === "live" && p.section === "research")) {
     assert.ok(known.has(page.url), "live research page must be built: " + page.url);
   }

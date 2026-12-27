@@ -10,6 +10,29 @@ import { loadResearch, validateResearchData, validateGeneratedPages, lintRedacti
 const root = new URL("../../../", import.meta.url);
 const researchDir = resolve(new URL(".", root).pathname.replace(/^\/([A-Za-z]:)/, "$1"), "website/research");
 
+test("Development Tools retains both workbenches and the dialogue redirect", async () => {
+  const read = path => readFile(new URL(path, root), "utf8");
+  const registry = JSON.parse(await read("website/pages.json"));
+  const redirects = JSON.parse(await read("website/_redirects.json"));
+  const hub = await read("website/research/tools/index.html");
+  const stub = await read("website/dialogue/archive.html");
+  for (const [id, url] of [["dialogue-workbench", "/research/tools/dialogue-workbench/"],
+    ["translation-hub", "/research/tools/translation/"],
+    ["translation-workbench", "/research/tools/translation/workbench/"]]) {
+    const page = registry.pages.find(p => p.id === id);
+    assert.equal(page?.url, url);
+    assert.equal(page?.status, "live");
+  }
+  assert.ok(hub.includes("research/tools/dialogue-workbench/"));
+  assert.ok(hub.includes("research/tools/translation/"));
+  const dialogue = registry.pages.find(p => p.id === "dialogue-workbench");
+  assert.ok(dialogue.redirects.includes("/dialogue/archive.html"));
+  assert.equal(redirects.from, "/dialogue/archive.html");
+  assert.equal(redirects.to, dialogue.url);
+  assert.equal(redirects.permanent, true);
+  assert.ok(stub.includes("../research/tools/dialogue-workbench/"));
+});
+
 function baseRecord(overrides = {}) {
   return {
     schemaVersion: 1, id: "R-2026-800", title: "Synthetic fixture publication title",

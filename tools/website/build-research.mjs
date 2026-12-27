@@ -117,13 +117,19 @@ function renderCategoryHub({ category, entries }) {
   const cards = entries.length
     ? entries.map((entry) => entryCard(entry, { base })).join("\n")
     : '      <li class="eigetsu-result-item eigetsu-empty">No public publications in this category yet.</li>';
+  // Non-publication tools live under Development Tools; no synthetic
+  // publication is invented to populate this hub.
   const toolsSection = category.id === "development-tools" ? `
   <h2 class="eigetsu-section-heading">Tools</h2>
   <div class="eigetsu-card-grid">
-    <a class="eigetsu-tool-card" href="${escapeHtml(href(base, "research/tools/translation/"))}">
-      <h3>Translation Hub</h3>
-      <p>Track language projects and open the local human translation workbench.</p>
-    </a>
+      <a class="eigetsu-tool-card" href="${escapeHtml(href(base, "research/tools/dialogue-workbench/"))}">
+        <h3>Dialogue Workbench</h3>
+        <p>Local browser workbench for importing, merging, filtering and exporting bilingual dialogue collections from your own permitted scripts. Files stay on your device.</p>
+      </a>
+      <a class="eigetsu-tool-card" href="${escapeHtml(href(base, "research/tools/translation/"))}">
+        <h3>Translation Hub</h3>
+        <p>Track language projects and open the local human translation workbench.</p>
+      </a>
   </div>` : "";
   return pageHead({
     title: `${category.label} · EIGETSU Research`,
@@ -137,8 +143,8 @@ ${crumbs}
     <p class="eigetsu-eyebrow">Research category</p>
     <h1>${escapeHtml(category.label)}</h1>
     <p class="eigetsu-lede">${escapeHtml(category.description)}</p>
-  </div>
-${toolsSection ? "  " + toolsSection.trimStart() + "\n" : ""}  <h2 class="eigetsu-section-heading">Publications (${entries.length})</h2>
+  </div>${toolsSection}
+  <h2 class="eigetsu-section-heading">Publications (${entries.length})</h2>
   <ul class="eigetsu-result-list">
 ${cards}
   </ul>
