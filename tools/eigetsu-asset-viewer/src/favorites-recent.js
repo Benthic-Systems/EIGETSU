@@ -115,7 +115,8 @@ export function validateFolderIdentity(record, folderName, entries) {
   if (record.folderName !== folderName) return false;
   if (!Array.isArray(entries)) return false;
   return entries.some(entry => {
-    if (entry.path !== record.path || entry.name !== record.name) return false;
+    // Display names may be personal labels. The path and source metadata identify the file.
+    if (entry.path !== record.path) return false;
     if (record.descriptor) {
       return !!entry.descriptor && entry.descriptor.offset === record.descriptor.offset &&
         entry.descriptor.packed === record.descriptor.packed &&

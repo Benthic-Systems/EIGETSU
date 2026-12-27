@@ -625,6 +625,24 @@ function listFolder(){
   $("folder-more").hidden=count>=matches.length;
   $("folder-more").textContent="Show more ("+fmt(matches.length-count)+" remaining)";
 }
+function savedFolderEntry(rec){
+  if(!favoritesRecent.validateFolderIdentity(rec,folder.name,folder.entries))return null;
+  return folder.entries.find(entry=>entry.path===rec.path &&
+    favoritesRecent.validateFolderIdentity(rec,folder.name,[entry]))??null;
+}
+function reopenSavedAsset(rec){
+  if(rec.kind==="folder"){
+    const entry=savedFolderEntry(rec);
+    if(entry)void openFolderEntry(entry);
+  }else if(rec.kind==="demo"){
+    const item=library.find(x=>x.demo&&"demo:"+x.id===rec.identity);
+    if(item){
+      current=item.id;textureIndex=0;surface="";revealCurrent();
+      setLibraryTab("files");scheduleSessionSave(0);focusPreview();
+      void favoritesRecentStore.recordRecent({identity:rec.identity,kind:"demo",name:item.name,folderName:null,openedAt:Date.now()});
+    }
+  }
+}
 function listFavorites(){
   const root=$("library-list");root.replaceChildren();
   // Resolve stored favorites against the current folder/catalog/demo state.
@@ -645,7 +663,7 @@ function listFavorites(){
       const text=document.createElement("span");text.className="asset-text";
       const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
       text.append(name);b.append(ico,text);
-      b.addEventListener("click",()=>{ if(rec.kind==="folder"){ const entry=folder.entries.find(e=>e.path===rec.path&&e.name===rec.name); if(entry) openFolderEntry(entry); } });
+      b.addEventListener("click",()=>reopenSavedAsset(rec));
       root.append(rowWithFavorite(b,rec,()=>{if(libraryTab==="favorites")listFavorites();}));count++;
     }
     if(!records.length||!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No favorites yet."}));
@@ -667,7 +685,7 @@ function listRecent(){
       const text=document.createElement("span");text.className="asset-text";
       const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
       text.append(name);b.append(ico,text);
-      b.addEventListener("click",()=>{ if(rec.kind==="folder"){ const entry=folder.entries.find(e=>e.path===rec.path&&e.name===rec.name); if(entry) openFolderEntry(entry); } });
+      b.addEventListener("click",()=>reopenSavedAsset(rec));
       root.append(b);count++;
     }
     if(!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No recent items."}));
@@ -1409,7 +1427,7 @@ async function openFolderEntry(entry,{save=true}={}){
     folderStatus();$("folder-reconnect").focus();return;
   }
   if(folderOpening||loading)return;
-  const noteRecent=()=>void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",name:entry.catalogMatch?.name??entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
+  const noteRecent=()=>void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
   const existing=library.find(x=>x.folderKey===entry.key);
   if(existing){
     if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}
@@ -2949,7 +2967,7 @@ function updateModelMeshes(item,vp,keepCamera){
       "Cloth and material effects are not applied."+labels,"warning");
   }
 }
-function showModel(item){
+function showModel(item,{keepCamera=false}={}){
   previewModelItem=item;
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
   const model=item.data,meshes=model.submeshes;
@@ -2985,7 +3003,7 @@ function showModel(item){
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
     vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null,hasSkeleton?model.inverseBinds:null);
-    updateModelMeshes(item,vp,false);
+    updateModelMeshes(item,vp,keepCamera);
     // Re-rendering the same model keeps its uploaded material textures (and
     // restores their roles); any other model starts clean.
     const assignment=materialAssignmentFor(item);
@@ -5063,7 +5081,7 @@ function show(){
     clearClothDynamics();
   }
   if(item.kind==="model"){
-    showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
+    showModel(item,{keepCamera:!changed});if(currentMotion()||motionApplied)applyMotionFrame();
     // Kept so a session restore can wait for the linking it races.
     if(changed)autoLinkRun=autoLinkModel(item);
   }
@@ -7396,7 +7414,8 @@ const DEEP_LINK_DISCLOSURES=new Set([
   "inspector-overview","file-info-section",
   ...RESEARCH_TABLES.map(table=>"standard-raw-"+table)
 ]);
-let deepLinkReady=false,deepLinkActive=false,deepLinkApplying=false,deepLinkSuppress=false,deepLinkHistoryPending=false;
+let deepLinkReady=false,deepLinkActive=false,deepLinkApplying=false,deepLinkSuppress=false;
+let deepLinkInitialHash=null;
 let deepLinkFamily=null,deepLinkDisclosure=null;
 let deepLinkAppliedHash=null,deepLinkLastNotice="",deepLinkPendingAsset=null,deepLinkApplyErrors=0;
 
@@ -7469,11 +7488,16 @@ function deepLinkHash(){
 }
 
 function pushDeepLink({replace=false}={}){
-  if(!deepLinkReady||!deepLinkActive||deepLinkApplying||deepLinkSuppress||deepLinkHistoryPending)return;
+  if(!deepLinkReady||!deepLinkActive||deepLinkApplying||deepLinkSuppress)return;
   const next=deepLinkHash();
   if(location.hash===next)return;
-  deepLinkAppliedHash=next;
   try{
+    // Give the initial plain visit a restorable state before adding navigation.
+    if(deepLinkInitialHash!==null){
+      if(!location.hash)history.replaceState(null,"",location.pathname+location.search+deepLinkInitialHash);
+      deepLinkInitialHash=null;
+    }
+    deepLinkAppliedHash=next;
     const url=location.pathname+location.search+next;
     if(replace)history.replaceState(null,"",url);
     else history.pushState(null,"",url);
@@ -7500,6 +7524,24 @@ function resolveDeepLinkAsset(state){
   const identity=state?.asset;
   if(!identity)return;
   deepLinkPendingAsset=identity;
+  const currentIdentity=deepLinkAssetIdentity(selected());
+  if(identity.startsWith("demo:")){
+    const target=library.find(item=>item.demo&&item.id===identity.slice(5));
+    if(!target){
+      deepLinkNotice("asset '"+identity+"' is invalid or unavailable.");
+      return;
+    }
+    const wasApplying=deepLinkApplying;deepLinkApplying=true;
+    try{
+      if(currentIdentity!==identity){current=target.id;textureIndex=0;surface="";}
+      revealCurrent();
+      setLibraryTab(state.view||"files");
+      if(state.view&&state.view!=="files")show();
+      else focusPreview();
+      deepLinkPendingAsset=null;
+    }finally{deepLinkApplying=wasApplying;}
+    return;
+  }
   if(!folder.finished){
     if(!folder.connected&&!folder.reconnecting&&!folder.indexing)
       deepLinkNotice("folder is not connected; asset '"+identity+"' is unavailable.");
@@ -7510,22 +7552,7 @@ function resolveDeepLinkAsset(state){
     deepLinkNotice("folder '"+state.folder+"' is not the opened folder; asset '"+identity+"' is unavailable.");
     return;
   }
-  const currentIdentity=deepLinkAssetIdentity(selected());
-  if(currentIdentity===identity)return;
-  if(identity.startsWith("demo:")){
-    const target=library.find(item=>item.demo&&item.id===identity.slice(5));
-    if(!target){
-      deepLinkNotice("asset '"+identity+"' is invalid or unavailable.");
-      return;
-    }
-    deepLinkApplying=true;
-    try{
-      current=target.id;textureIndex=0;surface="";revealCurrent();
-      setLibraryTab("files");show();focusPreview();
-      sessionRestoreFor=folder.name;
-    }finally{deepLinkApplying=false;}
-    return;
-  }
+  if(currentIdentity===identity){deepLinkPendingAsset=null;return;}
   const entry=folder.entries.find(e=>e.path===identity);
   if(!entry){
     deepLinkNotice(folder.connected?
@@ -7551,9 +7578,9 @@ function applyDeepLink({fromHistory=false}={}){
   deepLinkApplyErrors=0;
   const state=parseDeepLink(hash);
   deepLinkActive=state.active;
+  deepLinkPendingAsset=null;
   if(!state.active){clearDeepLinkNotice();return;}
   deepLinkApplying=true;
-  deepLinkHistoryPending=true;
   try{
     setInspectorMode(state.mode||readInspectorMode(),{save:false});
     if(state.view&&state.view!==libraryTab)setLibraryTab(state.view);
@@ -7613,7 +7640,6 @@ function setupDeepLinks(){
   // handlers, so every deep-link push reflects real user interaction.
   document.addEventListener("click",event=>{
     if(deepLinkApplying||!deepLinkReady)return;
-    deepLinkHistoryPending=false;
     const target=event.target;
     if(!(target instanceof Element))return;
     const disclosure=target.closest(".raw-disclosure, #research-disclosure, #linked-textures-disclosure");
@@ -7638,10 +7664,13 @@ function setupDeepLinks(){
   document.addEventListener("keydown",event=>{
     if(deepLinkApplying||!(event.target instanceof Element))return;
     if(event.target.closest('[role="tab"], #mode-switch')){
-      deepLinkHistoryPending=false;
       pushDeepLink();
     }
   });
   applyDeepLink({fromHistory:true});
+  if(!location.hash){
+    deepLinkInitialHash=deepLinkHash();
+    deepLinkActive=true;
+  }
 }
 setupDeepLinks();

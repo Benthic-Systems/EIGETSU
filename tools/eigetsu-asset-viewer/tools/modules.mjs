@@ -142,6 +142,7 @@ export const sharedTests = [
   "archer-4d-gap3.browser.mjs",
   "archer-4d-favorites-ui.browser.mjs",
   "archer-4e-deep-links.browser.mjs",
+  "navigation-regressions.browser.mjs",
   "texture-decode.test.mjs",
   "texture-decode-oracle.mjs",
   "bc7-decode-oracle.mjs",

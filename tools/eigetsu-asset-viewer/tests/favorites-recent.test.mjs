@@ -51,6 +51,8 @@ test("recent ordering, reopen-to-top and 20-entry cap", () => {
 test("validateFolderIdentity handles unavailable/removed assets", () => {
   const entries = [{path:base.path, name:base.name, size:base.size, lastModified:base.lastModified}];
   assert.equal(validateFolderIdentity(base, "Game", entries), true);
+  assert.equal(validateFolderIdentity({...base,name:"Personal label"}, "Game", entries), true);
+  assert.equal(validateFolderIdentity({...base,name:"Personal label",size:11}, "Game", entries), false);
   assert.equal(validateFolderIdentity(base, "Other", entries), false);
   assert.equal(validateFolderIdentity(base, "Game", []), false);
   const missing = validateFolderIdentity(base, "Game", [{path:"x", name:"y"}]);
