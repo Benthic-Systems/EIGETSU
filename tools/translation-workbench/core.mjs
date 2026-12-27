@@ -49,6 +49,26 @@ export function readChapterCSV(text, chapter) {
 }
 
 export const rowKey = row => JSON.stringify([row.chapter, row.id, row.dialogue_id]);
+export function createImportedProject(name, chapters) {
+  if (typeof name !== "string" || !name.trim()) throw new Error("Enter a project name.");
+  if (!Array.isArray(chapters) || !chapters.length) throw new Error("Select at least one chapter.");
+  const names = new Set(), rows = [];
+  for (const chapter of chapters) {
+    if (!chapter || typeof chapter.name !== "string" || !chapter.name.trim() || names.has(chapter.name) ||
+        !Array.isArray(chapter.rows) || !chapter.rows.length) throw new Error("Invalid or duplicate chapter.");
+    names.add(chapter.name);
+    const ids = new Set();
+    for (const row of chapter.rows) {
+      if (!row || row.chapter !== chapter.name || ![...COLUMNS, "note", "reviewNote"].every(key => typeof row[key] === "string") ||
+          !row.id || !row.dialogue_id || ids.has(row.id) || !STATUSES.includes(row.status)) {
+        throw new Error("Invalid or duplicate chapter row.");
+      }
+      ids.add(row.id);
+      rows.push({ ...row });
+    }
+  }
+  return { name: name.trim(), language: "es", demo: false, capability: null, glossary: [], rows };
+}
 export function writeChapterCSV(rows) {
   const quote = value => '"' + String(value ?? "").replaceAll('"', '""') + '"';
   return [COLUMNS.join(","), ...rows.map(row => COLUMNS.map(key => quote(row[key])).join(","))].join("\r\n") + "\r\n";

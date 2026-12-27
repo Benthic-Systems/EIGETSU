@@ -138,8 +138,7 @@ ${crumbs}
     <h1>${escapeHtml(category.label)}</h1>
     <p class="eigetsu-lede">${escapeHtml(category.description)}</p>
   </div>
-  ${toolsSection}
-  <h2 class="eigetsu-section-heading">Publications (${entries.length})</h2>
+${toolsSection ? "  " + toolsSection.trimStart() + "\n" : ""}  <h2 class="eigetsu-section-heading">Publications (${entries.length})</h2>
   <ul class="eigetsu-result-list">
 ${cards}
   </ul>

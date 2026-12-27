@@ -65,7 +65,11 @@
       "releaseDate": null,
       "scope": "PC / Nintendo Switch",
       "author": "Traduções PKG",
-      "progress": { "translation": 100, "review": 100, "basis": "Author-reported" },
+      "progress": {
+        "translation": 100,
+        "review": 100,
+        "basis": "Author-reported"
+      },
       "note": "The project page reports translation and review at 100%. Release access is described by the author.",
       "source": "https://pkgtraducoes.com.br/traducoes/fate-samurai-remnant-pc-nx/",
       "checked": "2026-12-26",

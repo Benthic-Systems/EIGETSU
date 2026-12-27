@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { STATUSES, LABELS, rowKey, groupChapters, countStatuses, filterRows, editTarget,
-  transition, advisories, readChapterCSV, writeChapterCSV, makeHandoff, validateCapability, restoreHandoff, singleEdit } from "./core.mjs";
+  transition, advisories, readChapterCSV, writeChapterCSV, makeHandoff, validateCapability, restoreHandoff, singleEdit, createImportedProject } from "./core.mjs";
 import { createDemo } from "./demo.mjs";
 
 const $ = id => document.getElementById(id);
@@ -294,10 +294,13 @@ async function initWorkbench() {
     $("import-dialog").showModal();
   };
   $("cancel-import").onclick = () => $("import-dialog").close();
+  $("import-dialog").addEventListener("close", () => { pendingImport = []; });
   $("import-form").onsubmit = event => {
     event.preventDefault(); if (!pendingImport.length) return;
-    project = { name: $("import-name").value.trim(), language: "es", demo: false, capability: null, glossary: [], rows: pendingImport.flatMap(c => c.rows) };
-    if (!project.name) return;
+    let candidate;
+    try { candidate = createImportedProject($("import-name").value, pendingImport); }
+    catch (error) { $("import-error").textContent = error.message; return; }
+    project = candidate;
     pendingImport = []; selected = ""; $("line-search").value = ""; $("status-filter").value = "";
     $("import-dialog").close(); refresh(); saveSoon();
   };

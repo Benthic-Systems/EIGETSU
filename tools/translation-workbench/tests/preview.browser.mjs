@@ -79,6 +79,32 @@ try {
   const handoff = await readFile(await (await handoffPromise).path());
   assert.equal(JSON.parse(handoff).glossary.at(-1).target, "río");
   const csv = 'id,dialogue_id,ja,en,es\r\n"0007","x-01","星🌙","A, ""quote""","¿Sí? é ñ"\r\n';
+  async function chapterExport() {
+    const next = page.waitForEvent("download");
+    await page.locator("#export-button").click();
+    return readFile(await (await next).path(), "utf8");
+  }
+  async function handoffExport() {
+    const next = page.waitForEvent("download");
+    await page.locator("#handoff-button").click();
+    const data = JSON.parse(await readFile(await (await next).path(), "utf8"));
+    delete data.generatedAt;
+    return data;
+  }
+  const originalCSV = await chapterExport(), originalHandoff = await handoffExport();
+  await page.locator("#csv-input").setInputFiles({ name: "Chapter A.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.locator("#import-name").fill("   ");
+  await page.getByRole("button", { name: "Replace active project" }).click();
+  await page.getByRole("alert").getByText("Enter a project name.").waitFor();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await page.locator("#project-name").textContent(), "Moonlit Atlas");
+  assert.equal(await chapterExport(), originalCSV);
+  assert.deepEqual(await handoffExport(), originalHandoff);
+  await page.locator("#csv-input").setInputFiles({ name: "Chapter A.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.locator("#import-dialog").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await chapterExport(), originalCSV);
+  assert.deepEqual(await handoffExport(), originalHandoff);
   await page.locator("#csv-input").setInputFiles({ name: "Chapter A.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await page.locator("#import-dialog").waitFor();
   await page.getByRole("button", { name: "Replace active project" }).click();
