@@ -145,3 +145,20 @@ test("the triangle counter follows the hidden renderer set",()=>{
   assert.deepEqual(triangleCount(meshes,new Set([0])),{shown:1,total:3});
   assert.deepEqual(triangleCount(null,new Set([0])),{shown:0,total:0});
 });
+
+test("individual visibility and saved masks preserve hidden siblings",async()=>{
+  const {sourceIsVisible,setSourceVisible,visibleGroupSources}=await import("../src/mesh-groups.js");
+  const rows=[{key:"A",checked:false,indices:new Set([0,1])},
+    {key:"B",checked:true,indices:new Set([1,2])}];
+  const hidden=new Set([2]);
+  setSourceVisible(rows[0],0,true,rows,hidden);
+  assert.equal(rows[0].checked,true);
+  assert.equal(sourceIsVisible(0,rows,hidden,visibleGroupSources(rows)),true);
+  assert.equal(sourceIsVisible(2,rows,hidden,visibleGroupSources(rows)),false);
+  const record=makeSavedSet({modelKey:"model",geometryFingerprint:"fp",name:"Last",
+    visibleGroups:[{list:1,ordinal:0,tag:"A"}],hiddenSources:hidden});
+  const groupRows=[{key:"A",members:[{list:1,ordinal:0,tag:"A"}],indices:new Set([0,1,2])}];
+  assert.deepEqual([...resolveSavedSet(record,groupRows,"fp").hiddenSources],[2]);
+  assert.equal(resolveSavedSet({...record,hiddenSources:[99]},groupRows,"fp").ok,false);
+  assert.equal(validateSavedSet({...record,hiddenSources:[-1]}),null);
+});

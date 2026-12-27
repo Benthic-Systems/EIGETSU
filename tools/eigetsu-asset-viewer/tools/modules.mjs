@@ -132,6 +132,8 @@ export const sharedTests = [
   "coherent-preset.browser.mjs",
   "coherent-iori-46.browser.mjs",
   "reference-appearance.browser.mjs",
+  "character-visibility.browser.mjs",
+  "object-index-race.test.mjs",
   "stage-bossroom.browser.mjs",
   "explore-camera.browser.mjs",
   "explore-camera-defects.test.mjs",

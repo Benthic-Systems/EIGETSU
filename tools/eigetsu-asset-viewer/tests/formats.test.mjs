@@ -1003,7 +1003,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false,
   };
   const ctx={$,viewport,selected:()=>item,node,fmt:String,
     document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState,...coherent,
-    modelStateResolutions:new Map(),folderGeneration:1,autoLinkToken:0,folder:{connected:false},...extra};
+    modelStateResolutions:new Map(),folderGeneration:1,autoLinkToken:0,autoLinkEnabled:false,autoLinkRun:null,autoLinkIndex:null,folder:{connected:false},...extra};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
   const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
   return {ui,$,hidden,selections,calls,written,sets:()=>sets,last:()=>hidden.at(-1),flush};

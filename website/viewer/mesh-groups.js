@@ -101,9 +101,10 @@ function boundedText(value, limit) {
 
 // A saved visibility set. source is "user": the viewer never claims these are
 // recovered engine presets.
-export function makeSavedSet({modelKey, geometryFingerprint, name, visibleGroups}) {
+export function makeSavedSet({modelKey, geometryFingerprint, name, visibleGroups, hiddenSources}) {
   return {schemaVersion: MESH_GROUP_SET_SCHEMA, modelKey, geometryFingerprint, name, source: "user",
-    visibleGroups: (visibleGroups ?? []).map(({list, ordinal, tag}) => ({list, ordinal, tag}))};
+    visibleGroups: (visibleGroups ?? []).map(({list, ordinal, tag}) => ({list, ordinal, tag})),
+    ...(hiddenSources ? {hiddenSources:[...hiddenSources]} : {})};
 }
 
 // Re-validate a stored record before it can reach the UI. Anything malformed
@@ -125,13 +126,21 @@ export function validateSavedSet(value) {
     seen.add(key);
     visibleGroups.push({list: group.list, ordinal: group.ordinal, tag: group.tag});
   }
+  let hiddenSources;
+  if (value.hiddenSources !== undefined) {
+    if (!Array.isArray(value.hiddenSources) || value.hiddenSources.length > 200000 ||
+      value.hiddenSources.some(n => !Number.isSafeInteger(n) || n < 0 || n > 0xffffffff)) return null;
+    hiddenSources = [...new Set(value.hiddenSources)];
+  }
   return {schemaVersion: MESH_GROUP_SET_SCHEMA, modelKey: value.modelKey,
-    geometryFingerprint: value.geometryFingerprint, name: value.name, source: "user", visibleGroups};
+    geometryFingerprint: value.geometryFingerprint, name: value.name, source: "user", visibleGroups,
+    ...(hiddenSources ? {hiddenSources} : {})};
 }
 
 // Map a saved set onto the current rows. The fingerprint check runs first so
 // a set saved for another model revision is refused rather than guessed.
 export function resolveSavedSet(record, rows, fingerprint) {
+  record = validateSavedSet(record);
   if (!record || record.geometryFingerprint !== fingerprint) return {ok: false, reason: "fingerprint"};
   const rowOfIdentity = new Map();
   for (const row of rows) for (const member of row.members ?? []) rowOfIdentity.set(identityKey(member), row.key);
@@ -141,7 +150,9 @@ export function resolveSavedSet(record, rows, fingerprint) {
     if (key === undefined) return {ok: false, reason: "identity"};
     visible.add(key);
   }
-  return {ok: true, visible};
+  const known = new Set(rows.flatMap(row => [...(row.indices ?? [])]));
+  if ((record.hiddenSources ?? []).some(source => !known.has(source))) return {ok:false, reason:"identity"};
+  return {ok: true, visible, hiddenSources:new Set(record.hiddenSources ?? [])};
 }
 
 // FNV-1a in two salted lanes: a small deterministic digest that runs
@@ -190,4 +201,32 @@ export function triangleCount(submeshes, hidden = new Set()) {
     if (!hidden.has(mesh.index)) shown += triangles;
   }
   return {shown, total};
+}
+
+// A child checkbox represents effective visibility. Opening one child of a
+// hidden group keeps every other previously hidden child hidden.
+export function visibleGroupSources(rows) {
+  const visible = new Set();
+  for (const row of rows) if (row.checked) for (const source of row.indices) visible.add(source);
+  return visible;
+}
+export function sourceIsVisible(source, rows, hidden, visible = null) {
+  if (visible) return !hidden.has(source) && visible.has(source);
+  if (hidden.has(source)) return false;
+  let grouped = false;
+  for (const row of rows) if (row.indices.has(source)) {
+    grouped = true;
+    if (row.checked) return true;
+  }
+  return !grouped;
+}
+export function setSourceVisible(row, source, visible, rows, hidden) {
+  if (!visible) { hidden.add(source); return; }
+  if (!row.checked) {
+    const shown = visibleGroupSources(rows);
+    for (const other of row.indices)
+      if (!shown.has(other)) hidden.add(other);
+    row.checked = true;
+  }
+  hidden.delete(source);
 }

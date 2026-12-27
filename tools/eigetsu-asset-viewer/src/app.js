@@ -63,7 +63,7 @@ import {nunoOverlayShapes,nunoRows,clothTopologyShapes} from "./nuno.js";
 import {ClothSim,clothGridEntries,restOverlaySegments,rawSolverRows,CLOTH_EVIDENCE,CLOTH_LABEL_LINES,DERIVED_CONSTRAINTS,COLLISION_EVIDENCE,gridMedianRestLength} from "./cloth-sim.js";
 import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeRecordSummary,PER_NODE_EVIDENCE} from "./cloth-anchor.js";
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
-import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount} from "./mesh-groups.js";
+import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount,sourceIsVisible,setSourceVisible,visibleGroupSources} from "./mesh-groups.js";
 import {defaultStateHint,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,
   REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys,sharedPartsVisibility,sharedPartsSummary} from "./model-state.js";
 import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
@@ -696,6 +696,7 @@ function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
 }
 function resetFolder(){
+  meshGroupViews.get(previewModelItem)?.invalidateFolder?.();
   folderGeneration++;speculationContexts.bumpFolder();looseProgress=null;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
   // Decoded textures and the BC7 decoder belong to the previous folder. The
@@ -1858,10 +1859,11 @@ let objectIndexProgress=null;
 async function objectIndex(token,onProgress=null){
   if(onProgress)objectIndexProgress=onProgress;
   if(autoLinkIndex)return autoLinkIndex;
-  if(objectIndexTask)return objectIndexTask;
-  const task=buildObjectIndex(token);
+  const generation=folderGeneration;
+  if(objectIndexTask?.token===token&&objectIndexTask.generation===generation)return objectIndexTask.promise;
+  const task={token,generation,promise:buildObjectIndex(token)};
   objectIndexTask=task;
-  try{return await task;}finally{if(objectIndexTask===task)objectIndexTask=null;}
+  try{return await task.promise;}finally{if(objectIndexTask===task)objectIndexTask=null;}
 }
 async function buildObjectIndex(token){
   const report=progress=>{try{objectIndexProgress?.(progress);}catch{}};
@@ -5550,7 +5552,7 @@ function meshGroupView(item){
   let view=item?meshGroupViews.get(item):null;
   if(!view){
     view={list:"all",query:"",collapsed:new Set(),sets:[],generation:0,lastApplied:false,
-      modelState:"all",modelStateNotice:"",stateRequest:0,customSelection:null,initialChecked:false};
+      modelState:"all",modelStateNotice:"",stateRequest:0,customSelection:null,initialChecked:false,folderGeneration};
     if(item)meshGroupViews.set(item,view);
   }
   return view;
@@ -5602,7 +5604,7 @@ function applyMeshVisibilityAction(){
 // Resolve shared model parts against this folder. The
 // result is cached per folder generation and G1M id; a failed chain is not
 // cached. Everything is read-only: one kidsobjdb object index and one GRP file.
-async function resolveModelState(item,{fresh=false}={}){
+async function resolveModelState(item,{fresh=false,verifyFolder=false}={}){
   const fallback=reason=>({ok:false,reason});
   if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
   if(item?.g1mxModelIndex!==undefined)return fallback("Embedded G1MX models have no G1M file ID.");
@@ -5610,6 +5612,16 @@ async function resolveModelState(item,{fresh=false}={}){
   const g1m=item?.fileId?parseInt(item.fileId,16):null;
   if(!Number.isSafeInteger(g1m))return fallback("This model has no G1M file ID.");
   const generation=folderGeneration,key="base:"+generation+":"+g1m;
+  if(verifyFolder){
+    const entry=folderAssetMap().get(g1m);
+    if(!entry||entry.ext!=="g1m"||!item.sha256)return fallback("This model cannot be matched to the new folder.");
+    try{
+      const size=entry.descriptor?.raw??entry.file?.size;
+      if(size>MAX_FILE||size!==item.size)return fallback("The model in the new folder differs.");
+      const hash=await sha256Bytes(await readFolderEntryBytes(entry));
+      if(generation!==folderGeneration||hash!==item.sha256)return fallback("The model in the new folder differs.");
+    }catch{return fallback("The model in the new folder could not be verified.");}
+  }
   if(!fresh&&modelStateResolutions.has(key))return modelStateResolutions.get(key);
   const task=(async()=>{
     let objects=await objectIndex(autoLinkToken);
@@ -5781,7 +5793,7 @@ function buildMeshGroups(item){
   // selection Custom restores, and is the only kind of change that updates
   // the "Remember last selection" preference.
   function markModelStateCustom({remember=true}={}){
-    view.stateRequest++;clearCoherentPreview();
+    view.stateRequest++;view.folderDefaultPending=false;clearCoherentPreview();
     if(remember)rememberMeshSelection(item);
     view.customSelection={groups:new Set(meshGroupState.filter(row=>row.checked).map(row=>row.key)),
       submeshHidden:new Set(submeshHidden)};
@@ -5800,6 +5812,18 @@ function buildMeshGroups(item){
     stateButtons.reference.disabled=busy;
     if(resetButton)resetButton.disabled=busy;
   }
+  // Folder-derived selections cannot outlive the folder that supplied them.
+  view.invalidateFolder=()=>{
+    if(!stateStatus.isConnected)return;
+    if(view.modelState!=="default"&&!view.folderDefaultPending&&view.modelState!=="reference")return;
+    view.folderDefaultPending=view.modelState==="default"||view.folderDefaultPending;
+    view.stateRequest++;setAllGroups();setModelState("all","Folder changed. Default can be resolved after indexing.");
+  };
+  view.resumeFolder=()=>{
+    if(!view.folderDefaultPending||!stateStatus.isConnected||(previewModelItem??selected())!==item)return;
+    view.folderDefaultPending=false;
+    void chooseModelState("default",{verifyFolder:true});
+  };
   function setAllGroups(){
     meshGroupIsolates.delete(item);submeshHidden.clear();
     for(const row of meshGroupState){row.checked=true;checks.set(row.key,true);}
@@ -5851,11 +5875,12 @@ function buildMeshGroups(item){
     renderGroups();syncListControls();applyMeshVisibilityAction();
     setModelState(nextModelState(view.modelState,"coherent"),coherentSummary(plan));
   }
-  async function chooseModelState(action){
+  async function chooseModelState(action,{verifyFolder=false}={}){
     if(!MODEL_STATE_ACTIONS.includes(action))return;
     clearCoherentPreview();
     // Any later choice or manual edit invalidates a pending resolution.
     const request=++view.stateRequest;
+    view.folderDefaultPending=false;
     const previous={state:view.modelState,notice:view.modelStateNotice};
     const target=nextModelState(view.modelState,action);
     if(target==="all"){setAllGroups();setModelState("all");return;}
@@ -5868,7 +5893,7 @@ function buildMeshGroups(item){
     setStateBusy(true);
     const result=isReference
       ? await resolveReferenceAppearance(item,{fresh:false})
-      : await resolveModelState(item,{fresh:action==="reset"});
+      : await resolveModelState(item,{fresh:action==="reset",verifyFolder:verifyFolder||view.folderGeneration!==folderGeneration});
     setStateBusy(false);
     // The preview may have moved on while the GRP and database bytes were read;
     // a rebuilt inspector has a new status element, so the old one is detached.
@@ -5900,6 +5925,7 @@ function buildMeshGroups(item){
     }
     const outcome=modelStateOutcome(action,result);
     if(outcome.state==="default"){
+      view.folderGeneration=folderGeneration;
       meshGroupIsolates.delete(item);submeshHidden.clear();
       for(const source of result.hiddenSources)submeshHidden.add(source);
       const keys=referenceVisibleKeys(meshGroupState,result.visibleSources);
@@ -5935,7 +5961,10 @@ function buildMeshGroups(item){
   hideFiltered.addEventListener("click",()=>setFilteredVisibility(false));
   filters.append(listField,search,showFiltered,hideFiltered);
   function setFilteredVisibility(visible){
-    for(const row of filteredRows()){row.checked=visible;checks.set(row.key,visible);}
+    for(const row of filteredRows()){
+      row.checked=visible;checks.set(row.key,visible);
+      if(visible)for(const source of row.indices)submeshHidden.delete(source);
+    }
     renderGroups();syncListControls();applyMeshVisibilityAction();
     markModelStateCustom();
   }
@@ -5965,7 +5994,10 @@ function buildMeshGroups(item){
         box.checked=state==="on";box.indeterminate=state==="mixed";
       };
       box.addEventListener("change",()=>{
-        for(const row of rows){row.checked=box.checked;checks.set(row.key,row.checked);}
+        for(const row of rows){
+          row.checked=box.checked;checks.set(row.key,row.checked);
+          if(box.checked)for(const source of row.indices)submeshHidden.delete(source);
+        }
         renderGroups();syncListControls();applyMeshVisibilityAction();
         markModelStateCustom();
       });
@@ -5994,7 +6026,8 @@ function buildMeshGroups(item){
       const box=document.createElement("input");box.type="checkbox";box.checked=group.checked;
       box.addEventListener("change",()=>{
         group.checked=box.checked;checks.set(group.key,group.checked);
-        syncListControls();applyMeshVisibilityAction();
+        if(group.checked)for(const source of group.indices)submeshHidden.delete(source);
+        sync();syncListControls();applyMeshVisibilityAction();
         markModelStateCustom();
       });
       const kind=group.synthetic?"":meshGroupKindLabel(group);
@@ -6006,8 +6039,9 @@ function buildMeshGroups(item){
       let sources=[],page=0,rows=[],loaded=false;
       const sync=()=>{
         const active=meshGroupIsolates.get(item)??null;
+        const shown=visibleGroupSources(meshGroupState);
         for(const {source,box,button} of visibleRows){
-          box.checked=!submeshHidden.has(source);
+          box.checked=sourceIsVisible(source,meshGroupState,submeshHidden,shown);
           button.setAttribute("aria-pressed",String(source===active));
         }
       };
@@ -6017,10 +6051,11 @@ function buildMeshGroups(item){
         for(const source of sources.slice(page*MESH_SUBMESH_PAGE_SIZE,(page+1)*MESH_SUBMESH_PAGE_SIZE)){
           const subRow=node("div",undefined,"check-row mesh-submesh-row");
           const toggle=node("label",undefined,"mesh-submesh-toggle");
-          const subBox=document.createElement("input");subBox.type="checkbox";subBox.checked=!submeshHidden.has(source);
+          const subBox=document.createElement("input");subBox.type="checkbox";
           subBox.addEventListener("change",()=>{
-            if(subBox.checked)submeshHidden.delete(source);else submeshHidden.add(source);
-            sync();applyMeshVisibilityAction();markModelStateCustom();
+            setSourceVisible(group,source,subBox.checked,meshGroupState,submeshHidden);
+            checks.set(group.key,group.checked);
+            sync();syncListControls();applyMeshVisibilityAction();markModelStateCustom();
           });
           const material=materialOf.get(source);
           toggle.append(subBox,node("span","Submesh "+source+(material===undefined?"":" · Material "+material)));
@@ -6104,9 +6139,9 @@ function buildMeshGroups(item){
       row.append(restore,remove);setRows.append(row);
     }
   }
-  function applyMask(visible,{remember=true}={}){
+  function applyMask(visible,{remember=true,hiddenSources=[]}={}){
     for(const row of meshGroupState){row.checked=row.synthetic?true:visible.has(row.key);checks.set(row.key,row.checked);}
-    submeshHidden.clear();meshGroupIsolates.delete(item);
+    submeshHidden.clear();for(const source of hiddenSources)submeshHidden.add(source);meshGroupIsolates.delete(item);
     renderGroups();syncListControls();applyMeshVisibilityAction();markModelStateCustom({remember});
   }
   async function saveSet(){
@@ -6114,7 +6149,7 @@ function buildMeshGroups(item){
     if(!name){reportStatus("Name the set before saving.");return;}
     try{
       const record=makeSavedSet({modelKey:meshModelKey(item),geometryFingerprint:geometryFingerprint(item?.data),name,
-        visibleGroups:visibleGroupIdentities(meshGroupState,row=>row.checked)});
+        visibleGroups:visibleGroupIdentities(meshGroupState,row=>row.checked),hiddenSources:submeshHidden});
       await meshGroupStore.saveMeshGroupSet(record);
       view.sets=await meshGroupStore.listMeshGroupSets(record.modelKey);
       nameInput.value="";renderSets();reportStatus('Saved "'+name+'".');
@@ -6128,7 +6163,7 @@ function buildMeshGroups(item){
         "This set references mesh groups that are not in this model and was not applied.");
       return;
     }
-    applyMask(result.visible);reportStatus('Restored "'+set.name+'".');
+    applyMask(result.visible,{hiddenSources:result.hiddenSources});reportStatus('Restored "'+set.name+'".');
   }
   async function deleteSet(set){
     try{
@@ -6140,7 +6175,7 @@ function buildMeshGroups(item){
   function rememberMeshSelection(owner){
     if(!meshGroupRemember.enabled||!meshGroupStore.meshGroupStorageAvailable())return;
     const record=makeSavedSet({modelKey:meshModelKey(owner),geometryFingerprint:geometryFingerprint(owner?.data),
-      name:"Last selection",visibleGroups:visibleGroupIdentities(meshGroupState,row=>row.checked)});
+      name:"Last selection",visibleGroups:visibleGroupIdentities(meshGroupState,row=>row.checked),hiddenSources:submeshHidden});
     meshGroupStore.writeMeshGroupPref(meshGroupStore.lastSelectionKey(record.modelKey),record).catch(()=>{});
   }
   async function refreshSets(){
@@ -6162,7 +6197,7 @@ function buildMeshGroups(item){
       if(remember===true&&last&&!view.lastApplied){
         view.lastApplied=true;
         const restored=resolveSavedSet(last,meshGroupState,geometryFingerprint(item?.data));
-        if(restored.ok){applyMask(restored.visible,{remember:false});reportStatus("Restored your last selection for this model.");}
+        if(restored.ok){applyMask(restored.visible,{remember:false,hiddenSources:restored.hiddenSources});reportStatus("Restored your last selection for this model.");}
         else reportStatus("A remembered selection was made for a different version of this model and was not applied.");
       }
     }catch(error){if(generation===view.generation)reportStatus(error.message);}
@@ -6170,11 +6205,16 @@ function buildMeshGroups(item){
 
   list.append(toolbar,stateBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
   renderListControls();renderGroups();applyMeshGroups();
-  void refreshSets().finally(()=>{
+  const initialFolderGeneration=folderGeneration;
+  void refreshSets().finally(async()=>{
     if(view.initialChecked)return;
     view.initialChecked=true;
-    if(!view.stateRequest&&!view.lastApplied&&folder.connected&&!item?.demo&&
-      stateStatus.isConnected&&(previewModelItem??selected())===item)void chooseModelState("default");
+    // Linking owns the initial database scan. Do not start another scan while
+    // a session restore is waiting for its textures and saved surface.
+    if(autoLinkEnabled)await autoLinkRun?.catch(()=>{});
+    if(initialFolderGeneration===folderGeneration&&!view.stateRequest&&!view.lastApplied&&folder.connected&&!item?.demo&&
+      (!autoLinkEnabled||autoLinkIndex)&&stateStatus.isConnected&&
+      (previewModelItem??selected())===item)void chooseModelState("default");
   });
 }
 $("ktsr-entry").addEventListener("change",()=>{stopKtsrAudio();ktsrCache=null;
@@ -7620,6 +7660,7 @@ async function onFolderReady(){
   deepLinkSuppress=true;
   try{
     await restoreSession();
+    meshGroupViews.get(previewModelItem)?.resumeFolder?.();
     if(deepLinkPendingAsset){
       if(!folder.connected)
         deepLinkNotice("folder is not connected; asset '"+deepLinkPendingAsset+"' is unavailable.");
