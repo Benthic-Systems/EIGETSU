@@ -266,6 +266,7 @@ function outputs(shell = { renderFooter: () => "", renderHeader: () => "", rende
     "fatesr-worker.js": read("fatesr-worker.js"),
     "hosted-client.js": read("hosted-client.js"),
     "reading-state.js": read("reading-state.js"),
+    "reading-theme.js": read("reading-theme.js"),
     "text-format.js": read("text-format.js"),
   };
   for (const [name, content] of Object.entries(demo.files)) viewerFiles["demo-api/" + name] = content;

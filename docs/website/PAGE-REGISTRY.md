@@ -64,7 +64,7 @@ Titles are the canonical target titles; all four `live` Explore pages, the built
 
 Notes on the two Workbench rows:
 
-- The Workbench application is live today at `/dialogue/archive.html`. The move to `dialogue-workbench` is approved (with a permanent redirect) but not performed.
+- The Workbench application lives at `/research/tools/dialogue-workbench/`. The former `/dialogue/archive.html` URL permanently redirects there.
 - The old URL is never reused for other content, even after the redirect exists.
 
 Note on `publication-detail`: the URL uses the immutable publication ID (`R-YYYY-NNN` lowercased), never the title. One row covers the pattern; every published record gets exactly one page.

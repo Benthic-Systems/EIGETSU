@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..", "..", "..");
 const build = path.join(root, "tools", "dialogue-viewer", "build-website.cjs");
@@ -35,12 +36,58 @@ test("build --check verifies both directories and finds no duplicate workbench o
   }
   // No workbench runtime duplicated in the Dialogue Viewer directory.
   const viewerFiles = fs.readdirSync(viewerDir);
-  for (const name of ["app.js", "core.js", "demo.js", "reading-theme.js"]) {
+  for (const name of ["app.js", "core.js", "demo.js"]) {
     assert.ok(!viewerFiles.includes(name), "duplicate workbench file in website/dialogue: " + name);
   }
   assert.ok(viewerFiles.includes("index.html"));
   assert.ok(viewerFiles.includes("demo-api"));
   assert.ok(viewerFiles.includes("archive.html"));
+});
+
+test("Viewer reading theme applies to the canvas and survives reload", () => {
+  const html = read("website", "dialogue", "index.html");
+  const script = html.match(/<script src="(reading-theme\.js)"><\/script>/);
+  assert.ok(script, "Viewer must load its reading theme dependency");
+  const source = fs.readFileSync(path.join(viewerDir, script[1]), "utf8");
+  const storage = new Map();
+  function mount() {
+    const attributes = new Map();
+    let change;
+    const select = { value: "", addEventListener: (event, fn) => {
+      assert.equal(event, "change");
+      change = fn;
+    } };
+    const canvas = {
+      setAttribute: (key, value) => attributes.set(key, value),
+      removeAttribute: key => attributes.delete(key),
+    };
+    const document = {
+      getElementById: id => id === "reading-theme" ? select : null,
+      querySelector: selector => selector === ".main-content" ? canvas : null,
+    };
+    const localStorage = {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    };
+    vm.runInNewContext(source, { document, localStorage });
+    return { select, attributes, change: () => change() };
+  }
+  const key = "eigetsu-dialogue-reading-theme";
+  const attr = "data-eigetsu-reading-theme";
+  const first = mount();
+  assert.equal(first.select.value, "site");
+  first.select.value = "paper";
+  first.change();
+  assert.equal(first.attributes.get(attr), "paper");
+  assert.equal(storage.get(key), "paper");
+  const reloaded = mount();
+  assert.equal(reloaded.select.value, "paper");
+  assert.equal(reloaded.attributes.get(attr), "paper");
+  reloaded.select.value = "site";
+  reloaded.change();
+  assert.equal(reloaded.attributes.has(attr), false);
+  assert.equal(storage.get(key), "site");
+  assert.match(read("website", "dialogue", "site.css"), /\.main-content\[data-eigetsu-reading-theme="paper"\]/);
 });
 
 test("the redirect stub matches the registry and resolves to the live target", () => {
