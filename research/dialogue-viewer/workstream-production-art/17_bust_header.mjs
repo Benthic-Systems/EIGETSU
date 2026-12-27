@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { parseG1T } = await import(pathToFileURL(path.join(process.env.EIGETSU_ROOT, 'tools/eigetsu-asset-viewer/src/formats.js')).href);
+const ROOT = '<EXTRACTION_ROOT>';
+const rel = 'b6e28c40\\0x6df2ba2a\\0000080887c0_ebdbf195.g1t';
+const bytes = fs.readFileSync(path.join(ROOT, rel));
+const parsed = parseG1T(bytes);
+console.log('version', parsed.version, 'textures', parsed.textures.length, 'bytes', bytes.length);
+console.log(JSON.stringify(parsed.textures.slice(0, 12).map(t => ({ i: t.index, w: t.width, h: t.height, f: t.formatName, mips: t.mips, slices: t.slices, system: t.system, sup: t.supported, why: t.reason })), null, 1));
+const bad = parsed.textures.filter(t => !t.supported);
+console.log('unsupported count', bad.length, 'reasons', [...new Set(bad.map(t => t.reason))]);

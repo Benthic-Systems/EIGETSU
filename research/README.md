@@ -60,3 +60,11 @@ Subdirectories: [assets/](assets/README.md), [existing-mods/](existing-mods/READ
 ## Handling game files
 
 Do not commit proprietary game assets, executable files, or extracted copyrighted content. Prefer metadata, hashes, original analysis, small synthetic examples, and references to lawful tools and documentation.
+
+## Dialogue-viewer data research
+
+Completed research from the EIGETSU dialogue/asset workstreams is preserved under [dialogue-viewer/](dialogue-viewer/README.md): documents and scripts for the workstreams (narrative structure, dialogue containers, production art, chapter sprites, movies and audio, voice pilot, contact-sheet audit, and more).
+
+Each workstream folder has a `MANIFEST.md` listing what is committed and what stayed local. Media, imagery, audio, converted movies, game-derived dumps and data records stay in the private EIGETSU-DATA archive; personal installation paths are never committed; documents use placeholders such as `<GAME_INSTALL>` and `<EXTRACTION_ROOT>`.
+
+Research documentation lives in this repository alongside its workstream: when a workstream produces findings, commit its reports, scripts and indexable records here rather than leaving them in local folders.
