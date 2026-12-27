@@ -11,7 +11,7 @@ A living index of ecosystem projects. Status describes the state of the work, no
 | Dialogue Viewer | Dialogue tooling | Released | Viewer and local Dialogue Workbench are available with synthetic public data. |
 | Translation Hub and Workbench | Localization | Testing | Local human translation and review with CSV handoff are implemented. Release, installer integration and ARCH runtime validation remain pending. |
 | Character Studio | Creative tooling | Proposed | Scope and rights review required before implementation. |
-| Asset Viewer | Asset tooling | Released | Existing inspection and export application. Further work requires separate authorization. |
+| Asset Viewer | Asset tooling | Released | Released inspection and export application. Issue #144 tracks the approved character-first finish line. Navigation integration awaits review and character acceptance remains pending. |
 | Asset Studio | Asset tooling | Proposed | Inspect and work with supported game asset formats. |
 | Rendering Lab | Graphics research | Research | Repeatable rendering diagnostics and visual comparisons (tools/qa visual QA toolkit; PresentMon-based). |
 | Engine Explorer | Reverse engineering | Proposed | Document runtime behavior and relevant engine structures. |

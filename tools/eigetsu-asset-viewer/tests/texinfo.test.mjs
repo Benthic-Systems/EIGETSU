@@ -151,7 +151,7 @@ test("TEXINFO listing pages through all records and handles an empty table",()=>
   }
   const elements=new Map(),node=(tag,text)=>new Element(tag,text);
   const $=id=>{if(!elements.has(id))elements.set(id,node(id));return elements.get(id);};
-  const show=runInNewContext(app.slice(start,end)+"\nshowTexinfo",{ $,node,fmt:String,size:String,details(){},metrics(){},document:{createTextNode:t=>node("#text",t)} });
+  const show=runInNewContext(app.slice(start,end)+"\nshowTexinfo",{ $,node,fmt:String,size:String,details(){},metrics(){},updateResearchFieldCounts(){},document:{createTextNode:t=>node("#text",t)} });
   const records=Array.from({length:250},(_,index)=>({name:"atlas"+index,index,uv:{u0:0,v0:0,u1:1,v1:1},flag:1}));
   show({data:{records}});
   const rows=$("texinfo-rows"),more=()=>rows.children.at(-1).children[0].children[0];

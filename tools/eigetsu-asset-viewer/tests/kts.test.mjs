@@ -153,7 +153,7 @@ test("KTS listing renders labels and a count-matched KTID join", () => {
       data: {records: [0x11111111, 0x22222222, 0x33333333, 0x44444444].map((object, slot) => ({slot, object}))}}
   ];
   const show = runInNewContext(app.slice(start, end) + "\nshowKTS", {
-    $, node, fmt: String, size: String, details() {}, metrics() {}, library,
+    $, node, fmt: String, size: String, details() {}, metrics() {}, library, updateResearchFieldCounts() {},
     hash8: n => "0x" + n.toString(16).padStart(8, "0"),
     categoryLabel: a => a === 1 ? {label: "albedo", confidence: "strongly supported"}
       : a === 3 ? {label: "normal/height", confidence: "strongly supported"}

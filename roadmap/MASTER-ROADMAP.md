@@ -97,9 +97,12 @@ Potential projects:
   - [ ] Phase G - accessibility, regression testing and deployment verification. Local candidate awaits independent review and deployment approval.
   - Phase G candidate preserves the approved architecture and rights decisions. Deployment is a separate approval.
 - [x] Translation Hub and local human Translation Workbench baseline (PR #138). Spanish review and release remain pending. Installer integration and ARCH runtime validation remain proposed.
-- [ ] Character Studio and further Asset Viewer work remain proposals pending separate scope and rights approval.
+- [ ] Character Studio remains proposed pending separate scope and rights approval.
+- [ ] Asset Viewer finish line, issue #144. The Phase 4 navigation integration is prepared for review. Character-first acceptance remains pending.
   - Proposed next steps for translation are to define installer handoff and verify ARCH coordinates and runtime behavior before any release decision.
-  - Proposed next steps for Character Studio and the Asset Viewer are separate scope and rights reviews before further implementation.
+  - Asset Viewer milestone 1 preserves the current rendering, stage and performance work while adding Standard/Research navigation, favorites, recent items, thumbnails and deep links. Synthetic verification and known limitations are recorded with the integration.
+  - Synthetic checks cover mode and camera preservation, navigation, favorites, thumbnails and website output. Optional corpus checks remain skipped. The prior catalog help text encoding defect was corrected, and the session restore test now waits for the restored controls.
+  - Milestone 2 remains separate. Verify representative character visibility, materials, poses and static exports before declaring the viewer stable. Stage expansion is outside this finish line.
 - [ ] Searchable mod catalogue or distribution integration.
 - [ ] Compatibility reporting and release feeds.
 - [ ] Contributor guidelines and review process.

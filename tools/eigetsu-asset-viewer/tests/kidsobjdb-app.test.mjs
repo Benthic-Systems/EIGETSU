@@ -117,6 +117,7 @@ function harness(options = {}) {
     floatText: n => String(Math.round(n * 1e6) / 1e6),
     details(rows) { calls.details.push(rows); },
     metrics(rows) { calls.metrics.push(rows); },
+    updateResearchFieldCounts() {},
     notice(message) { calls.notices.push(message); },
     document: {createTextNode: t => ({text: String(t)}), createElement: tag => node(tag)},
     pagedList,
