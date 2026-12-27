@@ -126,7 +126,7 @@ test("the global static files match the registry", async () => {
   const registry = JSON.parse(await readFile(new URL("../../../website/pages.json", import.meta.url), "utf8"));
   const sitemap = await readFile(new URL("../../../website/sitemap.xml", import.meta.url), "utf8");
   const publicPages = registry.pages.filter(
-    (page) => page.status === "live" && ["explore", "research", "about"].includes(page.section)
+    (page) => page.status === "live" && page.indexable !== false && ["explore", "research", "about"].includes(page.section)
   );
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
   assert.deepEqual(locs, publicPages.map((page) => registry.baseUrl + page.url));

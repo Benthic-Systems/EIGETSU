@@ -32,7 +32,7 @@ const notFound = `<!doctype html>
 </head>
 <body>
 ${renderHeader({ section: null, base: basePath })}
-<main id="main" class="eigetsu-page-main">
+<main id="main" class="eigetsu-page-main" tabindex="-1">
   <h1>Page not found</h1>
   <p>The page you requested does not exist, or it has moved.</p>
   <p>Try <a href="${basePath}/">Explore</a>, <a href="${basePath}/viewer/">the Asset Viewer</a>, <a href="${basePath}/dialogue/">the Dialogue Viewer</a>, <a href="${basePath}/archive/">the Image Archive</a> or the repository <a href="https://github.com/Benthic-Systems/EIGETSU">README</a>.</p>
@@ -45,7 +45,7 @@ ${renderFooter({ base: basePath })}
 `;
 
 const publicPages = registry.pages.filter(
-  (page) => page.status === "live" && ["explore", "research", "about"].includes(page.section)
+  (page) => page.status === "live" && page.indexable !== false && ["explore", "research", "about"].includes(page.section)
 );
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

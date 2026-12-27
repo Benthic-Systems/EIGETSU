@@ -2,7 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile,readdir} from "node:fs/promises";
-import {makeSourceZip} from "../source-archive.mjs";
+import {makeSourceZip, sourceArchiveBytes} from "../source-archive.mjs";
+
+test("public source entries normalize text and reject private or binary content", () => {
+  assert.equal(sourceArchiveBytes("example.js", Buffer.from("a\r\nb\r\n")).toString(), "a\nb\n");
+  assert.throws(() => sourceArchiveBytes("example.js", Buffer.from([0])), /Private or binary/);
+  assert.throws(() => sourceArchiveBytes("example.js", Buffer.from(["Private", "Extraction"].join("-"))), /Private or binary/);
+  assert.throws(() => sourceArchiveBytes("example.js", Buffer.from(["C:", "Users", "example"].join("/"))), /Private or binary/);
+});
 
 test("standalone preview serves every browser module",async()=>{
   const preview=await readFile(new URL("../preview.mjs",import.meta.url),"utf8");

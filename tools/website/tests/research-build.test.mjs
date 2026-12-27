@@ -229,12 +229,12 @@ test("research CSS uses semantic tokens only", async () => {
 test("generated output is deterministic and free of synthetic timestamps", async () => {
   const snapshots = new Map();
   for (const rel of ["search-index.json", "index.html", "publications/index.html", "publications/r-2026-901/index.html"]) {
-    snapshots.set(rel, await readFile(resolve(researchDir, rel), "utf8"));
+    snapshots.set(rel, (await readFile(resolve(researchDir, rel), "utf8")).replaceAll("\r\n", "\n"));
   }
   const { execFileSync } = await import("node:child_process");
   execFileSync(process.execPath, ["tools/website/build-research.mjs"], { cwd: new URL(".", root).pathname.replace(/^\/([A-Za-z]:)/, "$1"), stdio: "pipe" });
   for (const [rel, before] of snapshots) {
-    assert.equal(await readFile(resolve(researchDir, rel), "utf8"), before, rel);
+    assert.equal((await readFile(resolve(researchDir, rel), "utf8")).replaceAll("\r\n", "\n"), before, rel);
   }
   assert.doesNotMatch(snapshots.get("search-index.json"), /2026-12-24T|generatedAt|timestamp/);
   assert.equal(lintRedactionText("no forbidden patterns").errors.length, 0);

@@ -43,19 +43,22 @@ When documents disagree, the higher row wins:
 
 ## Implementation status
 
-Phase A is this documentation. The approved migration has seven phases; only Phase A is authorized so far.
+The architecture is implemented through Phase F. Phase G is a local candidate pending independent review and deployment approval.
 
 | Phase | Work | Status |
 |---|---|---|
-| A | Canonical architecture documentation | Merged 2026-12-23 (PR #118, `dae9fa7`) |
-| B | Shared navigation and page components | In progress - shared shell, 404/robots/sitemap and integration plan delivered; page integration is Phase D (`INTEGRATION-PLAN.md`) |
-| C | Research section and publication infrastructure | Not started - needs separate authorization |
-| D | Explore integration and existing application links | Not started - needs separate authorization |
-| E | Dialogue Workbench relocation and redirect | Not started - needs separate authorization |
-| F | About page | Not started - needs separate authorization |
-| G | Accessibility, regression testing and deployment verification | Not started - needs separate authorization |
+| A | Canonical architecture documentation | Merged PR #118 |
+| B | Shared navigation and page components | Merged PR #125 |
+| C | Research section and publication infrastructure | Merged PR #135; synthetic examples only |
+| D | Explore integration and existing application links | Merged PR #134 |
+| E | Dialogue Workbench relocation and redirect | Merged PR #137 |
+| F | About page | Merged PR #136 |
+| G | Accessibility, regression testing and deployment verification | Authorized for local preparation; review and deployment pending |
 
-Nothing in this documentation authorizes a later phase. No page, URL, application name or restricted document was changed to produce it.
+PR #114 preserved sanitized dialogue research. PR #138 merged the Translation Hub and local human Workbench. The Spanish candidate remains unpublished, with human review and runtime validation pending.
+Implementation and deployment require their respective approvals. The architecture does not authorize publication of restricted research or game data.
+
+See `PHASE-G-VERIFICATION.md` for candidate checks and deployment limitations.
 
 ## Maintaining this documentation
 
@@ -69,5 +72,5 @@ Nothing in this documentation authorizes a later phase. No page, URL, applicatio
 
 Tracked from the independent review of this documentation (2026-12-23). Neither blocks the architecture; each is handled in the phase noted.
 
-- [ ] Tighten the reachability rule in `SITEMAP.md` section 3 so the 404 page and the legacy redirect stub are explicitly exempt from "appears in the footer or hub" (Phase B, with shell and registry validation).
-- [ ] Give the interim licensing position a dedicated, validated flag instead of free-text `approval.reference` when the Phase C publication validator is built (D4).
+- [x] Tighten the reachability rule in `SITEMAP.md` section 3 so the 404 page and the legacy redirect stub are explicitly exempt from "appears in the footer or hub" (Phase B, with shell and registry validation).
+- [x] Require a structured interim licensing reference in the publication validator (D4). Legal clearance remains pending.

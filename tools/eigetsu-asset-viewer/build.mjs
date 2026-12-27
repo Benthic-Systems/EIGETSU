@@ -2,8 +2,8 @@
 import {mkdir, readdir, lstat, copyFile, readFile, writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
-import {makeSourceZip} from "./source-archive.mjs";
-import {sourceRoots, viewerFiles as files, viewerTests as tests, fontFiles as fonts, sharedTheme, sharedShell, generatedOutputs} from "./tools/modules.mjs";
+import {makeSourceZip, sourceArchiveBytes} from "./source-archive.mjs";
+import {sourceRoots, viewerFiles as files, sourceArchiveTests as tests, fontFiles as fonts, sharedTheme, sharedShell, generatedOutputs} from "./tools/modules.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
 const outputs=[...files,...generatedOutputs.map(output=>output.file)];
@@ -32,6 +32,13 @@ catch(e){
   if(e.code!=="ENOENT")throw e;
   fontRoot=path.resolve(root,"../../website/fonts");
   await safeDirectory(fontRoot);
+}
+let sharedRoot=path.join(root,"shared");
+try{await safeDirectory(sharedRoot);}
+catch(e){
+  if(e.code!=="ENOENT")throw e;
+  sharedRoot=path.resolve(root,"../../website/shared");
+  await safeDirectory(sharedRoot);
 }
 await mkdir(dist,{recursive:true});
 await safeDirectory(dist);
@@ -65,7 +72,7 @@ for(const name of fonts){
   await copyFile(file,path.join(distFonts,name));
 }
 for(const name of sharedTheme){
-  const file=await safeFile(path.resolve(root,"../../website/shared/theme",name));
+  const file=await safeFile(path.join(sharedRoot,"theme",name));
   archiveEntries.push(["shared/theme/"+name,await readFile(file)]);
   await copyFile(file,path.join(distShared,name));
 }
@@ -77,7 +84,7 @@ for(const entry of await readdir(distSite,{withFileTypes:true})){
   if(!entry.isFile()||!sharedShell.includes(entry.name))throw new Error("Unexpected shared site file: "+entry.name);
 }
 for(const name of sharedShell){
-  const file=await safeFile(path.resolve(root,"../../website/shared/site",name));
+  const file=await safeFile(path.join(sharedRoot,"site",name));
   archiveEntries.push(["shared/site/"+name,await readFile(file)]);
   await copyFile(file,path.join(distSite,name));
 }
@@ -91,7 +98,7 @@ for(const name of files){
   }else await copyFile(input,output);
 }
 await copyFile(await safeFile(path.join(root,"LICENSE")),path.join(dist,"LICENSE.txt"));
-await writeFile(path.join(dist,"eigetsu-source.zip"),makeSourceZip(archiveEntries));
+await writeFile(path.join(dist,"eigetsu-source.zip"),makeSourceZip(archiveEntries.map(([name, bytes]) => [name, sourceArchiveBytes(name, bytes)])));
 console.log("Built "+outputs.length+" static files and "+fonts.length+" font files in dist.");
 
 if(process.argv.includes("--website")){

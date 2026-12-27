@@ -11,7 +11,8 @@ Its upstream attribution and license are in `src/third-party-notices.txt` and
 `src/FData-GPL-3.0.txt`. Game assets and trademarks remain with their owners.
 
 The public viewer's help dialog links to `eigetsu-source.zip`, containing the
-complete source, tests and build scripts for the published version. `npm run
+source, synthetic tests and build scripts for the published version. Corpus-dependent
+and repository integration tests remain in the repository. `npm run
 build` regenerates that deterministic archive in `dist`. The archive contains
 only the explicitly listed project files and no game assets.
 
