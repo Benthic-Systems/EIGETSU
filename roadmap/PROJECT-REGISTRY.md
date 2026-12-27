@@ -4,16 +4,17 @@ A living index of ecosystem projects. Status describes the state of the work, no
 
 | Project | Area | Status | Description |
 |---|---|---|---|
-| FateSR Enhanced | Graphics / performance | Research | Investigate and improve anti-aliasing, image quality, and performance. Research reports and tooling in progress; no implementation selected. |
+| FateSR Enhanced | Graphics / performance | Research | Spatial AA prototype and standalone lab exist. Results are limited to documented conditions; further compatibility and measurement validation remains open. |
 | Research Foundation | Research | Active foundation | Maintain verified technical findings, format notes, and compatibility records. |
-| Resolution Helper | Tooling | Testing | Enumerate/switch/restore display resolutions (incl. DSR) and monitor the game via Steam; built and tested, live switch not yet validated. |\n| Visual QA Toolkit | Tooling | Testing | Non-invasive capture, image comparison, and PresentMon analysis utilities (tools/qa). |
-| EIGETSU Website | Community ecosystem | Testing | Explore, Research and About are implemented. Phase G accessibility and deployment verification await review. |
+| Resolution Helper | Tooling | Reported complete | Implementation report describes enumeration and restoration. Source location is unconfirmed on main; see the maintenance handoff. |
+| Visual QA Toolkit | Tooling | Reported complete | Reports describe capture, comparison and performance analysis. The reported tools/qa source directory is absent from main. |
+| EIGETSU Website | Community ecosystem | Released | Explore, Research and About are implemented. Phase G merged in PR #139; the Pages workflow succeeded at the recorded baseline. Live-site acceptance is separate. |
 | Dialogue Viewer | Dialogue tooling | Released | Viewer and local Dialogue Workbench are available with synthetic public data. |
-| Translation Hub and Workbench | Localization | Testing | Local human translation and review with CSV handoff are implemented. Release, installer integration and ARCH runtime validation remain pending. |
+| Translation Hub and Workbench | Localization | Released | PR #138 delivered local human review and CSV handoff. PR #142 added a synthetic-only installer preview. Issue #143 awaits the reviewed Spanish pack and authorized runtime validation. |
 | Character Studio | Creative tooling | Proposed | Scope and rights review required before implementation. |
-| Asset Viewer | Asset tooling | Released | Released inspection and export application. Issue #144 tracks the approved character-first finish line. Navigation integration awaits review and character acceptance remains pending. |
+| Asset Viewer | Asset tooling | Released | Inspection and export are available. PRs #145 and #146 merged navigation and character recovery; real-character acceptance remains open under #144. |
 | Asset Studio | Asset tooling | Proposed | Inspect and work with supported game asset formats. |
-| Rendering Lab | Graphics research | Research | Repeatable rendering diagnostics and visual comparisons (tools/qa visual QA toolkit; PresentMon-based). |
+| Rendering Lab | Graphics research | Research | Standalone AA lab and timing audit exist. Capture and timing attribution have documented limits. The Visual QA source location remains unconfirmed. |
 | Engine Explorer | Reverse engineering | Proposed | Document runtime behavior and relevant engine structures. |
 | Animation Lab | Asset tooling | Proposed | Investigate animation resources and authoring workflows. |
 | Mod Manager | Modding infrastructure | Proposed | Install, organize, back up, and check compatibility of modifications. |
@@ -23,6 +24,8 @@ A living index of ecosystem projects. Status describes the state of the work, no
 | World Atlas | Companion application | Proposed | Build an interactive reference for locations and exploration. |
 | Servant Archive | Companion application | Proposed | Build a searchable character and lore reference. |
 
+See the [maintenance handoff](../docs/maintenance/README.md) for source locations, validation boundaries and remaining work.
+
 ## Status definitions
 
 - **Proposed**: an idea recorded for consideration.
@@ -31,6 +34,7 @@ A living index of ecosystem projects. Status describes the state of the work, no
 - **In development**: implementation is underway.
 - **Testing**: a candidate is undergoing validation.
 - **Released**: a version is publicly available.
+- **Reported complete**: an implementation is documented, with its current source or release location still to be confirmed.
 - **Paused**: work is intentionally suspended.
 - **Archived**: no longer maintained.
 
