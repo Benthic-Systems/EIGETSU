@@ -214,4 +214,63 @@ test("character visibility survives individual edits, reload and folder changes"
     await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("differs")'),"inactive mismatch refused");
     assert.match(await count(),/32 \/ 32 triangles/);
   });
+  // Hold exactly one digest after the folder is connected. Returning to the
+  // already-open model invokes the folder verification, with no file picker.
+  const holdVerification=()=>evaluate(`(()=>{
+    const subtle=crypto.subtle,original=subtle.digest.bind(subtle);
+    window.__digestGate={started:false,finished:false};
+    subtle.digest=(...args)=>{
+      if(window.__digestGate.started)return original(...args);
+      window.__digestGate.started=true;
+      return new Promise((resolve,reject)=>{
+        window.__digestGate.release=()=>{
+          subtle.digest=original;
+          return original(...args).then(
+            value=>{window.__digestGate.finished=true;resolve(value);},
+            error=>{window.__digestGate.finished=true;reject(error);});
+        };
+      });
+    };
+  })()`);
+  const releaseVerification=async()=>{
+    await evaluate('window.__digestGate.release()');
+    await waitFor(()=>evaluate('window.__digestGate.finished'),"digest finished");
+    await new Promise(resolve=>setTimeout(resolve,100));
+  };
+  await t.test("interrupted verification resumes inference on return",async()=>{
+    await connect(database);await sessionAsset("0x11111111.g1m");
+    await click("#mesh-state-default");await defaultReady();
+    assert.match(await count(),/14 \/ 32 triangles/);
+    await sessionAsset("Procedural gate");await connect(alternate);
+    await holdVerification();await sessionAsset("0x11111111.g1m");
+    await waitFor(()=>evaluate('window.__digestGate.started'),"verification held");
+    await sessionAsset("Procedural gate");await releaseVerification();
+    await sessionAsset("0x11111111.g1m");
+    await waitFor(async()=>/8 \/ 32 triangles/.test(await count()),"inference resumed");
+    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/Inferred base/);
+  });
+  await t.test("manual choice wins over a pending verification",async()=>{
+    await click("#mesh-state-default");await defaultReady();
+    await sessionAsset("Procedural gate");await connect(database);
+    await holdVerification();await sessionAsset("0x11111111.g1m");
+    await waitFor(()=>evaluate('window.__digestGate.started'),"verification held");
+    await click("#mesh-state-all");await sub(0);await releaseVerification();
+    assert.match(await count(),/30 \/ 32 triangles/);
+    await sessionAsset("Procedural gate");await sessionAsset("0x11111111.g1m");
+    assert.match(await count(),/30 \/ 32 triangles/);
+    assert.equal(await evaluate('document.querySelector("#mesh-state-custom").getAttribute("aria-pressed")'),"true");
+  });
+  await t.test("a stale verification cannot overwrite a newer folder or edit",async()=>{
+    await click("#mesh-state-default");await defaultReady();
+    await sessionAsset("Procedural gate");await connect(database);
+    await holdVerification();await sessionAsset("0x11111111.g1m");
+    await waitFor(()=>evaluate('window.__digestGate.started'),"verification held");
+    await sessionAsset("Procedural gate");await connect(alternate);
+    await sessionAsset("0x11111111.g1m");
+    await waitFor(async()=>/8 \/ 32 triangles/.test(await count()),"new folder resolved");
+    await click("#mesh-state-all");await sub(0);
+    await releaseVerification();
+    assert.match(await count(),/30 \/ 32 triangles/);
+    assert.equal(await evaluate('document.querySelector("#mesh-state-custom").getAttribute("aria-pressed")'),"true");
+  });
 });

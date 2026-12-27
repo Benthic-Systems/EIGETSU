@@ -5891,12 +5891,13 @@ function buildMeshGroups(item){
     // Any later choice or manual edit invalidates a pending resolution.
     const request=++view.stateRequest;
     view.folderDefaultPending=false;view.pendingFolderAction=null;
-    const previous={state:view.modelState,notice:view.modelStateNotice};
     const target=nextModelState(view.modelState,action);
     if(target==="all"){setAllGroups();setModelState("all");return;}
     if(target==="coherent"){showCoherentPreview();return;}
     if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
     const isReference=target==="reference";
+    // Keep inference pending until it completes on the current inspector.
+    view.pendingFolderAction=target;
     // Default and Reset resolve shared folder parts; Reference resolves the
     // separate Folder PartsSet chain. Reset ignores the cache.
     setModelState(target,RESOLVING_NOTICE);
@@ -5908,13 +5909,11 @@ function buildMeshGroups(item){
     // The preview may have moved on while the GRP and database bytes were read;
     // a rebuilt inspector has a new status element, so the old one is detached.
     if(request!==view.stateRequest||!stateStatus.isConnected||(previewModelItem??selected())!==item){
-      // An abandoned resolution must not leave "Resolving…" behind. A manual
-      // edit or newer choice already replaced the state, so this only restores
-      // a view nothing else has touched.
-      if(request===view.stateRequest&&view.modelState===target&&view.modelStateNotice===RESOLVING_NOTICE)
-        setModelState(previous.state,previous.notice);
+      // A later choice clears or replaces the pending action. Otherwise
+      // retain it so the next visit can resume verification.
       return;
     }
+    view.pendingFolderAction=null;
     if(isReference){
       if(!result.ok){
         setAllGroups();
