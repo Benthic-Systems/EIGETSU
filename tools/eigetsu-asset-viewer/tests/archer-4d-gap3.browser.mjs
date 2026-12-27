@@ -297,6 +297,15 @@ test("4D gap 3: rendering contention with BC7 textures and model switching", {ti
   // Phase D: session-restoration code path via saved IDB session record + reload
   // + re-selection of the synthetic folder (NOT a real FileSystemDirectoryHandle).
   const sessionAsset = {path: "Contention/" + hex(MODELS[2]) + ".g1m", name: hex(MODELS[2]) + ".g1m", ext: "g1m", fileId: "11111113"};
+  // A selection can create a deep link. This phase tests session restore
+  // without a competing URL selection, which intentionally takes precedence.
+  await evaluate('history.replaceState(null,"",location.pathname+location.search)');
+  // End the active viewer's writes before injecting the fixture. Otherwise a
+  // pending selection save can overwrite the seeded record before the reload.
+  await send("Page.reload", {ignoreCache: true});
+  await waitFor(async () => {
+    try { return await evaluate('!!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled'); } catch { return false; }
+  }, "idle viewer before seeding session", 20000);
   await evaluate(`new Promise((resolve,reject)=>{
     const req=indexedDB.open("eigetsu-folder-v1",3);
     req.onerror=()=>reject(req.error);

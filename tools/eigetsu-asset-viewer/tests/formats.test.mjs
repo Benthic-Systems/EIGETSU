@@ -1003,7 +1003,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false,
   };
   const ctx={$,viewport,selected:()=>item,node,fmt:String,
     document:{createElement:tag=>{const n=make();n.tag=tag;return n;}},meshGroupStore:store,...meshGroups,...modelState,...coherent,
-    modelStateResolutions:new Map(),folderGeneration:1,autoLinkToken:0,folder:{connected:false},...extra};
+    modelStateResolutions:new Map(),folderGeneration:1,autoLinkToken:0,autoLinkEnabled:false,autoLinkRun:null,autoLinkIndex:null,folder:{connected:false},...extra};
   const ui=runInNewContext(app.slice(start,end)+";({buildMeshGroups,hiddenSubmeshIndices})",ctx);
   const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
   return {ui,$,hidden,selections,calls,written,sets:()=>sets,last:()=>hidden.at(-1),flush};
@@ -1240,13 +1240,18 @@ function modelStateObjects(partHashes=[PARTS_IDS.PART_A]){
   const {G1M,GRP,MODEL,CONTAINER,PARTS}=PARTS_IDS;
   return new Map([
     [MODEL,[{object:MODEL,type:MODEL_STATE_CHAIN.modelType,props:new Map([
+      [MODEL_STATE_CHAIN.modelPartsFolder,[0x66666666]],
       [MODEL_STATE_CHAIN.modelG1M,[G1M]],
       [MODEL_STATE_CHAIN.modelPartsContainer,[CONTAINER]],
       [MODEL_STATE_CHAIN.modelGrpTable,[GRP]]])}]],
     [CONTAINER,[{object:CONTAINER,type:MODEL_STATE_CHAIN.containerType,props:new Map([
       [MODEL_STATE_CHAIN.containerHiParts,[PARTS]]])}]],
     [PARTS,[{object:PARTS,type:MODEL_STATE_CHAIN.partsSetType,props:new Map([
-      [MODEL_STATE_CHAIN.partsSetArray,partHashes]])}]]
+      [MODEL_STATE_CHAIN.partsSetArray,partHashes]])}]],
+    [0x66666666,[{object:0x66666666,type:MODEL_STATE_CHAIN.folderType,props:new Map([
+      [MODEL_STATE_CHAIN.folderPartsSets,[PARTS,0x77777777]]])}]],
+    [0x77777777,[{object:0x77777777,type:MODEL_STATE_CHAIN.partsSetType,props:new Map([
+      [MODEL_STATE_CHAIN.partsSetArray,[PARTS_IDS.PART_A,PARTS_IDS.PART_B]]])}]]
   ]);
 }
 function modelStateExtra({objectsByHash=modelStateObjects(),objectIndex}={}){
@@ -1289,6 +1294,7 @@ test("Custom restores the last custom selection after All or Default",async()=>{
   const item=presetItem();
   const {ui,$,last,flush}=await meshGroupHarness(item,{extra:modelStateExtra()});
   ui.buildMeshGroups(item);await flush();
+  $("mesh-state-all").handlers.click();
   const aBox=groupBox($("mesh-group-content"),0);
   aBox.checked=false;aBox.handlers.change();
   assert.deepEqual(last(),[0]);
@@ -1297,7 +1303,7 @@ test("Custom restores the last custom selection after All or Default",async()=>{
   $("mesh-state-custom").handlers.click();
   assert.deepEqual(last(),[0],"Custom restores the manual mask after All");
   $("mesh-state-default").handlers.click();await flush();
-  assert.deepEqual(last(),[1],"Default shows only the resolved list-1 group A");
+  assert.deepEqual(last(),[1],"Default shows the shared part A");
   $("mesh-state-custom").handlers.click();
   assert.deepEqual(last(),[0],"Custom restores the manual mask after Default");
   assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true");
@@ -1371,7 +1377,7 @@ test("Default and All do not overwrite the last-selection preference",async()=>{
   assert.equal(writes[0][1].name,"Last selection");
 });
 
-test("a loose GRP file resolves the model state Default and Reset",async()=>{
+test("a loose GRP file resolves the shared model state and Reset",async()=>{
   const {readFile}=await import("node:fs/promises");
   const {runInNewContext}=await import("node:vm");
   const {indexFolderAssets}=await import("../src/autolink.js");
@@ -1389,11 +1395,11 @@ test("a loose GRP file resolves the model state Default and Reset",async()=>{
     folderAssetMap:()=>indexFolderAssets([entry])}});
   ui.buildMeshGroups(item);await flush();
   $("mesh-state-default").handlers.click();await flush();
-  assert.deepEqual(last(),[1],"Default selects the list-1 group named by the Hi set");
-  assert.match($("mesh-state-status").textContent,/1 of 2 list-1 group/);
+  assert.deepEqual(last(),[1],"Default selects the part shared by both sets");
+  assert.match($("mesh-state-status").textContent,/Inferred base.*1 part/);
   $("mesh-state-reset").handlers.click();await flush();
   assert.deepEqual(last(),[1],"Reset re-applies Default");
-  assert.match($("mesh-state-status").textContent,/1 of 2 list-1 group/);
+  assert.match($("mesh-state-status").textContent,/Inferred base.*1 part/);
 });
 
 test("Default hides the list-2 submeshes of a merged tag",async()=>{
@@ -1402,7 +1408,10 @@ test("Default hides the list-2 submeshes of a merged tag",async()=>{
     meshGroups:[{name:"A",kind:0,list:1,ordinal:0,indices:[0]},
       {name:"A",kind:0,list:2,ordinal:0,indices:[1]},
       {name:"B",kind:0,list:1,ordinal:1,indices:[2]}]}};
-  const {ui,$,last,flush}=await meshGroupHarness(item,{extra:modelStateExtra()});
+  const extra={...modelStateExtra(),parseGRP:()=>({records:[
+    {index:0,hash:PARTS_IDS.PART_A,m:1,n:1,q:0},
+    {index:1,hash:PARTS_IDS.PART_B,m:1,n:1,q:1}]})};
+  const {ui,$,last,flush}=await meshGroupHarness(item,{extra});
   ui.buildMeshGroups(item);await flush();
   $("mesh-state-default").handlers.click();await flush();
   assert.deepEqual(last(),[1,2],"the merged list-2 submesh and the uncovered list-1 group stay hidden");

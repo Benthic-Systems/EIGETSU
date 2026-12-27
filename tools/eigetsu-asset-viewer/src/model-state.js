@@ -55,7 +55,7 @@ export const MODEL_STATE_EVIDENCE = Object.freeze({
 export const MODEL_STATE_EVIDENCE_TEXT =
   "part ids and GRP partition Verified \u00b7 Hi set as ordinary appearance Inferred \u00b7 actual game default selection Unknown";
 export function defaultStateHint() {
-  return DEFAULT_STATE_LABEL + ": " + MODEL_STATE_EVIDENCE_TEXT + ".";
+  return "Default uses shared folder parts when available (Inferred). GRP membership is Verified; the actual game default is Unknown. Use All to inspect every group.";
 }
 
 // Six selector entries: Default, All, Coherent (heuristic), Reference
@@ -327,7 +327,7 @@ export function resolveFolderPartsSets(objectsByHash, g1mFileId) {
     const partsSets = [];
     for (const id of ids) {
       const record = entriesOf(objectsByHash, id).find(entry => entry.type === MODEL_STATE_CHAIN.partsSetType);
-      if (!record) continue;
+      if (!record) return {ok:false,reason:"A PartsSet record is missing from this Folder."};
       partsSets.push({id, partHashes: unique(propValues(record, MODEL_STATE_CHAIN.partsSetArray))});
     }
     if (!partsSets.length) { reason = "No PartsSet records resolve from this Folder."; continue; }
@@ -494,4 +494,32 @@ export function referenceStateSummary(reference, visibleSources, totalSources) {
 export function referenceStateFallback(reason) {
   return "Reference appearance unavailable: " + String(reason || "the Folder PartsSet chain did not resolve") +
     " Showing All groups instead; the authentic default selection is Unknown.";
+}
+
+// Shared Folder parts are a conservative starting point, not anatomical labels.
+// Compare only distinct sets that actually contain parts of this model.
+export function sharedPartsVisibility(partsSets, blocks) {
+  const present = new Set((blocks ?? []).filter(b => b.sources.length).map(b => b.hash));
+  if ((partsSets?.length ?? 0) > 128) return {ok:false, reason:"Too many part sets to compare safely."};
+  const variants = [];
+  for (const set of partsSets ?? []) {
+    const hashes = new Set((set.partHashes ?? []).filter(h => present.has(h)));
+    if (hashes.size && !variants.some(v => v.size === hashes.size && [...v].every(h => hashes.has(h))))
+      variants.push(hashes);
+  }
+  if (variants.length < 2) return {ok:false, reason:"The folder has fewer than two distinct part sets for this model."};
+  const shared = new Set([...variants[0]].filter(h => variants.every(v => v.has(h))));
+  if (!shared.size) return {ok:false, reason:"The part sets have no shared parts for this model."};
+  const visibleSources = new Set(), hiddenSources = new Set();
+  for (const block of blocks ?? [])
+    for (const source of block.sources)
+      (shared.has(block.hash) ? visibleSources : hiddenSources).add(source);
+  if (!visibleSources.size || !hiddenSources.size)
+    return {ok:false, reason:"The shared parts do not distinguish a base selection."};
+  return {ok:true, visibleSources, hiddenSources, sharedCount:shared.size, variantCount:variants.length};
+}
+export function sharedPartsSummary(result) {
+  return "Inferred base (shared parts): " + result.sharedCount + " part(s) shared across " +
+    result.variantCount + " distinct model part sets. " + result.visibleSources.size +
+    " submesh(es) visible. Shared parts may include accessories; the game default is Unknown. Use All or Custom to recover other parts.";
 }

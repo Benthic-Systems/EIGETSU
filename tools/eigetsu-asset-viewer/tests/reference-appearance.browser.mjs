@@ -70,7 +70,7 @@ const database=objdb(
   idok(FOLDER,0x63026395,[[0xE21FF09F,[S0,S4,S8,S9]]]),
   idok(S0,0xA880E514,[[0x59207B00,main]]),
   idok(S4,0xA880E514,[[0x59207B00,main]]),
-  idok(S8,0xA880E514,[[0x59207B00,[]]]),
+  idok(S8,0xA880E514,[[0x59207B00,[0x11223344]]]),
   idok(S9,0xA880E514,[[0x59207B00,[PART_BODY,PART_SHORT_BRAID,PART_SLEEVES,PART_BLADE,PART_HILT,PART_FEET]]])
 );
 
@@ -78,10 +78,21 @@ test("the inferred reference appearance resolves exact GRP part membership in th
   {timeout:120000}, async t => {
   const executable=await findChromium();
   const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-reference-"));
-  const model=g1m({submeshes:Array.from({length:16},()=>({paletteIndex:0,primitives:[primitive]})),
+  const model=g1m({start:60,submeshes:Array.from({length:16},(_,i)=>({paletteIndex:0,primitives:[{...primitive,vertexStart:i*4}]})),
     meshGroupList1:L1.length,
     meshGroups:[...L1.map((indices,ordinal)=>({name:"@L1",kind:0x20000,indices})),
       ...L2.map((indices,ordinal)=>({name:"@L2",kind:0x20000,indices}))]});
+  // Arrange the original fixture's quads in a grid so visibility changes are visible.
+  const vertices=100, stride=32;
+  const template=Buffer.from(model.subarray(vertices+60*stride,vertices+64*stride));
+  for(let tile=0;tile<16;tile++){
+    template.copy(model,vertices+tile*4*stride);
+    for(let corner=0;corner<4;corner++){
+      const at=vertices+(tile*4+corner)*stride;
+      model.writeFloatLE((corner===1||corner===2?0.8:0)+(tile%4),at);
+      model.writeFloatLE((corner>=2?0.8:0)+Math.floor(tile/4),at+4);
+    }
+  }
   const files=[["000000001d30_b5ed3fea.g1m",model],["000000638760_bcdcd168.grp",grpTable(RECORDS)],
     ["000000000010_b290631c.kidsobjdb",database]];
   const server=createServer(async (req,res)=>{
@@ -151,11 +162,28 @@ test("the inferred reference appearance resolves exact GRP part membership in th
   const submeshChecks=()=>evaluate('[...document.querySelectorAll(".mesh-submesh-row")].map(row=>({label:row.querySelector(".mesh-submesh-toggle span").textContent,checked:row.querySelector("input").checked})).sort((a,b)=>Number(/Submesh (\\d+)/.exec(a.label)[1])-Number(/Submesh (\\d+)/.exec(b.label)[1]))');
   const visibleSubmeshes=async()=>{await openTrees();return (await submeshChecks()).filter(row=>row.checked).map(row=>Number(/Submesh (\d+)/.exec(row.label)[1]));};
 
-  // No auto-apply on open: All is active and every submesh is visible.
+  // The folder resolves a conservative shared-parts selection on first open.
+  await waitFor(()=>evaluate('document.querySelector("#mesh-state-default").getAttribute("aria-pressed")==="true" && document.querySelector("#mesh-state-status").textContent.includes("Inferred base")'),"inferred default",3000).catch(async error=>{throw new Error(error.message+" "+await evaluate('document.querySelector("#mesh-state-status")?.textContent+" | "+document.querySelector("#mesh-state-default")?.getAttribute("aria-pressed")'));});
+  const evidence=process.env.EIGETSU_EVIDENCE_DIR;
+  if(evidence){
+    await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+    await evaluate('document.querySelector("#inspector-tab-model").click()');
+    await evaluate('document.querySelector("#mesh-state-all").click()');
+    await evaluate('document.querySelector("#mesh-group-states").scrollIntoView({block:"center"})');
+    const shot=await send("Page.captureScreenshot",{format:"png"});
+    await writeFile(path.join(evidence,"01-all-before.png"),Buffer.from(shot.data,"base64"));
+    await evaluate('document.querySelector("#mesh-state-default").click()');
+    await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("Inferred base")'),"default restored");
+    const after=await send("Page.captureScreenshot",{format:"png"});
+    await writeFile(path.join(evidence,"02-inferred-base-after.png"),Buffer.from(after.data,"base64"));
+  }
+  assert.deepEqual(await visibleSubmeshes(),[0,1,2,3,10,12,13]);
+  await evaluate('document.querySelector("#mesh-state-all").click()');
+  // All remains available for manual recovery.
   assert.equal(await evaluate('document.querySelector("#mesh-state-all").getAttribute("aria-pressed")'),"true");
   assert.equal(await evaluate('document.querySelector("#mesh-state-reference").getAttribute("aria-pressed")'),"false");
   assert.deepEqual(await visibleSubmeshes(),Array.from({length:16},(_,i)=>i));
-  assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/part ids and GRP partition Verified/);
+  assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/GRP membership is Verified/);
 
   await evaluate('document.querySelector("#mesh-state-reference").click()');
   await waitFor(()=>evaluate('document.querySelector("#mesh-state-reference").getAttribute("aria-pressed")==="true" && !document.querySelector("#mesh-state-status").textContent.includes("Resolving")'),"reference state applied");
@@ -178,19 +206,23 @@ test("the inferred reference appearance resolves exact GRP part membership in th
   assert.equal(await evaluate('document.querySelector("#mesh-state-reference").getAttribute("aria-pressed")'),"false");
   assert.equal((await visibleSubmeshes()).includes(10),false,"manual edit hides the chosen submesh");
 
-  // All, Coherent, Default and Reset are unchanged.
+  const manual=await visibleSubmeshes();
+  await evaluate('document.querySelector("#mesh-state-all").click()');
+  await evaluate('document.querySelector("#mesh-state-custom").click()');
+  assert.deepEqual(await visibleSubmeshes(),manual,"Custom restores the manual selection");
+  // All, Coherent, Default and Reset remain available.
   await evaluate('document.querySelector("#mesh-state-all").click()');
   assert.deepEqual(await visibleSubmeshes(),Array.from({length:16},(_,i)=>i),"All restores every submesh");
   await evaluate('document.querySelector("#mesh-state-coherent").click()');
   assert.equal(await evaluate('document.querySelector("#coherent-preview").hidden'),false,"Coherent preview still opens");
   await evaluate('document.querySelector("#coherent-preview-cancel").click()');
   await evaluate('document.querySelector("#mesh-state-default").click()');
-  await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("Default unavailable")'),"Default fallback");
-  assert.equal(await evaluate('document.querySelector("#mesh-state-all").getAttribute("aria-pressed")'),"true");
+  await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("Inferred base")'),"Default applied");
+  assert.equal(await evaluate('document.querySelector("#mesh-state-default").getAttribute("aria-pressed")'),"true");
   await evaluate('document.querySelector("#mesh-state-reference").click()');
   await waitFor(()=>evaluate('document.querySelector("#mesh-state-reference").getAttribute("aria-pressed")==="true"'),"reference re-applied");
   await evaluate('document.querySelector("#mesh-state-reset").click()');
-  await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("Reset unavailable")'),"Reset fallback");
-  assert.equal(await evaluate('document.querySelector("#mesh-state-all").getAttribute("aria-pressed")'),"true");
-  assert.deepEqual(await visibleSubmeshes(),Array.from({length:16},(_,i)=>i),"Reset restores All when Default cannot resolve");
+  await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("Inferred base")'),"Reset applied");
+  assert.equal(await evaluate('document.querySelector("#mesh-state-default").getAttribute("aria-pressed")'),"true");
+  assert.deepEqual(await visibleSubmeshes(),[0,1,2,3,10,12,13],"Reset restores the inferred base");
 });
