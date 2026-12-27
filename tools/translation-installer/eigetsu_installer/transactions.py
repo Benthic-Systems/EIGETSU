@@ -111,19 +111,38 @@ class TransactionManager:
         if self.running():
             raise TransactionError("Close the application using this archive before continuing.")
 
+    @staticmethod
+    def _pack_hash(pack):
+        return hashlib.sha256(json.dumps(pack, sort_keys=True, ensure_ascii=False,
+            separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+
     def _record(self):
         if not self.journal.exists():
             return None
         _plain(self.journal)
         try:
-            r = json.loads(self.journal.read_text(encoding="utf-8"))
-            if (r["phase"] not in ("installing", "installed", "restoring")
+            from .packs import MAX_BYTES, parse_json
+            with self.journal.open("rb") as f:
+                r = parse_json(f.read(MAX_BYTES + 1))
+            keys = {"phase", "build", "original_sha256", "installed_sha256",
+                    "pack_id", "version", "language", "pack_sha256", "pack"}
+            if (not isinstance(r, dict) or set(r) != keys
+                or r["phase"] not in ("installing", "installed", "restoring")
                 or self.expected.get(r["build"]) != r["original_sha256"]
                 or not HEX.fullmatch(r["installed_sha256"])
                 or r["installed_sha256"] == r["original_sha256"]
                 or not HEX.fullmatch(r["pack_sha256"])
                 or not all(isinstance(r[k], str) and r[k] for k in ("pack_id", "version", "language"))):
                 raise ValueError("invalid record")
+            if self.validate_pack is None:
+                raise ValueError("pack verification unavailable")
+            self.validate_pack(r["pack"])
+            pack = r["pack"]
+            if (self._pack_hash(pack) != r["pack_sha256"]
+                or (pack["build"], pack["archive_sha256"]) != (r["build"], r["original_sha256"])
+                or (pack["id"], pack["version"], pack["language"]) !=
+                   (r["pack_id"], r["version"], r["language"])):
+                raise ValueError("journal pack mismatch")
             return r
         except (ValueError, KeyError, TypeError) as exc:
             raise TransactionError("Installer journal is invalid. Preserve it for recovery.") from exc
@@ -137,6 +156,18 @@ class TransactionManager:
         if not backup.is_file() or sha256(backup) != original:
             raise TransactionError("Original backup is missing or damaged. No archive was changed.")
         return backup
+
+    def _verify_record_output(self, record, backup):
+        """Never trust a journal's installed hash without reproducing its output."""
+        output = self._new_temp()
+        try:
+            output.unlink()
+            self.transform(backup, output, record["pack"], lambda *_: None)
+            _plain(output)
+            if not output.is_file() or sha256(output) != record["installed_sha256"]:
+                raise TransactionError("Journal output cannot be reproduced. Preserve the session.")
+        finally:
+            output.unlink(missing_ok=True)
 
     def _write_record(self, record):
         fd, name = tempfile.mkstemp(dir=self.meta, suffix=".json.tmp")
@@ -164,7 +195,10 @@ class TransactionManager:
             build = next((k for k, v in self.expected.items() if v == actual), None)
             return {"state": "clean" if build else "unknown", "build": build,
                     "archive_sha256": actual}
+        backup = self._check_backup(r["original_sha256"])
+        self._verify_record_output(r, backup)
         self._check_backup(r["original_sha256"])
+        actual = sha256(self.archive)
         if actual == r["original_sha256"] and r["phase"] in ("installing", "restoring"):
             if recover:
                 self.journal.unlink()
@@ -199,6 +233,9 @@ class TransactionManager:
             if self.validate_pack is None:
                 raise TransactionError("Pack verification is not configured. Installation refused.")
             self.validate_pack(pack)
+            # Freeze the validated input before building and journaling it.
+            pack = json.loads(json.dumps(pack, ensure_ascii=False, allow_nan=False))
+            self.validate_pack(pack)
             state = self._inspect(recover=True)
             if state["state"] == "unknown":
                 raise TransactionError("Archive is modified or unsupported. Installation refused.")
@@ -208,8 +245,7 @@ class TransactionManager:
                     raise ValueError()
                 target_build = pack["build"]
                 target_hash = pack["archive_sha256"]
-                pack_hash = hashlib.sha256(json.dumps(pack, sort_keys=True, ensure_ascii=False,
-                    separators=(",", ":")).encode("utf-8")).hexdigest()
+                pack_hash = self._pack_hash(pack)
             except (KeyError, TypeError, ValueError) as exc:
                 raise TransactionError("Invalid pack metadata.") from exc
             build = state["build"]
@@ -252,7 +288,7 @@ class TransactionManager:
                 self._check_backup(original)
                 record = dict(phase="installing", build=build, original_sha256=original,
                               installed_sha256=installed, pack_id=ident, version=version,
-                              language=language, pack_sha256=pack_hash)
+                              language=language, pack_sha256=pack_hash, pack=pack)
                 self._write_record(record)
                 os.replace(output, self.archive)
                 _sync_dir(self.archive.parent)

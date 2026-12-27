@@ -1,0 +1,57 @@
+name: Translation installer preview
+
+on:
+  pull_request:
+    paths:
+      - 'tools/translation-installer/**'
+      - 'website/shared/theme/tokens.css'
+      - 'website/shared/theme/moon.svg'
+      - 'website/research/tools/translation/core.mjs'
+      - '.github/workflows/translation-installer.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/translation-installer/**'
+      - 'website/shared/theme/tokens.css'
+      - 'website/shared/theme/moon.svg'
+      - 'website/research/tools/translation/core.mjs'
+      - '.github/workflows/translation-installer.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-suite:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/translation-installer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Synthetic transaction and handoff tests
+        run: python -m unittest discover -s tests -v
+      - name: Windows portable GUI smoke
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m eigetsu_installer.cli export-demo "$env:RUNNER_TEMP/handoff"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m eigetsu_installer.cli compile --handoff "$env:RUNNER_TEMP/handoff/handoff.json" --map "$env:RUNNER_TEMP/handoff/map.json" --out "$env:RUNNER_TEMP/handoff/preview.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python package_preview.py "$env:RUNNER_TEMP/portable-preview"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location "$env:RUNNER_TEMP/portable-preview"
+          & '.\Start EIGETSU.cmd' --smoke --pack "$env:RUNNER_TEMP/handoff/preview.json"
+          exit $LASTEXITCODE

@@ -39,7 +39,7 @@ dialogue ID, ARCH entry index, table row and exact UTF-8 source hash. CSV IDs
 alone do not identify ARCH coordinates. Every handoff row must have a unique
 mapping and approved review. The English source and hash must match the
 synthetic fixture exactly. Unsupported characters, changed placeholders,
-duplicate IDs and incomplete mappings are rejected. The generated pack
+duplicate chapter IDs, inconsistent review metadata and incomplete mappings are rejected. The generated pack
 contains translations and source hashes, without source dialogue.
 
 To exercise this with fictional data from this directory, use new output paths.
@@ -65,9 +65,12 @@ the single fixture archive. Uninstall verifies both the installed archive and
 the backup before restoring the original. Unknown changes, corrupt backups,
 invalid journals, links and unsupported profiles block writes.
 
-Recovery compares the archive with the journal's original and installed hashes.
-It reconciles the journal without changing archive bytes. An unexpected hash
-requires manual review. Abrupt termination can leave temporary files in the
+Recovery validates the saved pack and original backup, then reproduces the
+installed archive from that backup. The reproduced hash must match the journal
+and the current archive must match a recognized original or installed hash.
+A journal alone cannot authorize restoration. Recovery reconciles the journal
+without changing archive bytes. An unexpected hash or an older journal without
+a reproducible pack requires manual review. Abrupt termination can leave temporary files in the
 session's installer directory. Preserve the journal and backup until reviewed.
 File contents are flushed before replacement. Directory durability on Windows
 and behavior under power loss have not been established.
@@ -97,7 +100,7 @@ Existing screenshots are never overwritten. No desktop capture is used.
 
 Tests use synthetic archives exclusively. They cover round trips, unknown
 archives, damaged backups, malformed journals and packs, interrupted install
-and restore, and Workbench mapping and review rejection. GUI smoke covers
+and restore, and Workbench mapping and review rejection. The Workbench contract test uses Node when available. CI runs the synthetic suite on Windows and Linux and the portable GUI smoke on Windows. GUI smoke covers
 installation, theme switching and restoration. No real game, runtime glyph
 rendering, Steam integration, release signing or power-loss testing has been
 verified. The source-only preview is suitable for workflow review.

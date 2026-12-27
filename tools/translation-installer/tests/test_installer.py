@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -148,6 +149,47 @@ class FixtureCase(unittest.TestCase):
         with self.assertRaises((ValueError, FileNotFoundError)):
             manager(Path(__file__).resolve().parent)
 
+    def test_forged_journal_cannot_authorize_unknown_archive(self):
+        self.manager.install(self.pack)
+        unknown = b"unrecognized synthetic content"
+        self.archive.write_bytes(unknown)
+        record = json.loads(self.manager.journal.read_text(encoding="utf-8"))
+        record["installed_sha256"] = digest(unknown)
+        self.manager.journal.write_text(json.dumps(record), encoding="utf-8")
+        for operation in (self.manager.status, self.manager.recover, self.manager.uninstall):
+            with self.subTest(operation=operation.__name__), self.assertRaises(TransactionError):
+                operation()
+        self.assertEqual(self.archive.read_bytes(), unknown)
+        self.assertEqual(self.manager._backup(fixture_hash()).read_bytes(), self.original)
+
+    def test_journal_pack_and_original_must_reproduce_installed_archive(self):
+        self.manager.install(self.pack)
+        installed = self.archive.read_bytes()
+        record = json.loads(self.manager.journal.read_text(encoding="utf-8"))
+        record["pack"]["entries"][0]["text"] = "Una frase diferente."
+        record["pack_sha256"] = self.manager._pack_hash(record["pack"])
+        self.manager.journal.write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaises(TransactionError):
+            self.manager.uninstall()
+        self.assertEqual(self.archive.read_bytes(), installed)
+
+    def test_invalid_journal_pack_blocks_even_clean_recovery(self):
+        replace = transactions.os.replace
+        def fail(src, dst):
+            if Path(dst) == self.archive:
+                raise OSError("before replacement")
+            return replace(src, dst)
+        with patch.object(transactions.os, "replace", side_effect=fail):
+            with self.assertRaises(OSError):
+                self.manager.install(self.pack)
+        record = json.loads(self.manager.journal.read_text(encoding="utf-8"))
+        record["pack"]["entries"][0]["text"] = "Invalid 😀"
+        self.manager.journal.write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaises(TransactionError):
+            self.manager.recover()
+        self.assertTrue(self.manager.journal.exists())
+        self.assertEqual(self.archive.read_bytes(), self.original)
+
     def test_pack_refused_before_write(self):
         bad = copy.deepcopy(self.pack)
         bad["entries"][0]["source_sha256"] = "0" * 64
@@ -186,6 +228,67 @@ class HandoffCase(unittest.TestCase):
                 mapping["rows"].append(mapping["rows"][0])
             with self.subTest(change=change), self.assertRaises(ValueError):
                 compile_handoff(handoff, mapping, sources)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the Workbench contract test")
+    def test_handoff_round_trip_through_workbench(self):
+        handoff, mapping = demo_handoff()
+        root = Path(__file__).resolve().parents[3]
+        core = (root / "website/research/tools/translation/core.mjs").as_uri()
+        script = """
+            import { readFileSync } from 'node:fs';
+            const { restoreHandoff, makeHandoff } = await import(process.argv[1]);
+            const project = restoreHandoff(JSON.parse(readFileSync(0, 'utf8')));
+            process.stdout.write(JSON.stringify(makeHandoff(project)));
+        """
+        result = subprocess.run(["node", "--input-type=module", "-e", script, core],
+            input=json.dumps(handoff), capture_output=True, text=True, encoding="utf-8", check=True)
+        pack = compile_handoff(json.loads(result.stdout), mapping,
+                               {(2, i): text for i, text in enumerate(SOURCE)})
+        self.assertEqual(len(pack["entries"]), 2)
+
+    def test_workbench_review_metadata_and_identity(self):
+        sources = {(2, i): text for i, text in enumerate(SOURCE)}
+        for problem in ("duplicate-id", "note", "reviewNote", "status", "dialogue",
+                        "project", "glossary", "capability", "chapter", "unclosed-csv"):
+            handoff, mapping = demo_handoff()
+            chapter = handoff["chapters"][0]
+            if problem == "duplicate-id":
+                rows = list(csv.reader(io.StringIO(chapter["csv"], newline="")))
+                rows[2][0] = rows[1][0]
+                out = io.StringIO(newline="")
+                csv.writer(out).writerows(rows)
+                chapter["csv"] = out.getvalue()
+                chapter["review"][1]["id"] = chapter["review"][0]["id"]
+                mapping["rows"][1]["id"] = mapping["rows"][0]["id"]
+            elif problem in ("note", "reviewNote"):
+                chapter["review"][0][problem] = None
+            elif problem == "status":
+                chapter["review"][0]["status"] = "unknown"
+            elif problem == "dialogue":
+                chapter["review"][0]["dialogue_id"] = "wrong"
+            elif problem == "project":
+                handoff["project"] = " "
+            elif problem == "glossary":
+                handoff["glossary"] = [{"source": "a", "target": "b"}]
+            elif problem == "capability":
+                handoff["capability"] = {"schemaVersion": 1, "language": "es"}
+            elif problem == "chapter":
+                handoff["chapters"].append(copy.deepcopy(chapter))
+            else:
+                chapter["csv"] += '"unterminated'
+            with self.subTest(problem=problem), self.assertRaises(ValueError):
+                compile_handoff(handoff, mapping, sources)
+
+    def test_workbench_reordered_columns_and_quoted_fields(self):
+        handoff, mapping = demo_handoff()
+        chapter = handoff["chapters"][0]
+        rows = list(csv.reader(io.StringIO(chapter["csv"], newline="")))
+        rows[1][2] = 'Fictional, "quoted"\nfield'
+        out = io.StringIO(newline="")
+        csv.writer(out).writerows([list(reversed(row)) for row in rows])
+        chapter["csv"] = out.getvalue()
+        pack = compile_handoff(handoff, mapping, {(2, i): text for i, text in enumerate(SOURCE)})
+        self.assertEqual(len(pack["entries"]), 2)
 
     def test_reject_invalid_pack_and_json(self):
         pack = demo_pack()
