@@ -164,7 +164,8 @@
       "parent": "research-tools",
       "status": "live",
       "owner": "Website maintainers",
-      "source": "tools/translation-workbench/build.mjs"
+      "source": "tools/translation-workbench/build.mjs",
+      "indexable": false
     },
     {
       "id": "translation-workbench",
@@ -174,7 +175,8 @@
       "parent": "translation-hub",
       "status": "live",
       "owner": "Website maintainers",
-      "source": "tools/translation-workbench/build.mjs"
+      "source": "tools/translation-workbench/build.mjs",
+      "indexable": false
     }
   ],
   "templates": [

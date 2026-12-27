@@ -5,7 +5,13 @@ A living index of ecosystem projects. Status describes the state of the work, no
 | Project | Area | Status | Description |
 |---|---|---|---|
 | FateSR Enhanced | Graphics / performance | Research | Investigate and improve anti-aliasing, image quality, and performance. Research reports and tooling in progress; no implementation selected. |
-| Research Foundation | Research | Active foundation | Maintain verified technical findings, format notes, and compatibility records. |\n| Resolution Helper | Tooling | Testing | Enumerate/switch/restore display resolutions (incl. DSR) and monitor the game via Steam; built and tested, live switch not yet validated. |\n| Visual QA Toolkit | Tooling | Testing | Non-invasive capture, image comparison, and PresentMon analysis utilities (tools/qa). |
+| Research Foundation | Research | Active foundation | Maintain verified technical findings, format notes, and compatibility records. |
+| Resolution Helper | Tooling | Testing | Enumerate/switch/restore display resolutions (incl. DSR) and monitor the game via Steam; built and tested, live switch not yet validated. |\n| Visual QA Toolkit | Tooling | Testing | Non-invasive capture, image comparison, and PresentMon analysis utilities (tools/qa). |
+| EIGETSU Website | Community ecosystem | Testing | Explore, Research and About are implemented. Phase G accessibility and deployment verification await review. |
+| Dialogue Viewer | Dialogue tooling | Released | Viewer and local Dialogue Workbench are available with synthetic public data. |
+| Translation Hub and Workbench | Localization | Testing | Local human translation and review with CSV handoff are implemented. Release, installer integration and ARCH runtime validation remain pending. |
+| Character Studio | Creative tooling | Proposed | Scope and rights review required before implementation. |
+| Asset Viewer | Asset tooling | Released | Existing inspection and export application. Further work requires separate authorization. |
 | Asset Studio | Asset tooling | Proposed | Inspect and work with supported game asset formats. |
 | Rendering Lab | Graphics research | Research | Repeatable rendering diagnostics and visual comparisons (tools/qa visual QA toolkit; PresentMon-based). |
 | Engine Explorer | Reverse engineering | Proposed | Document runtime behavior and relevant engine structures. |

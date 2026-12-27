@@ -2,21 +2,16 @@
 
 | Field | Value |
 |---|---|
-| Status | Phase D - four Explore pages integrated on `feat/website-explore-shell-v1` (pending independent review) |
-| Date | 2026-12-24 |
+| Status | Phases B-F merged; Phase G local candidate pending review |
+| Date | 2026-12-27 |
 | Owner | RULER (Edo Research Division) under MASTER authority |
 | Companion | `NAVIGATION-AND-SHELL.md`, `PAGE-REGISTRY.md`, `website/shared/site/README.md` |
 
 ## 1. Gate and current state
 
-The shared shell exists as a component (`website/shared/site/`, rendered by `tools/website/lib/site-shell.mjs`), but no deployed page uses it yet. Integration into the five existing pages is Phase D work, and two open PRs currently own the application trees:
+The shared shell is integrated across Explore, Research and About. PRs #125, #135, #134, #137 and #136 delivered Phases B-F. PR #138 added the Translation Hub and local Workbench. PR #114 preserved sanitized research. Generated application pages remain owned by their respective build sources.
 
-| PR | Scope | Effect on this plan |
-|---|---|---|
-| #105 (Dialogue Viewer: final Reader mode) | `tools/dialogue-viewer/**`, `website/dialogue/**` | `/dialogue/` and `/dialogue/archive.html` are frozen until it resolves |
-| #122 (Asset viewer: Phase 2C loading) | `tools/eigetsu-asset-viewer/**`, `website/viewer/**` | **Merged 2026-12-23** - the viewer gate is clear; integration is still Phase D |
-
-The landing page and the Image Archive have no blocking PR.
+Phase G checks keyboard focus, responsive navigation, links, redirects, sitemap and application entry points. Local verification does not establish deployment of the candidate.
 
 ## 2. Integration principles
 

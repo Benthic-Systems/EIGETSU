@@ -29,6 +29,7 @@ This table is canonical; `website/pages.json` is its machine-readable mirror, va
 | `owner` | string | yes | Accountable maintainer role (`PAGE-OWNERSHIP.md`) |
 | `source` | string | yes | Hand-authored path or generating source |
 | `redirects` | array of strings | no | Legacy URLs that redirect to this page |
+| `indexable` | boolean | no | False excludes a live page from the sitemap |
 
 The publication detail URL is a pattern, so it is recorded in the registry's top-level `templates` array (`website/pages.json`) instead of a page row; the build validates each rendered publication against it.
 
@@ -68,6 +69,13 @@ Notes on the two Workbench rows:
 - The old URL is never reused for other content, even after the redirect exists.
 
 Note on `publication-detail`: the URL uses the immutable publication ID (`R-YYYY-NNN` lowercased), never the title. One row covers the pattern; every published record gets exactly one page.
+
+Translation Hub and Workbench are live application routes from PR #138. Both carry noindex metadata and are excluded from the sitemap.
+
+| Page ID | URL | Title | Section | Parent | Status | Owner | Source |
+|---|---|---|---|---|---|---|---|
+| `translation-hub` | `/research/tools/translation/` | Translation Hub · EIGETSU | research | `research-tools` | live | Website maintainers | `tools/translation-workbench/build.mjs` |
+| `translation-workbench` | `/research/tools/translation/workbench/` | Translation Workbench · EIGETSU | research | `translation-hub` | live | Website maintainers | `tools/translation-workbench/build.mjs` |
 
 ## 4. Non-page public resources
 

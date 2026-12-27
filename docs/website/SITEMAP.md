@@ -8,17 +8,31 @@
 
 ## Executive summary
 
-The site is a flat set of five pages with no consistent parent. The target adds two real sections - Research and About - while keeping the existing Explore pages (home, Asset Viewer, Dialogue Viewer and Image Archive) at their current addresses and moving the Dialogue Workbench under Research with a permanent redirect.
+The site uses Explore, Research and About as its three primary sections. Explore retains the home page and the three application entry points. Research contains the publication and development tool hubs.
 
 ## 1. Current sitemap (implemented)
 
-Verified against `main` at `43b4164` on 2026-12-23. Phase E (2026-12-24) moved the Dialogue Workbench to `/research/tools/dialogue-workbench/` and turned `/dialogue/archive.html` into a permanent redirect stub; the current live page set is reflected in `website/pages.json` and `website/sitemap.xml`.
+Verified against `main` at `149ec7b` on 2026-12-27. Phase E (2026-12-24) moved the Dialogue Workbench to `/research/tools/dialogue-workbench/` and turned `/dialogue/archive.html` into a permanent redirect stub; the current live page set is reflected in `website/pages.json` and `website/sitemap.xml`.
 
 ```
 /                                   EIGETSU landing (project overview + tool links)
+/about/                             About
+/research/                          Research hub
+/research/computer-graphics/        Computer Graphics
+/research/dialogue-narrative/       Dialogue and Narrative Research
+/research/game-data-formats/        Game Data and Formats
+/research/community-modding/       Community and Modding
+/research/tools/                    Development Tools
+/research/tools/dialogue-workbench/ Dialogue Workbench
+/research/tools/translation/        Translation Hub (noindex)
+/research/tools/translation/workbench/ Translation Workbench (noindex)
+/research/publications/              Searchable Publications
+/404.html                           Not found
+/robots.txt                         Crawler policy
+/sitemap.xml                        Sitemap
 /viewer/                            Asset Viewer
 /dialogue/                          Dialogue Viewer (Story | Reader | Research)
-/dialogue/archive.html              Dialogue Archive (published, ORPHAN - no inbound links)
+/dialogue/archive.html              Permanent redirect to Dialogue Workbench
 /archive/                           Image Archive
 /shared/theme/*                     Shared design system (not pages)
 /fonts/*                            Shared fonts
@@ -26,7 +40,7 @@ Verified against `main` at `43b4164` on 2026-12-23. Phase E (2026-12-24) moved t
 /viewer/eigetsu-source.zip          Source archive download
 ```
 
-There is no `robots.txt`, `sitemap.xml`, `404.html` or `CNAME`.
+The site includes `robots.txt`, `sitemap.xml` and `404.html`. Translation routes carry noindex metadata and are excluded from the sitemap.
 
 Development-only HTML (not deployed): `tools/dialogue-viewer/index.html`, `tools/dialogue-viewer/fatesr.html`, `tools/eigetsu-asset-viewer/src/index.html`, `docs/visual-qa/eigetsu-20261219/{preview,review}.html`.
 
@@ -72,6 +86,8 @@ graph TD
   Research --> GF["/research/game-data-formats/"]
   Research --> CM["/research/community-modding/"]
   Research --> DT["/research/tools/ · Development Tools"]
+  DT --> TH["Translation Hub"]
+  TH --> TW["Translation Workbench"]
   DT --> WB["/research/tools/dialogue-workbench/ · Dialogue Workbench"]
   Research --> Pubs["/research/publications/ · Searchable Publications"]
   Pubs --> Pub["/research/publications/r-2026-001/ · one publication"]
@@ -108,7 +124,7 @@ graph TD
 ## 3. Rules encoded by this sitemap
 
 - Exactly three top-level navigation entries.
-- Every public page has a parent hub - or is a section root, a global page or a legacy redirect - and appears in the footer or hub.
+- Every public page has a parent hub - or is a section root, a global page or a legacy redirect - and appears in the footer or hub. Error pages and redirect stubs are exempt from the reachability requirement.
 - The Dialogue Workbench is under Research > Development Tools, not Explore.
 - The Dialogue Viewer and the Dialogue Workbench stay separate applications.
 - Publication URLs are ID-based and permanent.

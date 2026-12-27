@@ -43,6 +43,12 @@ jobs:
         run: node --test tools/design-system/*.test.mjs
       - name: Cross-page visual contract
         run: node --test tools/website-visual.test.mjs
+      - name: Website accessibility and shell contracts
+        run: node --test tools/website/tests/accessibility.test.mjs tools/website/tests/site-shell.test.mjs tools/website/tests/about.test.mjs
+      - name: Static files are current
+        run: node tools/website/build-static.mjs --check
+      - name: Responsive browser smoke test
+        run: node --test tools/website/tests/phase-g.browser.mjs
       - name: Dialogue website copy is current
         run: node tools/dialogue-viewer/build-website.cjs --check
       - name: Viewer website integration

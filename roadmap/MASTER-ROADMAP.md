@@ -88,14 +88,18 @@ Potential projects:
 ## Stage 6: Community ecosystem
 
 - [ ] Public documentation site.
-  - [x] Phase A - canonical website architecture documentation (Explore / Research / About). Merged 2026-12-23 in PR #118 (`dae9fa7`); canonical docs at `docs/website/`.
-  - [ ] Phase B - shared navigation and page components.
-  - [ ] Phase C - Research section and publication infrastructure.
-  - [ ] Phase D - Explore integration and existing application links.
-  - [ ] Phase E - Dialogue Workbench relocation and redirect.
-  - [ ] Phase F - About page.
-  - [ ] Phase G - accessibility, regression testing and deployment verification.
-  - Phases B-G require separate MASTER authorization. Architecture: `docs/website/`.
+  - [x] Phase A - canonical website architecture (PR #118).
+  - [x] Phase B - shared navigation and page components (PR #125).
+  - [x] Phase C - Research section and publication infrastructure (PR #135). Public examples remain synthetic.
+  - [x] Phase D - Explore integration and existing application links (PR #134).
+  - [x] Phase E - Dialogue Workbench relocation and legacy redirect (PR #137).
+  - [x] Phase F - About page (PR #136).
+  - [ ] Phase G - accessibility, regression testing and deployment verification. Local candidate awaits independent review and deployment approval.
+  - Phase G candidate preserves the approved architecture and rights decisions. Deployment is a separate approval.
+- [x] Translation Hub and local human Translation Workbench baseline (PR #138). Spanish review and release remain pending. Installer integration and ARCH runtime validation remain proposed.
+- [ ] Character Studio and further Asset Viewer work remain proposals pending separate scope and rights approval.
+  - Proposed next steps for translation are to define installer handoff and verify ARCH coordinates and runtime behavior before any release decision.
+  - Proposed next steps for Character Studio and the Asset Viewer are separate scope and rights reviews before further implementation.
 - [ ] Searchable mod catalogue or distribution integration.
 - [ ] Compatibility reporting and release feeds.
 - [ ] Contributor guidelines and review process.

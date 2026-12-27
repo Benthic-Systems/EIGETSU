@@ -65,7 +65,7 @@
 .eigetsu-primary-nav a:hover { color: var(--eigetsu-text-on-chrome); }
 .eigetsu-primary-nav a[aria-current="page"] {
   color: var(--eigetsu-text-on-chrome);
-  border-bottom-color: var(--eigetsu-accent-warm);
+  border-bottom-color: var(--eigetsu-text-on-chrome);
 }
 .eigetsu-theme-slot {
   order: 3;
@@ -225,3 +225,10 @@
 }
 .eigetsu-page-main p { max-width: 68ch; }
 .eigetsu-page-main a { color: var(--eigetsu-text-link); }
+
+/* Keep focus visible against the dark chrome in both site themes. */
+.eigetsu-site-header :where(a, button, select):focus-visible,
+.eigetsu-site-header .eigetsu-theme-control button:focus-visible {
+  outline: 2px solid var(--eigetsu-text-on-chrome);
+  outline-offset: 3px;
+}
