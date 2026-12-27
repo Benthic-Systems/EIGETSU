@@ -1,0 +1,8 @@
+{
+  "from": "/dialogue/archive.html",
+  "to": "/research/tools/dialogue-workbench/",
+  "reason": "Approved move from a legacy page to Research > Development Tools; product renamed Dialogue Workbench.",
+  "since": "2026-12-23",
+  "reviewAfter": "never",
+  "permanent": true
+}

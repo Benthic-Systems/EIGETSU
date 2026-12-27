@@ -4,6 +4,7 @@ website/viewer/** text eol=lf
 website/viewer/*.zip binary
 tools/dialogue-viewer/** text eol=lf
 website/dialogue/** text eol=lf
+website/research/tools/dialogue-workbench/** text eol=lf
 website/fonts/*.txt text eol=lf
 website/shared/** text eol=lf
 website/fonts/*.ttf binary

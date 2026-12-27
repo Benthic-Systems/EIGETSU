@@ -1,8 +1,8 @@
-# Dialogue Archive
+# Dialogue Workbench
 
-A standalone, local-first reader for bilingual dialogue exports. Open [index.html](index.html) in a modern browser to explore the fictional sample collection. No build or network connection is needed.
+A local-first workbench for bilingual dialogue exports. On the EIGETSU website it is published at [`/research/tools/dialogue-workbench/`](../../website/research/tools/dialogue-workbench/) under Research > Development Tools; [`/dialogue/archive.html`](../../website/dialogue/archive.html) is a permanent redirect to that address. For local development, open [index.html](index.html) in a modern browser to explore the fictional sample collection. No build or network connection is needed.
 
-## Using the archive
+## Using the workbench
 
 1. Select **Import files** and choose one or more JSON, CSV or TSV exports.
 2. Review the line counts and language coverage. Use **Replace collection** for a new corpus or **Merge by line ID** to add to an imported collection.
@@ -10,7 +10,7 @@ A standalone, local-first reader for bilingual dialogue exports. Open [index.htm
 4. Switch between parallel, English and Japanese views. The language coverage filter identifies lines missing either language.
 5. Use **Export collection** to save the current normalized data as JSON. **Restore sample** removes the imported collection from local browser storage after confirmation.
 
-Files are read locally. The archive attempts to save the active collection in IndexedDB on the current browser origin. Storage availability for local files varies by browser. If saving fails, the archive remains usable for the session and offers JSON export. Opening the archive from a different origin can show a different saved collection.
+Files are read locally. The workbench attempts to save the active collection in IndexedDB (`eigetsu-dialogue-archive`) on the current browser origin; moving from the legacy path to `/research/tools/dialogue-workbench/` keeps the same origin so saved collections survive. Storage availability for local files varies by browser. If saving fails, the workbench remains usable for the session and offers JSON export. Opening the workbench from a different origin can show a different saved collection.
 
 ## Import format
 
@@ -45,13 +45,13 @@ Separate Japanese and English exports can be selected together when they share I
 
 The importer recognizes UTF-8, BOM-marked UTF-16 and Shift JIS. Select an encoding explicitly if auto-detection gives the wrong result. CSV and TSV support quoted fields and embedded line breaks.
 
-When every record has an integer **order**, the archive sorts by that value. Otherwise it preserves input order. This order reflects the supplied export and does not establish a canonical story route.
+When every record has an integer **order**, the workbench sorts by that value. Otherwise it preserves input order. This order reflects the supplied export and does not establish a canonical story route.
 
 ## Game data and integration
 
-The archive does not contain game dialogue or decode native game files. Its sample is original fictional text. To browse the full game, supply a permitted export or use the Fate/Samurai Remnant importer below. Preserve stable source IDs and any verified scene, speaker and ordering information when converting.
+The workbench does not contain game dialogue or decode native game files. Its sample is original fictional text. To browse the full game, supply a permitted export or use the Fate/Samurai Remnant importer below. Preserve stable source IDs and any verified scene, speaker and ordering information when converting.
 
-The viewer is independent of the asset viewer and website. The parsing, validation, merging and indexing functions are in **core.js** and can also be used by a future integration. Keep proprietary game files and extracted scripts out of the repository. The local-data directory and *.local.* files are ignored here for that purpose.
+The viewer is independent of the asset viewer and website. The parsing, validation, merging and indexing functions are in **core.js** and can also be used by a future integration. Keep proprietary game files and extracted scripts out of the repository. Importing a collection into the workbench grants no permission to redistribute game-derived text; collections stay local in the browser and are never uploaded. The local-data directory and *.local.* files are ignored here for that purpose.
 
 ## Fate/Samurai Remnant importer
 
