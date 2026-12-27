@@ -5604,6 +5604,17 @@ function applyMeshVisibilityAction(){
 // Resolve shared model parts against this folder. The
 // result is cached per folder generation and G1M id; a failed chain is not
 // cached. Everything is read-only: one kidsobjdb object index and one GRP file.
+async function verifyModelInFolder(item,g1m,generation){
+  const entry=folderAssetMap().get(g1m);
+  if(!entry||entry.ext!=="g1m"||!item.sha256)return "This model cannot be matched to the new folder.";
+  try{
+    const size=entry.descriptor?.raw??entry.file?.size;
+    if(size>MAX_FILE||size!==item.size)return "The model in the new folder differs.";
+    const hash=await sha256Bytes(await readFolderEntryBytes(entry));
+    if(generation!==folderGeneration||hash!==item.sha256)return "The model in the new folder differs.";
+  }catch{return "The model in the new folder could not be verified.";}
+  return null;
+}
 async function resolveModelState(item,{fresh=false,verifyFolder=false}={}){
   const fallback=reason=>({ok:false,reason});
   if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
@@ -5613,14 +5624,8 @@ async function resolveModelState(item,{fresh=false,verifyFolder=false}={}){
   if(!Number.isSafeInteger(g1m))return fallback("This model has no G1M file ID.");
   const generation=folderGeneration,key="base:"+generation+":"+g1m;
   if(verifyFolder){
-    const entry=folderAssetMap().get(g1m);
-    if(!entry||entry.ext!=="g1m"||!item.sha256)return fallback("This model cannot be matched to the new folder.");
-    try{
-      const size=entry.descriptor?.raw??entry.file?.size;
-      if(size>MAX_FILE||size!==item.size)return fallback("The model in the new folder differs.");
-      const hash=await sha256Bytes(await readFolderEntryBytes(entry));
-      if(generation!==folderGeneration||hash!==item.sha256)return fallback("The model in the new folder differs.");
-    }catch{return fallback("The model in the new folder could not be verified.");}
+    const reason=await verifyModelInFolder(item,g1m,generation);
+    if(reason)return fallback(reason);
   }
   if(!fresh&&modelStateResolutions.has(key))return modelStateResolutions.get(key);
   const task=(async()=>{
@@ -5653,7 +5658,7 @@ function cacheModelStateResolution(key,task){
 // Resolve the separate INFERRED reference appearance: Model -> Folder ->
 // PartsSets -> S0/S4 candidate -> exact GRP part blocks (list 1 + list 2).
 // Nothing here changes Default, All, Coherent, Custom or Reset.
-async function resolveReferenceAppearance(item,{fresh=false}={}){
+async function resolveReferenceAppearance(item,{fresh=false,verifyFolder=false}={}){
   const fallback=reason=>({ok:false,reason});
   if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
   if(item?.g1mxModelIndex!==undefined)return fallback("Embedded G1MX models have no G1M file ID.");
@@ -5661,6 +5666,10 @@ async function resolveReferenceAppearance(item,{fresh=false}={}){
   const g1m=item?.fileId?parseInt(item.fileId,16):null;
   if(!Number.isSafeInteger(g1m))return fallback("This model has no G1M file ID.");
   const generation=folderGeneration,key="ref:"+generation+":"+g1m;
+  if(verifyFolder){
+    const reason=await verifyModelInFolder(item,g1m,generation);
+    if(reason)return fallback(reason);
+  }
   if(!fresh&&modelStateResolutions.has(key))return modelStateResolutions.get(key);
   const task=(async()=>{
     let objects=await objectIndex(autoLinkToken);
@@ -5793,7 +5802,7 @@ function buildMeshGroups(item){
   // selection Custom restores, and is the only kind of change that updates
   // the "Remember last selection" preference.
   function markModelStateCustom({remember=true}={}){
-    view.stateRequest++;view.folderDefaultPending=false;clearCoherentPreview();
+    view.stateRequest++;view.folderDefaultPending=false;view.pendingFolderAction=null;clearCoherentPreview();
     if(remember)rememberMeshSelection(item);
     view.customSelection={groups:new Set(meshGroupState.filter(row=>row.checked).map(row=>row.key)),
       submeshHidden:new Set(submeshHidden)};
@@ -5820,9 +5829,10 @@ function buildMeshGroups(item){
     view.stateRequest++;setAllGroups();setModelState("all","Folder changed. Default can be resolved after indexing.");
   };
   view.resumeFolder=()=>{
-    if(!view.folderDefaultPending||!stateStatus.isConnected||(previewModelItem??selected())!==item)return;
-    view.folderDefaultPending=false;
-    void chooseModelState("default",{verifyFolder:true});
+    const action=view.pendingFolderAction||(view.folderDefaultPending?"default":null);
+    if(!action||!stateStatus.isConnected||(previewModelItem??selected())!==item)return;
+    view.folderDefaultPending=false;view.pendingFolderAction=null;
+    void chooseModelState(action,{verifyFolder:true});
   };
   function setAllGroups(){
     meshGroupIsolates.delete(item);submeshHidden.clear();
@@ -5880,7 +5890,7 @@ function buildMeshGroups(item){
     clearCoherentPreview();
     // Any later choice or manual edit invalidates a pending resolution.
     const request=++view.stateRequest;
-    view.folderDefaultPending=false;
+    view.folderDefaultPending=false;view.pendingFolderAction=null;
     const previous={state:view.modelState,notice:view.modelStateNotice};
     const target=nextModelState(view.modelState,action);
     if(target==="all"){setAllGroups();setModelState("all");return;}
@@ -5892,7 +5902,7 @@ function buildMeshGroups(item){
     setModelState(target,RESOLVING_NOTICE);
     setStateBusy(true);
     const result=isReference
-      ? await resolveReferenceAppearance(item,{fresh:false})
+      ? await resolveReferenceAppearance(item,{fresh:false,verifyFolder:verifyFolder||view.folderGeneration!==folderGeneration})
       : await resolveModelState(item,{fresh:action==="reset",verifyFolder:verifyFolder||view.folderGeneration!==folderGeneration});
     setStateBusy(false);
     // The preview may have moved on while the GRP and database bytes were read;
@@ -5915,6 +5925,7 @@ function buildMeshGroups(item){
       // Merged tag rows stay on when any of their submeshes is selected;
       // submeshHidden carries the exact exclusions, so expanding a row shows
       // the precise inferred selection and lets the user adjust it manually.
+      view.folderGeneration=folderGeneration;
       meshGroupIsolates.delete(item);submeshHidden.clear();
       for(const source of result.hiddenSources)submeshHidden.add(source);
       const keys=referenceVisibleKeys(meshGroupState,result.reference.visibleSources);
@@ -6206,7 +6217,19 @@ function buildMeshGroups(item){
   list.append(toolbar,stateBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
   renderListControls();renderGroups();applyMeshGroups();
   const initialFolderGeneration=folderGeneration;
+  // An inactive model's inspector was detached when the folder changed.
+  // Discard only folder-derived visibility on return; manual edits remain owned
+  // by the model. Resolve again once the new folder is ready.
+  if(view.folderGeneration!==folderGeneration&&["default","reference"].includes(view.modelState)){
+    view.pendingFolderAction=view.modelState;
+    view.stateRequest++;setAllGroups();
+    setModelState("all","Folder changed. The selection can be resolved after indexing.");
+  }
   void refreshSets().finally(async()=>{
+    if((view.pendingFolderAction||view.folderDefaultPending)&&folder.finished){
+      if(autoLinkEnabled)await autoLinkRun?.catch(()=>{});
+      view.resumeFolder();
+    }
     if(view.initialChecked)return;
     view.initialChecked=true;
     // Linking owns the initial database scan. Do not start another scan while

@@ -187,4 +187,31 @@ test("character visibility survives individual edits, reload and folder changes"
     await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("differs")'),"different model refused");
     assert.match(await count(),/32 \/ 32 triangles/);
   });
+  const sessionAsset=async name=>{
+    await click("#files-tab");
+    await evaluate(`[...document.querySelectorAll("#library-list .asset-row")].find(b=>b.querySelector(".asset-name").textContent===${JSON.stringify(name)}).click()`);
+    await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),"session asset selected");
+  };
+  await t.test("returning to an inactive model refreshes its inferred state",async()=>{
+    await connect(database);await sessionAsset("0x11111111.g1m");await click("#mesh-state-default");await defaultReady();
+    await sessionAsset("Procedural gate");
+    await connect(alternate);await sessionAsset("0x11111111.g1m");
+    await waitFor(async()=>/8 \/ 32 triangles/.test(await count()),"inactive default refreshed");
+    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/Inferred base/);
+  });
+  await t.test("returning to an inactive model preserves manual edits",async()=>{
+    await click("#mesh-state-all");await sub(0);
+    await sessionAsset("Procedural gate");
+    await connect(database);await sessionAsset("0x11111111.g1m");
+    await waitFor(async()=>/30 \/ 32 triangles/.test(await count()),"manual selection preserved");
+    assert.equal(await evaluate('document.querySelector("#mesh-state-custom").getAttribute("aria-pressed")'),"true");
+  });
+  await t.test("an unmatched inactive model falls back to All",async()=>{
+    await click("#mesh-state-default");await defaultReady();
+    await sessionAsset("Procedural gate");
+    const changed=Buffer.from(model);changed[100]^=1;
+    await connect(alternate,changed);await sessionAsset("0x11111111.g1m");
+    await waitFor(()=>evaluate('document.querySelector("#mesh-state-status").textContent.includes("differs")'),"inactive mismatch refused");
+    assert.match(await count(),/32 \/ 32 triangles/);
+  });
 });
