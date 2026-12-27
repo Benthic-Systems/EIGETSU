@@ -223,7 +223,7 @@ test("G1CO capsule selection frames its standalone axis and clears on selection 
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
   const vp={grid:true,setModel(){calls.push("model-cleared");},setCollisionShapes(s){calls.push(s);},setCollisionVisible(){},frameCollision(){calls.push("framed");}};
   const context={$,node:element,document:{createTextNode:()=>""},details(){},metrics(){},fmt:String,
-    fmtVector:String,notice(){},viewError(e){throw Error(e);},ensureViewport:()=>vp,
+    fmtVector:String,notice(){},viewError(e){throw Error(e);},ensureViewport:()=>vp,updateResearchFieldCounts(){},
     collisionShapes:null,collisionItemId:null,collisionModelId:null,viewport:vp};
   const show=runInNewContext(app.slice(start,end)+"\nshowG1CO",context);
   const shapes=[{type:"capsule",position:[0,0,0],axis:[1,0,0],scalars:[1,2]}];

@@ -21,7 +21,7 @@ function g1eShow(){
   const node=(tag,text)=>new Element(tag,text);
   const $=id=>{if(!elements.has(id))elements.set(id,node(id));return elements.get(id);};
   const show=runInNewContext(app.slice(start,end)+"\nshowG1E",{
-    $,node,fmt:String,size:String,details(){},metrics(){},notice:m=>notices.push(m),
+    $,node,fmt:String,size:String,details(){},metrics(){},updateResearchFieldCounts(){},notice:m=>notices.push(m),
     document:{createTextNode:t=>node("#text",t)}
   });
   return {show,$,notices};

@@ -9,6 +9,7 @@ import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
+import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
 import {SpeculationContexts,SpeculationScheduler,SPECULATION_BYTES} from "./speculation.js";
 import {demoModel,demoTexture} from "./demo.js";
@@ -21,6 +22,7 @@ import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPerson
 import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
 import {mergePersonalLabels} from "./model-labels.js";
 import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
+import * as favoritesRecent from "./favorites-recent.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
 import {estimateMotionBytes,blendPoses,blendFrame,reconcileBlendSelection,sampleCameraTrack,motionBindFit,CAMERA_CHANNEL_NAMES} from "./motion.js";
@@ -103,6 +105,31 @@ const g1tReads=new InFlight();
 // or a new selection scope invalidates them. No speculative pixel decoding.
 const speculationContexts=new SpeculationContexts();
 const speculationScheduler=new SpeculationScheduler({contexts:speculationContexts,limit:2});
+// On-demand thumbnails (4D-3): idle priority, bounded concurrency, memory-only.
+// The decode callback never writes to textureCache or uploads to the GPU.
+let thumbnailsEnabled=true;
+try{thumbnailsEnabled=localStorage.getItem(THUMBNAIL_PREFERENCE_KEY)!=="off";}catch{}
+const thumbnailDescriptors=new Map(),thumbnailImages=new Map();
+const onThumbnailEvict=key=>{const img=thumbnailImages.get(key);if(img){img.removeAttribute("src");img.hidden=true;thumbnailImages.delete(key);}};
+const thumbnailManager=createThumbnailManager({
+  cache:new ThumbnailCache(undefined,onThumbnailEvict),
+  encode:createBrowserThumbnailEncoder(), scheduler:speculationScheduler,
+  contexts:speculationContexts, enabled:()=>thumbnailsEnabled,
+  decode:(item,index=0,slice=0)=>{
+    if(!item)return null;
+    if(item.demo)return item.data?.image??null;
+    const entry=item.folderKey?folderEntryForKey(item.folderKey):null;
+    const key=textureCacheKey({folderName:folder.name,entry,item,index,slice});
+    const cached=peekTextureCache(key);
+    if(cached)return cached;
+    let img=decodeTexture(item.data,index,slice);
+    if(img.compressed)img=decodeBC7(img);
+    return img;
+  }
+});
+window.__EIGETSU_THUMBNAILS__={stats:()=>thumbnailManager.stats(),enabled:()=>thumbnailsEnabled,
+  cancel:()=>cancelThumbnails(),cancelWork:()=>thumbnailManager.cancel(),
+  request:(key,descriptor)=>thumbnailManager.request(key,descriptor)};
 for(const type of ["pointerdown","keydown","wheel","input"])
   window.addEventListener(type,()=>speculationContexts.bumpForeground(),{capture:true,passive:true});
 const autoLinkKtidCache=new Map(),AUTOLINK_STOP=Symbol("autolink stop");
@@ -116,6 +143,8 @@ let folderRenderTimer=null,folderOpening=false;
 // archive indexing or a session restore.
 let looseProgress=null;
 const folderStore=createFolderStore();
+const favoritesRecentStore=favoritesRecent.createFavoritesRecentStore();
+const favoriteIdentities=new Set();
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
 let storageMessage="Save the folder and its index in this browser.";
@@ -183,10 +212,12 @@ function setLibraryTab(tab){
   workspace.dataset.libraryView=tab;
   workspace.dataset.mobilePanel="library";
   setMobileInspector(false);
-  const catalog=tab==="catalog",folderView=tab==="folder";
-  $("type-filter-label").hidden=catalog;
+  const catalog=tab==="catalog",folderView=tab==="folder",favoritesView=tab==="favorites",recentView=tab==="recent";
+  $("type-filter-label").hidden=catalog||favoritesView||recentView;
   $("type-filter").value=typeFilters[tab]||"all";
-  $("files-tab").setAttribute("aria-pressed",String(!catalog&&!folderView));
+  $("files-tab").setAttribute("aria-pressed",String(!catalog&&!folderView&&!favoritesView&&!recentView));
+  $("favorites-tab").setAttribute("aria-pressed",String(favoritesView));
+  $("recent-tab").setAttribute("aria-pressed",String(recentView));
   $("catalog-tab").setAttribute("aria-pressed",String(catalog));
   $("folder-tab").setAttribute("aria-pressed",String(folderView));
   for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
@@ -196,8 +227,8 @@ function setLibraryTab(tab){
   $("search").value=folderView?folderQuery:"";
   $("search").placeholder=catalog?(inventory?"Search ID, name, archive, extension or SHA-256":"Search names or IDs"):folderView?"Search names or IDs":"Filter assets";
   $("search").setAttribute("aria-label",catalog?(inventory?"Search inventory catalog":"Search catalog"):folderView?"Search game folder":"Filter assets");
-  $("rail-title").textContent=catalog?(inventory?"INVENTORY CATALOG":"CATALOG ENTRIES"):folderView?"GAME ASSETS":"SESSION FILES";
-  $("clear").hidden=catalog||folderView;
+  $("rail-title").textContent=catalog?(inventory?"INVENTORY CATALOG":"CATALOG ENTRIES"):folderView?"GAME ASSETS":(favoritesView?"FAVORITES":recentView?"RECENT":"SESSION FILES");
+  $("clear").hidden=catalog||folderView||favoritesView||recentView;
   $("catalog-filters").hidden=!(catalog&&inventory);
   if(!folderView)$("folder-more").hidden=true;
   // The timeline belongs to the asset workspace: folder and catalog views
@@ -207,7 +238,7 @@ function setLibraryTab(tab){
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s or .texinfo files. Your session clears when you close this page.";
-  if(catalog||folderView)list();else {show();focusPreview();}
+  if(catalog||folderView||favoritesView||recentView)list();else {show();focusPreview();}
 }
 // Narrow screens show one workspace panel at a time. Move focus after an
 // explicit preview action so keyboard and screen-reader users arrive there too.
@@ -317,6 +348,7 @@ function listInventory(){
 }
 function renderAsset(){
   const asset=assetSelection;
+  updateResearchIdentity();
   $("catalog-content").hidden=true;
   $("catalog-asset").hidden=!asset;
   if(!asset)return;
@@ -409,6 +441,8 @@ function viewError(message){
 function list(){
   if(libraryTab==="catalog"){listCatalog();return;}
   if(libraryTab==="folder"){listFolder();return;}
+  if(libraryTab==="favorites"){listFavorites();return;}
+  if(libraryTab==="recent"){listRecent();return;}
   $("folder-more").hidden=true;
   const root=$("library-list");root.replaceChildren();
   const entries=filterSessionAssets(library,$("search").value,typeFilters.files);
@@ -421,6 +455,8 @@ function list(){
       // Switching assets persists the new selection; the zero delay also
       // replaces any debounced write still holding the previous asset.
       scheduleSessionSave(0);
+      const _item=item;
+      if(_item?.demo) void favoritesRecentStore.recordRecent({identity:"demo:"+_item.id,kind:"demo",name:_item.name,folderName:null,openedAt:Date.now()});
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
       else root.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
     });root.append(b);
@@ -526,6 +562,45 @@ function scheduleFolderList(){
   if(libraryTab!=="folder"||folderRenderTimer!==null)return;
   folderRenderTimer=setTimeout(()=>{folderRenderTimer=null;if(libraryTab==="folder")listFolder();},200);
 }
+// Metadata-only favorite toggles bound to the existing favorites store.
+async function refreshFavoriteIdentities(){
+  try{const rows=await favoritesRecentStore.loadFavorites();favoriteIdentities.clear();for(const rec of rows)favoriteIdentities.add(rec.identity);}
+  catch{}
+}
+function favoriteRecordForEntry(entry){
+  if(!folder.name||!entry)return null;
+  const identity="folder:"+folder.name+"|"+folderEntryIdentity(entry);
+  const fields={identity,kind:"folder",name:entry.name,folderName:folder.name,
+    ext:entry.ext??null,path:entry.path??null,fileId:entry.fileId??null,
+    descriptor:entry.descriptor??null,size:entry.size,lastModified:entry.lastModified,createdAt:Date.now()};
+  return favoritesRecent.readFavorite(fields)||favoritesRecent.readFavorite({
+    identity,kind:"folder",name:String(entry.name||"").slice(0,512),folderName:folder.name,
+    path:entry.path??null,createdAt:Date.now()});
+}
+function favoriteToggle(record,after){
+  const active=favoriteIdentities.has(record.identity);
+  const b=node("button",undefined,"fav-toggle");b.type="button";
+  b.dataset.favorite=record.identity;
+  b.setAttribute("aria-pressed",String(active));
+  const label=active?"Remove from favorites":"Add to favorites";
+  b.setAttribute("aria-label",label);b.title=label;b.textContent=active?"★":"☆";
+  b.addEventListener("click",async event=>{
+    event.stopPropagation();
+    try{
+      if(active)await favoritesRecentStore.removeFavorite(record.identity);
+      else await favoritesRecentStore.saveFavorite(record);
+    }catch(error){notice("Favorites update failed: "+error.message);return;}
+    await refreshFavoriteIdentities();
+    if(after)after();
+  });
+  return b;
+}
+function rowWithFavorite(row,record,after){
+  if(!record)return row;
+  const wrap=node("div",undefined,"asset-row-wrap");
+  wrap.append(row,favoriteToggle(record,after));
+  return wrap;
+}
 function listFolder(){
   folderStatus();
   const root=$("library-list");root.replaceChildren();
@@ -542,12 +617,80 @@ function listFolder(){
     text.append(node("span",label?label.name:entry.name,"asset-name"),
       node("span",[label?entry.name:null,secondary].filter(Boolean).join(" · "),"asset-kind"));
     b.title=entry.path+" · "+entry.name;b.append(ico,text);
-    b.addEventListener("click",()=>openFolderEntry(entry));root.append(b);
+    b.addEventListener("click",()=>openFolderEntry(entry));
+    root.append(rowWithFavorite(b,favoriteRecordForEntry(entry),()=>{if(libraryTab==="folder")listFolder();}));
   }
   if(!matches.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives…":"No matching assets."):"Choose a game folder to begin.","empty-list"));
   $("library-count").textContent=fmt(matches.length);
   $("folder-more").hidden=count>=matches.length;
   $("folder-more").textContent="Show more ("+fmt(matches.length-count)+" remaining)";
+}
+function savedFolderEntry(rec){
+  if(!favoritesRecent.validateFolderIdentity(rec,folder.name,folder.entries))return null;
+  return folder.entries.find(entry=>entry.path===rec.path &&
+    favoritesRecent.validateFolderIdentity(rec,folder.name,[entry]))??null;
+}
+function reopenSavedAsset(rec){
+  if(rec.kind==="folder"){
+    const entry=savedFolderEntry(rec);
+    if(entry)void openFolderEntry(entry);
+  }else if(rec.kind==="demo"){
+    const item=library.find(x=>x.demo&&"demo:"+x.id===rec.identity);
+    if(item){
+      current=item.id;textureIndex=0;surface="";revealCurrent();
+      setLibraryTab("files");scheduleSessionSave(0);focusPreview();
+      void favoritesRecentStore.recordRecent({identity:rec.identity,kind:"demo",name:item.name,folderName:null,openedAt:Date.now()});
+    }
+  }
+}
+function listFavorites(){
+  const root=$("library-list");root.replaceChildren();
+  // Resolve stored favorites against the current folder/catalog/demo state.
+  favoritesRecentStore.loadFavorites().then(records=>{
+    if(libraryTab!=="favorites")return;
+    favoriteIdentities.clear();for(const rec of records)favoriteIdentities.add(rec.identity);
+    root.replaceChildren();
+    let count=0;
+    for(const rec of records){
+      let available=true;
+      if(rec.kind==="folder"){ available=favoritesRecent.validateFolderIdentity(rec, folder.name, folder.entries); }
+      if(!available){
+        const p2=document.createElement("p");p2.className="empty-list";p2.textContent=rec.name+" (unavailable)";root.append(p2);
+        continue;
+      }
+      const b=document.createElement("button");b.type="button";b.className="asset-row";
+      const ico=document.createElement("span");ico.className="asset-icon";ico.textContent="★";
+      const text=document.createElement("span");text.className="asset-text";
+      const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
+      text.append(name);b.append(ico,text);
+      b.addEventListener("click",()=>reopenSavedAsset(rec));
+      root.append(rowWithFavorite(b,rec,()=>{if(libraryTab==="favorites")listFavorites();}));count++;
+    }
+    if(!records.length||!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No favorites yet."}));
+    $("library-count").textContent=String(count);
+  }).catch(()=>{});
+}
+function listRecent(){
+  const root=$("library-list");root.replaceChildren();
+  favoritesRecentStore.loadRecent().then(records=>{
+    if(libraryTab!=="recent")return;
+    root.replaceChildren();
+    let count=0;
+    for(const rec of records){
+      let available=true;
+      if(rec.kind==="folder"){ available=favoritesRecent.validateFolderIdentity(rec, folder.name, folder.entries); }
+      if(!available) continue;
+      const b=document.createElement("button");b.type="button";b.className="asset-row";
+      const ico=document.createElement("span");ico.className="asset-icon";ico.textContent=" ";
+      const text=document.createElement("span");text.className="asset-text";
+      const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
+      text.append(name);b.append(ico,text);
+      b.addEventListener("click",()=>reopenSavedAsset(rec));
+      root.append(b);count++;
+    }
+    if(!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No recent items."}));
+    $("library-count").textContent=String(count);
+  }).catch(()=>{});
 }
 function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
@@ -557,7 +700,7 @@ function resetFolder(){
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
   // Decoded textures and the BC7 decoder belong to the previous folder. The
   // cache is memory-only and is never persisted.
-  textureCache.clear();disposeBC7Context();
+  textureCache.clear();disposeBC7Context();cancelThumbnails();
   // Loaded and pending motion identities belong to the previous folder.
   clearMotions();
   folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
@@ -1171,7 +1314,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folder.finished=loose.length>0;folder.complete=allLoose.length===loose.length;
     if(!folder.finished)pendingFolderMessage(folder.name,"No supported files were found.");
     folderStatus();if(folder.finished)await saveCurrentFolder();retryAutoLink();
-    if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}
+    if(folder.finished){scheduleObjectIndexWarm();void onFolderReady();}
     return;
   }
   if(plan&&!plan.newArchives.length){
@@ -1187,7 +1330,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     // already added. A saved loose movie waits for the .bin pass instead.
     const assetReady=!initialSession?.asset||folder.entries.some(entry=>
       entry.path===initialSession.asset.path&&entry.name===initialSession.asset.name);
-    const restoreNow=()=>{if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}};
+    const restoreNow=()=>{if(folder.finished){scheduleObjectIndexWarm();void onFolderReady();}};
     if(folder.finished)await saveCurrentFolder();
     retryAutoLink();
     // The retry rebuilds the linked textures with new ids and its final
@@ -1261,7 +1404,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
           if(generation!==folderGeneration)return;
           if(folder.finished)await saveCurrentFolder();
           retryAutoLink();
-          if(folder.finished){scheduleObjectIndexWarm();void restoreSession();}
+          if(folder.finished){scheduleObjectIndexWarm();void onFolderReady();}
         })();
       }else if(m.type==="error"){
         folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
@@ -1284,12 +1427,15 @@ async function openFolderEntry(entry,{save=true}={}){
     folderStatus();$("folder-reconnect").focus();return;
   }
   if(folderOpening||loading)return;
+  const noteRecent=()=>void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
   const existing=library.find(x=>x.folderKey===entry.key);
   if(existing){
     if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}
     current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();
     // Re-selecting an opened asset is a selection change and must persist it.
     noteSessionAsset(entry);if(save)void saveSession();
+    noteRecent();
+    pushDeepLink();
     return;
   }
   if(entry.movie){
@@ -1304,7 +1450,7 @@ async function openFolderEntry(entry,{save=true}={}){
     if(libraryTab!=="files")setLibraryTab("files");else{list();show();}
     noteSessionAsset(entry);
     if(save)void saveSession();
-    focusPreview();return;
+    focusPreview();noteRecent();pushDeepLink();return;
   }
   folderOpening=true;const generation=folderGeneration,authority=sessionAuthority;
   const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
@@ -1328,9 +1474,10 @@ async function openFolderEntry(entry,{save=true}={}){
       noteSessionAsset(entry);
       // Reset/Forget during the open also invalidates its save.
       if(save&&authority===sessionAuthority)void saveSession();
+      noteRecent();
     }
   }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
-  finally{if(generation===folderGeneration){folderOpening=false;folderStatus();}}
+  finally{if(generation===folderGeneration){folderOpening=false;folderStatus();pushDeepLink();}}
 }
 // Read one indexed folder entry. Loose files and FData entries share this path
 // so automatic linking reads exactly what opening the asset would read.
@@ -1602,8 +1749,15 @@ function autolinkStatus(message,state=""){
   el.textContent=message;el.dataset.state=state;
   if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning");
 }
+function cancelThumbnails(){
+  thumbnailObserver?.disconnect();
+  thumbnailManager.cancel();
+  thumbnailDescriptors.clear();
+  thumbnailImages.clear();
+}
 function clearLinkedTextures(){
   g1tReads.clear();
+  cancelThumbnails();
   if(!linkedTextures.length&&!linkedBytes)return;
   linkedTextures=[];linkedBytes=0;
   surfaceOptions();
@@ -1874,6 +2028,27 @@ function hideTextureProgress(){
   if(!panel)return;
   panel.hidden=true;delete panel.dataset.state;
 }
+// 4D-3: thumbnails are requested only by IntersectionObserver (row in view)
+// or by an explicit click. Rendering a list never generates a thumbnail.
+let thumbnailObserver=null;
+function requestRowThumbnail(row){
+  if(!thumbnailsEnabled||!row?.dataset?.thumbnailKey)return;
+  const key=row.dataset.thumbnailKey,descriptor=thumbnailDescriptors.get(key);
+  if(!descriptor)return;
+  thumbnailManager.request(key,descriptor).then(dataUrl=>{
+    if(!dataUrl||!row.isConnected||row.dataset.thumbnailKey!==key)return;
+    const img=row.querySelector("img.texture-thumb");
+    if(img){img.src=dataUrl;img.hidden=false;thumbnailImages.set(thumbnailKey(key),img);}
+  }).catch(()=>{});
+}
+function observeThumbnailRows(rows){
+  if(typeof IntersectionObserver!=="function")return;
+  if(!thumbnailObserver)thumbnailObserver=new IntersectionObserver(entries=>{
+    for(const entry of entries)if(entry.isIntersecting)requestRowThumbnail(entry.target);
+  });
+  thumbnailObserver.disconnect();
+  if(thumbnailsEnabled)for(const row of rows)thumbnailObserver.observe(row);
+}
 function renderTextureAssignment(){
   const info=textureAssignment;
   if(!$("texture-assignment"))return;
@@ -1886,21 +2061,41 @@ function renderTextureAssignment(){
   $("texture-assignment-note").textContent=info?.note??"Open a model in the game folder to resolve its textures.";
   const list=$("linked-textures-list");
   list.replaceChildren();
+  const rows=[];
   for(const entry of info?.textures??[]){
     const row=node("li");
     // The identifier wraps or ellipsizes inside the panel, with the full text
     // in the tooltip, instead of touching the edge.
     row.title=entry.name+(entry.fileId?" · 0x"+entry.fileId:"");
+    if(entry.key){
+      row.dataset.thumbnailKey=entry.key;
+      const button=document.createElement("button");
+      button.type="button";button.className="texture-thumb-request";
+      button.title="Generate thumbnail on demand";
+      button.setAttribute("aria-label","Thumbnail for "+entry.name);
+      button.hidden=!thumbnailsEnabled;
+      const img=document.createElement("img");
+      img.className="texture-thumb";img.alt="";img.hidden=true;
+      button.append(img);
+      button.addEventListener("click",()=>requestRowThumbnail(row));
+      row.append(button);
+    }
     row.append(node("span",entry.name,"mono texture-name"),
       node("span",entry.fileId?"0x"+entry.fileId:"","field-note texture-id"));
-    list.append(row);
+    list.append(row);rows.push(row);
   }
+  observeThumbnailRows(rows);
   $("linked-textures-count").textContent=String(info?.textures?.length??0);
   $("retry-autolink").disabled=!(selected()?.kind==="model"&&folder.connected);
 }
 function assignmentRecord(state,{required=null,linked=0,missing=0,note=""}={}){
   textureAssignment={state,required,linked,missing,note,
-    textures:linkedTextures.map(entry=>({name:entry.name,fileId:entry.fileId??null}))};
+    textures:linkedTextures.map(entry=>{
+      const folderEntry=entry.folderKey?folderEntryForKey(entry.folderKey):null;
+      const key=textureCacheKey({folderName:folder.name,entry:folderEntry,item:entry,index:0,slice:0});
+      thumbnailDescriptors.set(key,{item:entry,index:0,slice:0});
+      return {id:entry.id,name:entry.name,fileId:entry.fileId??null,key};
+    })};
   renderTextureAssignment();
 }
 // Human-readable catalog identity next to the filename, with its evidence.
@@ -1943,7 +2138,7 @@ async function autoLinkModel(item){
   // The panel is not opened for the chain walk yet: the object database phase
   // reports first (with its own state), then the resolution below.
   try{
-    const objects=await objectIndex(token,progress=>{
+    let objects=await objectIndex(token,progress=>{
       // Requirement 6: only the run that owns the token may update its status.
       if(token!==autoLinkToken||run!==textureRun)return;
       if(progress.restored){
@@ -1954,6 +2149,9 @@ async function autoLinkModel(item){
       textureProgress("object-index",{done:progress.done,total:known?progress.total:null,
         message:known?"Object database "+fmt(progress.done)+" / "+fmt(progress.total):"Indexing the object database…"});
     });
+    // A shared build can have been cancelled by an earlier selection while
+    // this run waited for it. Retry for the current owner after it settles.
+    if(!objects&&token===autoLinkToken&&run===textureRun)objects=await objectIndex(token);
     if(!objects||token!==autoLinkToken||run!==textureRun)return;
     assignmentRecord("Resolving",{note:"Reading the bind tables and object records."});
     // The scan is over: the chain walk has no known total, so it stays
@@ -2390,6 +2588,7 @@ function renderClothPanels(coll,nuno,clothSubmeshes,rawCloth=false,reconstructio
     if(!rows.length)tbody.append(emptyRow(2,"No NUNO sections in this chunk."));
     else if(rows.length>CLOTH_COLL_LIST_LIMIT)tbody.append(emptyRow(2,"Showing the first "+fmt(CLOTH_COLL_LIST_LIMIT)+" of "+fmt(rows.length)+" rows."));
   }
+  updateResearchFieldCounts();
 }
 function emptyRow(columns,text){
   const row=node("tr"),cell=node("td",text,"bind-more");
@@ -2768,7 +2967,7 @@ function updateModelMeshes(item,vp,keepCamera){
       "Cloth and material effects are not applied."+labels,"warning");
   }
 }
-function showModel(item){
+function showModel(item,{keepCamera=false}={}){
   previewModelItem=item;
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
   const model=item.data,meshes=model.submeshes;
@@ -2804,7 +3003,7 @@ function showModel(item){
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
     vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null,hasSkeleton?model.inverseBinds:null);
-    updateModelMeshes(item,vp,false);
+    updateModelMeshes(item,vp,keepCamera);
     // Re-rendering the same model keeps its uploaded material textures (and
     // restores their roles); any other model starts clean.
     const assignment=materialAssignmentFor(item);
@@ -2902,6 +3101,7 @@ function showKTID(item){
     const row=node("tr"),cell=node("td","Showing the first "+fmt(BIND_LIST_LIMIT)+" of "+fmt(records.length)+" records.","bind-more");
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 const OBJDB_PAGE_LIMIT=100;
 const hash8=n=>"0x"+n.toString(16).padStart(8,"0");
@@ -3146,6 +3346,7 @@ function showKidsobjdb(item){
   $("objdb-detail-summary").textContent="Select a record to decode its typed property table.";
   $("objdb-parent").textContent="";
   showObjdbStages(item);
+  updateResearchFieldCounts();
 }
 // Stage scene tree: named objects grouped by their sNNN stage token, with
 // per-object reference rows. Nothing is placed in 3D: transforms are Unknown.
@@ -3563,6 +3764,7 @@ function showOID(item){
     const row=node("tr"),cell=node("td","Showing the first "+fmt(OID_LIST_LIMIT)+" of "+fmt(entries.length)+" entries.","bind-more");
     cell.colSpan=2;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 // Optional WASM shader translation (wasm-host.js). The modules are
 // configuration; without them the shader inspector keeps its metadata-only
@@ -3741,6 +3943,7 @@ function showG1S(item){
   }
   $("g1s-strings").textContent=data.metadataStrings.length?
     data.metadataStrings.join(" · ")+(data.metadataStringsTruncated?" · …":""):"No printable metadata strings.";
+  updateResearchFieldCounts();
 }
 function floatText(n){
   if(!Number.isFinite(n))return String(n);
@@ -3821,6 +4024,7 @@ function showG1E(item){
     });
   }
   if(!types.childNodes.length)types.append(node("li","No canonical records were found in this effect container.","bind-more"));
+  updateResearchFieldCounts();
 }
 const TEXINFO_PAGE_SIZE=100;
 const uvText=n=>Number.isFinite(n)?String(Number(n.toFixed(6))):String(n);
@@ -3870,6 +4074,7 @@ function showTexinfo(item){
     const row=node("tr"),cell=node("td","This texture info table has no records.","bind-more");
     cell.colSpan=7;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 const MTL_PAGE=100;
 function showMTL(item){
@@ -3909,6 +4114,7 @@ function showMTL(item){
     const p=readMTLPair(data,i),row=node("tr");
     row.append(node("td",p.group),node("td",fmt(p.first)),node("td","0x"+p.second.toString(16).padStart(8,"0")));host.append(row);
   },"No trailing pairs.");
+  updateResearchFieldCounts();
 }
 const fmtVector=vec=>vec.map(x=>fmt(x)).join(", ");
 function showG1CO(item){
@@ -3971,6 +4177,7 @@ function showG1CO(item){
   }
   $("collision-controls").hidden=!collisionShapes;
   $("collision-source").textContent=collisionShapes?"Overlay from "+item.name+".":"";
+  updateResearchFieldCounts();
 }
 const LIST_PAGE=100;
 function pagedMore(host,total,colspan,label,append,empty){
@@ -4086,6 +4293,7 @@ function showG1P(item){
     $("g1p-gp-rows").append(row);
   },"This file has no GP1G records.");
   if(data.warnings.length)notice(data.warnings.join(" "));
+  updateResearchFieldCounts();
 }
 // G1COX is a list of transforms, each followed by an embedded OC1G collision
 // blob. The decoded shapes are placed by their entry transform and drawn with
@@ -4134,6 +4342,7 @@ function showG1COX(item){
   $("collision-controls").hidden=!collisionShapes;
   $("collision-source").textContent=collisionShapes?"Overlay from "+item.name+".":"";
   if(data.warnings.length)notice(data.warnings.slice(0,3).join(" ")+(data.warnings.length>3?" More warnings were counted.":""));
+  updateResearchFieldCounts();
 }
 // KSCL is a node-tree inspector: the container, the type-8 node table and the
 // inline names are decoded, and the evidence-backed geometry words feed a
@@ -4315,6 +4524,7 @@ function showKTSR(item){
   }
   if(bank.familyNote)$("ktsr-note").textContent+=" "+bank.familyNote;
   ktsrPage=0;renderKtsrRows(bank);
+  updateResearchFieldCounts();
 }
 function renderKtsrRows(bank){
   const ogg=bank.family==="ogg",rows=$("ktsr-rows");rows.replaceChildren();
@@ -4382,6 +4592,7 @@ function showKTS(item){
     candidates.length?"KTID object column unresolved: "+fmt(candidates.length)+" open KTID tables have "+fmt(records.length)+" entries.":
     "KTID object column unresolved: open a .ktid table with "+fmt(records.length)+" entries to join by count.";
   ktsPage=0;renderKTSRows(records,ktid);
+  updateResearchFieldCounts();
 }
 function renderKTSRows(records,ktid){
   const rows=$("kts-rows");rows.replaceChildren();
@@ -4459,6 +4670,7 @@ function showGRP(item){
       node("td",fmt(r.q)),node("td",fmt(r.m)),node("td",fmt(r.q2)));
     $("grp-rows").append(row);
   },"This descriptor table has no records.");
+  updateResearchFieldCounts();
 }
 // SID (.133d2c3b) is a shader bind table: a 12-byte header
 // {u32 0, u32 strideWords, u32 count} then count records of strideWords u32
@@ -4514,6 +4726,7 @@ function showSWG(item){
       node("td",r.floats.map(floatText).join(", ")),node("td",r.trailing));
     $("swg-rows").append(row);
   },"This shader parameter table has no records.");
+  updateResearchFieldCounts();
 }
 // EFPL is a heterogeneous payload: the extension covers five unrelated data
 // shapes. The panel shows the evidence-labelled inspection from efpl.js
@@ -4599,6 +4812,7 @@ function showG1EM(item){
     const row=node("tr"),cell=node("td","This entry table is empty.","bind-more");
     cell.colSpan=5;row.append(cell);rows.append(row);
   }
+  updateResearchFieldCounts();
 }
 // RIGBIN is a BGIR header and a table of 16-byte float4 records. The size
 // field is the verified length rule; the float4 reading is Strongly supported
@@ -4867,7 +5081,7 @@ function show(){
     clearClothDynamics();
   }
   if(item.kind==="model"){
-    showModel(item);if(currentMotion()||motionApplied)applyMotionFrame();
+    showModel(item,{keepCamera:!changed});if(currentMotion()||motionApplied)applyMotionFrame();
     // Kept so a session restore can wait for the linking it races.
     if(changed)autoLinkRun=autoLinkModel(item);
   }
@@ -4898,6 +5112,8 @@ function show(){
   else showTexture(item);
   refreshMotionDiscoveryForSelection();
   syncMotionControls();
+  // Source identifiers follow every selection, not only family assets.
+  updateResearchFieldCounts();
 }
 async function openFiles(files,folderKey=null){
   if(loading){notice("Wait for the current selection to finish, or clear the session.");return;}
@@ -4948,6 +5164,7 @@ async function openFiles(files,folderKey=null){
       else if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
     }
     if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""),"error");
+    pushDeepLink();
   }
   } finally {if(generation===loadGeneration){loading=false;list();}}
 }
@@ -5198,6 +5415,7 @@ $("catalog-input").addEventListener("change",async e=>{const files=[...e.target.
 $("catalog-clear").addEventListener("click",()=>{
   ++catalogLoadGeneration;
   inventory=null;assetSelection=null;catalogLimit=CATALOG_PAGE_SIZE;resetCatalogFilters();
+  updateResearchIdentity();
   $("filter-ext").replaceChildren(option("","All extensions"));
   $("catalog-import-status").dataset.status="";
   $("catalog-import-status").textContent="No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.";
@@ -5235,6 +5453,8 @@ $("try-sample").addEventListener("click",()=>{
   $("asset-title").focus();
 });
 $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
+$("favorites-tab").addEventListener("click",()=>{if(libraryTab!=="favorites")setLibraryTab("favorites");});
+$("recent-tab").addEventListener("click",()=>{if(libraryTab!=="recent")setLibraryTab("recent");});
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
@@ -5288,7 +5508,7 @@ $("search").addEventListener("input",()=>{
 $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
-  autoLinkToken++;linkedTextures=[];linkedBytes=0;
+  autoLinkToken++;linkedTextures=[];linkedBytes=0;cancelThumbnails();
   rampItemId="";rampTextureIndex=-1;rampSlice=0;
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
@@ -6058,6 +6278,19 @@ $("surface-entry").addEventListener("change",()=>{
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
 $("auto-assign").addEventListener("click",autoAssignTextures);
+// 4D-3: thumbnails on by default; the preference stores only "on"/"off".
+$("texture-thumbnails-toggle").checked=thumbnailsEnabled;
+$("texture-thumbnails-toggle").addEventListener("change",()=>{
+  thumbnailsEnabled=$("texture-thumbnails-toggle").checked;
+  try{localStorage.setItem(THUMBNAIL_PREFERENCE_KEY,thumbnailsEnabled?"on":"off");}catch{}
+  cancelThumbnails();
+  // Re-enable must repopulate thumbnailDescriptors, which cancelThumbnails
+  // cleared; assignmentRecord rebuilds them for the currently open model.
+  if(thumbnailsEnabled&&textureAssignment)assignmentRecord(textureAssignment.state,{
+    required:textureAssignment.required,linked:textureAssignment.linked,
+    missing:textureAssignment.missing,note:textureAssignment.note});
+  else renderTextureAssignment();
+});
 // ---- Sampler policy controls ----
 $("sampler-restore-all").addEventListener("click",()=>restoreSamplerDefaults());
 // ---- end Sampler policy controls ----
@@ -6798,12 +7031,16 @@ function organizeModelControls(){
     for(const node of nodes)details.append(node);
   }
 }
+let inspectorTabSelect=null;
 function setupInspectorTabs(){
   const host=$("preview-inspector");
   if(!host)return;
   organizeModelControls();
+  // The raw-data disclosures belong to their Standard tab's panel, after its
+  // primary controls, so a cross-link always scrolls inside the visible panel.
   for(const [name,ids] of Object.entries({overview:["inspector-overview","file-info-section"],
-    model:["model-controls"],textures:["texture-controls"],more:["collision-controls","cloth-coll-controls"]}))
+    model:["model-controls"],textures:["texture-controls","standard-bindings"],
+    more:["collision-controls","cloth-coll-controls","standard-shaders","standard-physics","standard-sound"]}))
     for(const id of ids){
       const element=$(id),panel=$("inspector-panel-"+name);
       if(element&&panel)panel.append(element);
@@ -6818,6 +7055,7 @@ function setupInspectorTabs(){
       if(active&&focus)tab.focus();
     }
   };
+  inspectorTabSelect=(name,focus=false)=>select(name,focus);
   for(const tab of tabs){
     tab.addEventListener("click",()=>select(tab.dataset.inspectorTab));
     tab.addEventListener("keydown",event=>{
@@ -6830,6 +7068,258 @@ function setupInspectorTabs(){
     });
   }
   select("overview");
+}
+// ---- Inspector mode (Standard / Research) ----
+// Presentation only: the mode discloses the research area and its badge; it
+// never changes decoding, rendering, exports or parser output. It is separate
+// from the workspace layout presets - the "Technical" preset is a layout, not
+// this mode.
+const INSPECTOR_MODE_KEY="eigetsu.inspector-mode.v1";
+const INSPECTOR_MODES=["standard","research"];
+let inspectorMode="standard";
+function readInspectorMode(){
+  try{return localStorage.getItem(INSPECTOR_MODE_KEY)==="research"?"research":"standard";}catch{return "standard";}
+}
+function saveInspectorMode(){try{localStorage.setItem(INSPECTOR_MODE_KEY,inspectorMode);}catch{}}
+function applyInspectorMode({focus=false}={}){
+  const research=inspectorMode==="research";
+  $("mode-standard").setAttribute("aria-checked",String(!research));
+  $("mode-research").setAttribute("aria-checked",String(research));
+  $("mode-standard").tabIndex=research?-1:0;
+  $("mode-research").tabIndex=research?0:-1;
+  $("research-area").hidden=!research;
+  $("mode-badge").hidden=!research;
+  document.querySelector(".inspector")?.classList.toggle("research-mode",research);
+  if(focus)$(research?"mode-research":"mode-standard").focus();
+}
+function setInspectorMode(mode,{focus=false,save=true}={}){
+  inspectorMode=mode==="research"?"research":"standard";
+  if(save)saveInspectorMode();
+  applyInspectorMode({focus});
+}
+function setupInspectorMode(){
+  const buttons=INSPECTOR_MODES.map(mode=>$(mode==="research"?"mode-research":"mode-standard"));
+  buttons.forEach((button,index)=>{
+    button.addEventListener("click",()=>setInspectorMode(INSPECTOR_MODES[index]));
+    // Radiogroup pattern: arrows move and select, Home/End jump.
+    button.addEventListener("keydown",event=>{
+      const next=event.key==="ArrowRight"||event.key==="ArrowDown"?(index+1)%buttons.length:
+        event.key==="ArrowLeft"||event.key==="ArrowUp"?(index+buttons.length-1)%buttons.length:
+        event.key==="Home"?0:event.key==="End"?buttons.length-1:null;
+      if(next===null)return;
+      event.preventDefault();
+      setInspectorMode(INSPECTOR_MODES[next],{focus:true});
+    });
+  });
+  // Placeholder backlinks open the Standard counterpart and focus it.
+  for(const link of document.querySelectorAll(".research-backlink"))
+    link.addEventListener("click",()=>{
+      if(inspectorMode!=="standard")setInspectorMode("standard");
+      inspectorTabSelect?.(link.dataset.standardTab||"overview",true);
+      const target=link.dataset.standardTarget?$(link.dataset.standardTarget):null;
+      if(!target)return;
+      const disclosure=target.closest("details");
+      if(disclosure)disclosure.open=true;
+      target.scrollIntoView?.({block:"start"});
+      const focusable=target.matches("summary,button,[href],[tabindex]")?target:
+        target.querySelector("summary,button,[href],[tabindex]")??target;
+      if(!focusable.hasAttribute("tabindex"))focusable.setAttribute("tabindex","-1");
+      focusable.focus?.({preventScroll:true});
+    });
+  setInspectorMode(readInspectorMode(),{save:false});
+}
+// ---- Research raw fields (Phase 4B) ----
+// Per-table preference: hide a table's raw fields even in Research. Remembered
+// per browser like the layout and inspector-mode preferences.
+const RAW_FIELDS_KEY="eigetsu.raw-fields.v1";
+const RESEARCH_TABLES=["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g1cox","g1co","coll","mtl","texinfo","bind","kts","ktsr"];
+let rawFields=null;
+function readRawFields(){
+  try{const saved=JSON.parse(localStorage.getItem(RAW_FIELDS_KEY)||"null");return saved&&typeof saved==="object"?saved:{};}catch{return {};}
+}
+function saveRawFields(){try{localStorage.setItem(RAW_FIELDS_KEY,JSON.stringify(rawFields));}catch{}}
+function rawFieldsShown(table){return rawFields?.[table]!==false;}
+function applyRawFields(table){
+  const shown=rawFieldsShown(table);
+  for(const toggle of document.querySelectorAll('[data-raw-table="'+table+'"]'))toggle.checked=shown;
+  const region=document.querySelector('[data-raw-fields="'+table+'"]');
+  if(region)region.hidden=!shown;
+}
+function applyAllRawFields(){for(const table of RESEARCH_TABLES)applyRawFields(table);}
+function setRawFields(table,shown){
+  rawFields={...(rawFields??{}),[table]:shown};
+  saveRawFields();applyRawFields(table);
+}
+// Which opened asset provides each family's rows. The displayed identifier is
+// the existing path or file name of that asset, never a new format.
+// A family fed by several assets at once would have no single identity. None
+// exists today: each stage data view shows one asset, so the selected asset is
+// the source. If that changes, define a combined identity instead of guessing.
+const RESEARCH_SOURCE_KINDS={
+  g1s:["shader-set"],g1e:["effect"],swg:["shader-params"],g1em:["effect-meta"],
+  grp:["grp"],oid:["oid"],objdb:["kidsobjdb"],g1p:["physics"],g1cox:["g1cox"],g1co:["g1co"],
+  coll:["model"],mtl:["mtl"],texinfo:["texinfo"],bind:["ktid"],kts:["texture-slots"],ktsr:["ktsr"]
+};
+function researchRegion(table){
+  return table==="coll"?$("coll-panel"):table==="g1co"?$("g1co-panel"):$(table+"-wrap");
+}
+function researchSource(table){
+  const item=selected(),region=researchRegion(table);
+  if(!item||!region||region.hidden)return "";
+  if(!(RESEARCH_SOURCE_KINDS[table]??[]).includes(item.kind))return "";
+  const entry=item.folderKey?
+    folder.entries.find(e=>e.key===item.folderKey)??folder.databases.find(e=>e.key===item.folderKey):null;
+  return entry?.path??item.name;
+}
+function updateResearchSources(){
+  for(const table of RESEARCH_TABLES){
+    const element=$("research-"+table+"-source");
+    if(!element)continue;
+    const source=researchSource(table);
+    element.textContent=source;
+    element.hidden=!source;
+  }
+}
+// Verified family relationships: a pair is offered only while both families
+// have data in the current context (see the 4C relationship map in the notes).
+const RESEARCH_RELATIONS=[
+  // The viewer itself pairs a KTID table with a count-matched KTS slot table
+  // (showKTS), so the relationship exists when both are loaded in the session.
+  {a:"bind",b:"kts",present:()=>{
+    const table=library.find(x=>!x.demo&&x.kind==="ktid");
+    const slots=library.find(x=>!x.demo&&x.kind==="texture-slots");
+    return !!table&&!!slots&&table.data.records.length===slots.data.records.length;
+  }},
+  // A G1CO asset supplies collision shapes while a model with its own COLL
+  // chunk is open: the two describe the same collision context even though the
+  // stage shows one panel at a time.
+  {a:"g1co",b:"coll",present:()=>!!collisionShapes&&library.some(x=>x.kind==="model"&&x.data.coll)}
+];
+function updateResearchRelations(){
+  for(const {a,b,present} of RESEARCH_RELATIONS){
+    const on=present();
+    for(const [from,to] of [[a,b],[b,a]]){
+      const row=$("research-"+from+"-related");
+      if(row)row.hidden=!on;
+      const link=$("related-"+from+"-"+to);
+      if(link)link.hidden=!on;
+    }
+  }
+}
+// The field count is the number of rendered data cells of a table family,
+// read from the DOM - never hardcoded.
+function researchTableFieldCount(table){
+  const wrap=$(table+"-wrap");
+  return wrap?wrap.querySelectorAll("tbody td, ol li").length:0;
+}
+function updateResearchFieldCounts(){
+  for(const table of RESEARCH_TABLES){
+    const count=researchTableFieldCount(table);
+    const chip=$(table+"-field-count");
+    if(chip)chip.textContent=fmt(count)+" field"+(count===1?"":"s");
+    for(const span of document.querySelectorAll('.research-field-count[data-count-for="'+table+'"]'))
+      span.textContent=fmt(count);
+  }
+  updateResearchIdentity();
+}
+// ---- Research identity and hash summary (Phase 4D-2, metadata only) ----
+// Which opened asset feeds each family. The identifier is the exact stage
+// identity (folder path or file name), never a rewritten format. A family fed
+// by several assets at once has no single identity; none exists today.
+const RESEARCH_IDENTITY_KINDS={
+  g1s:["shader-set"],g1e:["effect"],swg:["shader-params"],g1em:["effect-meta"],
+  grp:["grp"],oid:["oid"],objdb:["kidsobjdb"],g1p:["physics"],g1cox:["g1cox"],g1co:["g1co"],
+  coll:["model"],mtl:["mtl"],texinfo:["texinfo"],bind:["ktid"],kts:["texture-slots"],ktsr:["ktsr"]
+};
+function researchIdentityRegion(table){
+  return table==="coll"?$("coll-panel"):table==="g1co"?$("g1co-panel"):$(table+"-wrap");
+}
+function researchIdentitySource(item){
+  if(!item)return "";
+  const entry=item.folderKey?
+    folder.entries.find(e=>e.key===item.folderKey)??folder.databases.find(e=>e.key===item.folderKey):null;
+  return entry?.path??item.name;
+}
+// Read-only: display only hashes the viewer already computed from file bytes
+// or catalog metadata. Never calls sha256Bytes/hashAssetBytes for the UI.
+function researchIdentityHash(item,catalogAsset){
+  if(item?.sha256)return {hash:item.sha256,source:"from file bytes"};
+  if(catalogAsset?.sha256)return {hash:catalogAsset.sha256,source:"from catalog"};
+  return {hash:null,source:"unavailable"};
+}
+function setResearchIdentityFields(prefix,source,hash,hashSource){
+  const container=$(prefix+"-identity");
+  if(!container)return;
+  const sourceEl=$(prefix+"-source"),hashEl=$(prefix+"-hash"),originEl=$(prefix+"-hash-source");
+  for(const item of container.querySelectorAll(".research-identity-item"))item.hidden=!source;
+  if(sourceEl){sourceEl.textContent=source;sourceEl.hidden=!source;}
+  if(hashEl){hashEl.textContent=hash||"Not computed";hashEl.hidden=!source;}
+  if(originEl){originEl.textContent=hash?hashSource:"unavailable";originEl.hidden=!source;}
+}
+function updateResearchIdentity(){
+  const item=selected();
+  for(const table of RESEARCH_TABLES){
+    const region=researchIdentityRegion(table);
+    const active=item&&region&&!region.hidden&&(RESEARCH_IDENTITY_KINDS[table]??[]).includes(item.kind);
+    const source=active?researchIdentitySource(item):"";
+    const {hash,source:hashSource}=researchIdentityHash(active?item:null,null);
+    setResearchIdentityFields("research-"+table,source,hash,hashSource);
+  }
+  const catalogSource=assetSelection?(assetSelection.name??"0x"+assetSelection.fileId+"."+assetSelection.ext):"None";
+  const catalog=researchIdentityHash(null,assetSelection);
+  $("research-catalog-source").textContent=catalogSource;
+  $("research-catalog-hash").textContent=catalog.hash||"Not computed";
+  $("research-catalog-hash-source").textContent=catalog.hash?catalog.source:"unavailable";
+  updateResearchRelations();
+  updateResearchSources();
+}
+function setupResearchFields(){
+  rawFields=readRawFields();
+  for(const toggle of document.querySelectorAll(".raw-fields-toggle"))
+    toggle.addEventListener("change",()=>setRawFields(toggle.dataset.rawTable,toggle.checked));
+  // The domain row can bring the stage data view into view.
+  for(const link of document.querySelectorAll(".research-stage-link"))
+    link.addEventListener("click",()=>{
+      const target=$(link.dataset.stageTarget);
+      // Nothing is shown for a table whose asset is not open: keep focus on
+      // the link instead of leaving it on an unrelated control.
+      if(!target||target.hidden)return;
+      target.scrollIntoView?.({block:"start"});
+      const focusTarget=target.querySelector("[tabindex]")??target;
+      if(!focusTarget.hasAttribute("tabindex"))focusTarget.setAttribute("tabindex","-1");
+      focusTarget.focus?.({preventScroll:true});
+    });
+  // A related-family link (from a hub row or from a stage data view) opens
+  // the matching domain and hub row in place; the asset context is not touched.
+  for(const link of document.querySelectorAll(".research-related-link, .stage-research-link"))
+    link.addEventListener("click",()=>{
+      setInspectorMode("research");
+      const domain=$(link.dataset.relatedDomain??link.dataset.researchDomain);
+      if(domain)domain.open=true;
+      const head=$("research-"+(link.dataset.relatedFamily??link.dataset.researchFamily)+"-head");
+      if(!head)return;
+      head.scrollIntoView?.({block:"center"});
+      if(!head.hasAttribute("tabindex"))head.setAttribute("tabindex","-1");
+      head.focus({preventScroll:true});
+    });
+  // A raw disclosure's count link opens the matching research domain.
+  for(const link of document.querySelectorAll(".research-crosslink"))
+    link.addEventListener("click",()=>{
+      setInspectorMode("research");
+      const domain=$(link.dataset.researchDomain);
+      if(!domain)return;
+      domain.open=true;
+      domain.scrollIntoView?.({block:"start"});
+      // A summary is focusable in current browsers, but tabindex="-1" makes the
+      // programmatic focus explicit and observable in every engine.
+      const summary=domain.querySelector("summary");
+      if(summary){
+        if(!summary.hasAttribute("tabindex"))summary.setAttribute("tabindex","-1");
+        summary.focus();
+      }
+    });
+  applyAllRawFields();
+  updateResearchFieldCounts();
 }
 // The viewport canvas follows panel and window resizes (the renderer re-reads
 // its client size on the next draw).
@@ -6866,6 +7356,8 @@ function initWorkspaceShell(){
   setupFullscreen();
   setupViewportResize();
   setupInspectorTabs();
+  setupInspectorMode();
+  setupResearchFields();
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
@@ -6884,10 +7376,11 @@ function initWorkspaceShell(){
   updateWorkspaceStatus();
 }
 initWorkspaceShell();
+void refreshFavoriteIdentities();
 setLibraryTab("folder");
 folderStatus();
 void initialFolderState.then(()=>folderStatus());
-void restoreRememberedFolder();
+void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();});
 
 /* Viewport background: a viewer preference, independent of the site theme.
    Equal-channel greys only - the palette must never tint an inspected asset. */
@@ -6908,3 +7401,276 @@ void restoreRememberedFolder();
     });
   }
 }
+
+// ---- Deep links (Phase 4E, local-only fragment state) ----
+// Hash fragments keep deep-link state on this device: unlike a query string,
+// fragments are never sent to a server, and they do not trigger a document
+// reload on navigation. No new DOM ids or persisted payloads are introduced.
+const DEEP_LINK_DOMAINS=["shaders","groups","physics","bindings","sound"];
+const DEEP_LINK_VIEWS=["files","folder","catalog","favorites","recent"];
+const DEEP_LINK_TABS=["overview","model","textures","more"];
+const DEEP_LINK_DISCLOSURES=new Set([
+  "research-disclosure","texture-assignment","linked-textures-disclosure",
+  "inspector-overview","file-info-section",
+  ...RESEARCH_TABLES.map(table=>"standard-raw-"+table)
+]);
+let deepLinkReady=false,deepLinkActive=false,deepLinkApplying=false,deepLinkSuppress=false;
+let deepLinkInitialHash=null;
+let deepLinkFamily=null,deepLinkDisclosure=null;
+let deepLinkAppliedHash=null,deepLinkLastNotice="",deepLinkPendingAsset=null,deepLinkApplyErrors=0;
+
+function parseDeepLink(raw){
+  const state={active:false,mode:null,tab:null,view:null,domains:[],family:null,disclosure:null,
+    folder:null,asset:null,errors:[]};
+  const text=String(raw||"").replace(/^#/,"");
+  if(!text)return state;
+  let params;
+  try{params=new URLSearchParams(text);}catch{state.errors.push("invalid URL");return state;}
+  const single=(key,value,allowed,label)=>{
+    if(!value){state.errors.push("invalid "+label+" (empty)");return null;}
+    if(!allowed.includes(value)){state.errors.push("invalid "+label+" '"+value+"'");return null;}
+    return value;
+  };
+  const keys=new Set(params.keys());
+  state.active=[...keys].some(key=>["mode","tab","view","domain","family","disclosure","folder","asset"].includes(key));
+  for(const [key,value] of params){
+    switch(key){
+      case "mode": state.mode=single(key,value,INSPECTOR_MODES,"mode");break;
+      case "tab": state.tab=single(key,value,DEEP_LINK_TABS,"inspector tab");break;
+      case "view": state.view=single(key,value,DEEP_LINK_VIEWS,"library view");break;
+      case "folder": state.folder=value||null;break;
+      case "asset": state.asset=value||null;break;
+      case "family":
+        state.family=single(key,value,RESEARCH_TABLES,"research family");break;
+      case "disclosure":
+        state.disclosure=single(key,value,[...DEEP_LINK_DISCLOSURES],"disclosure");break;
+      case "domain":{
+        const parts=value?value.split(","):[];
+        for(const part of parts){
+          if(!DEEP_LINK_DOMAINS.includes(part)){state.errors.push("invalid research domain '"+part+"'");continue;}
+          if(!state.domains.includes(part))state.domains.push(part);
+        }
+        break;
+      }
+      default: state.errors.push("malformed URL parameter '"+key+"'");
+    }
+  }
+  if(state.disclosure&&!$(state.disclosure))
+    state.errors.push("unavailable disclosure '"+state.disclosure+"'");
+  // A family belongs to one domain: an inconsistent domain is stale, not fatal.
+  const familyDomain=state.family?$("research-"+state.family+"-head")?.closest(".research-domain"):null;
+  if(state.family&&familyDomain&&state.domains.length&&!state.domains.includes(familyDomain.id.replace("research-","")))
+    state.errors.push("stale domain for family '"+state.family+"'");
+  return state;
+}
+
+function deepLinkAssetIdentity(item){
+  if(!item)return null;
+  if(item.demo)return "demo:"+item.id;
+  const entry=item.folderKey?folderEntryForKey(item.folderKey):null;
+  return entry?.path??null;
+}
+
+function deepLinkHash(){
+  const params=new URLSearchParams();
+  params.set("mode",inspectorMode);
+  const tab=document.querySelector('.inspector-tabs [role="tab"][aria-selected="true"]')?.dataset.inspectorTab;
+  if(tab&&tab!=="overview")params.set("tab",tab);
+  if(libraryTab!=="files")params.set("view",libraryTab);
+  const domains=DEEP_LINK_DOMAINS.filter(domain=>$("research-"+domain)?.open);
+  if(domains.length)params.set("domain",domains.join(","));
+  if(deepLinkFamily&&RESEARCH_TABLES.includes(deepLinkFamily))params.set("family",deepLinkFamily);
+  if(deepLinkDisclosure&&$(deepLinkDisclosure))params.set("disclosure",deepLinkDisclosure);
+  if(folder.name)params.set("folder",folder.name);
+  const asset=deepLinkAssetIdentity(selected());
+  if(asset)params.set("asset",asset);
+  return "#"+params.toString();
+}
+
+function pushDeepLink({replace=false}={}){
+  if(!deepLinkReady||!deepLinkActive||deepLinkApplying||deepLinkSuppress)return;
+  const next=deepLinkHash();
+  if(location.hash===next)return;
+  try{
+    // Give the initial plain visit a restorable state before adding navigation.
+    if(deepLinkInitialHash!==null){
+      if(!location.hash)history.replaceState(null,"",location.pathname+location.search+deepLinkInitialHash);
+      deepLinkInitialHash=null;
+    }
+    deepLinkAppliedHash=next;
+    const url=location.pathname+location.search+next;
+    if(replace)history.replaceState(null,"",url);
+    else history.pushState(null,"",url);
+  }catch{ /* History API can be unavailable in unusual local contexts. */ }
+}
+
+function deepLinkNotice(message){
+  if(!message)return;
+  deepLinkApplyErrors++;
+  const key=location.hash+"|"+folderGeneration+"|"+folder.name+"|"+message;
+  if(key===deepLinkLastNotice)return;
+  deepLinkLastNotice=key;
+  notice("Deep link: "+message,"error");
+}
+
+function clearDeepLinkNotice(){
+  if(!$("notice").textContent.startsWith("Deep link:") &&
+     !$("preview-notice").textContent.startsWith("Deep link:"))return;
+  deepLinkLastNotice="";
+  notice("");
+}
+
+function resolveDeepLinkAsset(state){
+  const identity=state?.asset;
+  if(!identity)return;
+  deepLinkPendingAsset=identity;
+  const currentIdentity=deepLinkAssetIdentity(selected());
+  if(identity.startsWith("demo:")){
+    const target=library.find(item=>item.demo&&item.id===identity.slice(5));
+    if(!target){
+      deepLinkNotice("asset '"+identity+"' is invalid or unavailable.");
+      return;
+    }
+    const wasApplying=deepLinkApplying;deepLinkApplying=true;
+    try{
+      if(currentIdentity!==identity){current=target.id;textureIndex=0;surface="";}
+      revealCurrent();
+      setLibraryTab(state.view||"files");
+      if(state.view&&state.view!=="files")show();
+      else focusPreview();
+      deepLinkPendingAsset=null;
+    }finally{deepLinkApplying=wasApplying;}
+    return;
+  }
+  if(!folder.finished){
+    if(!folder.connected&&!folder.reconnecting&&!folder.indexing)
+      deepLinkNotice("folder is not connected; asset '"+identity+"' is unavailable.");
+    return;
+  }
+  // A folder constraint protects against links from another game folder.
+  if(state.folder&&folder.name!==state.folder){
+    deepLinkNotice("folder '"+state.folder+"' is not the opened folder; asset '"+identity+"' is unavailable.");
+    return;
+  }
+  if(currentIdentity===identity){deepLinkPendingAsset=null;return;}
+  const entry=folder.entries.find(e=>e.path===identity);
+  if(!entry){
+    deepLinkNotice(folder.connected?
+      "asset '"+identity+"' is unavailable in this folder.":
+      "folder is not connected; asset '"+identity+"' is unavailable.");
+    return;
+  }
+  // The deep-linked asset wins over the remembered session; open it through
+  // the same folder-entry path a click uses, never by writing IDB directly.
+  sessionRestoreFor=folder.name;
+  void openFolderEntry(entry,{save:false}).then(()=>showDeepLinkErrors(state));
+}
+
+function showDeepLinkErrors(state){
+  if(state?.errors?.length)deepLinkNotice(state.errors.join("; ")+".");
+}
+
+function applyDeepLink({fromHistory=false}={}){
+  if(!deepLinkReady)return;
+  const hash=location.hash;
+  if(!fromHistory&&hash===deepLinkAppliedHash)return;
+  deepLinkAppliedHash=hash;
+  deepLinkApplyErrors=0;
+  const state=parseDeepLink(hash);
+  deepLinkActive=state.active;
+  deepLinkPendingAsset=null;
+  if(!state.active){clearDeepLinkNotice();return;}
+  deepLinkApplying=true;
+  try{
+    setInspectorMode(state.mode||readInspectorMode(),{save:false});
+    if(state.view&&state.view!==libraryTab)setLibraryTab(state.view);
+    inspectorTabSelect?.(state.tab||"overview");
+    for(const domain of DEEP_LINK_DOMAINS){
+      const el=$("research-"+domain);
+      if(el)el.open=state.domains.includes(domain);
+    }
+    deepLinkFamily=state.family;
+    deepLinkDisclosure=state.disclosure;
+    if(state.family){
+      const head=$("research-"+state.family+"-head");
+      const domain=head?.closest(".research-domain");
+      if(domain)domain.open=true;
+      if(head){
+        head.scrollIntoView?.({block:"center"});
+        if(!head.hasAttribute("tabindex"))head.setAttribute("tabindex","-1");
+        head.focus?.({preventScroll:true});
+      }
+    }
+    if(state.disclosure){
+      const el=$(state.disclosure);
+      if(el){
+        const panel=el.closest('[role="tabpanel"]');
+        if(panel)inspectorTabSelect?.(panel.id.replace("inspector-panel-",""));
+        if("open" in el)el.open=true;
+        el.scrollIntoView?.({block:"start"});
+      }
+    }
+    if(state.asset)resolveDeepLinkAsset(state);
+    showDeepLinkErrors(state);
+    if(!deepLinkApplyErrors)clearDeepLinkNotice();
+  }finally{
+    // <details> toggle events from this state application arrive as a later
+    // task; release the guard only after they pass so history is not polluted.
+    setTimeout(()=>{deepLinkApplying=false;},0);
+  }
+}
+
+async function onFolderReady(){
+  deepLinkSuppress=true;
+  try{
+    await restoreSession();
+    if(deepLinkPendingAsset){
+      if(!folder.connected)
+        deepLinkNotice("folder is not connected; asset '"+deepLinkPendingAsset+"' is unavailable.");
+      else await resolveDeepLinkAsset(parseDeepLink(location.hash));
+    }
+  }finally{deepLinkSuppress=false;}
+}
+
+function setupDeepLinks(){
+  deepLinkReady=true;
+  window.addEventListener("popstate",()=>applyDeepLink({fromHistory:true}));
+  window.addEventListener("hashchange",()=>applyDeepLink({fromHistory:true}));
+  // Event delegation observes existing UI actions without altering their
+  // handlers, so every deep-link push reflects real user interaction.
+  document.addEventListener("click",event=>{
+    if(deepLinkApplying||!deepLinkReady)return;
+    const target=event.target;
+    if(!(target instanceof Element))return;
+    const disclosure=target.closest(".raw-disclosure, #research-disclosure, #linked-textures-disclosure");
+    if(target.closest("summary")&&disclosure){
+      deepLinkDisclosure=disclosure.id;deepLinkFamily=null;
+    }else if(target.closest(".research-domain summary")){
+      deepLinkDisclosure=null;deepLinkFamily=null;
+    }else if(target.closest(".research-backlink")){
+      deepLinkDisclosure=target.closest(".research-backlink").dataset.standardTarget||null;
+      deepLinkFamily=null;
+    }else if(target.closest(".research-related-link, .stage-research-link")){
+      deepLinkFamily=target.closest(".research-related-link, .stage-research-link").dataset.researchFamily||null;
+      deepLinkDisclosure=null;
+    }else if(target.closest(".research-crosslink, [role=tab], #mode-standard, #mode-research, #files-tab, #folder-tab, #catalog-tab, #favorites-tab, #recent-tab")){
+      deepLinkDisclosure=null;deepLinkFamily=null;
+    }
+    pushDeepLink();
+  });
+  // `toggle` on <details> neither bubbles nor reaches document capture.
+  for(const domain of DEEP_LINK_DOMAINS)
+    $("research-"+domain)?.addEventListener("toggle",()=>{if(!deepLinkApplying)pushDeepLink();});
+  document.addEventListener("keydown",event=>{
+    if(deepLinkApplying||!(event.target instanceof Element))return;
+    if(event.target.closest('[role="tab"], #mode-switch')){
+      pushDeepLink();
+    }
+  });
+  applyDeepLink({fromHistory:true});
+  if(!location.hash){
+    deepLinkInitialHash=deepLinkHash();
+    deepLinkActive=true;
+  }
+}
+setupDeepLinks();

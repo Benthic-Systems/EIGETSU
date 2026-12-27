@@ -2071,6 +2071,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await readRevision(),folderRevisionWithSession,"Session saves never rewrite the folder record");
   await waitFor(async()=>{try{return (await readSession())?.camera?.yaw===1.1;}catch{return false;}},"session camera restored");
   assert.deepEqual((await readSession()).camera,{yaw:1.1,pitch:.4,distance:6,pan:[.5,.25,0]});
+  // The saved camera may already be present before the UI finishes restoring.
+  await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session") && !document.querySelector("#motion-loop").checked && document.querySelector("#motion-camera").checked'),"session controls restored");
   assert.equal(await evaluate('document.querySelector("#motion-loop").checked'),false);
   assert.equal(await evaluate('document.querySelector("#motion-camera").checked'),true);
   assert.match(await evaluate('document.querySelector("#session-status").textContent'),/Restored the last session/);
