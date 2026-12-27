@@ -112,7 +112,9 @@
       "status": "planned",
       "owner": "Dialogue Viewer team",
       "source": "tools/dialogue-viewer/build-website.cjs",
-      "redirects": ["/dialogue/archive.html"]
+      "redirects": [
+        "/dialogue/archive.html"
+      ]
     },
     {
       "id": "publications-index",
@@ -131,7 +133,7 @@
       "section": "about",
       "parent": null,
       "status": "live",
-      "owner": "Website maintainers; licensing text approved by MASTER",
+      "owner": "Website maintainers; licensing text approved by project approval",
       "source": "tools/website/build-about.mjs + tools/website/templates/about-body.html -> website/about/index.html"
     },
     {
@@ -153,6 +155,26 @@
       "status": "redirect",
       "owner": "Dialogue Viewer team",
       "source": "website/dialogue/archive.html (redirect stub, planned)"
+    },
+    {
+      "id": "translation-hub",
+      "url": "/research/tools/translation/",
+      "title": "Translation Hub · EIGETSU",
+      "section": "research",
+      "parent": "research-tools",
+      "status": "planned",
+      "owner": "Website maintainers",
+      "source": "tools/translation-workbench/build.mjs"
+    },
+    {
+      "id": "translation-workbench",
+      "url": "/research/tools/translation/workbench/",
+      "title": "Translation Workbench · EIGETSU",
+      "section": "research",
+      "parent": "translation-hub",
+      "status": "planned",
+      "owner": "Website maintainers",
+      "source": "tools/translation-workbench/build.mjs"
     }
   ],
   "templates": [
