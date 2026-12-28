@@ -1120,3 +1120,28 @@ body.distraction-free .workspace>.stage{grid-column:1;grid-row:1}
   .light-control input[type="range"]{flex-basis:100%;order:3}
   .light-value{margin-left:auto}
 }
+
+/* #168-173 UX refinements */
+.folder-recent-heading{margin:18px 0 8px;font-size:18px}
+#connected-browser .folder-actions{margin:10px 0 4px}
+#connected-browser .folder-actions .primary{width:auto}
+#folder-panel[data-connected="true"] #viewer-start,
+#folder-panel[data-connected="true"] #folder-guide{display:none !important}
+#folder-panel[data-connected="false"] #connected-browser{display:none !important}
+.catalog-primary-action .folder-actions{margin-top:10px}
+.catalog-primary-action .folder-actions .primary,
+.catalog-primary-action .folder-actions .secondary{width:auto}
+.catalog-evidence-details>summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:650}
+.catalog-evidence-details[open]>summary{color:var(--paper);margin-bottom:10px}
+.catalog-evidence-body{margin-top:10px}
+.catalog-import>summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:650}
+.catalog-import[open]>summary{color:var(--paper);margin-bottom:8px}
+.catalog-import-body{margin-top:8px}
+.catalog-group-label{margin:10px 2px 4px;padding:8px 2px 2px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.08em;text-transform:uppercase}
+.appearance-viewport-controls{padding:10px 0 6px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.appearance-viewport-controls .field{margin-top:0}
+.appearance-viewport-controls .preview-lighting{margin-top:8px}
+#folder-reconnect.primary,#folder-choose.primary,#folder-search.primary{width:auto}
+@media(max-width:600px){
+  #folder-reconnect.primary,#folder-choose.primary,#folder-search.primary{width:100%}
+}
