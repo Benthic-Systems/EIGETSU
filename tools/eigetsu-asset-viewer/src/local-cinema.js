@@ -38,7 +38,14 @@ export function createLocalCinema(root, storage = globalThis.localStorage) {
   function align(play = false) {
     for (const t of tracks.values()) {
       if (!active || mode === "classic" || !t.enabled) { t.audio.pause(); continue; }
-      if (Math.abs(t.audio.currentTime - video.currentTime) > 0.12) {
+      if (t.audio.playbackRate !== video.playbackRate) {
+        try { t.audio.playbackRate = video.playbackRate; } catch {}
+      }
+      // A shorter track must stay ended until the video seeks back into it.
+      if (Number.isFinite(t.audio.duration) && video.currentTime >= t.audio.duration) {
+        t.audio.pause(); continue;
+      }
+      if (t.audio.ended || t.audio.currentTime >= t.audio.duration || Math.abs(t.audio.currentTime - video.currentTime) > 0.12) {
         try { t.audio.currentTime = video.currentTime; } catch {}
       }
       if (play && !video.paused && t.audio.paused) {
@@ -140,7 +147,7 @@ export function createLocalCinema(root, storage = globalThis.localStorage) {
   q("local-cinema-transcript").addEventListener("input", e => {
     q("local-cinema-lines").textContent = e.target.value.slice(0, 20000);
   });
-  for (const event of ["timeupdate", "loadedmetadata", "durationchange", "seeked", "play", "pause", "ended"]) {
+  for (const event of ["timeupdate", "loadedmetadata", "durationchange", "seeked", "ratechange", "play", "pause", "ended"]) {
     video.addEventListener(event, () => {
       if (!active) return;
       refresh(); align(!video.paused && !video.ended);

@@ -53,7 +53,11 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
     const done=new Promise(r=>rec.onstop=r);
     rec.start();
-    for(let i=0;i<15;i++){ctx.fillStyle=i%2?"#555":"#777";ctx.fillRect(0,0,64,48);await new Promise(r=>setTimeout(r,80));}
+    const start=performance.now();
+    while(performance.now()-start<6000){
+      ctx.fillStyle=(performance.now()-start)%1000<60?"#fff":"#333";
+      ctx.fillRect(0,0,64,48);await new Promise(r=>setTimeout(r,16));
+    }
     rec.stop();await done;stream.getTracks().forEach(t=>t.stop());
     const dt=new DataTransfer();dt.items.add(new File(chunks,"11111111.bin",{type:"video/webm"}));
     window.fixtureCheck=(await import("./movie.js")).classifyMovieHeader(new Uint8Array(await dt.files[0].arrayBuffer())); const input=document.querySelector("#folder-input");input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));
@@ -67,15 +71,20 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await evaluate('document.querySelector("#local-cinema-mode").value="unified";document.querySelector("#local-cinema-mode").dispatchEvent(new Event("change"));document.querySelector("#local-cinema-settings-button").click();true');
   assert.equal(await evaluate('document.querySelector("#local-cinema-settings").hidden'),false);
   await evaluate(`(()=>{
-    const n=8000, b=new ArrayBuffer(44+n*2), v=new DataView(b);
+    const OriginalAudio=window.Audio;
+    window.testAudio=[];
+    window.Audio=function(...args){const a=new OriginalAudio(...args);window.testAudio.push(a);return a;};
+    const n=64000, b=new ArrayBuffer(44+n*2), v=new DataView(b);
     const str=(at,s)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
     str(0,"RIFF");v.setUint32(4,36+n*2,true);str(8,"WAVEfmt ");v.setUint32(16,16,true);
     v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);
     v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
     str(36,"data");v.setUint32(40,n*2,true);
+    for(let i=0;i<n;i++) if(i%8000<40)v.setInt16(44+i*2,800,true);
     const dt=new DataTransfer();dt.items.add(new File([b],"neutral.wav",{type:"audio/wav"}));
-    const input=document.querySelector('[data-cinema-track="Effects"]');
-    input.files=dt.files;input.dispatchEvent(new Event("change"));return true;
+    for(const input of document.querySelectorAll("[data-cinema-track]")){
+      input.files=dt.files;input.dispatchEvent(new Event("change"));
+    } return true;
   })()`);
   assert.ok(await evaluate('document.querySelector("#local-cinema-tracks").textContent.includes("neutral.wav")'));
   await evaluate('document.querySelector("#local-cinema-settings-button").click();true');
@@ -88,8 +97,72 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await evaluate('document.fullscreenElement ? document.exitFullscreen() : true');
   await evaluate('document.querySelector("#local-cinema-play").click();true');
   await waitFor(async()=>await evaluate('!document.querySelector("#movie-video").paused'),"play",5000).catch(async e=>{throw Error(e.message+" "+JSON.stringify(await evaluate(`({status:document.querySelector("#local-cinema-status").textContent,paused:document.querySelector("#movie-video").paused,error:document.querySelector("#movie-video").error?.message,ready:document.querySelector("#movie-video").readyState})`)));});
+  const samples=[];
+  for(let i=0;i<3;i++){
+    await new Promise(r=>setTimeout(r,150));
+    const pair=await evaluate('({video:document.querySelector("#movie-video").currentTime,audio:window.testAudio.map(a=>a.currentTime)})');
+    samples.push(...pair.audio.map(t=>Math.abs(t-pair.video)));
+  }
+  t.diagnostic("1x maximum sampled clock difference: "+Math.max(...samples).toFixed(3)+" s");
+  assert.ok(Math.max(...samples)<0.25,JSON.stringify(samples));
+  await evaluate('document.querySelector("#movie-video").playbackRate=1.5;true');
+  await new Promise(r=>setTimeout(r,700));
+  const clocks=await evaluate('({video:document.querySelector("#movie-video").currentTime, audio:window.testAudio[0].currentTime, rate:window.testAudio[0].playbackRate})');
+  assert.equal(clocks.rate,1.5,"audio follows video playback rate");
+  assert.ok(Math.abs(clocks.video-clocks.audio)<0.25,JSON.stringify(clocks));
+  t.diagnostic("1.5x sampled media clocks: "+JSON.stringify(clocks));
+  assert.equal(await evaluate("window.testAudio.length"),3);
+  await evaluate('document.querySelector("#local-cinema-play").click();true');
+  await waitFor(async()=>await evaluate('window.testAudio.every(a=>a.paused) && document.querySelector("#movie-video").paused'),"pause all");
+  await evaluate('document.querySelector("#local-cinema-seek").value="2.5";document.querySelector("#local-cinema-seek").dispatchEvent(new Event("input"));true');
+  await waitFor(async()=>await evaluate('window.testAudio.every(a=>Math.abs(a.currentTime-2.5)<0.25)'),"seek all");
+  await evaluate('document.querySelector("#local-cinema-play").click();true');
+  await waitFor(async()=>await evaluate('window.testAudio.every(a=>!a.paused)'),"resume all");
+  const toggle='document.querySelector("[data-cinema-row=Effects] input[type=checkbox]").click();true';
+  await evaluate(toggle);
+  assert.ok(await evaluate('window.testAudio[1].paused'));
+  await evaluate(toggle);
+  await waitFor(async()=>await evaluate('!window.testAudio[1].paused'),"enable effects");
+  await evaluate('(()=>{const g=document.querySelector("[data-cinema-row=Music] input[type=range]");g.value="25";g.dispatchEvent(new Event("input"));return true;})()');
+  assert.equal(await evaluate('window.testAudio[2].volume'),0.25);
+  await evaluate('document.querySelector("#movie-video").playbackRate=0.5;true');
+  await waitFor(async()=>await evaluate('window.testAudio.every(a=>a.playbackRate===0.5)'),"half speed");
+  await evaluate('document.querySelector("#local-cinema-mode").value="classic";document.querySelector("#local-cinema-mode").dispatchEvent(new Event("change"));true');
+  assert.ok(await evaluate('window.testAudio.every(a=>a.paused) && document.querySelector("#movie-video").controls'));
+  await evaluate('document.querySelector("#local-cinema-mode").value="unified";document.querySelector("#local-cinema-mode").dispatchEvent(new Event("change"));document.querySelector("#movie-video").playbackRate=1;true');
+  await waitFor(async()=>await evaluate('window.testAudio.every(a=>!a.paused && a.playbackRate===1)'),"return to cinematic");
+  await evaluate('document.querySelector("#movie-video").currentTime=document.querySelector("#movie-video").duration-0.15;true');
+  await waitFor(async()=>await evaluate('document.querySelector("#movie-video").ended && window.testAudio.every(a=>a.paused)'),"end stops tracks");
+
+  // Replace Effects with a one-second silent pulse file and seek back from
+  // beyond its end into its final 40 ms while the video is paused.
+  await evaluate(`(()=>{
+    const b=new ArrayBuffer(16044),v=new DataView(b);
+    const str=(at,s)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
+    str(0,"RIFF");v.setUint32(4,16036,true);str(8,"WAVEfmt ");v.setUint32(16,16,true);
+    v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);
+    v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+    str(36,"data");v.setUint32(40,16000,true);v.setInt16(44,800,true);
+    const dt=new DataTransfer();dt.items.add(new File([b],"short.wav",{type:"audio/wav"}));
+    const input=document.querySelector("[data-cinema-track=Effects]");
+    input.files=dt.files;input.dispatchEvent(new Event("change"));
+  })()`);
+  await waitFor(async()=>await evaluate('window.testAudio[3].readyState>=1'),"short track metadata");
+  await evaluate('document.querySelector("#movie-video").currentTime=2;true');
+  await evaluate('document.querySelector("#local-cinema-play").click();true');
+  await waitFor(async()=>await evaluate('!document.querySelector("#movie-video").paused && document.querySelector("#movie-video").currentTime>2.1 && window.testAudio[3].paused'),"short track out of range");
+  await evaluate('document.querySelector("#local-cinema-play").click();true');
+  // Simulate the browser reporting the audio at its end before a nearby seek.
+  await evaluate('window.testAudio[3].currentTime=1;document.querySelector("#local-cinema-seek").value="0.96";document.querySelector("#local-cinema-seek").dispatchEvent(new Event("input"));true');
+  await waitFor(async()=>await evaluate('Math.abs(window.testAudio[3].currentTime-0.96)<0.015'),"seek into short tail");
+  await evaluate('document.querySelector("#movie-video").playbackRate=0.5;document.querySelector("#local-cinema-play").click();true');
+  await waitFor(async()=>await evaluate('!window.testAudio[3].paused'),"short tail resumes");
+  await evaluate('document.querySelector("#local-cinema-play").click();true');
+  await evaluate('document.querySelector("#local-cinema-seek").value="0.25";document.querySelector("#local-cinema-seek").dispatchEvent(new Event("input"));true');
+  await waitFor(async()=>await evaluate('Math.abs(window.testAudio[3].currentTime-0.25)<0.05'),"return into short track");
   await evaluate('document.querySelector("#local-cinema-mute").click();true');
   assert.equal(await evaluate('document.querySelector("#movie-video").muted'),true);
+  assert.ok(await evaluate("[0,2,3].every(i=>window.testAudio[i].muted)"));
   await evaluate('document.querySelector("#catalog-tab").click();true');
   await waitFor(async()=>await evaluate('document.querySelector("#movie-wrap").hidden'),"cleanup");
   await evaluate('document.querySelector("#search").value="A Wish";document.querySelector("#search").dispatchEvent(new Event("input"));true');
@@ -102,4 +175,8 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await waitFor(async()=>await evaluate('[...document.querySelectorAll("#library-list .asset-row")].some(e=>e.textContent.includes("11111111"))'),"local movie browse");
   await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("11111111")).click();true');
   await waitFor(async()=>await evaluate('!document.querySelector("#local-cinema-dock").hidden'),"reopened movie");
+  await send("Page.reload");
+  await waitFor(async()=>{try{return await evaluate('!!document.querySelector("#catalog-tab") && !document.querySelector("#open").disabled');}catch{return false;}},"reload");
+  assert.equal(await evaluate('JSON.parse(localStorage.getItem("eigetsu.local-cinema.v1")).muted'),true);
+  assert.equal(await evaluate('document.querySelector("#local-cinema-tracks").children.length'),0);
 });

@@ -240,3 +240,23 @@ from the earlier EIGETSU implementation. This integration uses a local
 HTML media interface and does not include the earlier game-specific
 reference registry, audio decoding, cue data or reconstruction presets.
 Real-media synchronization and canonical subtitle timing remain unverified.
+
+
+### Synthetic cinematic synchronization checks
+
+Run `node --test tests/local-cinema.browser.mjs` with a supported Chromium
+browser installed, or set `CHROMIUM_PATH` to its executable. The test starts
+the actual viewer on loopback and creates a neutral flashing canvas clip and
+three local WAV files containing short, non-musical pulses. No media is
+downloaded or included in the source archive.
+
+Select the generated movie and load one WAV per channel in Settings. The
+browser check compares media element clocks at 1x and 1.5x, allowing 250 ms
+for sampled differences. It also exercises pause, resume, seeking, channel
+switches and gain, 0.5x rate changes, classic fallback, fullscreen, end of
+stream and reload. The 120 ms correction threshold is a best-effort clock
+threshold. Browser scheduling and audio output latency can differ.
+
+Tracks start at zero offset. There is no per-track offset control or
+automatic cue matching. Clock checks do not measure physical speaker latency
+or establish synchronization of real game media.
