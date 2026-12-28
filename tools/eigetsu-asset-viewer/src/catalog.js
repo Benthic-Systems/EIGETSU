@@ -343,3 +343,5 @@ export function pageSlice(items, limit = CATALOG_PAGE_SIZE) {
   const shown = Math.max(0, Math.min(total, requested));
   return {items: items.slice(0, shown), total, shown, remaining: total - shown, hasMore: shown < total};
 }
+
+export const localCinematicLabel = {id:"local-cinematic-a-wish",name:'“A Wish” Cinematic',aliases:["A Wish"],variant:"Local cinematic label",status:"reference",fileId:null,sha256:null,evidence:"User-requested catalog label. Select the intended local movie in the folder browser. No verified file identity or cue mapping is supplied."};

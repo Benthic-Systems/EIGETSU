@@ -221,6 +221,7 @@ const IDENTITY_FAMILIES = ["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g
 const IDENTITY_IDS = ["research-identity-summary","research-catalog-source","research-catalog-hash","research-catalog-hash-source",
   ...IDENTITY_FAMILIES.flatMap(f => ["research-"+f+"-identity","research-"+f+"-source","research-"+f+"-hash","research-"+f+"-hash-source"])];
 // The ids 4D-3 on-demand texture thumbnails adds.
+const CINEMA_IDS = ["local-cinema-mode", "local-cinema-options", "local-cinema-dock", "local-cinema-seek", "local-cinema-time", "local-cinema-mute", "local-cinema-restart", "local-cinema-back", "local-cinema-play", "local-cinema-forward", "local-cinema-settings-button", "local-cinema-fullscreen", "local-cinema-status", "local-cinema-disclosure", "local-cinema-transcript", "local-cinema-lines", "local-cinema-settings", "local-cinema-volume", "local-cinema-tracks"];
 const THUMBNAIL_IDS = ["texture-thumbnails-toggle"];
 
 test("Standard | Research mode shell", {timeout:600000}, async t => {
@@ -425,7 +426,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     const missing=BASELINE_IDS.filter(id=>!current.has(id));
     assert.deepEqual(missing,[],"no existing id was removed");
     const added=[...current].filter(id=>!BASELINE_IDS.includes(id)).sort();
-    assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only the additive mode, research, personalization, identity and thumbnail ids are new");
+    assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only the additive mode, research, personalization, identity and thumbnail ids are new");
   });
 
   await t.test("Shaders & effects is migrated with real counts and a remembered toggle",async()=>{

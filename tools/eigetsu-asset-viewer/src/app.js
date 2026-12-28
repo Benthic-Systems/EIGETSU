@@ -17,7 +17,7 @@ import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
 import {exportDAE} from "./export-dae.js";
 import {exportFBX} from "./export-fbx.js";
-import {referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
+import {localCinematicLabel,referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
 import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
 import {mergePersonalLabels} from "./model-labels.js";
@@ -50,6 +50,7 @@ import {extractMotionBoneIds,skeletonGlobalBoneIds,heuristicBoneOverlap} from ".
 import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,matchesFolderSnapshot,isKTSRFile,planFolderReuse,
   sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
+import {createLocalCinema} from "./local-cinema.js";
 import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
@@ -199,11 +200,12 @@ const initialSessionState=initialFolderState.then(()=>folderStore.loadSession())
   return record;
 }).catch(()=>null);
 let storageQueue=initialFolderState.then(()=>{});
-const catalogEntries=()=>[...referenceEntries,...mergePersonalLabels(personal)];
+const catalogEntries=()=>[...referenceEntries,localCinematicLabel,...mergePersonalLabels(personal)];
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
 function setLibraryTab(tab){
+  if(tab!=="files" && typeof releaseMovieUrl==="function"){releaseMovieUrl();$("movie-wrap").hidden=true;}
   if(tab!=="files")stopMotion();
   notice("");
   if(libraryTab==="folder")folderQuery=$("search").value;
@@ -282,6 +284,21 @@ function renderCatalog(){
   $("catalog-title").textContent=entry?entry.name:"Character catalog";
   $("catalog-subtitle").textContent=entry?entry.variant:"Search by character, variant or file ID.";
   if(!entry)return;
+  const cinematic=entry.id===localCinematicLabel.id;
+  if(cinematic){
+    $("catalog-status").textContent="Local cinematic · identity unverified";
+    $("catalog-status").dataset.status="reference";
+    $("catalog-evidence").textContent=entry.evidence;
+    const info=$("catalog-info");info.replaceChildren();
+    const row=node("div");row.append(node("dt","Media"),node("dd","User-selected local movie"));
+    info.append(row);
+    $("catalog-instructions").textContent="Browse local movies and select the intended file. No verified file identity or timing is supplied.";
+    $("catalog-open").textContent="Browse local movies";
+    $("catalog-folder").hidden=true;
+    $("catalog-remove").hidden=true;
+    $("catalog-message").textContent="";
+    return;
+  }
   $("catalog-status").textContent=entry.status==="personal"?"Personal label":entry.status==="candidate"?"DLC candidate · unverified":"Scene reference · unverified";
   $("catalog-status").dataset.status=entry.status;
   $("catalog-evidence").textContent=entry.evidence;
@@ -1304,6 +1321,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     }finally{
       looseProgress=null;
       updateWorkspaceStatus();
+      if(generation===folderGeneration && libraryTab==="folder")listFolder();
     }
   })();
   if(libraryTab!=="folder")setLibraryTab("folder");else listFolder();
@@ -4959,8 +4977,10 @@ function showOneoff(item){
 // created on selection and revoked when the selection changes or the page
 // unloads, so movie bytes are never kept for every movie at once.
 const MOVIE_AUDIO_NOTE="video only - the game's audio is not in these files";
+let localCinema=null;
 let movieUrl=null,movieFile=null;
 function releaseMovieUrl(){
+  localCinema?.close();
   if(movieUrl!==null){URL.revokeObjectURL(movieUrl);movieUrl=null;}
   movieFile=null;
   const video=$("movie-video");
@@ -5025,6 +5045,8 @@ function showMovie(item){
         video.src=movieUrl;
         video.load();
       }
+      localCinema??=createLocalCinema($("movie-wrap"));
+      localCinema.open(item.file);
     }else{
       note.textContent=MOVIE_AUDIO_NOTE+" Reconnect the game folder to load this file.";
       video.hidden=true;
@@ -5460,6 +5482,11 @@ $("recent-tab").addEventListener("click",()=>{if(libraryTab!=="recent")setLibrar
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
+  if(entry.id===localCinematicLabel.id){
+    folderQuery="";typeFilters.folder="movie";folderLimit=100;setLibraryTab("folder");
+    if(!folder.connected)void pickFolder();
+    return;
+  }
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
   if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");scheduleSessionSave(0);focusPreview();return;}
   requestedCatalogHash=entry.sha256;
