@@ -128,6 +128,7 @@ export function renderHeader({ section = null, base = "." } = {}) {
     <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
       <ul>
 ${items}
+        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
       </ul>
     </nav>
     <div class="eigetsu-theme-slot">

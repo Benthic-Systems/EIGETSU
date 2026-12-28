@@ -524,14 +524,14 @@ export function sharedPartsSummary(result) {
     " submesh(es) visible. Shared parts may include accessories; the game default is Unknown. Use All or Custom to recover other parts.";
 }
 
-// Personal neutral Blender assembly, neutral_default_v1. These are original
-// 0x10008 source indices, not display rows or primitive indices. The separate
-// NUN cloth streams are deliberately excluded from this visibility profile.
-// The assembly is a reviewed artistic selection, not a game initialization.
+// MASTER-directed M4 visibility sync (2026-12-25). Original 0x10008
+// source indices, never display rows or primitive indices. The 13 NUN
+// cloth streams remain separate and are not excluded by this profile.
+// This is an inferred artistic selection, not the game's authentic default.
 export const SABER_NEUTRAL_PROFILE = Object.freeze({
   sha256: "f559e778d4e032216fe63bba7a68568f1f1dc4204ebeccafd5dbb40eefe57818",
-  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,12,15,16,24,32,33,34,39,42,43,44,45,46,47,63]),
-  hidden: Object.freeze([11,13,14,17,18,19,20,21,22,23,35,36,37,38,40,41,48,49,50,51,52,59,60,61,62])
+  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,32,33,34,39,42,47,48,49,50,51,52,62,63]),
+  hidden: Object.freeze([35,36,37,38,40,41,43,44,45,46,59,60,61])
 });
 
 // A different file, split primitive, skipped source or changed decoder must
@@ -543,10 +543,10 @@ export function approvedNeutralVisibility(item, profile=SABER_NEUTRAL_PROFILE) {
   const expected=new Set([...profile.visible,...profile.hidden]);
   if (sources.length!==expected.size || new Set(sources).size!==expected.size ||
       sources.some(source=>!expected.has(source)))
-    return {ok:false,reason:"The Blender reference does not match this model's ordinary submesh identities. Choose All or a manual selection."};
+    return {ok:false,reason:"The M4 reference does not match this model's ordinary submesh identities. Choose All or a manual selection."};
   return {ok:true,approvedNeutral:true,visibleSources:new Set(profile.visible),hiddenSources:new Set(profile.hidden)};
 }
 export function approvedNeutralSummary(result) {
-  return "Saber · Blender-approved neutral appearance (Inferred): " + result.visibleSources.size +
-    " ordinary submeshes visible. Derived cloth is handled separately. This is a personal reference, not the game default. Use All or Custom for other parts.";
+  return "Saber · MASTER-directed M4 appearance (Inferred): " + result.visibleSources.size +
+    " ordinary submeshes visible. Derived cloth is handled separately. This is an inferred selection, not the game default. Use All or Custom for other parts.";
 }

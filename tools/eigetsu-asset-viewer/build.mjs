@@ -93,7 +93,7 @@ for(const name of sharedShell){
 for(const name of files){
   const input=await safeFile(path.join(root,"src",name)),output=path.join(dist,name);
   if(name==="style.css"||name==="index.html"){
-    const content=(await readFile(input,"utf8")).replaceAll("../fonts/","./fonts/").replaceAll("../shared/theme/","./shared/theme/");
+    const content=(await readFile(input,"utf8")).replaceAll("../fonts/","./fonts/").replaceAll("../shared/theme/","./shared/theme/").replaceAll("../shared/site/","./shared/site/");
     await writeFile(output,content);
   }else await copyFile(input,output);
 }

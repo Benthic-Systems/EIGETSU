@@ -317,7 +317,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   // ---- 5: 690 IDs preserved and mode preference/layout preserved on plain reload ----
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(ids.length, 718, "integrated ID count including viewer polish controls");
+  assert.equal(ids.length, 737, "integrated ID count including viewer polish controls");
   assert.equal(new Set(ids).size, ids.length);
   await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1", JSON.stringify({preset:"technical",timelineCollapsed:true}));true');
   await navigate();

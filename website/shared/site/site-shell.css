@@ -232,3 +232,65 @@
   outline: 2px solid var(--eigetsu-text-on-chrome);
   outline-offset: 3px;
 }
+
+/* Release notes are available from the shared navigation on every page. */
+.eigetsu-site-header .eigetsu-whats-new-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.1rem;
+  border: 0;
+  background: transparent;
+  color: var(--eigetsu-chrome-muted);
+  font: 600 0.9rem/1 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.eigetsu-site-header .eigetsu-whats-new-link[hidden] { display: none; }
+.eigetsu-site-header .eigetsu-whats-new-link:hover { color: var(--eigetsu-text-on-chrome); }
+@media (max-width: 720px) {
+  .eigetsu-site-header .eigetsu-whats-new-link { width: 100%; text-align: start; }
+}
+.eigetsu-release-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-width: calc(100% - 2rem);
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid var(--eigetsu-border-strong);
+  border-radius: var(--eigetsu-radius-lg);
+  background: var(--eigetsu-surface-overlay);
+  color: var(--eigetsu-text-primary);
+  box-shadow: var(--eigetsu-shadow-overlay);
+  font: 400 1rem/1.55 var(--eigetsu-font-body);
+  text-align: start;
+}
+.eigetsu-release-dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
+.eigetsu-release-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.eigetsu-release-heading h2 {
+  margin: 0;
+  color: var(--eigetsu-text-primary);
+  font: 400 clamp(1.8rem, 5vw, 2.4rem)/1.1 var(--eigetsu-font-display);
+}
+.eigetsu-release-close {
+  min-height: 44px;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-pill);
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.eigetsu-release-close:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }
+.eigetsu-release-label { margin: 0.5rem 0 1rem; color: var(--eigetsu-text-secondary); }
+.eigetsu-release-dialog ul { margin: 0; padding-inline-start: 1.4rem; }
+.eigetsu-release-dialog li { margin-block: 0.5rem; }
+.eigetsu-release-dialog details {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--eigetsu-border-default);
+}
+.eigetsu-release-dialog summary { cursor: pointer; color: var(--eigetsu-text-link); }
+.eigetsu-release-dialog summary:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }

@@ -295,7 +295,7 @@ test("character visibility survives individual edits, reload and folder changes"
     await open();
     const ready=()=>waitFor(async()=>/26 \/ 32 triangles/.test(await count()),"approved reference applied");
     await ready();
-    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/Blender-approved.*Inferred/);
+    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/MASTER-directed M4.*Inferred/);
     assert.equal(await evaluate('document.querySelector("#mesh-state-default").getAttribute("aria-pressed")'),"true");
     if(process.env.EIGETSU_SYNTHETIC_PRESET_SCREENSHOT){
       await click("#inspector-tab-model");
@@ -309,7 +309,7 @@ test("character visibility survives individual edits, reload and folder changes"
     await click("#mesh-state-custom");assert.match(await count(),/30 \/ 32 triangles/);
     await click("#mesh-state-reset");await ready();
     await connect(alternate);await ready();
-    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/Blender-approved/);
+    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/MASTER-directed M4/);
   });
   await t.test("a mismatched approved reference leaves all geometry visible",async()=>{
     syntheticProfile=2;

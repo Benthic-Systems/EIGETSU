@@ -1789,7 +1789,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Procedural gate")).click()');
   await waitFor(()=>evaluate('!document.body.classList.contains("timeline-collapsed")'),"timeline expands for a model");
   // Recheck: the inspector scrolls when its content overflows.
-  const inspectorScroll=await evaluate(`(()=>{const el=document.querySelector(".inspector");const style=getComputedStyle(el);
+  const inspectorScroll=await evaluate(`(()=>{const el=document.querySelector(".inspector-content");const style=getComputedStyle(el);
     return {overflow:style.overflowY,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight};})()`);
   assert.equal(inspectorScroll.overflow,"auto");
   assert.ok(inspectorScroll.scrollHeight>inspectorScroll.clientHeight,

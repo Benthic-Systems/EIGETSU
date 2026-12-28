@@ -351,6 +351,13 @@ test("session records are validated and keep only bounded metadata",()=>{
     panel:null,workspace:null,
     restoreEnabled:true,savedAt:1234};
   assert.deepEqual(readSessionRecord(record),record);
+  for(const mode of ["auto","manual"]){
+    const withMode={...record,texture:{...record.texture,mode}};
+    assert.deepEqual(readSessionRecord(withMode),withMode);
+  }
+  const archived={...record,asset:{...record.asset,offset:32}};
+  assert.deepEqual(readSessionRecord(archived),archived);
+  assert.equal(readSessionRecord({...record,asset:{...record.asset,offset:-1}}),null);
   assert.deepEqual(readSessionRecord({...record,texture:{...record.texture,
     surface:{...record.texture.surface,path:null,fileId:"12345678"}}}).texture.surface,
   {path:null,name:"surface.g1t",fileId:"12345678",index:2,slice:0});
@@ -370,7 +377,8 @@ test("session records are validated and keep only bounded metadata",()=>{
     {...record,asset:{...record.asset,ext:"exe"}},{...record,asset:{...record.asset,path:""}},
     {...record,camera:{...record.camera,pan:[1,2]}},{...record,camera:{...record.camera,pitch:3}},
     {...record,motion:{...record.motion,blendWeight:2}},{...record,motion:{...record.motion,source:"memory"}},
-    {...record,texture:{...record.texture,index:-1}},{...record,texture:{...record.texture,surface:5}},
+    {...record,texture:{...record.texture,index:-1}},{...record,texture:{...record.texture,mode:"unknown"}},
+    {...record,texture:{...record.texture,surface:5}},
     {...record,texture:{...record.texture,surface:{...record.texture.surface,name:""}}},
     {...record,texture:{...record.texture,surface:{...record.texture.surface,index:-1}}},
     {...record,texture:{...record.texture,surface:{...record.texture.surface,fileId:"bad"}}},
