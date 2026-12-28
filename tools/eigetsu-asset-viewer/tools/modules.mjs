@@ -109,7 +109,9 @@ export const modules = [
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
   "preview-light.test.mjs",
+  "preview-lighting.browser.mjs",
   "saved-catalog-regressions.browser.mjs",
+  "category-filter.browser.mjs",
   "catalog-resolution.browser.mjs",
   "catalog-ui-source.test.mjs",
   "catalog-inventory-limits.test.mjs",

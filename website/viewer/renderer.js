@@ -14,7 +14,8 @@ export const DEFAULT_PREVIEW_LIGHT = Object.freeze({
 });
 const DEFAULT_LIGHT_PITCH = Math.asin(0.82 / Math.hypot(0.45, 0.82, 0.55));
 export function previewLightDirection(yawDeg = DEFAULT_PREVIEW_LIGHT.yawDeg) {
-  const yaw = (Number.isFinite(Number(yawDeg)) ? Number(yawDeg) : DEFAULT_PREVIEW_LIGHT.yawDeg) * Math.PI / 180;
+  const n = yawDeg == null ? NaN : Number(yawDeg);
+  const yaw = (Number.isFinite(n) ? n : DEFAULT_PREVIEW_LIGHT.yawDeg) * Math.PI / 180;
   return [
     Math.cos(DEFAULT_LIGHT_PITCH) * Math.cos(yaw),
     Math.sin(DEFAULT_LIGHT_PITCH),
@@ -22,8 +23,8 @@ export function previewLightDirection(yawDeg = DEFAULT_PREVIEW_LIGHT.yawDeg) {
   ];
 }
 export function normalizePreviewLight(light = {}) {
-  const yawDeg = Number(light?.yawDeg);
-  const intensity = Number(light?.intensity);
+  const yawDeg = light?.yawDeg == null ? NaN : Number(light.yawDeg);
+  const intensity = light?.intensity == null ? NaN : Number(light.intensity);
   return {
     yawDeg: Number.isFinite(yawDeg) ? yawDeg : DEFAULT_PREVIEW_LIGHT.yawDeg,
     intensity: Number.isFinite(intensity) ? Math.min(2, Math.max(0, intensity)) : DEFAULT_PREVIEW_LIGHT.intensity,
@@ -830,7 +831,8 @@ export class ModelViewport {
     return pose?this.applyFocusPose(pose.center,pose.radius):false;
   }
   setPreviewLight(light={}) {
-    this.previewLight=normalizePreviewLight({...this.previewLight,...light});
+    const src = light && typeof light === "object" ? light : {};
+    this.previewLight=normalizePreviewLight({...this.previewLight,...src});
     this.request();
     return {...this.previewLight};
   }

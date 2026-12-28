@@ -32,6 +32,10 @@ test("normalizePreviewLight clamps and falls back without stale values", () => {
   assert.deepEqual(normalizePreviewLight({ yawDeg: NaN, intensity: Infinity }).yawDeg, DEFAULT_PREVIEW_LIGHT.yawDeg);
   assert.equal(normalizePreviewLight({ intensity: 99 }).intensity, 2);
   assert.equal(normalizePreviewLight({ intensity: -1 }).intensity, 0);
+  // Null/undefined inputs mean "default", not numeric zero.
+  assert.deepEqual(normalizePreviewLight({ yawDeg: null, intensity: null }), { ...DEFAULT_PREVIEW_LIGHT });
+  assert.deepEqual(normalizePreviewLight({ yawDeg: undefined, intensity: undefined }), { ...DEFAULT_PREVIEW_LIGHT });
+  assert.deepEqual(normalizePreviewLight(null), { ...DEFAULT_PREVIEW_LIGHT });
 });
 
 test("ModelViewport preview light state changes and resets cleanly", () => {
@@ -60,6 +64,12 @@ test("ModelViewport preview light state changes and resets cleanly", () => {
   // Invalid input does not poison state.
   vp.setPreviewLight({ yawDeg: "nope", intensity: NaN });
   assert.deepEqual(vp.getPreviewLight(), { ...DEFAULT_PREVIEW_LIGHT });
+
+  // Null input is treated as default/no-op, not numeric zero.
+  vp.setPreviewLight({ yawDeg: 30, intensity: 0.5 });
+  vp.setPreviewLight(null);
+  assert.deepEqual(vp.getPreviewLight(), { yawDeg: 30, intensity: 0.5 });
+  vp.resetPreviewLight();
 });
 
 test("preview lighting controls are compact, labelled, and scoped to model controls", () => {

@@ -55,10 +55,17 @@ test("catalog resolution in the browser uses verified local payloads and respect
         catch(error){if(error.code!=="ENOENT")throw error;data=await readFile(new URL("../../../website/"+name,import.meta.url));}
       }else data=await readFile(new URL("../src/"+name,import.meta.url));
       if(name==="catalog.js"){
-        const source=data.toString(), start=source.indexOf("export const referenceEntries = [");
+        const source=data.toString();
+        const refStart=source.indexOf("export const referenceEntries = [");
+        const researchStart=source.indexOf("export const researchReferenceEntries = [");
+        const start=researchStart>=0?researchStart:refStart;
         const end=source.indexOf("const hashPattern",start);
-        if(start<0||end<0)throw Error("Catalog fixture substitution failed");
-        data=source.slice(0,start)+"export const referenceEntries = "+JSON.stringify(entries)+";"+source.slice(end);
+        if(start<0||refStart<0||end<0)throw Error("Catalog fixture substitution failed");
+        // Preserve exports: app.js imports allReferenceEntries (and referenceEntries).
+        const fixture="export const researchReferenceEntries = [];\n"
+          +"export const referenceEntries = "+JSON.stringify(entries)+";\n"
+          +"export const allReferenceEntries = [...referenceEntries, ...researchReferenceEntries];\n";
+        data=source.slice(0,start)+fixture+source.slice(end);
       }
       res.writeHead(200,{"Content-Type":browserAssets.get(name),"Cache-Control":"no-store"}).end(data);
     }catch(error){console.error("Fixture server:",name,error.message);res.writeHead(500).end();}
