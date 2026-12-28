@@ -3,6 +3,15 @@
 
 export const MAX_RECENT_ENTRIES = 20;
 export const MAX_FAVORITES = 2000;
+
+export function createLatestReadGuard(){
+  let latest=0;
+  return {
+    begin(){return ++latest;},
+    isCurrent(request){return request===latest;},
+  };
+}
+
 const extensions = new Set(["g1m","g1t","ktid","kidsobjdb","g1a","g2a","g1s","g1e","efpl","g1mx","g1p","g1cox","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","texinfo","mtl","g1co","kts","ktsr","srsa","sgcbin","file","kscl","bin","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"]);
 const boundedText = (value, limit) => typeof value === "string" && value.length > 0 && value.length <= limit;
 const boundedCount = (value, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= 0 && value <= max;

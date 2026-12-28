@@ -187,6 +187,7 @@ function discardLinkedMovie(){
 }
 const favoritesRecentStore=favoritesRecent.createFavoritesRecentStore();
 const favoriteIdentities=new Set();
+const savedListRead=favoritesRecent.createLatestReadGuard();
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
 let storageMessage="Save the folder and its index in this browser.";
@@ -1440,12 +1441,13 @@ function reopenSavedAsset(rec){
   }
 }
 function listFavorites(restoreFocus){
+  const request=savedListRead.begin();
   const root=$("library-list");
   if(!restoreFocus){root.replaceChildren();setLibraryCount(0);}
   const query=$("search").value;
   // Resolve stored favorites against the current folder/catalog/demo state.
   favoritesRecentStore.loadFavorites().then(records=>{
-    if(libraryTab!=="favorites")return;
+    if(!savedListRead.isCurrent(request)||libraryTab!=="favorites")return;
     favoriteIdentities.clear();for(const rec of records)favoriteIdentities.add(rec.identity);
     const matches=filterSavedRecords(records,query);
     const focus=captureFavoriteFocus(restoreFocus,root);
@@ -1487,10 +1489,11 @@ function listFavorites(restoreFocus){
   });
 }
 function listRecent(){
+  const request=savedListRead.begin();
   const root=$("library-list");root.replaceChildren();setLibraryCount(0);
   const query=$("search").value;
   favoritesRecentStore.loadRecent().then(records=>{
-    if(libraryTab!=="recent")return;
+    if(!savedListRead.isCurrent(request)||libraryTab!=="recent")return;
     const available=records.filter(rec=>rec.kind!=="folder"||favoritesRecent.validateFolderIdentity(rec,folder.name,folder.entries));
     const matches=filterSavedRecords(available,query);
     root.replaceChildren();

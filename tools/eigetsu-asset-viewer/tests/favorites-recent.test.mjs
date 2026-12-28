@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFavorite, readRecent, addFavorite, removeFavorite, isFavorite,
-  recordRecent, validateFolderIdentity, createFavoritesRecentStore, MAX_RECENT_ENTRIES} from "../src/favorites-recent.js";
+  recordRecent, validateFolderIdentity, createFavoritesRecentStore, createLatestReadGuard, MAX_RECENT_ENTRIES} from "../src/favorites-recent.js";
 
 const base = {identity:"folder:Game|a", kind:"folder", name:"a.g1m", folderName:"Game", path:"Game/a.g1m", ext:"g1m", size:10, lastModified:5};
 
@@ -65,4 +65,26 @@ test("storage unavailable fails cleanly", async () => {
   const store = createFavoritesRecentStore(null);
   await assert.rejects(store.loadFavorites(), /unavailable/);
   await assert.rejects(store.saveFavorite(base), /unavailable/);
+});
+
+test("a late Favorites or Recent read cannot replace a newer read", async () => {
+  const guard = createLatestReadGuard();
+  let resolveOlder, resolveNewer;
+  const older = new Promise(resolve => { resolveOlder = resolve; });
+  const newer = new Promise(resolve => { resolveNewer = resolve; });
+  const olderRequest = guard.begin();
+  const newerRequest = guard.begin();
+  let visible = [];
+  const applyWhenCurrent = (request, result) => result.then(records => {
+    if (guard.isCurrent(request)) visible = records;
+  });
+  const olderRender = applyWhenCurrent(olderRequest, older);
+  const newerRender = applyWhenCurrent(newerRequest, newer);
+
+  resolveNewer(["new result"]);
+  await newerRender;
+  assert.deepEqual(visible, ["new result"]);
+  resolveOlder(["old result"]);
+  await olderRender;
+  assert.deepEqual(visible, ["new result"]);
 });
