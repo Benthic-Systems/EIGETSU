@@ -1,11 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Hosted images must be same-site files under media/, with a catalog hash and size.
+export const COLLECTION_KINDS=new Set(["official-media","in-game"]);
+export const VERIFICATION_STATES=new Set(["verified","uncertain"]);
+
 export function publicURL(value){
   if(typeof value!=="string"||value.length>2048)throw new Error("Invalid source URL.");
   let url;
   try{url=new URL(value);}catch{throw new Error("Invalid source URL.");}
   if(url.protocol!=="https:"||url.username||url.password)throw new Error("Invalid source URL.");
   return url.href;
+}
+function optionalString(value,name,max=240){
+  if(value==null)return undefined;
+  if(typeof value!=="string"||!value.trim()||value.length>max)throw new Error("Invalid "+name+".");
+  return value;
+}
+function optionalKind(value){
+  if(value==null)return undefined;
+  if(!COLLECTION_KINDS.has(value))throw new Error("Invalid collection kind.");
+  return value;
+}
+function optionalVerification(value){
+  if(value==null)return undefined;
+  if(!VERIFICATION_STATES.has(value))throw new Error("Invalid verification state.");
+  return value;
+}
+function optionalStringList(value,name,maxItems=24,max=120){
+  if(value==null)return undefined;
+  if(!Array.isArray(value)||value.length>maxItems)throw new Error("Invalid "+name+".");
+  for(const entry of value)optionalString(entry,name,max);
+  return value;
 }
 export function hostedImagePath(value){
   if(typeof value!=="string"||!/^media\/[a-z0-9][a-z0-9._-]*\.(png|jpe?g|gif|webp)$/i.test(value))
@@ -20,10 +44,31 @@ export function imageType(bytes){
       String.fromCharCode(...bytes.slice(8,12))==="WEBP")return "image/webp";
   throw new Error("Unsupported image format.");
 }
+export function collectionKindLabel(kind){
+  return kind==="in-game"?"In-game":kind==="official-media"?"Official media":"Collection";
+}
+export function itemVerificationLabel(value){
+  return value==="verified"?"Verified":"Uncertain";
+}
+function checkOptionalItemMetadata(item){
+  optionalString(item.title,"title",200);
+  optionalString(item.mediaType,"media type",80);
+  optionalString(item.date,"date",64);
+  optionalStringList(item.characters,"characters");
+  if(item.sourceLink!=null)publicURL(item.sourceLink);
+  optionalString(item.credits,"credits",280);
+  optionalString(item.rights,"rights",280);
+  optionalString(item.availability,"availability",280);
+  optionalVerification(item.verification);
+  optionalString(item.notes,"notes",400);
+  if(item.synthetic!=null && typeof item.synthetic!=="boolean")throw new Error("Invalid synthetic flag.");
+}
 export function checkCatalog(catalog){
   if(!catalog||catalog.version!==1||typeof catalog.title!=="string"||!Array.isArray(catalog.items))
     throw new Error("Invalid image catalog.");
   publicURL(catalog.sourcePage);
+  optionalKind(catalog.kind);
+  optionalString(catalog.summary,"summary",400);
   const hashes=new Set();
   for(const item of catalog.items){
     if(!item||typeof item.name!=="string"||typeof item.filename!=="string"||
@@ -33,6 +78,8 @@ export function checkCatalog(catalog){
     hashes.add(item.sha256);
     if(item.imageUrl)publicURL(item.imageUrl);
     if(item.hostedPath!=null)hostedImagePath(item.hostedPath);
+    if(item.character!=null&&typeof item.character!=="string")throw new Error("Invalid character.");
+    checkOptionalItemMetadata(item);
   }
   return catalog;
 }
@@ -52,11 +99,14 @@ export function checkCollections(registry){
     if(!entry||typeof entry.id!=="string"||entry.id.length>64||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.id)||
        typeof entry.title!=="string"||!entry.title.trim()||entry.title.length>160)
       throw new Error("Invalid collection entry.");
-    const path=collectionCatalogPath(entry.catalog);
-    if(path!=="catalog.json"&&path!=="collections/"+entry.id+"/catalog.json")
+    const catalogPath=collectionCatalogPath(entry.catalog);
+    if(catalogPath!=="catalog.json"&&catalogPath!=="collections/"+entry.id+"/catalog.json")
       throw new Error("Collection catalog must match its ID.");
-    if(ids.has(entry.id)||paths.has(path))throw new Error("Duplicate collection.");
-    ids.add(entry.id);paths.add(path);
+    if(ids.has(entry.id)||paths.has(catalogPath))throw new Error("Duplicate collection.");
+    optionalKind(entry.kind);
+    optionalString(entry.summary,"summary",400);
+    if(entry.localOnly!=null && typeof entry.localOnly!=="boolean")throw new Error("Invalid localOnly flag.");
+    ids.add(entry.id);paths.add(catalogPath);
   }
   return registry;
 }
@@ -88,6 +138,25 @@ export function sortArchiveItems(items,order="original"){
       const byCategory=archiveCollator.compare(a.item.category,b.item.category);
       return (order==="category"?byCategory||byName:order==="name-desc"?-byName:byName)||a.index-b.index;
     }).map(entry=>entry.item);
+}
+export function matchesArchiveFilters(item,{query="",category="",mediaType="",verification="",hostedOnly=false}={}){
+  const q=query.trim().toLowerCase();
+  if(category && item.category!==category) return false;
+  if(mediaType && (item.mediaType||"")!==mediaType) return false;
+  if(verification && (item.verification||"")!==verification) return false;
+  if(hostedOnly && !item.hostedPath) return false;
+  if(!q) return true;
+  const hay=[item.name,item.title,item.filename,item.category,item.character,item.mediaType,item.date,
+    ...(item.characters||[]),item.credits,item.rights,item.availability,item.verification,item.notes]
+    .filter(Boolean).join(" ").toLowerCase();
+  return hay.includes(q);
+}
+export function emptyArchiveMessage({hasItems=false,localOnly=false,kind=""}={}){
+  if(!hasItems){
+    if(localOnly||kind==="in-game") return "No in-game media is available here. This collection is local-only; open local game files from a compatible tool when available.";
+    return "No items in this collection yet.";
+  }
+  return "No matching images.";
 }
 
 // These seven panels have transparent side margins in their verified originals.

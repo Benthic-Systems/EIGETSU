@@ -180,3 +180,14 @@ dialog[open].is-zoomed{display:flex;flex-direction:column;overflow:hidden}
 /* Breadcrumb strip sits directly below the shared header. */
 .eigetsu-breadcrumbs{margin-top:1rem}
 .eigetsu-site-footer{margin-top:3rem}
+
+
+/* Collection metadata and metadata-only records (synthetic demo support). */
+.collection-kind{color:var(--paper);font-size:.85rem;margin:.5rem 0 0}
+.collection-summary,.collection-local-note{margin:.35rem 0 0}
+.record-card{display:flex;flex-direction:column;align-items:flex-start;gap:.45rem;aspect-ratio:auto;min-height:12rem;padding:1rem;background:var(--panel);border:1px solid var(--line);border-radius:6px;text-align:left}
+.record-title{color:var(--paper);font-weight:700}
+.record-meta,.record-note{color:var(--muted);font-size:.85rem}
+.record-open{margin-top:auto}
+.filter-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:700px){.filter-fields{grid-template-columns:1fr}}

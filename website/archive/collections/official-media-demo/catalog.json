@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "kind": "official-media",
+  "title": "Official media (synthetic demo)",
+  "summary": "Synthetic demo records only. Metadata fields illustrate the official-media schema; no real images are hosted.",
+  "sourcePage": "https://example.com/eigetsu/demo/official-media",
+  "items": [
+    {
+      "name": "Demo artwork · Sample character",
+      "filename": "demo-official-artwork-01.png",
+      "category": "Artwork",
+      "character": "Sample character",
+      "characters": [
+        "Sample character"
+      ],
+      "mediaType": "Artwork",
+      "title": "Demo artwork · Sample character",
+      "date": "2026-01-01",
+      "sourceLink": "https://example.com/eigetsu/demo/artwork-01",
+      "credits": "Illustrator: Demo Artist (synthetic)",
+      "rights": "Rights holder: Demo Publisher (synthetic). Metadata record only.",
+      "availability": "Not hosted; synthetic demo metadata.",
+      "verification": "verified",
+      "synthetic": true,
+      "notes": "Synthetic demo record used to validate official-media metadata fields.",
+      "size": 1024,
+      "sha256": "10000000000000000000000000000000000000000000000000000000000000a1"
+    },
+    {
+      "name": "Demo merchandise · Sample item",
+      "filename": "demo-official-merch-01.jpg",
+      "category": "Merchandise",
+      "character": null,
+      "characters": [
+        "Sample character",
+        "Sample companion"
+      ],
+      "mediaType": "Merchandise",
+      "title": "Demo merchandise · Sample item",
+      "date": "2026-02-01",
+      "sourceLink": "https://example.com/eigetsu/demo/merch-01",
+      "credits": "Product photo: Demo Studio (synthetic)",
+      "rights": "Rights/availability: Demo rights notice (synthetic).",
+      "availability": "Catalog metadata only; no image file included.",
+      "verification": "uncertain",
+      "synthetic": true,
+      "notes": "Uncertain example: source details intentionally incomplete for demo.",
+      "size": 2048,
+      "sha256": "10000000000000000000000000000000000000000000000000000000000000a2"
+    }
+  ]
+}
