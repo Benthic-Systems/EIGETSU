@@ -426,7 +426,8 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     const missing=BASELINE_IDS.filter(id=>!current.has(id));
     assert.deepEqual(missing,[],"no existing id was removed");
     const added=[...current].filter(id=>!BASELINE_IDS.includes(id)).sort();
-    assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only the additive mode, research, personalization, identity and thumbnail ids are new");
+    const viewerIds=["mobile-appearance","folder-picker-help","viewer-tools","motion-empty","motion-load-shortcut","overview-appearance"];
+    assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS,...viewerIds])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only documented additive ids are new");
   });
 
   await t.test("Shaders & effects is migrated with real counts and a remembered toggle",async()=>{

@@ -138,7 +138,7 @@ function motionControls(customClips){
   const elements=new Map(), notices=[];
   function $(id){
     if(!elements.has(id))elements.set(id,{
-      value:"",textContent:"",disabled:false,handlers:new Map(),
+      value:"",textContent:"",disabled:false,dataset:{},handlers:new Map(),
       setAttribute(){},replaceChildren(...children){this.children=children;},
       append(...children){this.children=(this.children??[]).concat(children);},
       addEventListener(type,fn){this.handlers.set(type,fn);}

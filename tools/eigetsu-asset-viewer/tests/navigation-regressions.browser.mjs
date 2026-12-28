@@ -4,12 +4,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {createServer} from "node:http";
-import {readFile, mkdtemp, realpath, rm} from "node:fs/promises";
+import {mkdtemp, realpath, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {browserAssets as assets} from "../tools/modules.mjs";
-import {g1m} from "./fixtures.mjs";
+import {g1m,syntheticG1A} from "./fixtures.mjs";
 
 const digest = value => createHash("sha256").update(value).digest("hex");
 
@@ -20,11 +21,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
     const name = new URL(req.url, "http://127.0.0.1").pathname.slice(1) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
-      let bytes;
-      if (name.startsWith("fonts/")) {
-        try { bytes = await readFile(new URL("../" + name, import.meta.url)); }
-        catch (error) { if (error.code !== "ENOENT") throw error; bytes = await readFile(new URL("../../../website/" + name, import.meta.url)); }
-      } else bytes = await readFile(new URL("../src/" + name, import.meta.url));
+      const bytes = await readBrowserAsset(name, import.meta.url);
       res.writeHead(200, {"Content-Type": assets.get(name), "Cache-Control": "no-store"}).end(bytes);
     } catch { res.writeHead(500).end(); }
   });
@@ -111,13 +108,85 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await title("Procedural gate");
       if(width<600){
         await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.mobilePanel==="preview"'),"phone preview");
-        await mouseClick("#mobile-inspector-toggle");
+        await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+        const point=await evaluate(`(()=>{
+          const b=document.querySelector("#mobile-appearance");b.scrollIntoView({block:"center"});
+          const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};
+        })()`);
+        await send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+        await send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        await send("Emulation.setTouchEmulationEnabled",{enabled:false});
+        await waitFor(()=>evaluate('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")==="true"'),"touch appearance");
       }
       await mouseClick("#inspector-tab-model");
       assert.equal(await evaluate('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")'),"true");
       await mouseClick("#mode-research");
       assert.equal(await evaluate('!document.querySelector("#research-area").hidden'),true);
       await mouseClick("#mode-standard");
+    }
+    await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  });
+  await t.test("synthetic motion can be loaded, played and cleared",async()=>{
+    await navigate("?case=motion");
+    const upload=async (selector,name,bytes)=>evaluate(`(()=>{
+      const input=document.querySelector(${JSON.stringify(selector)}),dt=new DataTransfer();
+      const bytes=Uint8Array.from(atob(${JSON.stringify(bytes.toString("base64"))}),c=>c.charCodeAt(0));
+      dt.items.add(new File([bytes],${JSON.stringify(name)}));input.files=dt.files;
+      input.dispatchEvent(new Event("change"));return true;
+    })()`);
+    await upload("#file-input","synthetic.g1m",g1m({skeleton:1,blend:true,palettes:[[0]]}));
+    await title("synthetic.g1m");
+    assert.equal(await evaluate('getComputedStyle(document.querySelector("#motion-empty")).display!=="none"'),true);
+    await upload("#motion-input","bad.g1a",Buffer.from("invalid"));
+    await waitFor(()=>evaluate('!document.querySelector("#notice").hidden'),"bad motion notice");
+    await upload("#motion-input","synthetic.g1a",syntheticG1A());
+    await waitFor(()=>evaluate('!document.querySelector("#motion-play").disabled'),"motion playable");
+    await mouseClick("#motion-play");
+    await waitFor(()=>evaluate('document.querySelector("#motion-play").getAttribute("aria-pressed")==="true"'),"playing");
+    await waitFor(()=>evaluate('Number(document.querySelector("#motion-time").value)>0'),"motion advances");
+    await mouseClick("#motion-play");
+    assert.equal(await evaluate('document.querySelector("#motion-play").getAttribute("aria-pressed")'),"false");
+    await evaluate('document.querySelector("#motion-clear").click();true');
+    await waitFor(()=>evaluate('document.querySelector("#timeline").dataset.motionAvailable==="false"'),"motion cleared");
+  });
+  await t.test("global header, themes, keyboard and source order",async()=>{
+    await navigate("?case=header");
+    const contrast=async (foreground,background)=>evaluate(`(()=>{
+      const rgb=s=>s.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{
+        v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;
+      });
+      const lum=s=>rgb(s).reduce((n,v,i)=>n+v*[0.2126,0.7152,0.0722][i],0);
+      const a=lum(getComputedStyle(document.querySelector(${JSON.stringify(foreground)})).color);
+      const b=lum(getComputedStyle(document.querySelector(${JSON.stringify(background)})).backgroundColor);
+      return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    })()`);
+    for(const theme of ["light","dark"]){
+      await evaluate(`document.querySelector('[data-eigetsu-theme-value="${theme}"]').click();true`);
+      const brandContrast=await contrast(".eigetsu-brand",".eigetsu-site-header");
+      assert.ok(brandContrast>=4.5,"brand contrast "+theme+" "+brandContrast);
+      assert.ok(await contrast("#topbar-folder-button",".viewer-toolbar")>=4.5,"toolbar contrast "+theme);
+    }
+    for(const [width,height] of [[1920,1080],[390,844]]){
+      await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+      const positions=await evaluate(`(()=>{
+        const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.x,y:b.y,w:b.width}};
+        return {brand:r(".eigetsu-brand"),tools:r(".viewer-toolbar"),
+          order:!!(document.querySelector(".stage").compareDocumentPosition(document.querySelector(".library"))&Node.DOCUMENT_POSITION_FOLLOWING)};
+      })()`);
+      assert.ok(positions.brand.x<30&&positions.brand.w>0,"brand at left");
+      assert.equal(positions.order,width<600,"source DOM follows visual order");
+      assert.ok(positions.tools.y>positions.brand.y,"workspace toolbar below brand");
+      await evaluate('document.querySelector(".eigetsu-brand").focus();true');
+      await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+      await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+      assert.equal(await evaluate('document.activeElement.matches(":focus-visible")'),true);
+      assert.equal(await evaluate('document.activeElement.matches(`[data-eigetsu-menu-toggle],#eigetsu-primary-nav a`)'),true);
+      if(width<600){
+        await mouseClick("#viewer-tools summary");
+        assert.equal(await evaluate('document.querySelector("#viewer-tools").open'),true);
+        await mouseClick("[data-eigetsu-menu-toggle]");
+        assert.equal(await evaluate('document.querySelector("[data-eigetsu-menu-toggle]").getAttribute("aria-expanded")'),"true");
+      }
     }
     await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   });

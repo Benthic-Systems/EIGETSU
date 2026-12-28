@@ -66,6 +66,8 @@
 
         </select>
       </div>
+    </div>
+    <div class="viewer-toolbar" role="group" aria-label="Asset Viewer tools">
       <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
         <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
         <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
@@ -78,6 +80,10 @@
         <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
         <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
         <span class="privacy"><span class="status-dot"></span> Local processing</span>
+        <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
+        <details id="viewer-tools" class="viewer-tools" open>
+          <summary>Workspace tools</summary>
+          <div class="viewer-tool-controls">
         <label class="topbar-select" for="layout-preset">Layout
           <select id="layout-preset">
             <option value="balanced">Balanced</option>
@@ -90,7 +96,8 @@
         <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
         <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
         <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
-        <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
+          </div>
+        </details>
         <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
         <input id="folder-input" type="file" webkitdirectory multiple hidden>
       </div>
@@ -180,7 +187,10 @@
         </div>
       </div>
       <div id="preview-notice" class="notice" role="status" hidden></div>
-      <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
+      <div class="preview-mobile-actions">
+        <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
+        <button id="mobile-appearance" class="mobile-jump" type="button" aria-controls="preview-inspector" hidden>Appearance</button>
+      </div>
       <section class="viewport" id="viewport" aria-label="Asset preview">
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
@@ -606,7 +616,7 @@
           <ol class="viewer-steps">
             <li><strong>Open</strong><span>Choose your local folder or open files.</span></li>
             <li><strong>Browse</strong><span>Search the library or use Catalog, then select a result.</span></li>
-            <li><strong>Preview</strong><span>Choose an appearance in Meshes &amp; materials. Use the timeline to play an available motion.</span></li>
+            <li><strong>Preview</strong><span>Open Appearance to choose visible parts. Play an available motion from the timeline.</span></li>
           </ol>
         </div>
         <div class="catalog-card">
@@ -618,9 +628,13 @@
             <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
             <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
             <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
-            <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
             <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
           </div>
+          <details id="folder-picker-help" class="folder-why" hidden>
+            <summary>Folder access help</summary>
+            <p class="field-note">If the main folder picker does not work, try the standard picker.</p>
+            <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
+          </details>
           <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
           <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status" checked disabled></label>
           <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
@@ -688,7 +702,11 @@
         </div>
       </section>
       <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
-      <section id="timeline" class="timeline" aria-label="Animation timeline">
+      <section id="timeline" class="timeline" aria-label="Animation timeline" data-motion-available="false">
+        <div id="motion-empty" class="motion-empty">
+          <span>No motion loaded. Open a compatible .g1a or .g2a file to play animation.</span>
+          <button id="motion-load-shortcut" class="secondary" type="button">Load motion</button>
+        </div>
         <div class="timeline-row">
           <span class="eyebrow timeline-title">Timeline</span>
           <label class="field inline">Motion<select id="motion-select"><option value="">None</option></select></label>
@@ -717,7 +735,7 @@
       <p class="viewer-inspector-help">Inspect the selected asset. Use Research for raw records and evidence.</p>
       <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
         <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
-        <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Meshes &amp; materials</button>
+        <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Appearance</button>
         <button role="tab" type="button" id="inspector-tab-textures" data-inspector-tab="textures" aria-selected="false" aria-controls="inspector-panel-textures" tabindex="-1">Textures</button>
         <button role="tab" type="button" id="inspector-tab-more" data-inspector-tab="more" aria-selected="false" aria-controls="inspector-panel-more" tabindex="-1">More</button>
       </div>
@@ -1095,7 +1113,10 @@
       <div class="inspector-overview" id="inspector-overview">
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
-        <div class="summary-grid" id="summary-grid"></div>
+        <button id="overview-appearance" class="secondary" type="button" hidden>Edit appearance</button>
+        <details class="research-disclosure"><summary>Geometry statistics</summary>
+          <div class="summary-grid" id="summary-grid"></div>
+        </details>
         <details class="research-disclosure" id="research-disclosure">
           <summary>Research tables and evidence</summary>
         <div id="g1co-panel" class="joints-panel" hidden>
@@ -1154,7 +1175,7 @@
       </div>
       <div class="inspector-section" id="file-info-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
-        <h3>Model display</h3>
+        <h3>Appearance</h3>
         <label class="field" id="g1mx-entry-label" hidden>Pack entry<select id="g1mx-entry"></select></label>
         <p class="field-note" id="g1mx-entry-note" hidden>G1MX packs embed complete G1M models. Pick one to preview it.</p>
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
