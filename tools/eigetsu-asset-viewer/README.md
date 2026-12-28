@@ -230,10 +230,35 @@ depends on the browser's codecs and playback permissions. Track files and
 transcripts are session-only. Entered transcripts are explicitly untimed.
 No subtitle timestamps or media associations are supplied.
 
-The Catalog includes “A Wish” Cinematic as a local label requested for this
-workflow. It has no bundled media or verified file identity. Use the folder
-browser to select the intended local movie. The label does not establish
-ownership or permission to use or distribute any media.
+The Catalog includes “A Wish” Cinematic as a local label. Choose **Choose and
+link movie**, select an authorized local WebM or MP4, and confirm the bookmark
+name. **Open linked movie** opens the chosen file with native video controls.
+The association is user-selected and unverified. **Relink movie** replaces it
+after confirmation and **Clear link** removes the saved bookmark.
+
+The viewer stores file metadata and, where supported, a read-only file handle
+in its browser database. It never stores media bytes. The handle follows the
+selected file independently of the game-folder index. If a browser cannot
+retain a handle, opening requires selecting the file again. The viewer compares
+the name, size, modification time and a bounded content fingerprint. The
+fingerprint samples up to 64 KiB from each end of the file. Changes confined
+to the unsampled middle can go undetected. It cannot establish a catalog
+identity. A standard file input cannot verify folder identity, so another file
+with matching metadata and sampled content may be accepted. Where a handle
+supports entry comparison, the viewer also checks the selected entry.
+Missing files, denied access and detected changes require relinking.
+
+Choosing another file immediately disables linking until that selection has
+been checked. Opening a saved bookmark checks its current stored metadata and
+file handle before playback. If another tab cleared or relinked it, review the
+updated bookmark before opening. A page-only bookmark cannot be checked across
+tabs and disappears on reload.
+
+Run `node --test tests/movie-links.test.mjs` for deterministic selection,
+permission and stale-bookmark checks with synthetic silent video. The optional
+browser test `node --test tests/movie-links.browser.mjs` generates silent canvas video and
+uses an isolated Chromium profile. Set `EIGETSU_MOVIE_EVIDENCE_DIR` to save
+screenshots of the linked and stale states.
 
 The player follows the accepted cinematic viewport and interaction design
 from the earlier EIGETSU implementation. This integration uses a local

@@ -50,6 +50,8 @@ export const modules = [
   {file: "cloth-anchor.js", mime: JS, browser: true, test: "cloth-anchor.test.mjs"},
   {file: "cloth-reconstruct.js", mime: JS, browser: true, test: "cloth-reconstruct.test.mjs"},
   {file: "ktsr.js", mime: JS, browser: true, test: "ktsr.test.mjs"},
+  {file: "movie-link-ui.js", mime: JS, browser: true},
+  {file: "movie-links.js", mime: JS, browser: true, test: "movie-links.test.mjs"},
   {file: "movie.js", mime: JS, browser: true, test: "movie.test.mjs"},
   {file: "local-cinema.js", mime: JS, browser: true, test: "local-cinema.test.mjs"},
   {file: "dxbc.js", mime: JS, browser: true, test: "dxbc.test.mjs"},
@@ -85,6 +87,7 @@ export const modules = [
   {file: "export-fbx.js", mime: JS, browser: true, test: "fbx.test.mjs"},
   {file: "png.js", mime: JS, browser: true},
   {file: "catalog.js", mime: JS, browser: true, test: "catalog.test.mjs"},
+  {file: "catalog-open.js", mime: JS, browser: true, test: "catalog-open.test.mjs"},
   {file: "catalog-inventory.js", mime: JS, browser: true, test: "catalog-inventory.test.mjs"},
   {file: "model-labels.js", mime: JS, browser: true, test: "model-labels.test.mjs"},
   {file: "fdata.js", mime: JS, browser: true, test: "fdata.test.mjs"},
@@ -104,6 +107,7 @@ export const modules = [
 
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
+  "catalog-resolution.browser.mjs",
   "catalog-inventory-limits.test.mjs",
   "sampler-policy-app.test.mjs",
   "breakables-app.test.mjs",
@@ -130,6 +134,7 @@ export const sharedTests = [
   "bitfield-reference.mjs",
   "movie.browser.mjs",
   "local-cinema.browser.mjs",
+  "movie-links.browser.mjs",
   "cloth-mesh.browser.mjs",
   "coherent-preset.browser.mjs",
   "coherent-iori-46.browser.mjs",
@@ -147,6 +152,7 @@ export const sharedTests = [
   "archer-4d-favorites-ui.browser.mjs",
   "archer-4e-deep-links.browser.mjs",
   "navigation-regressions.browser.mjs",
+  "visual-refinements.browser.mjs",
   "texture-decode.test.mjs",
   "texture-decode-oracle.mjs",
   "bc7-decode-oracle.mjs",
@@ -181,7 +187,8 @@ export const sharedTheme = [
 // of the complete GPL source archive alongside shared/theme/.
 export const sharedShell = [
   "site-shell.css",
-  "site-menu.js"
+  "site-menu.js",
+  "release-notes.js"
 ];
 
 // Fonts are shared with the website and live outside src/.

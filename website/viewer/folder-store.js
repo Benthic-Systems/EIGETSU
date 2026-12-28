@@ -305,8 +305,10 @@ export function readSessionRecord(value) {
         typeof a.name !== "string" || !a.name.length || a.name.length > 512 ||
         typeof a.ext !== "string" || !extensions.has(a.ext) ||
         !(a.fileId === null || a.fileId === undefined ||
-          (typeof a.fileId === "string" && /^[0-9a-f]{8}$/i.test(a.fileId)))) return null;
-    asset = {path:a.path, name:a.name, ext:a.ext, fileId:a.fileId?.toLowerCase() ?? null};
+          (typeof a.fileId === "string" && /^[0-9a-f]{8}$/i.test(a.fileId))) ||
+        !(a.offset == null || inRange(a.offset,0,Number.MAX_SAFE_INTEGER) && Number.isSafeInteger(a.offset))) return null;
+    asset = {path:a.path, name:a.name, ext:a.ext, fileId:a.fileId?.toLowerCase() ?? null,
+      ...(a.offset!=null?{offset:a.offset}:{})};
   }
   let camera = null;
   if (value.camera !== null && value.camera !== undefined) {
@@ -337,6 +339,7 @@ export function readSessionRecord(value) {
   if (value.texture !== null && value.texture !== undefined) {
     const t = value.texture;
     if (!t || !boundedCount(t.index, 1e6) || !boundedCount(t.slice, 1e6)) return null;
+    if (t.mode !== undefined && !["auto", "manual"].includes(t.mode)) return null;
     let surface = null;
     if (typeof t.surface === "string") {
       // Legacy transient item ID: it cannot be resolved after a reload, so it
@@ -353,7 +356,7 @@ export function readSessionRecord(value) {
       surface = {path:s.path ?? null, name:s.name, fileId:s.fileId?.toLowerCase() ?? null,
         index:s.index, slice:s.slice};
     }
-    texture = {index:t.index, slice:t.slice, surface};
+    texture = {index:t.index, slice:t.slice, surface, ...(t.mode !== undefined ? {mode:t.mode} : {})};
   }
   let panel = null;
   if (value.panel !== null && value.panel !== undefined) {
@@ -756,8 +759,33 @@ export function createFolderStore(factory) {
       }
     });
   }
+  // Explicit movie bookmarks share the viewer's local database. They are
+  // independent of the optional game-folder index and contain no media bytes.
+  async function movieLinkRecord(operation, id, value = null) {
+    if (typeof id !== "string" || !/^[a-z0-9-]{1,128}$/.test(id)) throw new Error("Invalid bookmark ID.");
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let tx, result, failure;
+      try {
+        tx = db.transaction("folder", operation === "read" ? "readonly" : "readwrite");
+        const store = tx.objectStore("folder"), key = "movie-link:" + id;
+        const request = operation === "read" ? store.get(key) :
+          operation === "delete" ? store.delete(key) : store.put(value, key);
+        request.onsuccess = () => { result = request.result ?? null; };
+        request.onerror = () => { failure = request.error; };
+        tx.oncomplete = () => { db.close(); resolve(result); };
+        tx.onabort = () => { db.close(); reject(failure || tx.error || new Error("Bookmark storage failed.")); };
+      } catch (error) {
+        try { tx?.abort(); } catch {}
+        db.close(); reject(error);
+      }
+    });
+  }
   return {
     state,
+    loadMovieLink(id) { return movieLinkRecord("read", id); },
+    saveMovieLink(id, value) { return movieLinkRecord("write", id, value); },
+    clearMovieLink(id) { return movieLinkRecord("delete", id); },
     revision:currentRevision,
     async load() { return (await state()).record; },
     async loadSession() { return sessionRead(); },

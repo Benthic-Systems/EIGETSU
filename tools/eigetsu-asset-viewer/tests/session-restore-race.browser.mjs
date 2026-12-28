@@ -129,7 +129,9 @@ const chainDatabase=dokDatabase(
 // and the positional list still needs one entry per slot.
 const bindTable=ktidTable({slot:0,object:H_TEX_A},{slot:1,object:H_TEX_B},{slot:2,object:H_TEX_A});
 const solid=(r,g,b)=>Buffer.from(Array(16).fill([r,g,b,255]).flat());
-const modelA=g1m({textureStages:3});
+const modelA=g1m({materials:[[0],[1],[2]],submeshes:[0,1,2].map(materialIndex=>({
+  materialIndex,primitives:[{primitive:3,vertexStart:0,vertexCount:4,indexStart:0,indexCount:6}]
+}))});
 const modelB=g1m({textureStages:2});
 const textures={
   "0x33333333.g1t":g1t({format:0,blocks:solid(255,0,0)}),
@@ -186,6 +188,24 @@ test("A session restore never races the automatic texture link", {timeout:900000
   // Hold reads by file name until released. The names come from the page URL
   // so the hold is active before the viewer's own scripts run.
   await send("Page.addScriptToEvaluateOnNewDocument",{source:`
+    // Observe the actual texture bound for each synthetic mesh draw.
+    const proto=WebGL2RenderingContext.prototype, upload=proto.texImage2D, draw=proto.drawElements;
+    const colors=new WeakMap();
+    window.__drawColors=[];
+    proto.texImage2D=function(...args){
+      if(ArrayBuffer.isView(args[8]) && args[8].length>=4)
+        colors.set(this.getParameter(this.TEXTURE_BINDING_2D),Array.from(args[8].slice(0,3)).join(","));
+      return upload.apply(this,args);
+    };
+    proto.drawElements=function(...args){
+      if(args[0]===this.TRIANGLES){
+        const color=colors.get(this.getParameter(this.TEXTURE_BINDING_2D));
+        if(color)window.__drawColors.push(color);
+      }
+      return draw.apply(this,args);
+    };
+  `});
+  await send("Page.addScriptToEvaluateOnNewDocument",{source:`
     const nativeArrayBuffer=Blob.prototype.arrayBuffer,nativeSlice=Blob.prototype.slice;
     // Archive payloads are read from sliced blobs, which have no name: keep
     // the source file name so a hold can target the archive.
@@ -194,12 +214,16 @@ test("A session restore never races the automatic texture link", {timeout:900000
       try{result.__sourceName=this.name??this.__sourceName;}catch{}
       return result;
     };
-    const heldNames=(new URLSearchParams(location.search).get("hold")||"").split(",").filter(Boolean);
+    const query=new URLSearchParams(location.search);
+    const heldNames=(query.get("hold")||"").split(",").filter(Boolean);
+    let failedName=query.get("fail");
+    window.allowFailedReads=()=>{failedName=null;};
     window.heldReads=[];
     window.__readCounts={};
     window.releaseHeldReads=()=>{heldNames.length=0;for(const resolve of window.heldReads.splice(0))resolve();};
     Blob.prototype.arrayBuffer=async function(...args){
       const source=this.name??this.__sourceName;
+      if(source&&source===failedName)throw new Error("Synthetic read failure");
       if(source)window.__readCounts[source]=(window.__readCounts[source]||0)+1;
       if(heldNames.includes(source))await new Promise(resolve=>window.heldReads.push(resolve));
       return nativeArrayBuffer.apply(this,args);
@@ -339,6 +363,85 @@ test("A session restore never races the automatic texture link", {timeout:900000
   assert.equal(baselineB.surfaces.includes(NAME_SAVED),false,"Model B has no linked chain textures");
   assert.ok(baselineB.stages.length>=2&&baselineB.stages.every(row=>row.includes("Unresolved")),"Model B stages stay unresolved");
   const baselineBMotion=await captureMotion();
+
+  await t.test("refresh and reopen preserve automatic per-material texture bindings",async()=>{
+    await openRow(NAME_A);
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"synthetic chain linked");
+    const drawColors=async()=>{
+      await evaluate('window.__drawColors=[];document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:1,cancelable:true}));true');
+      await waitFor(()=>evaluate('window.__drawColors.length>=3'),"three textured mesh draws");
+      return [...new Set(await evaluate('window.__drawColors'))].sort();
+    };
+    const expected=await drawColors();
+    assert.deepEqual(expected,["0,255,0","255,0,0"],"clean model uses both synthetic colors");
+    await waitFor(async()=>{const s=await readSession();return s?.asset?.name===NAME_A&&!!s?.texture?.surface;},"automatic session saved");
+    for(let i=0;i<3;i++){
+      await navigate("?race=automatic-refresh-"+i+(i===0?"&hold=0x33333333.g1t":""));
+      if(i===0){
+        await waitFor(()=>evaluate("window.heldReads.length>0"),"held automatic texture read");
+        await release();
+      }
+      await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"automatic session restored");
+      assert.deepEqual(await drawColors(),expected,"refresh keeps the same material bindings");
+    }
+    await reconnectFolder();
+    await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Reused")'),"reopened folder reused");
+    await waitFor(folderSettled,"reopened folder settled");
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"relinked after reopen");
+    await evaluate('document.querySelector("#files-tab").click();true');
+    assert.deepEqual(await drawColors(),expected,"folder reopen keeps the same material bindings");
+    // Records saved before the mode field existed must also retain automatic
+    // assignment when their saved preview matches the last automatic target.
+    await startRace("legacy-automatic",null,()=>evaluate(`(async()=>{
+      const store=(await import("./folder-store.js")).createFolderStore();
+      const result=await store.saveSession({version:1,folderName:${JSON.stringify(folderName)},
+        asset:{path:${JSON.stringify(folderName+"/"+NAME_A)},name:${JSON.stringify(NAME_A)},ext:"g1m",fileId:"11111111"},
+        camera:null,motion:null,texture:{index:0,slice:0,surface:{path:null,name:"0x33333333.g1t",fileId:"33333333",index:0,slice:0}},
+        panel:null,workspace:null,restoreEnabled:true,savedAt:Date.now()});
+      if(!result.saved)throw Error("legacy seed refused");return true;
+    })()`));
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"legacy session restored");
+    assert.deepEqual(await drawColors(),expected,"legacy automatic session keeps material bindings");
+    // Let the earlier camera-triggered save finish before testing a click alone.
+    await delay(800);
+    // A deliberate single-texture preview remains manual.
+    await evaluate('[...document.querySelectorAll("button.stage-row[data-index]")][1].click();true');
+    // No wheel or camera event between the click and refresh.
+    await navigate("?race=manual-preview");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"manual session restored");
+    assert.deepEqual(await drawColors(),["0,255,0"],"manual stage preview remains a single texture");
+    await waitFor(async()=>{const s=await readSession();return s?.texture?.mode==="manual"&&s.texture.surface.name===NAME_SAVED;},"manual stage session saved");
+    await delay(800);
+    await evaluate('document.querySelector("#auto-assign").click();true');
+    await navigate("?race=auto-after-manual");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("Restored the last session")'),"auto session restored");
+    assert.deepEqual(await drawColors(),expected,"auto-assign restores per-material bindings");
+    await waitFor(async()=>{const s=await readSession();return s?.texture?.mode==="auto";},"auto-assign session saved without camera input");
+  });
+
+  await t.test("a failed synthetic texture read cannot shift stages or claim an automatic restore",async()=>{
+    await evaluate('localStorage.setItem("eigetsu.session-restore.v1","off");true');
+    await navigate("?race=failed-read-setup");
+    await seedSession();
+    await evaluate(`(async()=>{
+      const store=(await import("./folder-store.js")).createFolderStore();
+      const saved=await store.loadSession();
+      saved.texture.mode="auto";
+      const result=await store.saveSession(saved);
+      if(!result.saved)throw Error("seed refused");
+      localStorage.setItem("eigetsu.session-restore.v1","on");return true;
+    })()`);
+    await navigate("?race=failed-read&fail=0x33333333.g1t");
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("missing")'),"failed chain finished");
+    const state=await capture();
+    assert.ok(state.stages.every(row=>row.includes("Unresolved")),"Unknown slot width prevents later stage resolution");
+    await waitFor(()=>evaluate('document.querySelector("#session-status").textContent.includes("could not be restored")'),"incomplete automatic restore reported");
+    assert.equal((await readSession()).texture.mode,"auto","The saved automatic session remains available for retry");
+    await evaluate("window.allowFailedReads();true");
+    await reconnectFolder();
+    await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes(", 0 missing.")'),"retry completes");
+    assert.deepEqual((await capture()).stages,baselineA.stages,"Retry restores the original stage ordering");
+  });
 
   // 1. A mid-chain saved surface. The first chain read is held so the restore
   //    lands while the chain is still loading: the duplicate occupies an early

@@ -570,15 +570,18 @@ test("shared parts infer only a distinguishable base and reject missing evidence
 
 test("approved neutral profile requires the exact file and ordinary source identities", async () => {
   const {approvedNeutralVisibility,approvedNeutralSummary,SABER_NEUTRAL_PROFILE:p}=await import("../src/model-state.js");
-  const ids=[...p.visible,...p.hidden];
+  const ids=[...Array.from({length:25},(_,i)=>i),...Array.from({length:21},(_,i)=>i+32),59,60,61,62,63];
   assert.equal(ids.length,51);
   assert.equal(new Set(ids).size,51);
+  assert.deepEqual([...p.visible,...p.hidden].sort((a,b)=>a-b),ids);
+  assert.deepEqual([...p.hidden],[35,36,37,38,40,41,43,44,45,46,59,60,61]);
+  for (const id of [11,22,23,39,50,51,52,62]) assert.ok(p.visible.includes(id));
   const item={sha256:p.sha256,data:{submeshes:ids.map(sourceIndex=>({sourceIndex}))}};
   const result=approvedNeutralVisibility(item);
   assert.equal(result.ok,true);
-  assert.equal(result.visibleSources.size,26);
-  assert.equal(result.hiddenSources.size,25);
-  assert.match(approvedNeutralSummary(result),/Blender-approved.*Inferred.*not the game default/);
+  assert.equal(result.visibleSources.size,38);
+  assert.equal(result.hiddenSources.size,13);
+  assert.match(approvedNeutralSummary(result),/MASTER-directed M4.*Inferred.*not the game default/);
   assert.equal(approvedNeutralVisibility({...item,sha256:"0".repeat(64)}),null);
   assert.equal(approvedNeutralVisibility({...item,demo:true}),null);
   assert.equal(approvedNeutralVisibility({...item,g1mxModelIndex:0}),null);

@@ -51,6 +51,7 @@
           <li><a href="../" aria-current="page">Explore</a></li>
           <li><a href="../research/">Research</a></li>
           <li><a href="../about/">About</a></li>
+          <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
         </ul>
       </nav>
       <div class="eigetsu-theme-slot">
@@ -68,6 +69,9 @@
       </div>
     </div>
     <div class="viewer-toolbar" role="group" aria-label="Asset Viewer tools">
+      <nav class="eigetsu-viewer-breadcrumbs" aria-label="Breadcrumb">
+        <ol class="eigetsu-breadcrumbs"><li><a href="../">Explore</a></li><li aria-current="page">Asset Viewer</li></ol>
+      </nav>
       <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
         <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
         <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
@@ -102,20 +106,11 @@
         <input id="folder-input" type="file" webkitdirectory multiple hidden>
       </div>
     </div>
-    <div class="eigetsu-viewer-breadcrumbs">
-      <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
-        <ol>
-          <li><a href="../">Explore</a></li>
-          <li aria-current="page">Asset Viewer</li>
-        </ol>
-      </nav>
-
-    </div>
   </header>
   <div id="notice" class="notice" role="status" hidden></div>
   <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
-      <div class="section-heading"><div><h2>Asset library</h2></div><span id="library-count" class="count">2</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">⟨</button></div>
+      <div class="section-heading"><div><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">⟨</button></div>
       <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">⟩</button>
       <div class="library-tabs" aria-label="Library view">
         <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Session</span></button>
@@ -609,6 +604,14 @@
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
+        <div id="connected-browser" hidden>
+          <p class="eyebrow">Connected folder</p>
+          <h1>Browse assets</h1>
+          <p class="subtitle">Search the library by name, ID or archive to open an asset locally.</p>
+          <button id="folder-search" class="secondary" type="button">Search library</button>
+          <h2>Recent assets</h2>
+          <div id="folder-recent-list" class="library-list"></div>
+        </div>
         <div class="viewer-start">
           <p class="eyebrow">Asset Viewer · Standard workflow</p>
           <h1>Start a local preview</h1>
@@ -619,6 +622,8 @@
             <li><strong>Preview</strong><span>Open Appearance to choose visible parts. Play an available motion from the timeline.</span></li>
           </ol>
         </div>
+        <details id="folder-management" open>
+        <summary>Folder settings</summary>
         <div class="catalog-card">
           <h2>Choose a source</h2>
           <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
@@ -646,6 +651,7 @@
           <div class="folder-actions"><button id="session-reset" class="secondary" type="button">Reset session</button></div>
           <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
+        </details>
         <div class="folder-guide">
           <h2>Find an asset</h2>
           <p>Search the library by file ID, archive name or a catalog name such as Saber. Select a result to decode and preview that one file.</p>
@@ -672,9 +678,11 @@
             <dl id="catalog-info" class="info-list"></dl>
           </div>
           <div class="catalog-card">
-            <h2>Open the model locally</h2>
+            <h2 id="catalog-open-title">Open the model locally</h2>
             <p id="catalog-instructions"></p>
             <button id="catalog-open" class="primary" type="button">Open files</button>
+            <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
+            <button id="catalog-movie-clear" class="secondary" type="button" hidden>Clear link</button>
             <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
             <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
             <p id="catalog-message" class="field-note" role="status"></p>
@@ -732,13 +740,14 @@
         <button type="button" role="radio" id="mode-standard" aria-checked="true" tabindex="0">Standard</button>
         <button type="button" role="radio" id="mode-research" aria-checked="false" tabindex="-1">Research</button>
       </div>
-      <p class="viewer-inspector-help">Inspect the selected asset. Use Research for raw records and evidence.</p>
       <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
         <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
         <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Appearance</button>
         <button role="tab" type="button" id="inspector-tab-textures" data-inspector-tab="textures" aria-selected="false" aria-controls="inspector-panel-textures" tabindex="-1">Textures</button>
         <button role="tab" type="button" id="inspector-tab-more" data-inspector-tab="more" aria-selected="false" aria-controls="inspector-panel-more" tabindex="-1">More</button>
       </div>
+      <div class="inspector-content">
+      <p class="viewer-inspector-help">Inspect the selected asset. Use Research for raw records and evidence.</p>
       <div class="inspector-tabpanels">
         <section role="tabpanel" id="inspector-panel-overview" aria-labelledby="inspector-tab-overview" tabindex="0"></section>
         <section role="tabpanel" id="inspector-panel-model" aria-labelledby="inspector-tab-model" tabindex="0" hidden></section>
@@ -1181,14 +1190,18 @@
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
         <p id="submesh-note" class="field-note">Selecting a submesh frames its geometry in the preview.</p>
         <div id="mesh-groups" hidden>
-          <p class="field-note">Mesh groups (0x10009). Presets, filters and saved sets only change what the viewer draws: the decoded model is never modified, exports ignore visibility, and no archive, texture or shader work is repeated. Expand a group to hide single submeshes or isolate one. The main-groups preset is a viewer heuristic, not a recovered in-game visibility preset. Default uses a matching approved neutral reference when available, or parts shared across distinct folder part sets. These selections are Inferred and may include shared accessories. The actual game default is Unknown. All reveals every group, Custom restores your manual selection, and Reset repeats Default. Coherent is a viewer heuristic.</p>
+          <p class="field-note">Choose which mesh groups to display, or expand a group to control its submeshes.</p>
+          <details class="inspector-disclosure">
+            <summary>How presets work</summary>
+            <p class="field-note">Presets, filters and saved sets change only the viewer display. Exports ignore visibility and no archive, texture or shader work is repeated. Main groups and Coherent are viewer heuristics. Default uses a matching approved neutral reference or parts shared across folder part sets. These inferred selections may include shared accessories. The game default is unknown. All shows every group, Custom restores your manual selection, and Reset repeats Default.</p>
+          </details>
           <div id="mesh-group-list"></div>
         </div>
         <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
         <label class="field">Viewport background
           <select id="viewport-background" aria-describedby="viewport-background-note">
             <option value="dark">Neutral dark</option>
-            <option value="mid">Neutral mid</option>
+            <option value="mid" selected>Neutral mid</option>
             <option value="light">Neutral light</option>
           </select>
         </label>
@@ -1345,6 +1358,7 @@
       </div>
       <div class="inspector-section privacy-card"><span class="shield">◇</span><div><h3>Private by design</h3><p>Files are read in your browser. No game files are uploaded or stored on this site.</p></div></div>
       </div>
+      </div>
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
         <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M or G1T with the catalog. Files remain on your device.</p></div>
@@ -1354,7 +1368,7 @@
       </div>
       <div id="folder-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Local processing</p><h2>Folder notes</h2></div></div>
-        <div class="inspector-section"><h3>Private by design</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. Only supported PC G1M and G1T entries are listed.</p></div>
+        <div class="inspector-section"><h3>Private by design</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. The library lists supported assets and movies.</p></div>
         <div class="inspector-section"><h3>Archive support</h3><p class="field-note">FData entries are decoded when opened. Unsupported or damaged archives are reported during indexing. The game folder is never modified.</p></div>
       </div>
     </aside>
@@ -1363,7 +1377,8 @@
     <span class="status-item"><span id="status-folder-dot" class="status-dot" aria-hidden="true"></span><span id="status-folder">No folder</span></span>
     <span class="status-item" id="status-indexing">Indexing: idle</span>
     <span class="status-item" id="status-cache">Cache: not saved</span>
-    <span class="status-item mono" id="status-counts">V - · T -</span>
+    <details id="status-cache-details"><summary>Index details</summary><p id="status-cache-scope">No saved index</p></details>
+    <span class="status-item mono" id="status-counts">Vertices – · Triangles –</span>
     <span class="status-spacer"></span>
     <!-- Phase 2C extension point: a loading indicator slot. -->
     <span class="status-item status-slot" id="status-loading-slot" aria-live="polite"></span>
@@ -1374,6 +1389,20 @@
     <p id="diagnostics-empty" class="field-note">No warnings or errors in this session.</p>
     <ol id="diagnostics-list" class="diagnostics-list"></ol>
   </div>
+  <input id="movie-link-reopen-input" type="file" accept=".webm,.mp4,.bin,video/webm,video/mp4" hidden>
+  <dialog id="movie-link-dialog" aria-labelledby="movie-link-title">
+    <div class="dialog-head"><div><p class="eyebrow">Local movie</p><h2 id="movie-link-title">Link a movie</h2></div>
+      <button id="movie-link-close" class="icon-button" type="button" aria-label="Close">x</button></div>
+    <p>Choose a movie you are authorized to play. The catalog identity remains unverified.</p>
+    <button id="movie-link-choose" class="secondary" type="button">Choose local movie</button>
+    <input id="movie-link-input" type="file" accept=".webm,.mp4,.bin,video/webm,video/mp4" hidden>
+    <form id="movie-link-form">
+      <p id="movie-link-file" class="field-note" role="status">No movie selected.</p>
+      <label class="field">Bookmark name <input id="movie-link-name" maxlength="120" required></label>
+      <p class="field-note">Link saves the selected name, file details and a read-only file reference when supported. Media is never saved by the viewer. The link follows the chosen file independently of the game folder. Without a file reference, choose the same file again to open it. Its folder cannot be verified.</p>
+      <button id="movie-link-save" class="primary" type="submit" disabled>Link movie</button>
+    </form>
+  </dialog>
   <dialog id="label-dialog" aria-labelledby="label-title">
     <div class="dialog-head"><div><p class="eyebrow">Local catalog</p><h2 id="label-title">Label this model</h2></div><button id="label-close" class="icon-button" type="button" aria-label="Close">×</button></div>
     <form id="label-form">

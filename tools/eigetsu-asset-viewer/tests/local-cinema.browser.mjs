@@ -168,13 +168,12 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await evaluate('document.querySelector("#search").value="A Wish";document.querySelector("#search").dispatchEvent(new Event("input"));true');
   assert.ok(await evaluate('document.querySelector("#library-list").textContent.includes("A Wish")'));
   await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish")).click();true');
-  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Browse local movies");
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Choose and link movie");
   assert.equal(await evaluate('document.querySelector("#catalog-folder").hidden'),true);
-  assert.ok(await evaluate('document.querySelector("#catalog-instructions").textContent.includes("local movies")'));
+  assert.ok(await evaluate('document.querySelector("#catalog-instructions").textContent.includes("local movie")'));
   await evaluate('document.querySelector("#catalog-open").click();true');
-  await waitFor(async()=>await evaluate('[...document.querySelectorAll("#library-list .asset-row")].some(e=>e.textContent.includes("11111111"))'),"local movie browse");
-  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("11111111")).click();true');
-  await waitFor(async()=>await evaluate('!document.querySelector("#local-cinema-dock").hidden'),"reopened movie");
+  assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),true);
+  await evaluate('document.querySelector("#movie-link-close").click();true');
   await send("Page.reload");
   await waitFor(async()=>{try{return await evaluate('!!document.querySelector("#catalog-tab") && !document.querySelector("#open").disabled');}catch{return false;}},"reload");
   assert.equal(await evaluate('JSON.parse(localStorage.getItem("eigetsu.local-cinema.v1")).muted'),true);

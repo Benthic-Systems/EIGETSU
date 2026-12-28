@@ -28,9 +28,10 @@ test("href joins without double slashes", () => {
   assert.equal(href(".", "about/#licensing"), "./about/#licensing");
 });
 
-test("the header has exactly three primary links and one current section", () => {
+test("the header has three primary links, a release entry and one current section", () => {
   const header = renderHeader({ section: "research", base: ".." });
-  assert.equal((header.match(/<li>/g) ?? []).length, 3);
+  assert.equal((header.match(/<li>/g) ?? []).length, 4);
+  assert.match(header, /data-eigetsu-whats-new hidden>What’s New<\/button>/);
   assert.equal((header.match(/aria-current="page"/g) ?? []).length, 1);
   assert.match(header, /<li><a href="\.\.\/research\/" aria-current="page">Research<\/a><\/li>/);
   assert.match(header, /class="eigetsu-skip" href="#main"/);

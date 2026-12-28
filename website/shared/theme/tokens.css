@@ -166,7 +166,7 @@
 /* ---- Content-neutral inspection surfaces (identical in both themes) ---- */
 :root {
   --eigetsu-studio-canvas: #262A2C;
-  --eigetsu-studio-canvas-mid: #6E7275;
+  --eigetsu-studio-canvas-mid: #707070;
   --eigetsu-studio-canvas-light: #C9CBC9;
   --eigetsu-studio-checker-a: #2E3235;
   --eigetsu-studio-checker-b: #383D40;

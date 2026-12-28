@@ -3,6 +3,28 @@
 // Folder entries describe files by extension; session entries already have a kind.
 // .bin is shared with the FData inventory, so only an entry whose header was
 // classified as a movie is a movie.
+// Archive paths alone identify a container, so include the descriptor offset.
+export function folderDeepLinkIdentity(entry) {
+  if (!entry) return null;
+  return entry.descriptor ? "fdata:" + JSON.stringify([entry.path, entry.descriptor.offset, entry.fileId, entry.ext]) : entry.path;
+}
+
+export function resolveFolderDeepLink(entries, identity) {
+  const exact = entries.filter(entry => folderDeepLinkIdentity(entry) === identity);
+  if (exact.length === 1) return exact[0];
+  if (exact.length) return null;
+  // Older links used the container path. Accept them only when unambiguous.
+  const legacy = entries.filter(entry => entry.path === identity);
+  return legacy.length === 1 ? legacy[0] : null;
+}
+
+export function resolveSavedFolderAsset(entries, asset) {
+  if (!asset) return null;
+  const matches=entries.filter(entry=>entry.path===asset.path&&entry.name===asset.name&&
+    (asset.offset==null||entry.descriptor?.offset===asset.offset));
+  return matches.length===1?matches[0]:null;
+}
+
 export function folderAssetKind(extension, entry = null) {
   switch (String(extension ?? "").toLowerCase()) {
     case "g1m": return "model";

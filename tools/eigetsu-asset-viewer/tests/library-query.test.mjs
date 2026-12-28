@@ -2,7 +2,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {folderAssetKind,filterSessionAssets,filterFolderAssets} from "../src/library-query.js";
+import {folderAssetKind,filterSessionAssets,filterFolderAssets,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "../src/library-query.js";
+
+test("archive links select the exact descriptor and reject ambiguous legacy paths",()=>{
+  const first={path:"Folder/archive.fdata",fileId:"12345678",ext:"g1m",descriptor:{offset:16}};
+  const second={...first,descriptor:{offset:32}};
+  const entries=[first,second], link=folderDeepLinkIdentity(second);
+  assert.notEqual(link,folderDeepLinkIdentity(first));
+  assert.equal(resolveFolderDeepLink(entries,link),second);
+  assert.equal(resolveFolderDeepLink(entries,first.path),null);
+  assert.equal(resolveFolderDeepLink([first],first.path),first);
+  const saved={path:first.path,name:"12345678.g1m"};
+  const named=entries.map(entry=>({...entry,name:saved.name}));
+  assert.equal(resolveSavedFolderAsset(named,saved),null);
+  assert.equal(resolveSavedFolderAsset(named,{...saved,offset:32}),named[1]);
+  const loose={path:"Folder/12345678.g1m"};
+  assert.equal(resolveFolderDeepLink([loose],folderDeepLinkIdentity(loose)),loose);
+});
 
 test("folder extensions map only supported assets",()=>{
   assert.equal(folderAssetKind("G1M"),"model");

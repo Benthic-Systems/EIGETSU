@@ -20,8 +20,9 @@ import {exportFBX} from "./export-fbx.js";
 import {localCinematicLabel,referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
   hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
 import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
+import {createCatalogOpener,catalogOpenGuidance,catalogSelectionKey} from "./catalog-open.js";
 import {mergePersonalLabels} from "./model-labels.js";
-import {filterSessionAssets,filterFolderAssets} from "./library-query.js";
+import {filterSessionAssets,filterFolderAssets,folderAssetKind,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "./library-query.js";
 import * as favoritesRecent from "./favorites-recent.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
@@ -51,6 +52,7 @@ import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,mat
   sameArchiveFingerprints,sameLooseDatabases,sameDatabaseOrder} from "./folder-store.js";
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {createLocalCinema} from "./local-cinema.js";
+import {createMovieLinkUI} from "./movie-link-ui.js";
 import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
@@ -86,6 +88,10 @@ const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
+const catalogOpener=createCatalogOpener();
+let catalogOpening=false;
+let restoredCatalogSelection=false;
+let navigationGeneration=0,navigationLoadGeneration=null,folderOpenToken=0,folderOpenStatus=null;
 const typeFilters={files:"all",folder:"all"};
 let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false};
@@ -95,7 +101,7 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
-let linkedTextures=[],linkedBytes=0,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
+let linkedTextures=[],linkedBytes=0,linkedStageIncomplete=false,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
 // One parsed G1T read per file ID for the current linking run: repeated chain
 // slots and the restored surface reuse it instead of reading the archive
 // again. It is cleared with the linked textures and on a folder change, so the
@@ -144,6 +150,25 @@ let folderRenderTimer=null,folderOpening=false;
 // archive indexing or a session restore.
 let looseProgress=null;
 const folderStore=createFolderStore();
+const movieLinks=createMovieLinkUI({
+  store:folderStore,entry:localCinematicLabel,
+  changed:()=>{if(libraryTab==="catalog"&&catalogSelection===localCinematicLabel.id)renderCatalog();},
+  openMovie:(link,file,movie)=>{
+    discardLinkedMovie();
+    if(library.filter(x=>!x.demo).length>=MAX_FILES)throw new Error("Session limit reached. Clear the session to open another movie.");
+    const item={id:"file-"+nextId++,name:link.label,size:file.size,cost:0,kind:"movie",
+      data:movie,file,localMovieLink:link.catalogId,sha256:null};
+    library.push(item);current=item.id;textureIndex=0;surface="";
+    revealCurrent();setLibraryTab("files");focusPreview();
+  },
+  discardMovie:()=>discardLinkedMovie()
+});
+function discardLinkedMovie(){
+  const index=library.findIndex(item=>item.localMovieLink===localCinematicLabel.id);
+  if(index<0)return;
+  const item=library[index];library.splice(index,1);
+  if(current===item.id){releaseMovieUrl();current=library[0].id;textureIndex=0;surface="";show();}
+}
 const favoritesRecentStore=favoritesRecent.createFavoritesRecentStore();
 const favoriteIdentities=new Set();
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
@@ -255,6 +280,7 @@ function setLibraryTab(tab){
   // have no animatable asset, so it collapses there too.
   if(!workspaceLayout){}else if(tab!=="files"){workspaceLayout.timelineCollapsed=true;applyWorkspaceLayout();}
   else applyTimelineForAsset(selected()?.kind);
+  if(folderView&&folder.connected)void refreshFolderRecent();
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s or .texinfo files. Your session clears when you close this page.";
@@ -311,18 +337,30 @@ function renderCatalog(){
   $("catalog-subtitle").textContent=entry?entry.variant:"Search by character, variant or file ID.";
   if(!entry)return;
   const cinematic=entry.id===localCinematicLabel.id;
+  const bookmark=movieLinks.state();
+  $("catalog-open-title").textContent=cinematic?"Open a local movie":"Open the model locally";
+  $("catalog-movie-clear").hidden=!cinematic||!bookmark.link;
+  $("catalog-movie-relink").hidden=!cinematic||!bookmark.link;
+  $("catalog-open").disabled=cinematic&&(bookmark.loading||bookmark.busy);
+  $("catalog-movie-clear").disabled=bookmark.busy;
+  $("catalog-movie-relink").disabled=bookmark.busy;
   if(cinematic){
-    $("catalog-status").textContent="Local cinematic · identity unverified";
+    $("catalog-status").textContent=bookmark.link?"User-selected · identity unverified":"Local cinematic · identity unverified";
     $("catalog-status").dataset.status="reference";
-    $("catalog-evidence").textContent=entry.evidence;
+    $("catalog-evidence").textContent="The catalog does not establish a file identity. Choose an authorized local movie to bookmark it yourself.";
     const info=$("catalog-info");info.replaceChildren();
-    const row=node("div");row.append(node("dt","Media"),node("dd","User-selected local movie"));
-    info.append(row);
-    $("catalog-instructions").textContent="Browse local movies and select the intended file. No verified file identity or timing is supplied.";
-    $("catalog-open").textContent="Browse local movies";
+    for(const [label,value] of bookmark.link?[["Bookmark",bookmark.link.label],["Local file",bookmark.link.name],
+      ["Identity","User-selected · unverified"],["Storage",bookmark.persistent?"Saved in this browser":"This page only"]]:
+      [["Media","No local movie linked"]]){
+      const row=node("div");row.append(node("dt",label),node("dd",value));info.append(row);
+    }
+    $("catalog-instructions").textContent=bookmark.link?
+      "Open the linked local movie, or clear or relink it. File access may need permission again.":
+      "Choose one local movie and confirm its bookmark name. No catalog file identity is verified.";
+    $("catalog-open").textContent=bookmark.link?"Open linked movie":"Choose and link movie";
     $("catalog-folder").hidden=true;
     $("catalog-remove").hidden=true;
-    $("catalog-message").textContent="";
+    $("catalog-message").textContent=bookmark.message;
     return;
   }
   $("catalog-status").textContent=entry.status==="personal"?"Personal label":entry.status==="candidate"?"DLC candidate · unverified":"Scene reference · unverified";
@@ -355,10 +393,11 @@ function listCatalog(){
       catalogSelection=entry.id;
       markCatalogSelection(root.children,b);
       renderCatalog();
+      if(entry.id!==localCinematicLabel.id)void openCatalogSelection(entry,"catalog-message");
     });root.append(b);
   }
   if(!entries.length)root.append(node("p","No matching catalog entries.","empty-list"));
-  $("library-count").textContent=fmt(entries.length);
+  setLibraryCount(entries.length);
   renderCatalog();
 }
 function visibleAssets(){
@@ -369,22 +408,27 @@ function visibleAssets(){
 }
 function listInventory(){
   const model=inventory.model,root=$("library-list"),matches=visibleAssets(),page=pageSlice(matches,catalogLimit);
+  if(restoredCatalogSelection&&assetSelection&&matches.includes(assetSelection)&&!page.items.includes(assetSelection))
+    page.items[page.items.length-1]=assetSelection;
+  restoredCatalogSelection=false;
   root.replaceChildren();
   // Keep the selection visible after filtering or resetting the page limit.
   if(!assetSelection||!page.items.includes(assetSelection))assetSelection=page.items[0]??null;
   for(const asset of page.items){
-    const identity=model.identityFor(asset),name=identity.entry?.name??"0x"+asset.fileId+"."+asset.ext;
+    const identity=model.identityFor(asset),name=(!identity.hint&&identity.entry?.name)||"0x"+asset.fileId+"."+asset.ext;
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(asset.ext==="g1m"?"cube":asset.ext==="g1t"||asset.ext==="ktid"?"image":"folder"));
     const text=node("span",undefined,"asset-text");
-    text.append(node("span",name,"asset-name"),node("span",asset.ext.toUpperCase()+" · "+asset.archive,"asset-kind"));
+    text.append(node("span",name,"asset-name"),node("span",[asset.ext.toUpperCase(),
+      Number.isFinite(asset.size)?size(asset.size):null].filter(Boolean).join(" · "),"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
     b.append(ico,text);b.addEventListener("click",()=>{
       assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+      if(asset.ext==="g1m")void openCatalogSelection(asset,"asset-message");
     });root.append(b);
   }
   if(!matches.length)root.append(node("p",inventory.entries.length?"No matching catalog entries.":"No assets in this catalog.","empty-list"));
-  $("library-count").textContent=fmt(matches.length);
+  setLibraryCount(matches.length);
   $("folder-more").hidden=!page.hasMore;
   $("folder-more").textContent="Show more ("+fmt(page.remaining)+" remaining)";
   renderAsset();
@@ -398,12 +442,12 @@ function renderAsset(){
   const model=inventory.model,identity=model.identityFor(asset),names=model.namesFor(asset);
   const duplicate=model.duplicateGroups.get(asset.sha256),collision=model.fileIdGroups.get(asset.fileId);
   const archive=inventory.meta.archives.get(asset.archive);
-  $("catalog-title").textContent=identity.entry?.name??"0x"+asset.fileId+"."+asset.ext;
-  $("catalog-subtitle").textContent=identity.entry?.variant??"Inventory asset";
+  $("catalog-title").textContent=(!identity.hint&&identity.entry?.name)||"0x"+asset.fileId+"."+asset.ext;
+  $("catalog-subtitle").textContent=identity.hint?"File ID hint · "+identity.entry.name:identity.entry?.variant??"Inventory asset";
   const status=$("asset-status");status.textContent=identityLabel(identity);status.dataset.status=identity.kind;
-  $("asset-evidence").textContent=identity.entry?.evidence??(identity.hint?
+  $("asset-evidence").textContent=identity.hint?
     "Only a file ID hint matched; the SHA-256 differs, so this is not a confirmed identity.":
-    "No reference entry, personal label or embedded name matches this file ID or SHA-256. The identity is unknown.");
+    identity.entry?.evidence??"No reference entry, personal label or embedded name matches this file ID or SHA-256. The identity is unknown.";
   const primarySource=identity.entry?.source??(identity.entry?.status==="personal"?"personal label":identity.entry?"reference entry":null);
   const sourceText=primarySource?primarySource+(identity.entry?.confidence?" · "+identity.entry.confidence+" confidence":"")+(identity.hint?" · file ID hint":""):"None";
   const info=$("asset-info");info.replaceChildren();
@@ -450,6 +494,12 @@ function sessionUsage(){
 }
 const fmt=n=>new Intl.NumberFormat().format(n);
 function size(n){return n<1024?fmt(n)+" B":n<1048576?(n/1024).toFixed(1)+" KiB":(n/1048576).toFixed(1)+" MiB";}
+function setLibraryCount(count){
+  const badge=$("library-count");
+  badge.textContent=fmt(count);
+  badge.title=fmt(count)+" matching results";
+  badge.setAttribute("aria-label",badge.title);
+}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function icon(name){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("class","icon");s.setAttribute("aria-hidden","true");
   const u=document.createElementNS("http://www.w3.org/2000/svg","use");u.setAttribute("href","#i-"+name);s.append(u);return s;}
@@ -505,7 +555,7 @@ function list(){
     });root.append(b);
   }
   if(!entries.length)root.append(node("p","No matching files.","empty-list"));
-  $("library-count").textContent=fmt(entries.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
+  setLibraryCount(entries.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
 }
 function details(rows){
   const dl=$("file-info");dl.replaceChildren();
@@ -581,7 +631,49 @@ function folderWhyText(){
   lines.push("Only the folder index and session settings are saved - names, paths, IDs, archive fingerprints and view state, never game file contents.");
   return lines.join(" ");
 }
+let folderManagementConnected=false,folderRecentRequest=0,folderRecentGeneration=-1;
+function updateFolderBrowser(){
+  const connected=!!folder.connected;
+  $("folder-panel").dataset.connected=String(connected);
+  $("connected-browser").hidden=!connected;
+  if(connected!==folderManagementConnected){
+    $("folder-management").open=!connected;
+    folderManagementConnected=connected;
+    if(!connected){folderRecentGeneration=-1;folderRecentRequest++;}
+  }
+  // A reconnect can finish indexing after the browser first becomes visible.
+  // Resolve saved recents once the complete set of entries is available.
+  if(connected&&folder.finished&&folderRecentGeneration!==folderGeneration){
+    folderRecentGeneration=folderGeneration;
+    void refreshFolderRecent();
+  }
+}
+async function refreshFolderRecent(){
+  const request=++folderRecentRequest,root=$("folder-recent-list");
+  const records=await favoritesRecentStore.loadRecent().catch(()=>[]);
+  if(request!==folderRecentRequest||!folder.connected)return;
+  root.replaceChildren();
+  let count=0;
+  for(const rec of records){
+    if(rec.kind!=="folder"||rec.folderName!==folder.name)continue;
+    const entry=savedFolderEntry(rec);
+    if(!entry)continue;
+    const button=node("button",undefined,"folder-recent-row");button.type="button";
+    const bytes=entry.size??entry.descriptor?.raw;
+    button.append(node("span",entry.catalogMatch?.name??entry.name,"asset-name"),
+      node("span",[entry.ext.toUpperCase(),Number.isFinite(bytes)?size(bytes):null].filter(Boolean).join(" · "),"asset-kind"));
+    button.addEventListener("click",()=>void openFolderEntry(entry));
+    root.append(button);
+    if(++count===5)break;
+  }
+  if(!count)root.append(node("p","Opened assets from this folder will appear here.","field-note"));
+}
+$("folder-search").addEventListener("click",()=>{
+  if(libraryTab!=="folder")setLibraryTab("folder");
+  $("search").focus();$("search").scrollIntoView({block:"nearest"});
+});
 function folderStatus(){
+  updateFolderBrowser();
   $("folder-status").textContent=folder.status;
   $("folder-cancel").hidden=!folder.indexing&&!folder.reconnecting;
   $("folder-clear").hidden=!folder.connected;
@@ -657,15 +749,18 @@ function listFolder(){
     const label=entry.catalogMatch??entry.reference,summary=movieSummary(entry.movie);
     // Human-readable catalog name first; the filename and evidence stay secondary.
     const evidence=entry.catalogMatch?"SHA-256 match":entry.reference?"ID hint":null;
-    const secondary=summary??[evidence?evidence+" · "+entry.ext.toUpperCase():entry.ext.toUpperCase(),entry.path].join(" · ");
+    const bytes=entry.size??entry.descriptor?.raw;
+    const secondary=summary??[evidence,entry.ext.toUpperCase(),Number.isFinite(bytes)?size(bytes):null].filter(Boolean).join(" · ");
     text.append(node("span",label?label.name:entry.name,"asset-name"),
-      node("span",[label?entry.name:null,secondary].filter(Boolean).join(" · "),"asset-kind"));
-    b.title=entry.path+" · "+entry.name;b.append(ico,text);
+      node("span",secondary,"asset-kind"));
+    if(label)text.append(node("span",entry.name,"asset-filename"));
+    b.title=entry.path+" · "+entry.name;
+    b.setAttribute("aria-current",String(selected()?.folderKey===entry.key));b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));
     root.append(rowWithFavorite(b,favoriteRecordForEntry(entry),()=>{if(libraryTab==="folder")listFolder();}));
   }
   if(!matches.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives…":"No matching assets."):"Choose a game folder to begin.","empty-list"));
-  $("library-count").textContent=fmt(matches.length);
+  setLibraryCount(matches.length);
   $("folder-more").hidden=count>=matches.length;
   $("folder-more").textContent="Show more ("+fmt(matches.length-count)+" remaining)";
 }
@@ -711,7 +806,7 @@ function listFavorites(){
       root.append(rowWithFavorite(b,rec,()=>{if(libraryTab==="favorites")listFavorites();}));count++;
     }
     if(!records.length||!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No favorites yet."}));
-    $("library-count").textContent=String(count);
+    setLibraryCount(count);
   }).catch(()=>{});
 }
 function listRecent(){
@@ -733,13 +828,14 @@ function listRecent(){
       root.append(b);count++;
     }
     if(!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No recent items."}));
-    $("library-count").textContent=String(count);
+    setLibraryCount(count);
   }).catch(()=>{});
 }
 function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
 }
 function resetFolder(){
+  cancelCatalogOpen();
   meshGroupViews.get(previewModelItem)?.invalidateFolder?.();
   folderGeneration++;speculationContexts.bumpFolder();looseProgress=null;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
@@ -964,7 +1060,8 @@ async function restoreSurface(saved){
 // file preview, so its identity is not lost.
 let sessionAsset=null;
 function noteSessionAsset(entry){
-  sessionAsset=entry?{path:entry.path,name:entry.name,ext:entry.ext,fileId:entry.fileId??null}:null;
+  sessionAsset=entry?{path:entry.path,name:entry.name,ext:entry.ext,fileId:entry.fileId??null,
+    ...(entry.descriptor?{offset:entry.descriptor.offset}:{})}:null;
 }
 function sessionRecord(){
   const entry=currentFolderEntry();
@@ -988,6 +1085,7 @@ function sessionRecord(){
   // Panel size and workspace mode are reserved for a later phase.
   return {version:1,folderName:folder.name,asset,camera,motion,
     texture:item&&(item.kind==="texture"||surfaceItem)?{index:textureIndex,slice:textureSlice,
+      ...(surfaceItem&&surfaceMode?{mode:surfaceMode}:{}),
       surface:surfaceItem?{path:surfaceEntry?.path??null,name:surfaceItem.name,
         fileId:surfaceItem.fileId??null,index:surfaceIndex,slice:textureSlice}:null}:null,
     panel:null,workspace:null,restoreEnabled:sessionRestoreEnabled,savedAt:Date.now()};
@@ -1028,6 +1126,11 @@ function flushSessionSave(){
   clearTimeout(sessionSaveTimer);sessionSaveTimer=null;
   void saveSession();
 }
+// Start the write on explicit texture choices before an immediate navigation.
+function saveTextureChoice(){
+  scheduleSessionSave(0);
+  flushSessionSave();
+}
 const clampNumber=(value,min,max)=>Math.max(min,Math.min(max,value));
 async function restoreSession(){
   const saved=initialSession;
@@ -1038,7 +1141,7 @@ async function restoreSession(){
   const authority=sessionAuthority,live=()=>authority===sessionAuthority;
   try{
     const generation=folderGeneration;
-    const entry=folder.entries.find(x=>x.path===saved.asset.path&&x.name===saved.asset.name);
+    const entry=resolveSavedFolderAsset(folder.entries,saved.asset);
     if(!entry){
       // The asset moved or was removed: drop the record and say so once.
       initialSession=null;
@@ -1083,14 +1186,23 @@ async function restoreSession(){
       // Resolve the surface after reconnect by stable identity, keeping the
       // saved texture entry index. A texture loaded separately is reopened from
       // the folder index when possible.
-      const surfaceItem=await restoreSurface(saved.texture.surface);
-      if(!live()||generation!==folderGeneration)return;
-      if(surfaceItem){
+      // Automatic assignment has already rebuilt the per-material GPU maps.
+      // Applying its preview surface as a manual selection would clear those
+      // maps and paint every mesh with the last texture. Older records have no
+      // mode; the automatic preview is the last assigned target, so recognize
+      // that identity when possible. Explicit manual selections still win.
+      const savedSurface=saved.texture.surface,automatic=textureItem(surface);
+      const legacyAuto=!saved.texture.mode&&surfaceMode==="auto"&&automatic&&savedSurface&&
+        automatic.name===savedSurface.name&&automatic.fileId===savedSurface.fileId&&
+        surfaceIndex===savedSurface.index&&(!savedSurface.path||folderEntryPath(automatic)===savedSurface.path);
+      const surfaceItem=saved.texture.mode==="auto"||legacyAuto?null:await restoreSurface(savedSurface);
+      if(!live()||generation!==folderGeneration||current!==openedId||linkToken!==autoLinkToken)return;
+      if(saved.texture.mode!=="auto"&&!legacyAuto&&surfaceItem){
         const textures=surfaceItem.data.textures;
         let index=Number.isSafeInteger(saved.texture.surface.index)?saved.texture.surface.index:0;
         if(!textures[index]?.supported)index=textures.findIndex(x=>x.supported);
         if(index>=0)setSurface(surfaceItem.id,index);
-      }else if(saved.texture.surface)missingSurface=true;
+      }else if(saved.texture.mode!=="auto"&&!legacyAuto&&savedSurface)missingSurface=true;
     }
     if(saved.motion){
       // Loading a saved clip awaits folder reads. A selection change during
@@ -1139,12 +1251,17 @@ async function restoreSession(){
       else pendingBlend=null;
     }
     if(!live())return;
+    if(saved.texture?.mode==="auto"&&linkedStageIncomplete){
+      sessionStatus("Automatic texture bindings could not be restored. Retry automatic linking.");
+      return;
+    }
     sessionStatus("Restored the last session"+(saved.asset?" for "+saved.asset.name:"")+"."+
       (missingSurface?" The saved surface texture could not be reopened; select it again.":""));
     void saveSession();
   }catch{}
 }
 async function resetSession(){
+  cancelCatalogOpen();cancelPendingNavigation();
   ++sessionAuthority;++sessionRevision;
   if(sessionSaveTimer!==null){clearTimeout(sessionSaveTimer);sessionSaveTimer=null;}
   initialSession=null;sessionRestoreFor="";
@@ -1166,6 +1283,7 @@ for(const type of ["pointerup","wheel","keyup"])
 window.addEventListener("pagehide",flushSessionSave);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushSessionSave();});
 async function forgetFolder(){
+  cancelCatalogOpen();cancelPendingNavigation();
   ++persistenceRevision;++sessionAuthority;++sessionRevision;
   if(sessionSaveTimer!==null){clearTimeout(sessionSaveTimer);sessionSaveTimer=null;}
   initialSession=null;sessionRestoreFor="";
@@ -1374,8 +1492,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folderStatus();scheduleFolderList();
     // The saved asset is normally an archive entry that the reuse above has
     // already added. A saved loose movie waits for the .bin pass instead.
-    const assetReady=!initialSession?.asset||folder.entries.some(entry=>
-      entry.path===initialSession.asset.path&&entry.name===initialSession.asset.name);
+    const assetReady=!initialSession?.asset||!!resolveSavedFolderAsset(folder.entries,initialSession.asset);
     const restoreNow=()=>{if(folder.finished){scheduleObjectIndexWarm();void onFolderReady();}};
     if(folder.finished)await saveCurrentFolder();
     retryAutoLink();
@@ -1466,22 +1583,26 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   }catch(error){folder.indexing=false;stopFolderWorker();folder.status="Unable to start the indexer: "+error.message;
     pendingFolderMessage(folder.name,"Indexing could not start.");folderStatus();}
 }
-async function openFolderEntry(entry,{save=true}={}){
+async function openFolderEntry(entry,{save=true,navigation=null}={}){
+  const request=navigationGeneration;
+  const live=()=>request===navigationGeneration&&(!navigation||navigation.live());
+  if(!live())return;
   if(!folder.connected){
     folder.status=savedRecord&&!savedRecord.handle?"Re-select the saved folder before opening an asset.":
       savedRecord?"Reconnect the saved folder before opening an asset.":"Choose the game folder before opening an asset.";
     folderStatus();$("folder-reconnect").focus();return;
   }
-  if(folderOpening||loading)return;
-  const noteRecent=()=>void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
+  if((folderOpening&&!navigation)||loading)return;
+  const noteRecent=()=>void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()}).then(()=>{if(libraryTab==="folder"&&folder.connected)void refreshFolderRecent();}).catch(()=>{});
   const existing=library.find(x=>x.folderKey===entry.key);
   if(existing){
     if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}
-    current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();
+    current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab(navigation?.view??"files");
+    if(!navigation||navigation.view==="files")focusPreview();
     // Re-selecting an opened asset is a selection change and must persist it.
     noteSessionAsset(entry);if(save)void saveSession();
     noteRecent();
-    pushDeepLink();
+    if(!navigation)pushDeepLink();
     return;
   }
   if(entry.movie){
@@ -1493,24 +1614,27 @@ async function openFolderEntry(entry,{save=true}={}){
       data:entry.movie,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,file:entry.file};
     library.push(item);current=item.id;textureIndex=0;surface="";
     revealCurrent();
-    if(libraryTab!=="files")setLibraryTab("files");else{list();show();}
+    if(!navigation&&libraryTab!=="files")setLibraryTab("files");else if(libraryTab==="files"){list();show();}
     noteSessionAsset(entry);
     if(save)void saveSession();
-    focusPreview();noteRecent();pushDeepLink();return;
+    if(!navigation||navigation.view==="files")focusPreview();noteRecent();if(!navigation)pushDeepLink();return;
   }
-  folderOpening=true;const generation=folderGeneration,authority=sessionAuthority;
-  const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";folder.status=openingStatus;folderStatus();
+  const token=++folderOpenToken;
+  if(!navigation)folderOpening=true;const generation=folderGeneration,authority=sessionAuthority;
+  const prior=folder.status,openingStatus="Opening "+entry.name+" locally…";
+  if(!navigation)folderOpenStatus={token,prior,openingStatus};
+  folder.status=openingStatus;folderStatus();
   try{
     let file=entry.file;
     if(!file){
       const bytes=await readFolderEntryBytes(entry);
       file=new File([bytes],entry.name,{type:"application/octet-stream"});
     }
-    if(generation!==folderGeneration)return;
-    await openFiles([file],entry.key);
+    if(generation!==folderGeneration||!live())return;
+    await openFiles([file],entry.key,null,navigation,live);
     // A folder switch during the read/open must not note or save an asset from
     // the previous folder into the new one.
-    if(generation!==folderGeneration)return;
+    if(generation!==folderGeneration||!live())return;
     const opened=library.find(x=>x.folderKey===entry.key);
     if(!opened){
       folder.status="Could not open "+entry.name+". Check the file format and session limits.";
@@ -1522,8 +1646,12 @@ async function openFolderEntry(entry,{save=true}={}){
       if(save&&authority===sessionAuthority)void saveSession();
       noteRecent();
     }
-  }catch(error){if(generation===folderGeneration)folder.status="Could not open "+entry.name+": "+error.message;}
-  finally{if(generation===folderGeneration){folderOpening=false;folderStatus();pushDeepLink();}}
+  }catch(error){if(generation===folderGeneration&&live())folder.status="Could not open "+entry.name+": "+error.message;}
+  finally{if(generation===folderGeneration&&token===folderOpenToken){
+    if(!navigation){folderOpening=false;folderOpenStatus=null;}
+    else if(!live()&&folder.status===openingStatus)folder.status=prior;
+    folderStatus();if(!navigation&&live())pushDeepLink();
+  }}
 }
 // Read one indexed folder entry. Loose files and FData entries share this path
 // so automatic linking reads exactly what opening the asset would read.
@@ -1694,13 +1822,14 @@ const STAGE_LIST_LIMIT=200;
 // load order, and out-of-range entries stay unresolved.
 function refreshStagePanel(message){
   const item=previewModelItem??selected(),rows=item?.kind==="model"
-    ? stageAssignments({textureStages:item.data.textureStages,materialCount:item.data.materialCount,textureItems:textureItems()})
+    ? stageAssignments({textureStages:item.data.textureStages,materialCount:item.data.materialCount,textureItems:linkedStageIncomplete?[]:textureItems()})
     : [];
   stageRows=rows;
   const textures=textureItems(),note=$("stage-note");
-  $("auto-assign").disabled=!rows.length||!textures.length;
+  $("auto-assign").disabled=linkedStageIncomplete||!rows.length||!textures.length;
   $("stage-list").replaceChildren();
-  if(!rows.length)note.textContent="This model has no texture-stage entries.";
+  if(linkedStageIncomplete)note.textContent="The linked texture chain is incomplete. Stage indices cannot be resolved safely. Retry automatic linking.";
+  else if(!rows.length)note.textContent="This model has no texture-stage entries.";
   else if(!textures.length)note.textContent="Load one or more G1T files to resolve stage indices. Entries are concatenated in load order.";
   else note.textContent="Stage indices address the loaded G1T entries in load order: "+
     textures.slice(0,5).map(x=>x.name).join(", ")+(textures.length>5?" +"+fmt(textures.length-5)+" more":"")+".";
@@ -1716,7 +1845,9 @@ function refreshStagePanel(message){
         node("span",row.entry.itemName+" · Texture "+row.entry.index,"stage-texture"));
       b.setAttribute("aria-label","Material "+row.material+", "+typeText+", "+row.entry.itemName+" texture "+row.entry.index+". Preview this texture.");
       b.dataset.itemId=row.entry.itemId;b.dataset.index=String(row.entry.index);
-      b.addEventListener("click",()=>setSurface(row.entry.itemId,row.entry.index,row.stage.type));
+      b.addEventListener("click",()=>{
+        if(setSurface(row.entry.itemId,row.entry.index,row.stage.type))saveTextureChoice();
+      });
       li.append(b);
     }else{
       const div=node("div",undefined,"stage-row stage-unresolved");
@@ -1802,6 +1933,7 @@ function cancelThumbnails(){
   thumbnailImages.clear();
 }
 function clearLinkedTextures(){
+  linkedStageIncomplete=false;
   g1tReads.clear();
   cancelThumbnails();
   if(!linkedTextures.length&&!linkedBytes)return;
@@ -2222,18 +2354,22 @@ async function autoLinkModel(item){
       textureProgress("loading",{done:applied,total:required,missing:failed});
     }
     if(token!==autoLinkToken||run!==textureRun)return;
+    // A missing container has an unknown number of entries. Any later
+    // positional index may now refer to the wrong texture, so withhold stage
+    // resolution until a complete chain can be loaded.
+    linkedStageIncomplete=failed>0||result.missing.length>0||result.truncated;
     textureProgress("applying",{done:applied,total:required,missing:failed});
     surfaceOptions();refreshStagePanel();
-    if(stageRows.length)autoAssignTextures();
+    if(stageRows.length&&!linkedStageIncomplete)autoAssignTextures();
     const missing=result.missing.length+failed;
     let message="Linked "+fmt(linkedTextures.length)+" texture"+(linkedTextures.length===1?"":"s")+", "+fmt(missing)+" missing.";
-    if(missing)message+=" Stage indices after a missing slot are shifted.";
+    if(linkedStageIncomplete)message+=" Stage resolution is withheld until the chain is complete.";
     if(result.truncated&&result.reason)message+=" "+result.reason;
-    autolinkStatus(message,missing?"warn":"ok");
-    assignmentRecord(missing?"Missing":"Complete",{required,linked:applied,missing,
-      note:missing?"Some texture entries are missing; stage indices after a missing slot are shifted.":"Every required texture was applied."});
-    textureProgress(missing?"missing":"complete",{done:applied,total:required,missing,
-      message:missing?message:undefined});
+    autolinkStatus(message,linkedStageIncomplete?"warn":"ok");
+    assignmentRecord(linkedStageIncomplete?"Missing":"Complete",{required,linked:applied,missing,
+      note:linkedStageIncomplete?"The texture chain is incomplete; stage resolution is withheld.":"Every required texture was applied."});
+    textureProgress(linkedStageIncomplete?"missing":"complete",{done:applied,total:required,missing,
+      message:linkedStageIncomplete?message:undefined});
   }catch(error){
     if(token!==autoLinkToken||run!==textureRun)return;
     const text="Automatic linking failed: "+String(error?.message||error);
@@ -3032,7 +3168,7 @@ function showModel(item,{keepCamera=false}={}){
     // Consolidated counts for the workspace status bar.
     const vertices=meshes.reduce((n,m)=>n+m.positions.length/3,0);
     const triangles=meshes.reduce((n,m)=>n+m.indices.length/3,0);
-    $("status-counts").textContent="V "+fmt(vertices)+" · T "+fmt(triangles);
+    $("status-counts").textContent="Vertices "+fmt(vertices)+" · Triangles "+fmt(triangles);
   }
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
@@ -5011,7 +5147,7 @@ function releaseMovieUrl(){
   if(movieUrl!==null){URL.revokeObjectURL(movieUrl);movieUrl=null;}
   movieFile=null;
   const video=$("movie-video");
-  if(video){video.removeAttribute("src");try{video.load();}catch{}}
+  if(video){video.onerror=null;video.removeAttribute("src");try{video.load();}catch{}}
 }
 // Release the blob URL when the page unloads. Guarded so the preview helpers
 // stay usable in a bare context without a DOM.
@@ -5031,7 +5167,7 @@ function movieResolutionLabel(movie){
     movie.width+"×"+movie.height:"resolution Unknown";
 }
 function movieKindLabel(movie){
-  return movie?.container==="webm"?"WebM movie":movie?.container==="asf"?"ASF/WMV movie":"Movie";
+  return movie?.container==="webm"?"WebM movie":movie?.container==="asf"?"ASF/WMV movie":movie?.container==="mp4"?"MP4 movie":"Movie";
 }
 function movieSummary(movie){
   if(!movie)return null;
@@ -5064,16 +5200,28 @@ function showMovie(item){
     ["Audio tracks",movie.audioTrackCount==null?"Unknown":fmt(movie.audioTrackCount)]]);
   $("movie-summary").textContent=movieSummary(movie);
   if(movie.playable){
-    note.textContent=movie.audioTrackCount>0?"This movie contains an audio track.":MOVIE_AUDIO_NOTE;note.dataset.state="info";
+    note.textContent=item.localMovieLink?"User-selected local movie · catalog identity unverified.":movie.audioTrackCount>0?"This movie contains an audio track.":MOVIE_AUDIO_NOTE;note.dataset.state="info";
     if(item.file){
       video.hidden=false;
       if(movieFile!==item.file){
-        movieUrl=URL.createObjectURL(item.file.slice(0,item.file.size,"video/webm"));movieFile=item.file;
+        const mime=item.localMovieLink&&movie.container==="mp4"?"video/mp4":"video/webm";
+        movieUrl=URL.createObjectURL(item.file.slice(0,item.file.size,mime));movieFile=item.file;
         video.src=movieUrl;
         video.load();
       }
-      localCinema??=createLocalCinema($("movie-wrap"));
-      localCinema.open(item.file);
+      if(item.localMovieLink){
+        // Play the chosen media as-is using the browser's native controls.
+        localCinema?.close();video.controls=true;
+        video.onerror=()=>{
+          if(movieFile===item.file){
+            note.textContent="This browser could not play the selected file. Relink a supported movie.";
+            note.dataset.state="warning";
+          }
+        };
+      }else{
+        localCinema??=createLocalCinema($("movie-wrap"));
+        localCinema.open(item.file);
+      }
     }else{
       note.textContent=MOVIE_AUDIO_NOTE+" Reconnect the game folder to load this file.";
       video.hidden=true;
@@ -5169,14 +5317,16 @@ function show(){
   // Source identifiers follow every selection, not only family assets.
   updateResearchFieldCounts();
 }
-async function openFiles(files,folderKey=null){
-  if(loading){notice("Wait for the current selection to finish, or clear the session.");return;}
-  stopMotion();
+async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=null){
+  if(loading){if(direct)return "busy";notice("Wait for the current selection to finish, or clear the session.");return;}
+  const requestedTarget=direct||navigation||folderKey?null:requestedCatalogHash;
+  if(!direct&&!navigation&&!guard&&!requestedTarget)stopMotion();
   const generation=++loadGeneration,errors=[];let opened=false,openedItem=null;loading=true;list();
+  if(navigation||guard)navigationLoadGeneration=generation;
   // A folder open belongs to the folder it started in. A folder switch while a
   // read is pending must leave the library, selection and preview untouched.
   const folderGuard=folderKey?folderGeneration:null;
-  const folderLive=()=>folderGuard===null||folderGuard===folderGeneration;
+  const folderLive=()=>(folderGuard===null||folderGuard===folderGeneration)&&(!navigation||navigation.live())&&(!guard||guard());
   try {
   for(const file of files){
     if(generation!==loadGeneration||!folderLive())return;
@@ -5187,12 +5337,14 @@ async function openFiles(files,folderKey=null){
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
     if(sessionUsage()+file.size>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
     try{
-      const bytes=await file.arrayBuffer();
+      const bytes=direct?direct.bytes.slice().buffer:await file.arrayBuffer();
+      if(direct&&!direct.live())return "cancelled";
       if(generation!==loadGeneration||!folderLive())return;
       const ktsr=["ktsr","srsa","sgcbin","file"].includes(ext);
       const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="efpl"?parseEFPL(bytes):ext==="grp"?parseGRP(bytes):ext==="133d2c3b"?parseSID(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="rigbin"?parseRigbin(bytes):(ext==="kidsrender"||ext==="kidstask")?parseKidsdb(bytes):ext==="5b2970fc"?parseKTF2(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes,{compact:true,maxRecords:MAX_KIDSOBJDB_COMPACT_RECORDS}):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):ext==="kscl"?parseKSCL(bytes):ext==="2a7f3f74"?parseMNS(bytes):ext==="g1n"?parseG1N(bytes):ext==="1a6300fd"?parseSE1G(bytes):ext==="sclshape"?parseSclShape(bytes):ext==="6dbd6ea6"?parsePairWords(bytes):parseOID(bytes);
-      const sha256=["ktid","kidsobjdb","oid","g1s","g1e","efpl","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
+      const sha256=direct?direct.sha256:["ktid","kidsobjdb","oid","g1s","g1e","efpl","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration||!folderLive())return;
+      if(requestedTarget&&sha256!==requestedTarget)continue;
       const cost=ktsr?estimateKTSRBytes(data):ext==="g1co"?estimateG1COBytes(data):ext==="mtl"?estimateMTLBytes(data):ext==="texinfo"?estimateTexinfoBytes(data):ext==="g1s"?estimateG1SBytes(data):ext==="g1e"?estimateG1EBytes(data):ext==="efpl"?estimateEFPLBytes(data):ext==="kts"?estimateKTSBytes(data):ext==="g1mx"?estimateG1MXBytes(data):ext==="g1p"?estimateG1PBytes(data):ext==="g1cox"?estimateG1COXBytes(data):ext==="grp"?estimateGRPBytes(data):ext==="133d2c3b"?estimateSIDBytes(data):ext==="swg"?estimateSWGBytes(data):ext==="g1em"?estimateG1EMBytes(data):ext==="rigbin"?estimateRigbinBytes(data):(ext==="kidsrender"||ext==="kidstask")?estimateKidsdbBytes(data):ext==="5b2970fc"?estimateKTF2Bytes(data):ext==="kscl"?estimateKSCLBytes(data):["2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)?estimateOneoffBytes(data):ext==="g1m"?file.size+estimateG1MPreviewBytes(data):file.size+(data.submeshes||[]).reduce((n,m)=>n+m.positions.byteLength+m.normals.byteLength+m.uvs.byteLength+m.indices.byteLength,0);
       // With the WASM translation modules configured, a shader set keeps its
       // source bytes so the inspector can translate a program on demand; the
@@ -5201,26 +5353,30 @@ async function openFiles(files,folderKey=null){
       if(sessionUsage()+cost+(retainShaderSource?file.size:0)>MAX_SESSION){errors.push(file.name+": exceeds the session memory budget.");continue;}
       const item={id:"file-"+nextId++,name:file.name,size:file.size,cost:cost+(retainShaderSource?file.size:0),kind:data.kind,data,sha256,fileId:fileIdFromName(file.name),folderKey};
       if(retainShaderSource)item.dxbcSource=bytes;
+      if(direct||navigation||guard||requestedTarget)stopMotion();
       library.push(item);openedItem=item;opened=true;
     }catch(e){errors.push(file.name+": "+e.message);}
   }
   if(generation===loadGeneration&&folderLive()){
+    if(direct&&!openedItem)return "failed";
     if(openedItem){current=openedItem.id;textureIndex=0;surface="";}
-    const target=requestedCatalogHash;requestedCatalogHash=null;
+    const target=requestedTarget;if(!direct&&!navigation&&!folderKey)requestedCatalogHash=null;
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);
     if(match){current=match.id;textureIndex=0;surface="";}
     if(opened||match)revealCurrent();
-    if(opened&&libraryTab!=="files")setLibraryTab("files");else if(libraryTab==="files")show();
-    if(opened||match)focusPreview();
+    if(opened&&libraryTab!=="files"&&!navigation)setLibraryTab("files");else if(libraryTab==="files")show();
+    if((opened||match)&&(!navigation||navigation.view==="files"))focusPreview();
     if(target&&!match){
       const message="No selected file matched the catalog SHA-256.";
       if(inventory&&libraryTab==="catalog"&&assetSelection)$("asset-message").textContent=message;
       else if(libraryTab==="catalog")$("catalog-message").textContent=message;else notice(message);
     }
-    if(errors.length)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""),"error");
-    pushDeepLink();
+    if(errors.length&&!direct)notice(errors.slice(0,4).join(" ") +(errors.length>4?" More files were skipped.":""),"error");
+    if(!navigation)pushDeepLink();
+    if(direct)return "opened";
   }
-  } finally {if(generation===loadGeneration){loading=false;list();}}
+  } finally {if(navigationLoadGeneration===generation)navigationLoadGeneration=null;
+    if(generation===loadGeneration){loading=false;list();}}
 }
 function saveBlob(blob,name){
   const url=URL.createObjectURL(blob),a=node("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
@@ -5495,6 +5651,51 @@ $("asset-open").addEventListener("click",()=>{
   requestedCatalogHash=assetSelection.sha256;
   $("file-input").value="";$("file-input").click();
 });
+function cancelCatalogOpen(){
+  catalogOpener.cancel();
+  if(catalogOpening){
+    catalogOpening=false;
+    $("catalog-message").textContent="";$("asset-message").textContent="";
+  }
+}
+async function openCatalogSelection(target,messageId){
+  const generation=folderGeneration,authority=sessionAuthority;
+  catalogOpening=true;
+  $(messageId).textContent="Checking the local model…";
+  // Session folder keys include the folder generation. Never associate a
+  // loose session file or an older folder's hash with a current index entry.
+  const knownHashes=new Map(library.filter(x=>!x.demo&&x.kind==="model"&&x.folderKey&&x.sha256)
+    .map(x=>[x.folderKey,x.sha256]));
+  const status=await catalogOpener.open(target,folder,{
+    read:readFolderEntryBytes,hash:sha256Bytes,
+    knownHash:entry=>entry.sha256??knownHashes.get(entry.key),
+    stillValid:()=>generation===folderGeneration&&authority===sessionAuthority&&folder.connected&&
+      folder.finished&&folder.complete&&!folder.indexing,
+    commit:async(entry,bytes,sha256,live)=>{
+      if(!live())return "cancelled";
+      if(loading||folderOpening)return "busy";
+      const existing=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===sha256);
+      if(existing){
+        existing.folderKey=entry.key;entry.sha256=sha256;refreshFolderEntryLabels(entry);
+        current=existing.id;textureIndex=0;surface="";revealCurrent();noteSessionAsset(entry);
+        setLibraryTab("files");scheduleSessionSave(0);focusPreview();pushDeepLink();
+        return "opened";
+      }
+      const result=await openFiles([{name:entry.name,size:bytes.byteLength}],entry.key,{bytes,sha256,live});
+      if(result!=="opened"||!live())return result??"failed";
+      entry.sha256=sha256;refreshFolderEntryLabels(entry);noteSessionAsset(entry);void saveSession();
+      void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",
+        name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,
+        descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
+      return "opened";
+    }
+  });
+  // A later selection owns the message and preview now.
+  if(status==="cancelled"||generation!==folderGeneration||authority!==sessionAuthority)return;
+  catalogOpening=false;
+  if(status!=="opened")$(messageId).textContent=catalogOpenGuidance[status]??catalogOpenGuidance.failed;
+  else $(messageId).textContent="";
+}
 $("catalog-folder").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   folderQuery=entry.fileId||entry.name;typeFilters.folder="model";folderLimit=100;setLibraryTab("folder");
@@ -5513,8 +5714,8 @@ $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibr
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   if(entry.id===localCinematicLabel.id){
-    folderQuery="";typeFilters.folder="movie";folderLimit=100;setLibraryTab("folder");
-    if(!folder.connected)void pickFolder();
+    if(movieLinks.state().link)void movieLinks.open();
+    else movieLinks.dialog();
     return;
   }
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
@@ -5522,6 +5723,8 @@ $("catalog-open").addEventListener("click",()=>{
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });
+$("catalog-movie-relink").addEventListener("click",()=>movieLinks.dialog());
+$("catalog-movie-clear").addEventListener("click",()=>void movieLinks.clear());
 $("label-model").addEventListener("click",()=>{
   const item=selected();if(!item||item.demo||item.kind!=="model"||!item.sha256)return;
   const prior=personal.find(e=>e.sha256===item.sha256);
@@ -5567,7 +5770,7 @@ $("search").addEventListener("input",()=>{
 $("clear").addEventListener("click",()=>{
   loadGeneration++;loading=false;
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
-  autoLinkToken++;linkedTextures=[];linkedBytes=0;cancelThumbnails();
+  autoLinkToken++;linkedTextures=[];linkedBytes=0;linkedStageIncomplete=false;cancelThumbnails();
   rampItemId="";rampTextureIndex=-1;rampSlice=0;
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
@@ -6103,10 +6306,12 @@ function buildMeshGroups(item){
         markModelStateCustom();
       });
       const kind=group.synthetic?"":meshGroupKindLabel(group);
-      row.append(box,node("span",(group.label??(group.tag||"Unnamed group"))+(kind?" · "+kind:"")));
+      const label=node("span",(group.label??(group.tag||"Unnamed group"))+(kind?" · "+kind:""));
+      label.append(node("span"," · "+fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es"),"mesh-group-size"));
+      row.append(box,label);
       host.append(row);
       const tree=document.createElement("details");tree.className="mesh-group-tree";
-      tree.append(node("summary",fmt(group.indices.size)+" submesh"+(group.indices.size===1?"":"es")));
+      tree.append(node("summary","Submesh controls"));
       const submeshList=node("div",undefined,"mesh-submesh-list");
       let sources=[],page=0,rows=[],loaded=false;
       const sync=()=>{
@@ -6398,7 +6603,7 @@ $("surface-entry").addEventListener("change",()=>{
   autoSurfaces=[];
   if(!setSurface(surface,Number($("surface-entry").value)))$("surface-entry").value=String(surfaceIndex);
 });
-$("auto-assign").addEventListener("click",autoAssignTextures);
+$("auto-assign").addEventListener("click",()=>{autoAssignTextures();saveTextureChoice();});
 // 4D-3: thumbnails on by default; the preference stores only "on"/"off".
 $("texture-thumbnails-toggle").checked=thumbnailsEnabled;
 $("texture-thumbnails-toggle").addEventListener("change",()=>{
@@ -7031,8 +7236,7 @@ function recordDiagnostic(message,severity="info"){
   renderDiagnostics();
 }
 function renderDiagnostics(){
-  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning")
-    .reduce((total,entry)=>total+(entry.count??1),0);
+  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning").length;
   for(const id of ["diagnostics-count","diagnostics-count-2"]){
     const element=$(id);if(!element)continue;
     element.textContent=String(count);element.hidden=count===0;
@@ -7040,7 +7244,7 @@ function renderDiagnostics(){
   // Compact indicator in the stage header instead of persistent banners.
   const chip=$("stage-warnings");
   if(chip){
-    chip.hidden=count===0;
+    chip.hidden=true; // Diagnostics is available from the toolbar and status bar.
     $("stage-warnings-count").textContent=String(count);
   }
   const list=$("diagnostics-list");
@@ -7101,6 +7305,15 @@ function folderProgress(){
   if(!Number.isFinite(done)||!Number.isFinite(total)||total<=0)return null;
   return {done,total,percent:Math.min(100,Math.round(done/total*100))};
 }
+const savedCountCache=new WeakMap();
+function savedBrowsableCount(snapshot){
+  if(!savedCountCache.has(snapshot)){
+    let count=0;
+    for(const entry of snapshot.entries)if(folderAssetKind(entry.ext,entry))count++;
+    savedCountCache.set(snapshot,count);
+  }
+  return savedCountCache.get(snapshot);
+}
 function updateWorkspaceStatus(){
   const saved=savedRecord?.snapshot??null,name=folder.name||saved?.name||"No folder";
   const dotClass="status-dot"+(folder.connected?" connected":saved?" saved":"");
@@ -7120,7 +7333,11 @@ function updateWorkspaceStatus(){
     "Indexing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
     looseProgress?"Preparing "+fmt(looseProgress.done)+" / "+fmt(looseProgress.total):
     folder.connected?"Indexing: idle":"Indexing: -";
-  $("status-cache").textContent=saved?"Index saved · "+fmt(saved.entries.length)+" entries":"Index not saved";
+  // Saved entries may include motion and database files that are not browsable
+  // in the folder rail. Count the same kinds as filterFolderAssets, once per snapshot.
+  $("status-cache").textContent=saved?"Saved index · "+fmt(savedBrowsableCount(saved))+" browsable files":"Index not saved";
+  $("status-cache").title=saved?"Saved snapshot, before current search and filters. "+fmt(saved.entries.length)+" indexed entries, plus "+fmt(saved.databases?.length??0)+" linking databases.":"No saved index";
+  $("status-cache-scope").textContent=$("status-cache").textContent+" · "+$("status-cache").title;
 }
 // Inspector tabs: the existing sections are grouped into four real tab
 // panels. Nothing is rewritten, only re-parented, so every control and its
@@ -7485,7 +7702,7 @@ function initWorkspaceShell(){
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
-    $("folder-choose").focus({preventScroll:true});
+    (folder.connected?$("folder-search"):$("folder-choose")).focus({preventScroll:true});
   });
   $("retry-autolink").addEventListener("click",()=>{
     const item=selected();
@@ -7543,9 +7760,21 @@ let deepLinkInitialHash=null;
 let deepLinkFamily=null,deepLinkDisclosure=null;
 let deepLinkAppliedHash=null,deepLinkLastNotice="",deepLinkPendingAsset=null,deepLinkApplyErrors=0;
 
+function cancelPendingNavigation(){
+  ++navigationGeneration;
+  if(folderOpening){
+    folderOpening=false;++folderOpenToken;
+    if(folderOpenStatus&&folder.status===folderOpenStatus.openingStatus){folder.status=folderOpenStatus.prior;folderStatus();}
+    folderOpenStatus=null;
+  }
+  if(navigationLoadGeneration!==null&&navigationLoadGeneration===loadGeneration){
+    ++loadGeneration;loading=false;navigationLoadGeneration=null;
+  }
+}
+
 function parseDeepLink(raw){
   const state={active:false,mode:null,tab:null,view:null,domains:[],family:null,disclosure:null,
-    folder:null,asset:null,errors:[]};
+    folder:null,asset:null,catalog:null,errors:[]};
   const text=String(raw||"").replace(/^#/,"");
   if(!text)return state;
   let params;
@@ -7556,7 +7785,7 @@ function parseDeepLink(raw){
     return value;
   };
   const keys=new Set(params.keys());
-  state.active=[...keys].some(key=>["mode","tab","view","domain","family","disclosure","folder","asset"].includes(key));
+  state.active=[...keys].some(key=>["mode","tab","view","domain","family","disclosure","folder","asset","catalog"].includes(key));
   for(const [key,value] of params){
     switch(key){
       case "mode": state.mode=single(key,value,INSPECTOR_MODES,"mode");break;
@@ -7564,6 +7793,7 @@ function parseDeepLink(raw){
       case "view": state.view=single(key,value,DEEP_LINK_VIEWS,"library view");break;
       case "folder": state.folder=value||null;break;
       case "asset": state.asset=value||null;break;
+      case "catalog": state.catalog=value||null;break;
       case "family":
         state.family=single(key,value,RESEARCH_TABLES,"research family");break;
       case "disclosure":
@@ -7592,7 +7822,7 @@ function deepLinkAssetIdentity(item){
   if(!item)return null;
   if(item.demo)return "demo:"+item.id;
   const entry=item.folderKey?folderEntryForKey(item.folderKey):null;
-  return entry?.path??null;
+  return folderDeepLinkIdentity(entry);
 }
 
 function deepLinkHash(){
@@ -7601,6 +7831,10 @@ function deepLinkHash(){
   const tab=document.querySelector('.inspector-tabs [role="tab"][aria-selected="true"]')?.dataset.inspectorTab;
   if(tab&&tab!=="overview")params.set("tab",tab);
   if(libraryTab!=="files")params.set("view",libraryTab);
+  if(libraryTab==="catalog"){
+    const key=inventory?catalogSelectionKey(assetSelection,true):catalogSelectionKey(catalogEntries().find(e=>e.id===catalogSelection));
+    if(key)params.set("catalog",key);
+  }
   const domains=DEEP_LINK_DOMAINS.filter(domain=>$("research-"+domain)?.open);
   if(domains.length)params.set("domain",domains.join(","));
   if(deepLinkFamily&&RESEARCH_TABLES.includes(deepLinkFamily))params.set("family",deepLinkFamily);
@@ -7677,7 +7911,7 @@ function resolveDeepLinkAsset(state){
     return;
   }
   if(currentIdentity===identity){deepLinkPendingAsset=null;return;}
-  const entry=folder.entries.find(e=>e.path===identity);
+  const entry=resolveFolderDeepLink(folder.entries,identity);
   if(!entry){
     deepLinkNotice(folder.connected?
       "asset '"+identity+"' is unavailable in this folder.":
@@ -7687,7 +7921,9 @@ function resolveDeepLinkAsset(state){
   // The deep-linked asset wins over the remembered session; open it through
   // the same folder-entry path a click uses, never by writing IDB directly.
   sessionRestoreFor=folder.name;
-  void openFolderEntry(entry,{save:false}).then(()=>showDeepLinkErrors(state));
+  const token=navigationGeneration,hash=location.hash;
+  const navigation={view:state.view??"files",live:()=>token===navigationGeneration&&location.hash===hash};
+  return openFolderEntry(entry,{save:false,navigation}).then(()=>{if(navigation.live())showDeepLinkErrors(state);});
 }
 
 function showDeepLinkErrors(state){
@@ -7698,6 +7934,7 @@ function applyDeepLink({fromHistory=false}={}){
   if(!deepLinkReady)return;
   const hash=location.hash;
   if(!fromHistory&&hash===deepLinkAppliedHash)return;
+  cancelCatalogOpen();cancelPendingNavigation();
   deepLinkAppliedHash=hash;
   deepLinkApplyErrors=0;
   const state=parseDeepLink(hash);
@@ -7706,8 +7943,18 @@ function applyDeepLink({fromHistory=false}={}){
   if(!state.active){clearDeepLinkNotice();return;}
   deepLinkApplying=true;
   try{
+    if(state.view==="catalog"&&state.catalog){
+      if(inventory){
+        const asset=inventory.entries.find(e=>catalogSelectionKey(e,true)===state.catalog);
+        if(asset){assetSelection=asset;restoredCatalogSelection=true;resetCatalogFilters();$("search").value="";}
+      }else{
+        const entry=catalogEntries().find(e=>catalogSelectionKey(e)===state.catalog);
+        if(entry){catalogSelection=entry.id;$("search").value="";}
+      }
+    }
     setInspectorMode(state.mode||readInspectorMode(),{save:false});
-    if(state.view&&state.view!==libraryTab)setLibraryTab(state.view);
+    if((state.view??"files")!==libraryTab)setLibraryTab(state.view??"files");
+    else if(state.view==="catalog"&&state.catalog)listCatalog();
     inspectorTabSelect?.(state.tab||"overview");
     for(const domain of DEEP_LINK_DOMAINS){
       const el=$("research-"+domain);
@@ -7759,6 +8006,9 @@ async function onFolderReady(){
 
 function setupDeepLinks(){
   deepLinkReady=true;
+  // User input owns navigation from this point, including clicks on another row.
+  for(const type of ["click","keydown","input"])
+    document.addEventListener(type,()=>{cancelCatalogOpen();cancelPendingNavigation();},true);
   window.addEventListener("popstate",()=>applyDeepLink({fromHistory:true}));
   window.addEventListener("hashchange",()=>applyDeepLink({fromHistory:true}));
   // Event delegation observes existing UI actions without altering their
