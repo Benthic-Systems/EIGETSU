@@ -170,6 +170,7 @@ function discardLinkedMovie(){
   if(current===item.id){releaseMovieUrl();current=library[0].id;textureIndex=0;surface="";show();}
 }
 const favoritesRecentStore=favoritesRecent.createFavoritesRecentStore();
+const savedListRead=favoritesRecent.createLatestReadGuard();
 const favoriteIdentities=new Set();
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
@@ -783,10 +784,11 @@ function reopenSavedAsset(rec){
   }
 }
 function listFavorites(){
+  const request=savedListRead.begin();
   const root=$("library-list");root.replaceChildren();
   // Resolve stored favorites against the current folder/catalog/demo state.
   favoritesRecentStore.loadFavorites().then(records=>{
-    if(libraryTab!=="favorites")return;
+    if(!savedListRead.isCurrent(request)||libraryTab!=="favorites")return;
     favoriteIdentities.clear();for(const rec of records)favoriteIdentities.add(rec.identity);
     root.replaceChildren();
     let count=0;
@@ -810,9 +812,10 @@ function listFavorites(){
   }).catch(()=>{});
 }
 function listRecent(){
+  const request=savedListRead.begin();
   const root=$("library-list");root.replaceChildren();
   favoritesRecentStore.loadRecent().then(records=>{
-    if(libraryTab!=="recent")return;
+    if(!savedListRead.isCurrent(request)||libraryTab!=="recent")return;
     root.replaceChildren();
     let count=0;
     for(const rec of records){
