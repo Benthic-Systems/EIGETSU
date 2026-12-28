@@ -26,7 +26,7 @@ function harness(){
   const URL={createObjectURL(blob){calls.push(["create",blob]);return "blob:movie-"+(++created);},
     revokeObjectURL(url){calls.push(["revoke",url]);}};
   const window={addEventListener(type,fn){listeners.set(type,fn);}};
-  const context={$,node,document:{createElement:tag=>node(tag),createTextNode:t=>({text:String(t)})},
+  const context={createLocalCinema:()=>({open(){},close(){}}),$,node,document:{createElement:tag=>node(tag),createTextNode:t=>({text:String(t)})},
     details(rows){detailsRows.push(...rows);},metrics(rows){metricsRows.push(...rows);},
     fmt:String,size:n=>String(n)+" B",URL,window};
   const ui=runInNewContext(app.slice(start,end)+";({showMovie,releaseMovieUrl,movieSummary,movieDurationLabel,movieKindLabel})",context);

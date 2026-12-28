@@ -215,3 +215,28 @@ The viewer uses the landing page's Inter and Cormorant Garamond fonts.
 Website builds share `website/fonts/`. Standalone builds include the fonts
 and their SIL Open Font License texts in `dist/fonts/`; the source archive
 includes the same files for reproducible builds.
+
+## Local cinematic player
+
+Select a playable WebM from a local folder. The Cinematic player provides
+play, seek, restart, volume, settings and fullscreen controls. Select Classic
+in the player menu to use the browser's video controls. Switching away from
+the preview releases the local media resources.
+
+In Settings, optionally select local audio files for Dialogue, Effects and
+Music. These are synchronized to the video clock on a best-effort basis.
+The player does not discover, decode or download game audio. Audio support
+depends on the browser's codecs and playback permissions. Track files and
+transcripts are session-only. Entered transcripts are explicitly untimed.
+No subtitle timestamps or media associations are supplied.
+
+The Catalog includes “A Wish” Cinematic as a local label requested for this
+workflow. It has no bundled media or verified file identity. Use the folder
+browser to select the intended local movie. The label does not establish
+ownership or permission to use or distribute any media.
+
+The player follows the accepted cinematic viewport and interaction design
+from the earlier EIGETSU implementation. This integration uses a local
+HTML media interface and does not include the earlier game-specific
+reference registry, audio decoding, cue data or reconstruction presets.
+Real-media synchronization and canonical subtitle timing remain unverified.
