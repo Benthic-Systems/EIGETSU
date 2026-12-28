@@ -83,7 +83,7 @@
       <div class="header-actions">
         <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
         <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
-        <span class="privacy"><span class="status-dot"></span> Local processing</span>
+        <span class="privacy" title="Files are read locally on this device. No game data is uploaded."><span class="status-dot"></span> Local only</span>
         <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
         <details id="viewer-tools" class="viewer-tools" open>
           <summary>Workspace tools</summary>
@@ -614,12 +614,14 @@
         <div id="connected-browser" hidden>
           <p class="eyebrow">Connected folder</p>
           <h1>Browse assets</h1>
-          <p class="subtitle">Search the library by name, ID or archive to open an asset locally.</p>
-          <button id="folder-search" class="secondary" type="button">Search library</button>
-          <h2>Recent assets</h2>
+          <p class="subtitle">Search the connected folder by name, ID or archive. Recent assets are below.</p>
+          <div class="folder-actions">
+            <button id="folder-search" class="primary" type="button">Search library</button>
+          </div>
+          <h2 class="folder-recent-heading">Recent assets</h2>
           <div id="folder-recent-list" class="library-list"></div>
         </div>
-        <div class="viewer-start">
+        <div id="viewer-start" class="viewer-start">
           <p class="eyebrow">Asset Viewer · Standard workflow</p>
           <h1>Start a local preview</h1>
           <p class="subtitle">Choose a folder to browse assets on this device, or open individual files from the top bar.</p>
@@ -659,9 +661,9 @@
           <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
         </details>
-        <div class="folder-guide">
+        <div id="folder-guide" class="folder-guide">
           <h2>Find an asset</h2>
-          <p>Search the library by file ID, archive name or a catalog name such as Saber. Select a result to decode and preview that one file.</p>
+          <p>Search by file ID, archive name or a catalog name such as Saber. Selecting a result decodes and previews that file locally.</p>
           <p class="field-note">Archive IDs are hints until the decoded file’s hash matches a catalog entry. Character identities may still need visual confirmation.</p>
         </div>
       </section>
@@ -669,52 +671,66 @@
         <p class="eyebrow">Asset catalog</p>
         <h1 id="catalog-title">Character catalog</h1>
         <p id="catalog-subtitle" class="subtitle"></p>
-        <div class="catalog-card catalog-import">
-          <h2>Inventory catalog</h2>
-          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.</p>
-          <div class="folder-actions">
-            <button id="catalog-load" class="primary" type="button">Load catalog</button>
-            <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
-          </div>
-          <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
-        </div>
         <div id="catalog-content" hidden>
-          <div class="catalog-card">
-            <span id="catalog-status" class="catalog-status"></span>
-            <p id="catalog-evidence"></p>
-            <dl id="catalog-info" class="info-list"></dl>
-          </div>
-          <div class="catalog-card">
+          <div class="catalog-card catalog-primary-action">
             <h2 id="catalog-open-title">Open the model locally</h2>
             <p id="catalog-instructions"></p>
-            <button id="catalog-open" class="primary" type="button">Open files</button>
-            <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
-            <button id="catalog-movie-clear" class="secondary" type="button" hidden>Clear link</button>
-            <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
-            <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
+            <div class="folder-actions">
+              <button id="catalog-open" class="primary" type="button">Open files</button>
+              <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
+            </div>
+            <div class="folder-actions">
+              <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
+              <button id="catalog-movie-clear" class="secondary" type="button" hidden>Clear link</button>
+              <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
+            </div>
             <p id="catalog-message" class="field-note" role="status"></p>
           </div>
+          <details class="catalog-card catalog-evidence-details">
+            <summary>Identity and technical details</summary>
+            <div class="catalog-evidence-body">
+              <span id="catalog-status" class="catalog-status"></span>
+              <p id="catalog-evidence"></p>
+              <dl id="catalog-info" class="info-list"></dl>
+            </div>
+          </details>
         </div>
         <div id="catalog-asset" hidden>
-          <div class="catalog-card">
-            <span id="asset-status" class="catalog-status"></span>
-            <p id="asset-evidence"></p>
-            <dl id="asset-info" class="info-list"></dl>
+          <div class="catalog-card catalog-primary-action">
+            <h2>Open the file locally</h2>
+            <p id="asset-instructions"></p>
+            <p id="asset-preview-note" class="field-note" hidden></p>
+            <div class="folder-actions">
+              <button id="asset-open" class="primary" type="button">Open files</button>
+              <button id="asset-folder" class="secondary" type="button">Find in game folder</button>
+            </div>
+            <p id="asset-message" class="field-note" role="status"></p>
           </div>
-          <div class="catalog-card" id="asset-names-card" hidden>
-            <h2>Matching names</h2>
+          <details class="catalog-card catalog-evidence-details">
+            <summary>Identity and technical details</summary>
+            <div class="catalog-evidence-body">
+              <span id="asset-status" class="catalog-status"></span>
+              <p id="asset-evidence"></p>
+              <dl id="asset-info" class="info-list"></dl>
+            </div>
+          </details>
+          <div id="asset-names-card" class="catalog-card" hidden>
+            <h2>Associated names</h2>
             <ul id="asset-names" class="name-list"></ul>
             <p id="asset-names-more" class="field-note" hidden></p>
           </div>
-          <div class="catalog-card">
-            <h2>Open this asset locally</h2>
-            <p id="asset-instructions"></p>
-            <button id="asset-open" class="primary" type="button">Open files</button>
-            <button id="asset-folder" class="secondary" type="button">Find in game folder</button>
-            <p id="asset-preview-note" class="field-note" hidden></p>
-            <p id="asset-message" class="field-note" role="status"></p>
-          </div>
         </div>
+        <details class="catalog-card catalog-import">
+          <summary>Inventory catalog (advanced)</summary>
+          <div class="catalog-import-body">
+            <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.</p>
+            <div class="folder-actions">
+              <button id="catalog-load" class="primary" type="button">Load catalog</button>
+              <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
+            </div>
+            <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
+          </div>
+        </details>
       </section>
       <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
       <section id="timeline" class="timeline" aria-label="Animation timeline" data-motion-available="false">
@@ -1192,6 +1208,31 @@
       <div class="inspector-section" id="file-info-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Appearance</h3>
+        <div class="appearance-viewport-controls">
+          <label class="field">Viewport background
+            <select id="viewport-background" aria-describedby="viewport-background-note">
+              <option value="dark">Neutral dark</option>
+              <option value="mid" selected>Neutral mid</option>
+              <option value="light">Neutral light</option>
+            </select>
+          </label>
+          <p class="field-note" id="viewport-background-note">Viewer display only. Neutral greys avoid tinting the model or textures.</p>
+          <div class="field preview-lighting" id="preview-lighting-controls">
+            <div class="preview-lighting-head">
+              <span id="preview-lighting-label">Preview lighting</span>
+              <button id="light-reset" class="text-button" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
+            </div>
+            <label class="light-control" for="light-direction">Direction
+              <input id="light-direction" type="range" min="-180" max="180" step="0.1" value="50.7" aria-describedby="preview-lighting-label">
+              <output id="light-direction-value" class="light-value" for="light-direction">50.7°</output>
+            </label>
+            <label class="light-control" for="light-intensity">Intensity
+              <input id="light-intensity" type="range" min="0" max="200" step="1" value="100" aria-describedby="preview-lighting-label">
+              <output id="light-intensity-value" class="light-value" for="light-intensity">100%</output>
+            </label>
+            <p class="field-note">Affects the 3D viewport only.</p>
+          </div>
+        </div>
         <label class="field" id="g1mx-entry-label" hidden>Pack entry<select id="g1mx-entry"></select></label>
         <p class="field-note" id="g1mx-entry-note" hidden>G1MX packs embed complete G1M models. Pick one to preview it.</p>
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
@@ -1200,33 +1241,12 @@
           <p class="field-note">Choose which mesh groups to display, or expand a group to control its submeshes.</p>
           <details class="inspector-disclosure">
             <summary>How presets work</summary>
-            <p class="field-note">Presets, filters and saved sets change only the viewer display. Exports ignore visibility and no archive, texture or shader work is repeated. Main groups and Coherent are viewer heuristics. Default uses a matching approved neutral reference or parts shared across folder part sets. These inferred selections may include shared accessories. The game default is unknown. All shows every group, Custom restores your manual selection, and Reset repeats Default.</p>
+            <p class="field-note">Display only: presets, filters and saved sets change the preview, not exports or source files. <strong>Common:</strong> Default uses a matching approved neutral reference or folder parts when available; All shows every group; Custom restores your manual selection; Reset re-applies Default. <strong>Advanced (inferred):</strong> Main groups, Coherent and Reference appearance are viewer heuristics/reference aids. The game default is unknown and these selections may include shared accessories.</p>
           </details>
           <div id="mesh-group-list"></div>
         </div>
         <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
-        <label class="field">Viewport background
-          <select id="viewport-background" aria-describedby="viewport-background-note">
-            <option value="dark">Neutral dark</option>
-            <option value="mid" selected>Neutral mid</option>
-            <option value="light">Neutral light</option>
-          </select>
-        </label>
-        <p class="field-note" id="viewport-background-note">Independent of the site theme. These are near-neutral greys (equal-channel values are recommended before production), so they never tint the model or its textures.</p>
-        <div class="field preview-lighting" id="preview-lighting-controls">
-          <div class="preview-lighting-head">
-            <span id="preview-lighting-label">Preview lighting</span>
-            <button id="light-reset" class="text-button" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
-          </div>
-          <label class="light-control" for="light-direction">Direction
-            <input id="light-direction" type="range" min="-180" max="180" step="0.1" value="50.7" aria-describedby="preview-lighting-label">
-            <output id="light-direction-value" class="light-value" for="light-direction">50.7°</output>
-          </label>
-          <label class="light-control" for="light-intensity">Intensity
-            <input id="light-intensity" type="range" min="0" max="200" step="1" value="100" aria-describedby="preview-lighting-label">
-            <output id="light-intensity-value" class="light-value" for="light-intensity">100%</output>
-          </label>
-        </div>
+
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
@@ -1383,14 +1403,13 @@
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
         <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M or G1T with the catalog. Files remain on your device.</p></div>
-        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog, or an FData extraction inventory (entries.jsonl with optional archives.jsonl) converted on import, is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
+        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">Imported inventory data stays in browser memory for this tab only. It is not saved, bundled or uploaded.</p></div>
         <div class="inspector-section"><h3>Personal labels</h3><p class="field-note">Open a model and choose Label this model to save your own name and identification note in this browser.</p></div>
         <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Embedded names are strings found inside asset files, shown with their source format and confidence. A file ID hint is never an exact match. Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
       </div>
       <div id="folder-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Local processing</p><h2>Folder notes</h2></div></div>
-        <div class="inspector-section"><h3>Local-only processing</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. The library lists supported assets and movies.</p></div>
-        <div class="inspector-section"><h3>Archive support</h3><p class="field-note">FData entries are decoded when opened. Unsupported or damaged archives are reported during indexing. The game folder is never modified.</p></div>
+        <div class="inspector-section"><h3>Local and read-only</h3><p class="field-note">Selected files are read on this device. Game data is not uploaded, and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p></div>
       </div>
     </aside>
   </div>

@@ -91,6 +91,7 @@ try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
 const catalogOpener=createCatalogOpener();
 let catalogOpening=false;
+let catalogOpenRequest=0;
 let restoredCatalogSelection=false;
 let navigationGeneration=0,navigationLoadGeneration=null,folderOpenToken=0,folderOpenStatus=null;
 const typeFilters={files:"all",folder:"all"};
@@ -387,19 +388,41 @@ function renderCatalog(){
   $("catalog-remove").hidden=entry.status!=="personal"||!!entry.builtin;
   $("catalog-message").textContent="";
 }
+function catalogEntryPriority(entry){
+  if(entry?.id===localCinematicLabel.id) return 3; // keep local cinematic accessible but not above identified
+  const s=entry?.status;
+  if(s==="verified"||s==="personal"||s==="embedded") return 0;
+  if(s==="candidate") return 1;
+  // scene reference / unknown / research
+  return 2;
+}
 function listCatalog(){
   if(inventory){listInventory();return;}
   $("folder-more").hidden=true;
   const root=$("library-list");
   const base=searchCatalog(catalogEntries(),$("search").value);
-  const entries=catalogFilters.category?base.filter(e=>catalogEntryCategory(e)===catalogFilters.category):base;
+  const filtered=catalogFilters.category?base.filter(e=>catalogEntryCategory(e)===catalogFilters.category):base;
+  // Prioritize identified entries; keep relative order within each group.
+  const entries=filtered.map((e,i)=>({e,i})).sort((a,b)=>{
+    const pa=catalogEntryPriority(a.e), pb=catalogEntryPriority(b.e);
+    return pa-pb || a.i-b.i;
+  }).map(x=>x.e);
   root.replaceChildren();
   if(!entries.some(e=>e.id===catalogSelection))catalogSelection=entries[0]?.id??null;
+  let sawUnverified=false;
   for(const entry of entries){
+    const unverified=catalogEntryPriority(entry)>=2;
+    if(unverified && !sawUnverified){
+      sawUnverified=true;
+      const sep=node("p","Unverified scene / research references","catalog-group-label");
+      sep.setAttribute("role","note");
+      root.append(sep);
+    }
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(entry.id===catalogSelection));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.id===localCinematicLabel.id?"film":"cube"));
     const text=node("span",undefined,"asset-text");
-    text.append(node("span",entry.name,"asset-name"),node("span",entry.variant,"asset-kind"));
+    const meta=[entry.variant, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
+    text.append(node("span",entry.name,"asset-name"),node("span",meta,"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       catalogSelection=entry.id;
       markCatalogSelection(root.children,b);
@@ -631,15 +654,14 @@ function reselectMessage(){
 function folderWhyText(){
   const lines=[];
   if(pickerAvailable()){
-    lines.push("This browser supports folder access that the page can remember between visits.");
-    if(savedRecord?.handle)lines.push("After a refresh the viewer reconnects automatically when access is still granted; otherwise it asks once. Whether access survives a full browser restart depends on the browser and is not promised.");
-    else lines.push("This saved index has no folder handle, so the folder must be selected again before assets can be opened.");
+    if(savedRecord?.handle)lines.push("After a refresh the viewer reconnects when access is still granted; otherwise it asks once.");
+    else lines.push("This saved index has no folder handle, so select the folder again to open assets.");
+    lines.push("Access across a full browser restart depends on the browser.");
   }else{
-    lines.push("This browser does not let the page keep access to a folder between visits, so the folder must be selected again after a refresh. The saved index stays searchable.");
-    lines.push("In Brave the folder-access API is optional: it can be enabled at brave://flags/#file-system-access-api, and the viewer works without it.");
-    lines.push("Whether a browser keeps folder access across a full restart is unknown here and is not promised.");
+    lines.push("This browser cannot keep folder access between visits. The saved index stays searchable, but the folder must be selected again after a refresh.");
+    lines.push("In Brave, folder access is optional at brave://flags/#file-system-access-api.");
   }
-  lines.push("Only the folder index and session settings are saved - names, paths, IDs, archive fingerprints and view state, never game file contents.");
+  lines.push("Saved locally: folder index and session settings only (names, paths, IDs, fingerprints, view state). Game file contents are not saved or uploaded.");
   return lines.join(" ");
 }
 let folderManagementConnected=false,folderRecentRequest=0,folderRecentGeneration=-1;
@@ -647,6 +669,8 @@ function updateFolderBrowser(){
   const connected=!!folder.connected;
   $("folder-panel").dataset.connected=String(connected);
   $("connected-browser").hidden=!connected;
+  const start=$("viewer-start"); if(start) start.hidden=connected;
+  const guide=$("folder-guide"); if(guide) guide.hidden=connected;
   if(connected!==folderManagementConnected){
     $("folder-management").open=!connected;
     folderManagementConnected=connected;
@@ -692,8 +716,12 @@ function folderStatus(){
   $("folder-remember").checked=rememberEnabled;
   $("folder-remember").disabled=!storageReady||preferencePending;
   $("folder-storage-status").textContent=storageMessage;
-  $("folder-reconnect").hidden=!storageReady||!savedRecord||!!folder.connected;
+  const showReconnect=!storageReady?false:!!savedRecord&&!folder.connected;
+  $("folder-reconnect").hidden=!showReconnect;
   $("folder-reconnect").textContent=reconnectLabel();
+  // A saved disconnected index should make reconnect the primary action.
+  $("folder-reconnect").className=showReconnect?"primary":"secondary";
+  $("folder-choose").className=(showReconnect&&!folder.connected)?"secondary":"primary";
   $("folder-forget").hidden=!savedRecord&&!(rememberEnabled&&folder.connected)&&!forgetFailed;
   $("folder-forget").disabled=(!storageReady&&!storageRecovery)||preferencePending;
   $("folder-standard").hidden=!pickerAvailable();
@@ -5740,6 +5768,7 @@ $("asset-open").addEventListener("click",()=>{
 });
 function cancelCatalogOpen(){
   catalogOpener.cancel();
+  catalogOpenRequest++;
   if(catalogOpening){
     catalogOpening=false;
     $("catalog-message").textContent="";$("asset-message").textContent="";
@@ -5747,41 +5776,46 @@ function cancelCatalogOpen(){
 }
 async function openCatalogSelection(target,messageId){
   const generation=folderGeneration,authority=sessionAuthority;
+  const request=++catalogOpenRequest;
   catalogOpening=true;
   $(messageId).textContent="Checking the local model…";
   // Session folder keys include the folder generation. Never associate a
   // loose session file or an older folder's hash with a current index entry.
   const knownHashes=new Map(library.filter(x=>!x.demo&&x.kind==="model"&&x.folderKey&&x.sha256)
     .map(x=>[x.folderKey,x.sha256]));
-  const status=await catalogOpener.open(target,folder,{
-    read:readFolderEntryBytes,hash:sha256Bytes,
-    knownHash:entry=>entry.sha256??knownHashes.get(entry.key),
-    stillValid:()=>generation===folderGeneration&&authority===sessionAuthority&&folder.connected&&
-      folder.finished&&folder.complete&&!folder.indexing,
-    commit:async(entry,bytes,sha256,live)=>{
-      if(!live())return "cancelled";
-      if(loading||folderOpening)return "busy";
-      const existing=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===sha256);
-      if(existing){
-        existing.folderKey=entry.key;entry.sha256=sha256;refreshFolderEntryLabels(entry);
-        current=existing.id;textureIndex=0;surface="";revealCurrent();noteSessionAsset(entry);
-        setLibraryTab("files");scheduleSessionSave(0);focusPreview();pushDeepLink();
+  try {
+    const status=await catalogOpener.open(target,folder,{
+      read:readFolderEntryBytes,hash:sha256Bytes,
+      knownHash:entry=>entry.sha256??knownHashes.get(entry.key),
+      stillValid:()=>generation===folderGeneration&&authority===sessionAuthority&&folder.connected&&
+        folder.finished&&folder.complete&&!folder.indexing,
+      commit:async(entry,bytes,sha256,live)=>{
+        if(!live())return "cancelled";
+        if(loading||folderOpening)return "busy";
+        const existing=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===sha256);
+        if(existing){
+          existing.folderKey=entry.key;entry.sha256=sha256;refreshFolderEntryLabels(entry);
+          current=existing.id;textureIndex=0;surface="";revealCurrent();noteSessionAsset(entry);
+          setLibraryTab("files");scheduleSessionSave(0);focusPreview();pushDeepLink();
+          return "opened";
+        }
+        const result=await openFiles([{name:entry.name,size:bytes.byteLength}],entry.key,{bytes,sha256,live});
+        if(result!=="opened"||!live())return result??"failed";
+        entry.sha256=sha256;refreshFolderEntryLabels(entry);noteSessionAsset(entry);void saveSession();
+        void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",
+          name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,
+          descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
         return "opened";
       }
-      const result=await openFiles([{name:entry.name,size:bytes.byteLength}],entry.key,{bytes,sha256,live});
-      if(result!=="opened"||!live())return result??"failed";
-      entry.sha256=sha256;refreshFolderEntryLabels(entry);noteSessionAsset(entry);void saveSession();
-      void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",
-        name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,
-        descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()});
-      return "opened";
-    }
-  });
-  // A later selection owns the message and preview now.
-  if(status==="cancelled"||generation!==folderGeneration||authority!==sessionAuthority)return;
-  catalogOpening=false;
-  if(status!=="opened")$(messageId).textContent=catalogOpenGuidance[status]??catalogOpenGuidance.failed;
-  else $(messageId).textContent="";
+    });
+    // A later selection owns the message and preview now.
+    if(status==="cancelled"||generation!==folderGeneration||authority!==sessionAuthority||request!==catalogOpenRequest)return status;
+    if(status!=="opened")$(messageId).textContent=catalogOpenGuidance[status]??catalogOpenGuidance.failed;
+    else $(messageId).textContent="";
+    return status;
+  } finally {
+    if(request===catalogOpenRequest)catalogOpening=false;
+  }
 }
 $("catalog-folder").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
@@ -5798,7 +5832,7 @@ $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryT
 $("favorites-tab").addEventListener("click",()=>{if(libraryTab!=="favorites")setLibraryTab("favorites");});
 $("recent-tab").addEventListener("click",()=>{if(libraryTab!=="recent")setLibraryTab("recent");});
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
-$("catalog-open").addEventListener("click",()=>{
+$("catalog-open").addEventListener("click",async()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   if(entry.id===localCinematicLabel.id){
     if(movieLinks.state().link)void movieLinks.open();
@@ -5807,6 +5841,10 @@ $("catalog-open").addEventListener("click",()=>{
   }
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
   if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");scheduleSessionSave(0);focusPreview();return;}
+  if(folder.connected&&entry.sha256){
+    const status=await openCatalogSelection(entry,"catalog-message");
+    if(status==="opened"||status==="cancelled"||status==="busy")return;
+  }
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });
@@ -6120,15 +6158,20 @@ function buildMeshGroups(item){
   for(const [action,label,title] of [
     ["default","Default","Use the matching approved neutral reference or infer shared folder parts. The game default is Unknown."],
     ["all","All","Show every mesh group."],
-    ["coherent",COHERENT_LABEL,COHERENT_HINT],
-    ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()],
     ["custom","Custom","Restore the last manual group and submesh selection, or keep the current one when none was made."],
-    ["reset","Reset","Re-apply the inferred Default after manual changes."]]){
+    ["reset","Reset","Re-apply the inferred Default after manual changes."],
+    ["coherent",COHERENT_LABEL,COHERENT_HINT],
+    ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()]]) {
+    if(action==="coherent") stateBar.append(node("span","Advanced inferred","mesh-group-field mesh-group-advanced-label"));
     const button=document.createElement("button");button.type="button";
     button.id="mesh-state-"+action;button.textContent=label;button.title=title;
     button.addEventListener("click",()=>void chooseModelState(action));
     if(action==="reset")resetButton=button;
-    else {button.setAttribute("aria-pressed","false");stateButtons[action]=button;}
+    else {
+      button.setAttribute("aria-pressed","false");
+      if(action==="custom")button.disabled=!view.customSelection;
+      stateButtons[action]=button;
+    }
     stateBar.append(button);
   }
   const stateStatus=node("p",undefined,"field-note mesh-state-status");stateStatus.id="mesh-state-status";
@@ -6156,6 +6199,7 @@ function buildMeshGroups(item){
     if(remember)rememberMeshSelection(item);
     view.customSelection={groups:new Set(meshGroupState.filter(row=>row.checked).map(row=>row.key)),
       submeshHidden:new Set(submeshHidden)};
+    if(stateButtons.custom)stateButtons.custom.disabled=false;
     const state=nextModelState(view.modelState,"manual-edit");
     if(view.modelState!==state)setModelState(state);
   }
@@ -6245,7 +6289,10 @@ function buildMeshGroups(item){
     const target=nextModelState(view.modelState,action);
     if(target==="all"){setAllGroups();setModelState("all");return;}
     if(target==="coherent"){showCoherentPreview();return;}
-    if(target==="custom"){restoreCustomSelection();setModelState("custom");return;}
+    if(target==="custom"){
+      if(!view.customSelection){setModelState(view.modelState,"No manual selection to restore yet.");return;}
+      restoreCustomSelection();setModelState("custom");return;
+    }
     const isReference=target==="reference";
     // Keep inference pending until it completes on the current inspector.
     view.pendingFolderAction=target;

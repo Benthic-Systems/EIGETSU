@@ -22,9 +22,9 @@ test("Private by design block is removed from inspector while local-only help re
   assert.doesNotMatch(html, /inspector-section privacy-card/);
   assert.doesNotMatch(html, /<h3>Private by design<\/h3>/);
   // Local-only privacy behavior/help is retained.
-  assert.match(html, /Local processing/);
-  assert.match(html, /The browser reads selected files on your device\. No game data is uploaded\./);
-  assert.match(html, /never saved to storage, bundled with the site or uploaded/i);
+  assert.match(html, /Local only/);
+  assert.match(html, /Game data is not uploaded/);
+  assert.match(html, /not saved, bundled or uploaded/i);
 });
 
 test("catalog wiring preserves selection, search and direct loading hooks", () => {
