@@ -4,7 +4,23 @@
     {
       "id": "fate-sr-third-anniversary",
       "title": "Fate/Samurai Remnant · 3rd anniversary lottery",
+      "kind": "official-media",
       "catalog": "catalog.json"
+    },
+    {
+      "id": "official-media-demo",
+      "title": "Official media (synthetic demo)",
+      "kind": "official-media",
+      "summary": "Synthetic demo records showing official artwork/merchandise metadata fields. No real images or external sources.",
+      "catalog": "collections/official-media-demo/catalog.json"
+    },
+    {
+      "id": "in-game-local-demo",
+      "title": "In-game captures (local-only demo)",
+      "kind": "in-game",
+      "localOnly": true,
+      "summary": "Synthetic demo records for in-game captures. Local-only: no hosted media and no network use.",
+      "catalog": "collections/in-game-local-demo/catalog.json"
     }
   ]
 }

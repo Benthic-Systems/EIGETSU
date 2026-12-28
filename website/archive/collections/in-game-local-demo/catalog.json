@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "kind": "in-game",
+  "title": "In-game captures (local-only demo)",
+  "summary": "Synthetic demo records only. In-game captures are local-only and are not hosted or fetched by this archive.",
+  "sourcePage": "https://example.com/eigetsu/demo/in-game-local",
+  "items": [
+    {
+      "name": "Demo in-game capture · Sample scene",
+      "filename": "demo-ingame-capture-01.png",
+      "category": "Screenshot",
+      "character": "Sample character",
+      "characters": [
+        "Sample character"
+      ],
+      "mediaType": "Screenshot",
+      "title": "Demo in-game capture · Sample scene",
+      "date": "2026-03-01",
+      "sourceLink": "https://example.com/eigetsu/demo/local-only",
+      "credits": "Capture: local user session (synthetic demo metadata)",
+      "rights": "In-game content remains subject to original game rights; not hosted here.",
+      "availability": "Local-only. No hosted image.",
+      "verification": "uncertain",
+      "synthetic": true,
+      "notes": "Demonstrates a local-only in-game record without bundling or fetching media.",
+      "size": 512,
+      "sha256": "20000000000000000000000000000000000000000000000000000000000000b1"
+    }
+  ]
+}
