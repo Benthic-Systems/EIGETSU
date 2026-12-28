@@ -1106,3 +1106,17 @@ body.distraction-free .workspace>.stage{grid-column:1;grid-row:1}
     background:var(--panel);border:1px solid var(--line);border-radius:8px;
     color:var(--text);white-space:normal}
 }
+
+
+/* Preview lighting (model viewport only). */
+.preview-lighting{display:flex;flex-direction:column;gap:6px}
+.preview-lighting-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600}
+.preview-lighting-head .text-button{padding:0;font-size:12px;min-height:unset}
+.light-control{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+.light-control input[type="range"]{flex:1 1 72px;min-width:0;width:100%}
+.light-value{min-width:3.5em;text-align:right;font-variant-numeric:tabular-nums;color:var(--text);flex:0 0 auto}
+@media (max-width: 420px){
+  .light-control{flex-wrap:wrap}
+  .light-control input[type="range"]{flex-basis:100%;order:3}
+  .light-value{margin-left:auto}
+}

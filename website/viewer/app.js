@@ -7,7 +7,7 @@ import {BOSS_ROOM_DOCUMENTED,bossRoomEvidenceText,bossRoomSummary,loadBossRoom} 
 import {ExploreCamera,boxesFromShapes,boundsFromPositions,applyStageCameraControls} from "./explore-camera.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
-import {ModelViewport,decodeBC7,disposeBC7Context} from "./renderer.js";
+import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,normalizePreviewLight} from "./renderer.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
@@ -17,8 +17,8 @@ import {serializeOBJ} from "./obj.js";
 import {exportGLTF} from "./export-gltf.js";
 import {exportDAE} from "./export-dae.js";
 import {exportFBX} from "./export-fbx.js";
-import {localCinematicLabel,referenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
-  hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,CATALOG_PAGE_SIZE} from "./catalog.js";
+import {localCinematicLabel,referenceEntries,researchReferenceEntries,allReferenceEntries,searchCatalog,matchCatalog,makePersonalLabel,readPersonalLabels,fileIdFromName,sha256Bytes,markCatalogSelection,
+  hashAssetBytes,parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,identityLabel,catalogCategory,catalogEntryCategory,CATALOG_PAGE_SIZE} from "./catalog.js";
 import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
 import {createCatalogOpener,catalogOpenGuidance,catalogSelectionKey} from "./catalog-open.js";
 import {mergePersonalLabels} from "./model-labels.js";
@@ -95,7 +95,7 @@ let restoredCatalogSelection=false;
 let navigationGeneration=0,navigationLoadGeneration=null,folderOpenToken=0,folderOpenStatus=null;
 const typeFilters={files:"all",folder:"all"};
 let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
-const catalogFilters={ext:"",identity:"",duplicatesOnly:false};
+const catalogFilters={ext:"",identity:"",duplicatesOnly:false,category:""};
 const MAX_CATALOG_BYTES=256*1024*1024;
 let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
 let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
@@ -226,7 +226,12 @@ const initialSessionState=initialFolderState.then(()=>folderStore.loadSession())
   return record;
 }).catch(()=>null);
 let storageQueue=initialFolderState.then(()=>{});
-const catalogEntries=()=>[...referenceEntries,localCinematicLabel,...mergePersonalLabels(personal)];
+const catalogEntries=()=>[
+  ...referenceEntries,
+  ...(inspectorMode==="research"?researchReferenceEntries:[]),
+  localCinematicLabel,
+  ...mergePersonalLabels(personal)
+];
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
@@ -275,7 +280,10 @@ function setLibraryTab(tab){
   $("search").setAttribute("aria-label",catalog?(inventory?"Search inventory catalog":"Search catalog"):folderView?"Search game folder":"Filter assets");
   $("rail-title").textContent=catalog?(inventory?"INVENTORY CATALOG":"CATALOG ENTRIES"):folderView?"GAME ASSETS":(favoritesView?"FAVORITES":recentView?"RECENT":"SESSION FILES");
   $("clear").hidden=catalog||folderView||favoritesView||recentView;
-  $("catalog-filters").hidden=!(catalog&&inventory);
+  $("catalog-filters").hidden=!catalog;
+  $("filter-ext-label").hidden=!inventory;
+  $("filter-identity-label").hidden=!inventory;
+  $("filter-duplicates-label").hidden=!inventory;
   if(!folderView)$("folder-more").hidden=true;
   // The timeline belongs to the asset workspace: folder and catalog views
   // have no animatable asset, so it collapses there too.
@@ -382,12 +390,14 @@ function renderCatalog(){
 function listCatalog(){
   if(inventory){listInventory();return;}
   $("folder-more").hidden=true;
-  const root=$("library-list"),entries=searchCatalog(catalogEntries(),$("search").value);
+  const root=$("library-list");
+  const base=searchCatalog(catalogEntries(),$("search").value);
+  const entries=catalogFilters.category?base.filter(e=>catalogEntryCategory(e)===catalogFilters.category):base;
   root.replaceChildren();
   if(!entries.some(e=>e.id===catalogSelection))catalogSelection=entries[0]?.id??null;
   for(const entry of entries){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(entry.id===catalogSelection));
-    const ico=node("span",undefined,"asset-icon");ico.append(icon("cube"));
+    const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.id===localCinematicLabel.id?"film":"cube"));
     const text=node("span",undefined,"asset-text");
     text.append(node("span",entry.name,"asset-name"),node("span",entry.variant,"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
@@ -572,7 +582,7 @@ const hexId=n=>Number.isInteger(n)?n.toString(16).padStart(8,"0"):null;
 const localPath=file=>folderPaths.get(file)||file.webkitRelativePath||file.name;
 const looseId=name=>/(?:^|[_-])(?:0x)?([0-9a-f]{8})\.(?:g1mx|g1cox|g1[mts]|g1p|g1e|efpl|g1co|kts|ktid|kidsobjdb|kscl|grp|133d2c3b|bin)$/i.exec(name)?.[1].toLowerCase()??null;
 const referencesById=new Map();
-for(const entry of referenceEntries){
+for(const entry of allReferenceEntries){
   if(!referencesById.has(entry.fileId))referencesById.set(entry.fileId,[]);
   referencesById.get(entry.fileId).push(entry);
 }
@@ -1738,6 +1748,31 @@ function ensureViewport(){
     $("grid-button").setAttribute("aria-pressed",String(viewport.grid));
   }
   return viewport;
+}
+function syncPreviewLightingUI() {
+  const light = normalizePreviewLight(viewport?.getPreviewLight?.() ?? DEFAULT_PREVIEW_LIGHT);
+  const yaw = Math.round(light.yawDeg * 10) / 10;
+  const intensityPct = Math.round(light.intensity * 100);
+  const dir = $("light-direction");
+  const intensity = $("light-intensity");
+  if (dir) dir.value = String(yaw);
+  if (intensity) intensity.value = String(intensityPct);
+  const dirValue = $("light-direction-value");
+  const intensityValue = $("light-intensity-value");
+  if (dirValue) dirValue.textContent = yaw + "°";
+  if (intensityValue) intensityValue.textContent = intensityPct + "%";
+}
+function applyPreviewLighting() {
+  const vp = ensureViewport();
+  const yawDeg = Number($("light-direction")?.value);
+  const intensity = Number($("light-intensity")?.value) / 100;
+  vp.setPreviewLight({ yawDeg, intensity });
+  syncPreviewLightingUI();
+}
+function resetPreviewLighting() {
+  const vp = ensureViewport();
+  vp.resetPreviewLight();
+  syncPreviewLightingUI();
 }
 function allTextureItems(){return [...linkedTextures,...library.filter(x=>x.kind==="texture")];}
 function textureItem(id){return allTextureItems().find(x=>x.id===id)??null;}
@@ -5605,15 +5640,19 @@ function syncInventoryControls(){
   const loaded=!!inventory;
   $("catalog-clear").hidden=!loaded;
   $("catalog-load").textContent=loaded?"Load another catalog":"Load catalog";
-  $("catalog-filters").hidden=!(libraryTab==="catalog"&&loaded);
+  $("catalog-filters").hidden=!(libraryTab==="catalog");
+  $("filter-ext-label").hidden=!loaded;
+  $("filter-identity-label").hidden=!loaded;
+  $("filter-duplicates-label").hidden=!loaded;
   for(const id of ["filter-ext","filter-identity","filter-duplicates"])$(id).disabled=!loaded;
 }
 function resetCatalogFilters(){
-  catalogFilters.ext="";catalogFilters.identity="";catalogFilters.duplicatesOnly=false;
+  catalogFilters.ext="";catalogFilters.identity="";catalogFilters.duplicatesOnly=false;catalogFilters.category="";
   $("filter-ext").value="";$("filter-identity").value="";$("filter-duplicates").checked=false;
+  $("filter-category").value="";
 }
 function refreshInventoryModel(){
-  if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:referenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
+  if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:allReferenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
 }
 async function loadCatalogFiles(files){
   const generation=++catalogLoadGeneration;
@@ -5681,6 +5720,11 @@ for(const id of ["filter-ext","filter-identity"])$(id).addEventListener("change"
 });
 $("filter-duplicates").addEventListener("change",()=>{
   catalogFilters.duplicatesOnly=$("filter-duplicates").checked;catalogLimit=CATALOG_PAGE_SIZE;listInventory();
+});
+$("filter-category").addEventListener("change",()=>{
+  catalogFilters.category=$("filter-category").value;
+  catalogLimit=CATALOG_PAGE_SIZE;
+  if(inventory)listInventory();else listCatalog();
 });
 $("asset-folder").addEventListener("click",()=>{
   if(!assetSelection)return;
@@ -6678,6 +6722,10 @@ $("joints-list").addEventListener("keydown",moveJointFocus);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
+$("light-direction").addEventListener("input", applyPreviewLighting);
+$("light-intensity").addEventListener("input", applyPreviewLighting);
+$("light-reset").addEventListener("click", resetPreviewLighting);
+syncPreviewLightingUI();
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);textureSlice=0;viewError("");try{drawTexture(selected(),textureIndex,textureSliceOptions(selected()?.data.textures[textureIndex]).value);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture-slice").value);viewError("");try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-zoom").addEventListener("change",()=>{try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);}});
@@ -7480,6 +7528,7 @@ function setInspectorMode(mode,{focus=false,save=true}={}){
   inspectorMode=mode==="research"?"research":"standard";
   if(save)saveInspectorMode();
   applyInspectorMode({focus});
+  if(libraryTab==="catalog"&&!inventory)listCatalog();
 }
 function setupInspectorMode(){
   const buttons=INSPECTOR_MODES.map(mode=>$(mode==="research"?"mode-research":"mode-standard"));
