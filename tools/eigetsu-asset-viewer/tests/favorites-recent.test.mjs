@@ -88,3 +88,26 @@ test("a late Favorites or Recent read cannot replace a newer read", async () => 
   await olderRender;
   assert.deepEqual(visible, ["new result"]);
 });
+
+test("an older favorite identity refresh cannot overwrite a newer refresh", async () => {
+  const guard = createLatestReadGuard();
+  const identities = new Set();
+  let resolveOlder, resolveNewer;
+  const older = new Promise(resolve => { resolveOlder = resolve; });
+  const newer = new Promise(resolve => { resolveNewer = resolve; });
+  const applyWhenCurrent = (request, result) => result.then(rows => guard.commit(request, () => {
+    identities.clear();
+    for (const row of rows) identities.add(row.identity);
+  }));
+
+  const olderRequest = guard.begin();
+  const olderRefresh = applyWhenCurrent(olderRequest, older);
+  const newerRequest = guard.begin();
+  const newerRefresh = applyWhenCurrent(newerRequest, newer);
+
+  resolveNewer([{identity:"new favorite"}]);
+  await newerRefresh;
+  resolveOlder([{identity:"old favorite"}]);
+  await olderRefresh;
+  assert.deepEqual([...identities], ["new favorite"]);
+});

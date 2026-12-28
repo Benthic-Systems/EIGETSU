@@ -106,6 +106,14 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     req.onsuccess=()=>{try{const db=req.result,tx=db.transaction("${store}","readonly"),all=tx.objectStore("${store}").getAll();
       all.onsuccess=()=>resolve(all.result);all.onerror=()=>reject(all.error);tx.oncomplete=()=>db.close();}catch(e){reject(e)}};
   })`);
+  const writeStore = (store, records) => evaluate(`new Promise((resolve,reject)=>{
+    const req=indexedDB.open("eigetsu-favorites-recent-v1",1);
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{try{const db=req.result,tx=db.transaction("${store}","readwrite"),objectStore=tx.objectStore("${store}");
+      objectStore.clear();for(const record of ${JSON.stringify(records)})objectStore.put(record);
+      tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+    }catch(e){reject(e)}};
+  })`);
   // Real pointer click through CDP Input.dispatchMouseEvent (not element.click()).
   const mouseClick = async (selector, {double=false}={}) => {
     const box = await evaluate(`(() => {
@@ -325,6 +333,55 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   result.steps.step6Scope = {bFavoriteControl: bFavInfo, favInA, favInB, favInBAfterReload, favInAAfterB,
     idbCount: (await readStore("favorites")).length,
     idbRecords: (await readStore("favorites")).map(r => [r.folderName, r.name])};
+
+  // Step 7: delayed Favorites and Recent reads cannot overwrite a newer
+  // result after switching away and re-entering the corresponding tab.
+  await evaluate(`(()=>{
+    const descriptor=Object.getOwnPropertyDescriptor(IDBTransaction.prototype,"oncomplete");
+    if(!descriptor?.set)throw new Error("IDB transaction completion hook unavailable");
+    window.__savedListReadDelays={};window.__savedListReadQueued=[];
+    Object.defineProperty(IDBTransaction.prototype,"oncomplete",{
+      configurable:true,enumerable:descriptor.enumerable,
+      get(){return descriptor.get.call(this)},
+      set(handler){
+        const store=this.objectStoreNames.item(0),delay=window.__savedListReadDelays[store];
+        if(handler&&delay){delete window.__savedListReadDelays[store];descriptor.set.call(this,event=>{
+          window.__savedListReadQueued.push(store);setTimeout(()=>handler.call(this,event),delay);
+        });}
+        else descriptor.set.call(this,handler);
+      },
+    });
+  })()`);
+  const raceFavorite = name => ({identity:"race:"+name,kind:"catalog",name,folderName:null,createdAt:Date.now()});
+  const raceRecent = name => ({identity:"race:"+name,kind:"catalog",name,folderName:null,openedAt:Date.now()});
+  await writeStore("favorites", [raceFavorite("Old favorite")]);
+  await writeStore("recent", [raceRecent("Current recent")]);
+  await mouseClick("#recent-tab");
+  await waitFor(async () => (await uiRows()).includes("Current recent"), "initial recent list", 10000);
+  await evaluate('window.__savedListReadDelays.favorites=500;window.__savedListReadQueued=[]');
+  await mouseClick("#favorites-tab");
+  await waitFor(async () => (await evaluate('window.__savedListReadQueued.includes("favorites")')), "delayed older Favorites read", 10000);
+  await writeStore("favorites", [raceFavorite("Current favorite")]);
+  await mouseClick("#recent-tab");
+  await waitFor(async () => (await uiRows()).includes("Current recent"), "switch away from older Favorites read", 10000);
+  await mouseClick("#favorites-tab");
+  await waitFor(async () => (await uiRows()).join() === "Current favorite", "re-entered Favorites list", 10000);
+  await evaluate('new Promise(resolve=>setTimeout(resolve,600))');
+  const favoritesAfterRace = await uiRows();
+  assert.deepEqual(favoritesAfterRace, ["Current favorite"], "late Favorites read cannot replace the re-entered list");
+
+  await evaluate('window.__savedListReadDelays.recent=500;window.__savedListReadQueued=[]');
+  await mouseClick("#recent-tab");
+  await waitFor(async () => (await evaluate('window.__savedListReadQueued.includes("recent")')), "delayed older Recent read", 10000);
+  await writeStore("recent", [raceRecent("Current recent after re-entry")]);
+  await mouseClick("#favorites-tab");
+  await waitFor(async () => (await uiRows()).join() === "Current favorite", "switch away from older Recent read", 10000);
+  await mouseClick("#recent-tab");
+  await waitFor(async () => (await uiRows()).join() === "Current recent after re-entry", "re-entered Recent list", 10000);
+  await evaluate('new Promise(resolve=>setTimeout(resolve,600))');
+  const recentAfterRace = await uiRows();
+  assert.deepEqual(recentAfterRace, ["Current recent after re-entry"], "late Recent read cannot replace the re-entered list");
+  result.steps.step7ReadRace = {favorites:favoritesAfterRace, recent:recentAfterRace};
 
   t.diagnostic("FAV_UI_RESULT " + JSON.stringify(result));
 
