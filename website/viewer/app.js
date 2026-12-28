@@ -284,6 +284,21 @@ function renderCatalog(){
   $("catalog-title").textContent=entry?entry.name:"Character catalog";
   $("catalog-subtitle").textContent=entry?entry.variant:"Search by character, variant or file ID.";
   if(!entry)return;
+  const cinematic=entry.id===localCinematicLabel.id;
+  if(cinematic){
+    $("catalog-status").textContent="Local cinematic · identity unverified";
+    $("catalog-status").dataset.status="reference";
+    $("catalog-evidence").textContent=entry.evidence;
+    const info=$("catalog-info");info.replaceChildren();
+    const row=node("div");row.append(node("dt","Media"),node("dd","User-selected local movie"));
+    info.append(row);
+    $("catalog-instructions").textContent="Browse local movies and select the intended file. No verified file identity or timing is supplied.";
+    $("catalog-open").textContent="Browse local movies";
+    $("catalog-folder").hidden=true;
+    $("catalog-remove").hidden=true;
+    $("catalog-message").textContent="";
+    return;
+  }
   $("catalog-status").textContent=entry.status==="personal"?"Personal label":entry.status==="candidate"?"DLC candidate · unverified":"Scene reference · unverified";
   $("catalog-status").dataset.status=entry.status;
   $("catalog-evidence").textContent=entry.evidence;
@@ -5467,6 +5482,11 @@ $("recent-tab").addEventListener("click",()=>{if(libraryTab!=="recent")setLibrar
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
 $("catalog-open").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
+  if(entry.id===localCinematicLabel.id){
+    folderQuery="";typeFilters.folder="movie";folderLimit=100;setLibraryTab("folder");
+    if(!folder.connected)void pickFolder();
+    return;
+  }
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
   if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");scheduleSessionSave(0);focusPreview();return;}
   requestedCatalogHash=entry.sha256;

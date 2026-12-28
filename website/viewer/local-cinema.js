@@ -134,7 +134,7 @@ export function createLocalCinema(root, storage = globalThis.localStorage) {
   q("local-cinema-fullscreen").addEventListener("click", async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else await q("movie-wrap").requestFullscreen();
+      else await root.requestFullscreen();
     } catch { status("Fullscreen is unavailable in this browser."); }
   });
   q("local-cinema-transcript").addEventListener("input", e => {

@@ -84,7 +84,7 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   assert.ok(await evaluate('document.querySelector(".local-cinema-stage").getBoundingClientRect().height>0'));
   await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await evaluate('document.querySelector("#local-cinema-fullscreen").click();true');
-  await waitFor(async()=>await evaluate('!!document.fullscreenElement || document.querySelector("#local-cinema-status").textContent.includes("Fullscreen is unavailable")'),"fullscreen result",5000);
+  await waitFor(async()=>await evaluate('document.fullscreenElement === document.querySelector("#movie-wrap")'),"actual movie fullscreen",5000);
   await evaluate('document.fullscreenElement ? document.exitFullscreen() : true');
   await evaluate('document.querySelector("#local-cinema-play").click();true');
   await waitFor(async()=>await evaluate('!document.querySelector("#movie-video").paused'),"play",5000).catch(async e=>{throw Error(e.message+" "+JSON.stringify(await evaluate(`({status:document.querySelector("#local-cinema-status").textContent,paused:document.querySelector("#movie-video").paused,error:document.querySelector("#movie-video").error?.message,ready:document.querySelector("#movie-video").readyState})`)));});
@@ -94,4 +94,12 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await waitFor(async()=>await evaluate('document.querySelector("#movie-wrap").hidden'),"cleanup");
   await evaluate('document.querySelector("#search").value="A Wish";document.querySelector("#search").dispatchEvent(new Event("input"));true');
   assert.ok(await evaluate('document.querySelector("#library-list").textContent.includes("A Wish")'));
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish")).click();true');
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Browse local movies");
+  assert.equal(await evaluate('document.querySelector("#catalog-folder").hidden'),true);
+  assert.ok(await evaluate('document.querySelector("#catalog-instructions").textContent.includes("local movies")'));
+  await evaluate('document.querySelector("#catalog-open").click();true');
+  await waitFor(async()=>await evaluate('[...document.querySelectorAll("#library-list .asset-row")].some(e=>e.textContent.includes("11111111"))'),"local movie browse");
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("11111111")).click();true');
+  await waitFor(async()=>await evaluate('!document.querySelector("#local-cinema-dock").hidden'),"reopened movie");
 });
