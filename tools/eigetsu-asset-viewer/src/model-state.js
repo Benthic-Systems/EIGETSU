@@ -55,7 +55,7 @@ export const MODEL_STATE_EVIDENCE = Object.freeze({
 export const MODEL_STATE_EVIDENCE_TEXT =
   "part ids and GRP partition Verified \u00b7 Hi set as ordinary appearance Inferred \u00b7 actual game default selection Unknown";
 export function defaultStateHint() {
-  return "Default uses shared folder parts when available (Inferred). GRP membership is Verified; the actual game default is Unknown. Use All to inspect every group.";
+  return "Default uses a matching approved reference when available, or shared folder parts (Inferred). Resolved GRP membership is Verified; the actual game default is Unknown. Use All to inspect every group.";
 }
 
 // Six selector entries: Default, All, Coherent (heuristic), Reference
@@ -522,4 +522,31 @@ export function sharedPartsSummary(result) {
   return "Inferred base (shared parts): " + result.sharedCount + " part(s) shared across " +
     result.variantCount + " distinct model part sets. " + result.visibleSources.size +
     " submesh(es) visible. Shared parts may include accessories; the game default is Unknown. Use All or Custom to recover other parts.";
+}
+
+// Personal neutral Blender assembly, neutral_default_v1. These are original
+// 0x10008 source indices, not display rows or primitive indices. The separate
+// NUN cloth streams are deliberately excluded from this visibility profile.
+// The assembly is a reviewed artistic selection, not a game initialization.
+export const SABER_NEUTRAL_PROFILE = Object.freeze({
+  sha256: "f559e778d4e032216fe63bba7a68568f1f1dc4204ebeccafd5dbb40eefe57818",
+  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,12,15,16,24,32,33,34,39,42,43,44,45,46,47,63]),
+  hidden: Object.freeze([11,13,14,17,18,19,20,21,22,23,35,36,37,38,40,41,48,49,50,51,52,59,60,61,62])
+});
+
+// A different file, split primitive, skipped source or changed decoder must
+// never inherit this selection. Return null for unrelated models.
+export function approvedNeutralVisibility(item, profile=SABER_NEUTRAL_PROFILE) {
+  if (!item || item.demo || item.g1mxModelIndex !== undefined ||
+      typeof item.sha256 !== "string" || item.sha256.toLowerCase() !== profile.sha256) return null;
+  const sources=(item.data?.submeshes??[]).map(mesh=>mesh.sourceIndex);
+  const expected=new Set([...profile.visible,...profile.hidden]);
+  if (sources.length!==expected.size || new Set(sources).size!==expected.size ||
+      sources.some(source=>!expected.has(source)))
+    return {ok:false,reason:"The Blender reference does not match this model's ordinary submesh identities. Choose All or a manual selection."};
+  return {ok:true,approvedNeutral:true,visibleSources:new Set(profile.visible),hiddenSources:new Set(profile.hidden)};
+}
+export function approvedNeutralSummary(result) {
+  return "Saber · Blender-approved neutral appearance (Inferred): " + result.visibleSources.size +
+    " ordinary submeshes visible. Derived cloth is handled separately. This is a personal reference, not the game default. Use All or Custom for other parts.";
 }

@@ -66,7 +66,7 @@ import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeReco
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount,sourceIsVisible,setSourceVisible,visibleGroupSources} from "./mesh-groups.js";
 import {defaultStateHint,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,
-  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys,sharedPartsVisibility,sharedPartsSummary} from "./model-state.js";
+  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys,sharedPartsVisibility,sharedPartsSummary,approvedNeutralVisibility,approvedNeutralSummary} from "./model-state.js";
 import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
@@ -5644,6 +5644,8 @@ async function verifyModelInFolder(item,g1m,generation){
 }
 async function resolveModelState(item,{fresh=false,verifyFolder=false}={}){
   const fallback=reason=>({ok:false,reason});
+  const approved=approvedNeutralVisibility(item);
+  if(approved)return approved;
   if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
   if(item?.g1mxModelIndex!==undefined)return fallback("Embedded G1MX models have no G1M file ID.");
   if(!folder.connected)return fallback("Open the game folder to resolve the model's parts data.");
@@ -5796,7 +5798,7 @@ function buildMeshGroups(item){
   const stateButtons={};
   let resetButton=null;
   for(const [action,label,title] of [
-    ["default","Default","Show parts shared across distinct folder part sets when available. This is an Inferred base selection; the game default is Unknown."],
+    ["default","Default","Use the matching approved neutral reference or infer shared folder parts. The game default is Unknown."],
     ["all","All","Show every mesh group."],
     ["coherent",COHERENT_LABEL,COHERENT_HINT],
     ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()],
@@ -5819,6 +5821,7 @@ function buildMeshGroups(item){
   coherentPreview.setAttribute("aria-label","Coherent (heuristic) preview");
 
   function setModelState(state,notice){
+    if(state!=="default")view.approvedDefault=false;
     view.modelState=state;view.modelStateNotice=notice??"";
     for(const [action,button] of Object.entries(stateButtons))
       button.setAttribute("aria-pressed",String(action===state));
@@ -5851,6 +5854,7 @@ function buildMeshGroups(item){
   // Folder-derived selections cannot outlive the folder that supplied them.
   view.invalidateFolder=()=>{
     if(!stateStatus.isConnected)return;
+    if(view.modelState==="default"&&view.approvedDefault)return;
     if(view.modelState!=="default"&&!view.folderDefaultPending&&view.modelState!=="reference")return;
     view.folderDefaultPending=view.modelState==="default"||view.folderDefaultPending;
     view.stateRequest++;setAllGroups();setModelState("all","Folder changed. Default can be resolved after indexing.");
@@ -5963,12 +5967,13 @@ function buildMeshGroups(item){
     const outcome=modelStateOutcome(action,result);
     if(outcome.state==="default"){
       view.folderGeneration=folderGeneration;
+      view.approvedDefault=!!result.approvedNeutral;
       meshGroupIsolates.delete(item);submeshHidden.clear();
       for(const source of result.hiddenSources)submeshHidden.add(source);
       const keys=referenceVisibleKeys(meshGroupState,result.visibleSources);
       for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
       renderGroups();syncListControls();applyMeshVisibilityAction();
-      setModelState(nextModelState(view.modelState,"default"),sharedPartsSummary(result));
+      setModelState(nextModelState(view.modelState,"default"),result.approvedNeutral?approvedNeutralSummary(result):sharedPartsSummary(result));
     }else{
       setAllGroups();
       setModelState(nextModelState(view.modelState,"all"),outcome.notice);
@@ -6246,7 +6251,7 @@ function buildMeshGroups(item){
   // An inactive model's inspector was detached when the folder changed.
   // Discard only folder-derived visibility on return; manual edits remain owned
   // by the model. Resolve again once the new folder is ready.
-  if(view.folderGeneration!==folderGeneration&&["default","reference"].includes(view.modelState)){
+  if(!view.approvedDefault&&view.folderGeneration!==folderGeneration&&["default","reference"].includes(view.modelState)){
     view.pendingFolderAction=view.modelState;
     view.stateRequest++;setAllGroups();
     setModelState("all","Folder changed. The selection can be resolved after indexing.");
@@ -6261,8 +6266,9 @@ function buildMeshGroups(item){
     // Linking owns the initial database scan. Do not start another scan while
     // a session restore is waiting for its textures and saved surface.
     if(autoLinkEnabled)await autoLinkRun?.catch(()=>{});
-    if(initialFolderGeneration===folderGeneration&&!view.stateRequest&&!view.lastApplied&&folder.connected&&!item?.demo&&
-      (!autoLinkEnabled||autoLinkIndex)&&stateStatus.isConnected&&
+    const approved=approvedNeutralVisibility(item);
+    if(initialFolderGeneration===folderGeneration&&!view.stateRequest&&!view.lastApplied&&(approved||folder.connected)&&!item?.demo&&
+      (approved||!autoLinkEnabled||autoLinkIndex)&&stateStatus.isConnected&&
       (previewModelItem??selected())===item)void chooseModelState("default");
   });
 }
