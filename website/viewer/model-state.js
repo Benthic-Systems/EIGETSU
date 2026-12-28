@@ -530,8 +530,8 @@ export function sharedPartsSummary(result) {
 // This is an inferred artistic selection, not the game's authentic default.
 export const SABER_NEUTRAL_PROFILE = Object.freeze({
   sha256: "f559e778d4e032216fe63bba7a68568f1f1dc4204ebeccafd5dbb40eefe57818",
-  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,32,33,34,39,42,47,48,49,50,51,52,62,63]),
-  hidden: Object.freeze([35,36,37,38,40,41,43,44,45,46,59,60,61])
+  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,32,33,39,42,47,48,49,50,51,52,62,63]),
+  hidden: Object.freeze([34,35,36,37,38,40,41,43,44,45,46,59,60,61])
 });
 
 // A different file, split primitive, skipped source or changed decoder must

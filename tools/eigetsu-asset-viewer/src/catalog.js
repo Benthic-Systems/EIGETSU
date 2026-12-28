@@ -6,12 +6,15 @@ const dlcCandidate = (fileId, sha256, archive, detail, note = "") => ({
   variant: detail + " · " + fileId, status: "candidate", fileId, sha256,
   evidence: "Archive " + archive + " is listed for SteamDB depot 2473120. CharacterEditor links this G1M as a model. " + note + " Character identity and costume slot remain unverified."
 });
-export const referenceEntries = [
+// Research notes/evidence preserved for unverified Saber DLC candidates.
+// Kept out of the normal catalog list; available in Research mode.
+export const researchReferenceEntries = [
   dlcCandidate("2d442b8d", "4bdf5b3f75cf18504b22d491298f201f077ab2b3ae5bb3a57be423cb2090d61e", "b1f7d825", "Strongest candidate", "Its silhouette resembles the Phantasmal Dress artwork and it shares a LODModel record with 6f1f12e9."),
   dlcCandidate("6f1f12e9", "3088db415c249f4499e8b3ecc5a557124ece770c3192434191d388af7b31ff2f", "b1f7d825", "Linked LOD candidate", "The same LODModel record also references 2d442b8d."),
   dlcCandidate("772ad530", "fe80197f4ac4e65195683796bda1ea8ea91c49a8dc4b5d65d6d335b5727e8af6", "726108c8", "Seated candidate"),
   dlcCandidate("6bdbeeff", "8fa9ab660ebbe53521adebec5eb62bf4c07ac0f6eb009b35ed522016da73d183", "e0946197", "Kneeling candidate"),
-{
+];
+export const referenceEntries = [{
   id: "scene-284ce16d",
   name: "Saber scene reference",
   aliases: [],
@@ -21,6 +24,8 @@ export const referenceEntries = [
   sha256: "eb4389fa70eeba62092791df6d770b1cdd9d784c44d1ee2ab38d91963430ef6a",
   evidence: "Scene object obj-s030-dlc-kyaku-saber-01 links to this G1M. The character identity is unverified."
 }];
+// Full reference set for identity matching and evidence-preserving lookups.
+export const allReferenceEntries = [...referenceEntries, ...researchReferenceEntries];
 
 const hashPattern = /^[0-9a-f]{64}$/;
 const clean = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -325,9 +330,27 @@ export function searchAssets(assets, query, identityFor = null, namesFor = null)
   });
 }
 
-export function filterAssets(assets, {ext = "", identity = "", duplicatesOnly = false} = {}, {identityFor = null, duplicateGroups = null} = {}) {
+export const CATALOG_CATEGORIES = Object.freeze(["models", "movies", "textures", "other-supported"]);
+// Map an asset extension (inventory row) to a catalog type category.
+export function catalogCategory(ext) {
+  const e = String(ext ?? "").toLowerCase();
+  if (e === "g1m" || e === "g1mx") return "models";
+  if (e === "g1t") return "textures";
+  if (e === "bin") return "movies";
+  return "other-supported";
+}
+// Category for built-in catalog entries / cinematic labels.
+export function catalogEntryCategory(entry) {
+  if (!entry) return "other-supported";
+  if (entry.id === "local-cinematic-a-wish" || entry.kind === "movie") return "movies";
+  // Reference/personal catalog entries represent model identities.
+  return "models";
+}
+
+export function filterAssets(assets, {ext = "", identity = "", duplicatesOnly = false, category = ""} = {}, {identityFor = null, duplicateGroups = null} = {}) {
   return assets.filter(asset => {
     if (ext && asset.ext !== ext) return false;
+    if (category && catalogCategory(asset.ext) !== category) return false;
     if (duplicatesOnly && !((duplicateGroups?.get(asset.sha256)?.count ?? 1) > 1)) return false;
     if (identity) {
       const resolved = identityFor ? identityFor(asset) : {kind: "unknown", hint: false};

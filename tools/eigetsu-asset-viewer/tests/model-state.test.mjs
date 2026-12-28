@@ -574,13 +574,15 @@ test("approved neutral profile requires the exact file and ordinary source ident
   assert.equal(ids.length,51);
   assert.equal(new Set(ids).size,51);
   assert.deepEqual([...p.visible,...p.hidden].sort((a,b)=>a-b),ids);
-  assert.deepEqual([...p.hidden],[35,36,37,38,40,41,43,44,45,46,59,60,61]);
+  assert.deepEqual([...p.hidden],[34,35,36,37,38,40,41,43,44,45,46,59,60,61]);
   for (const id of [11,22,23,39,50,51,52,62]) assert.ok(p.visible.includes(id));
+  assert.ok(!p.visible.includes(34));
+  assert.ok(p.hidden.includes(34));
   const item={sha256:p.sha256,data:{submeshes:ids.map(sourceIndex=>({sourceIndex}))}};
   const result=approvedNeutralVisibility(item);
   assert.equal(result.ok,true);
-  assert.equal(result.visibleSources.size,38);
-  assert.equal(result.hiddenSources.size,13);
+  assert.equal(result.visibleSources.size,37);
+  assert.equal(result.hiddenSources.size,14);
   assert.match(approvedNeutralSummary(result),/MASTER-directed M4.*Inferred.*not the game default/);
   assert.equal(approvedNeutralVisibility({...item,sha256:"0".repeat(64)}),null);
   assert.equal(approvedNeutralVisibility({...item,demo:true}),null);

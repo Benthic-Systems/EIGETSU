@@ -67,20 +67,31 @@ function matchesType(kind, filter) {
 }
 
 function queryMatcher(query) {
-  const terms = String(query ?? "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const normalize = value => String(value ?? "").normalize("NFKC").toLowerCase().trim();
+  const terms = normalize(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return () => true;
   return text => {
-    const haystack = String(text ?? "").toLowerCase();
+    const haystack = normalize(text);
     return terms.every(term => haystack.includes(term));
   };
 }
 
 export function filterSessionAssets(entries, query = "", filter = "all") {
   const matches = queryMatcher(query);
-  return entries.filter(entry => matchesType(entry.kind, filter) && matches(entry.name));
+  return entries.filter(entry => {
+    if (!matchesType(entry.kind, filter)) return false;
+    // Use only classification metadata already stored on the movie record.
+    const extra = entry.kind === "movie" && typeof entry.data?.container === "string" ? entry.data.container : "";
+    return matches(extra ? entry.name + " " + extra : entry.name);
+  });
 }
 
 export function filterFolderAssets(entries, query = "", filter = "all") {
   const matches = queryMatcher(query);
   return entries.filter(entry => matchesType(folderAssetKind(entry.ext, entry), filter) && matches(entry.searchText));
+}
+
+export function filterSavedRecords(entries, query = "") {
+  const matches = queryMatcher(query);
+  return entries.filter(entry => matches([entry.name, entry.ext, entry.ext && folderAssetKind(entry.ext)].filter(Boolean).join(" ")));
 }

@@ -426,7 +426,11 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     const missing=BASELINE_IDS.filter(id=>!current.has(id));
     assert.deepEqual(missing,[],"no existing id was removed");
     const added=[...current].filter(id=>!BASELINE_IDS.includes(id)).sort();
-    const viewerIds=["catalog-movie-clear","catalog-movie-relink","catalog-open-title","movie-link-choose","movie-link-close","movie-link-dialog","movie-link-file","movie-link-form","movie-link-input","movie-link-name","movie-link-reopen-input","movie-link-save","movie-link-title","status-cache-details","status-cache-scope","connected-browser","folder-search","folder-management","folder-recent-list","mobile-appearance","folder-picker-help","viewer-tools","motion-empty","motion-load-shortcut","overview-appearance"];
+    // Added after the structured inventory: catalog/movie polish, folder/cache tools,
+    // and the viewer-polish controls (category filter + preview lighting) added by PR #164.
+    const viewerIds=["catalog-movie-clear","catalog-movie-relink","catalog-open-title","movie-link-choose","movie-link-close","movie-link-dialog","movie-link-file","movie-link-form","movie-link-input","movie-link-name","movie-link-reopen-input","movie-link-save","movie-link-title","status-cache-details","status-cache-scope","connected-browser","folder-search","folder-management","folder-recent-list","mobile-appearance","folder-picker-help","viewer-tools","motion-empty","motion-load-shortcut","overview-appearance",
+      "filter-category-label","filter-category","filter-ext-label","filter-identity-label","filter-duplicates-label",
+      "preview-lighting-controls","preview-lighting-label","light-reset","light-direction","light-direction-value","light-intensity","light-intensity-value"];
     assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS,...viewerIds])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only documented additive ids are new");
   });
 

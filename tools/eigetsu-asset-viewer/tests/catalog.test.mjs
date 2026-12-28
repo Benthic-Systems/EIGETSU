@@ -5,9 +5,9 @@ import {webcrypto,createHash} from "node:crypto";
 import {mkdtemp,writeFile,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {referenceEntries,searchCatalog,matchCatalog,fileIdFromName,makePersonalLabel,readPersonalLabels,sha256Bytes,markCatalogSelection,
+import {referenceEntries,researchReferenceEntries,allReferenceEntries,searchCatalog,matchCatalog,fileIdFromName,makePersonalLabel,readPersonalLabels,sha256Bytes,markCatalogSelection,
   parseCatalog,buildCatalogModel,searchAssets,filterAssets,pageSlice,pickIdentity,resolveIdentity,identityLabel,hashAssetBytes,
-  MAX_CATALOG_ENTRIES,MAX_CATALOG_IDENTITIES,MAX_IDENTITY_NAME,CATALOG_PAGE_SIZE} from "../src/catalog.js";
+  MAX_CATALOG_ENTRIES,MAX_CATALOG_IDENTITIES,MAX_IDENTITY_NAME,CATALOG_PAGE_SIZE,catalogCategory,catalogEntryCategory} from "../src/catalog.js";
 import {buildCatalog} from "../tools/build-catalog.mjs";
 import {g1t} from "./fixtures.mjs";
 
@@ -28,18 +28,33 @@ const identity = (over = {}) => ({
 });
 
 test("catalog searches names, aliases, variants and file IDs",()=>{
-  assert.equal(searchCatalog(referenceEntries,"sAbEr").length,5);
-  assert.equal(searchCatalog(referenceEntries,"Yamato Takeru").length,4);
-  assert.equal(searchCatalog(referenceEntries,"2d442b8d")[0].fileId,"2d442b8d");
+  // Normal catalog excludes unverified Saber DLC candidates; research notes remain.
+  assert.equal(searchCatalog(referenceEntries,"sAbEr").length,1);
+  assert.equal(searchCatalog(referenceEntries,"Yamato Takeru").length,0);
   assert.equal(searchCatalog(referenceEntries,"Saber scene")[0].status,"reference");
   assert.deepEqual(searchCatalog(referenceEntries,"no such character"),[]);
+  // Research notes/evidence are preserved.
+  assert.equal(searchCatalog(researchReferenceEntries,"sAbEr").length,4);
+  assert.equal(searchCatalog(researchReferenceEntries,"Yamato Takeru").length,4);
+  assert.equal(searchCatalog(allReferenceEntries,"sAbEr").length,5);
+  assert.equal(searchCatalog(researchReferenceEntries,"2d442b8d")[0].fileId,"2d442b8d");
 });
 test("reference entries have unique, valid hashes and clearly limited status",()=>{
-  assert.equal(new Set(referenceEntries.map(e=>e.id)).size,referenceEntries.length);
-  assert.equal(new Set(referenceEntries.map(e=>e.sha256)).size,referenceEntries.length);
-  for(const e of referenceEntries){
+  const all = allReferenceEntries;
+  assert.equal(new Set(all.map(e=>e.id)).size,all.length);
+  assert.equal(new Set(all.map(e=>e.sha256)).size,all.length);
+  for(const e of all){
     assert.match(e.fileId,/^[0-9a-f]{8}$/);assert.match(e.sha256,/^[0-9a-f]{64}$/);
     assert.match(e.status,/^(candidate|reference)$/);assert.match(e.evidence,/unverified/i);
+  }
+  // Normal catalog has no Saber DLC candidates.
+  assert.equal(referenceEntries.some(e=>/Saber DLC candidate/i.test(e.name)),false);
+  // Research notes preserve the DLC candidate evidence.
+  assert.equal(researchReferenceEntries.length,4);
+  for(const e of researchReferenceEntries){
+    assert.match(e.name,/Saber DLC candidate/);
+    assert.equal(e.status,"candidate");
+    assert.match(e.evidence,/unverified/i);
   }
 });
 test("file name IDs are hints; matching requires the exact SHA-256",()=>{
@@ -111,7 +126,7 @@ test("inventory search covers IDs, archive, extension, hash and identity text",(
     asset({fileId:"284ce16d",typeId:"11112222",ext:"g1m",sha256:sha("d"),archive:"bbbb/0x0002.fdata",offset:48})
   ];
   const personal=[makePersonalLabel({name:"Local Saber",aliases:"Takeru",variant:"My variant",evidence:"Visual check",sha256:sha("d"),fileId:"284ce16d"})];
-  const model=buildCatalogModel({entries,meta:meta(),references:referenceEntries,personal});
+  const model=buildCatalogModel({entries,meta:meta(),references:allReferenceEntries,personal});
   const find=query=>searchAssets(model.entries,query,model.identityFor).map(e=>e.fileId);
   assert.deepEqual(find("2d442b8d"),["2d442b8d"]);
   assert.deepEqual(find("0x2d442b8d"),["2d442b8d"]);
@@ -159,15 +174,15 @@ test("inventory groups duplicate hashes and file-ID collisions",()=>{
 });
 test("identity precedence is personal, explicit verified, candidate, unknown",()=>{
   const base=asset();
-  const candidate={...referenceEntries[0]};
+  const candidate={...allReferenceEntries[0]};
   const personal=makePersonalLabel({name:"Mine",evidence:"Check",sha256:base.sha256,fileId:base.fileId});
   assert.equal(pickIdentity([]).kind,"unknown");
   assert.equal(pickIdentity([candidate]).kind,"candidate");
   assert.equal(pickIdentity([candidate,personal]).kind,"personal");
   assert.equal(pickIdentity([{...candidate,status:"verified"}]).kind,"verified");
-  assert.equal(resolveIdentity(base,referenceEntries).kind,"candidate");
-  assert.equal(resolveIdentity(base,referenceEntries).kind==="verified",false);
-  assert.equal(resolveIdentity({...base,fileId:"ffffffff",sha256:sha("f")},referenceEntries).kind,"unknown");
+  assert.equal(resolveIdentity(base,allReferenceEntries).kind,"candidate");
+  assert.equal(resolveIdentity(base,allReferenceEntries).kind==="verified",false);
+  assert.equal(resolveIdentity({...base,fileId:"ffffffff",sha256:sha("f")},allReferenceEntries).kind,"unknown");
   assert.equal(identityLabel({kind:"candidate"}),"Reference candidate · unverified");
 });
 test("inventory pagination slices rows and reports the remainder",()=>{
@@ -227,7 +242,7 @@ test("exact SHA-256 matches outrank file-ID hints",()=>{
   assert.equal(identityLabel(hint),"File ID hint");
 });
 test("exact identity order is verified, personal, embedded, candidate",()=>{
-  const candidate={...referenceEntries[0],status:"candidate"};
+  const candidate={...allReferenceEntries[0],status:"candidate"};
   const verified={...referenceEntries[0],status:"verified"};
   const personal=makePersonalLabel({name:"Mine",evidence:"note",sha256:candidate.sha256,fileId:candidate.fileId});
   const embedded=identity({sha256:candidate.sha256,fileId:null,name:"Embedded"});
@@ -269,4 +284,72 @@ test("catalog converter merges survey names as identity lines",async()=>{
       [["Synthetic Name","embedded:texinfo","high"],["Other Name","embedded:kscl","medium"]]);
     assert.deepEqual(parsed.entries[0],{fileId:"2d442b8d",typeId:"563bdef1",ext:"g1m",size:10,sha256:sha("a"),archive:"a/0x0001.fdata",offset:16});
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+
+test("normal catalog excludes Saber DLC candidates while research notes remain available",()=>{
+  assert.deepEqual(referenceEntries.map(e=>e.id),["scene-284ce16d"]);
+  assert.deepEqual(researchReferenceEntries.map(e=>e.id),[
+    "dlc-2d442b8d","dlc-6f1f12e9","dlc-772ad530","dlc-6bdbeeff"
+  ]);
+  for(const e of researchReferenceEntries){
+    assert.match(e.name,/Saber DLC candidate/);
+    assert.match(e.evidence,/unverified/i);
+    assert.ok(e.evidence.length>40);
+  }
+  assert.equal(allReferenceEntries.length,referenceEntries.length+researchReferenceEntries.length);
+});
+
+test("catalog type categories map extensions and built-in entries",()=>{
+  assert.equal(catalogCategory("g1m"),"models");
+  assert.equal(catalogCategory("G1MX"),"models");
+  assert.equal(catalogCategory("g1t"),"textures");
+  assert.equal(catalogCategory("bin"),"movies");
+  assert.equal(catalogCategory("kscl"),"other-supported");
+  assert.equal(catalogCategory("swg"),"other-supported");
+  assert.equal(catalogCategory(""),"other-supported");
+  assert.equal(catalogEntryCategory({id:"scene-284ce16d"}),"models");
+  assert.equal(catalogEntryCategory({id:"local-cinematic-a-wish"}),"movies");
+  assert.equal(catalogEntryCategory({id:"personal-abc",status:"personal"}),"models");
+});
+
+test("category filter narrows inventory assets without affecting other filters",()=>{
+  const entries=[
+    asset({fileId:"11111111",sha256:sha("1"),ext:"g1m",size:10}),
+    asset({fileId:"22222222",sha256:sha("2"),ext:"g1t",size:20,offset:32}),
+    asset({fileId:"33333333",sha256:sha("3"),ext:"bin",size:30,offset:48}),
+    asset({fileId:"44444444",sha256:sha("4"),ext:"kscl",size:40,offset:64}),
+    asset({fileId:"55555555",sha256:sha("5"),ext:"g1mx",size:50,offset:80})
+  ];
+  const model=buildCatalogModel({entries});
+  const context={identityFor:model.identityFor,duplicateGroups:model.duplicateGroups};
+  const ids=list=>list.map(e=>e.fileId);
+  assert.deepEqual(ids(filterAssets(model.entries,{category:"models"},context)),["11111111","55555555"]);
+  assert.deepEqual(ids(filterAssets(model.entries,{category:"textures"},context)),["22222222"]);
+  assert.deepEqual(ids(filterAssets(model.entries,{category:"movies"},context)),["33333333"]);
+  assert.deepEqual(ids(filterAssets(model.entries,{category:"other-supported"},context)),["44444444"]);
+  // Category composes with extension/duplicate filters.
+  assert.deepEqual(ids(filterAssets(model.entries,{category:"models",ext:"g1mx"},context)),["55555555"]);
+  assert.deepEqual(ids(filterAssets(model.entries,{category:"textures",ext:"g1m"},context)),[]);
+});
+
+test("category filter empty state is an empty result, not an exception",()=>{
+  const entries=[asset({fileId:"11111111",sha256:sha("1"),ext:"g1m"})];
+  const model=buildCatalogModel({entries});
+  const out=filterAssets(model.entries,{category:"movies"},{identityFor:model.identityFor,duplicateGroups:model.duplicateGroups});
+  assert.deepEqual(out,[]);
+});
+
+test("selection remains stable when category filtering changes the visible list",()=>{
+  // Simulates the catalog selection contract: selected row keeps aria-current.
+  const row=()=>({attributes:{},setAttribute(key,value){this.attributes[key]=value;}});
+  const a=row(),b=row(),c=row();
+  markCatalogSelection([a,b,c],b);
+  assert.equal(b.attributes["aria-current"],"true");
+  // After filtering, only a and c remain; selection moves to a without throwing.
+  markCatalogSelection([a,c],a);
+  assert.equal(a.attributes["aria-current"],"true");
+  assert.equal(c.attributes["aria-current"],"false");
+  // Empty visible list is harmless.
+  markCatalogSelection([],undefined);
 });

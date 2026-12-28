@@ -130,8 +130,8 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     }
     return box;
   };
-  const uiRows = () => evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(e=>e.textContent)');
-  const uiUnavailable = () => evaluate('[...document.querySelectorAll("#library-list .empty-list")].map(e=>e.textContent)');
+  const uiRows = () => evaluate('[...document.querySelectorAll("#library-list .asset-row:not([disabled]) .asset-name")].map(e=>e.textContent)');
+  const uiUnavailable = () => evaluate('[...document.querySelectorAll("#library-list .asset-row:disabled")].map(e=>e.querySelector(".asset-name").textContent+" ("+e.querySelector(".asset-kind").textContent.toLowerCase()+")")');
   const uiToggles = () => evaluate('[...document.querySelectorAll("#library-list .fav-toggle")].map(e=>({name:e.closest(".asset-row-wrap")?.querySelector(".asset-name")?.textContent,pressed:e.getAttribute("aria-pressed"),label:e.getAttribute("aria-label"),favorite:e.dataset.favorite}))');
   const selectFolder = async (folder, ids) => {
     const files = folderFiles(folder, ids);

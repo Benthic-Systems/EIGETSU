@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {folderAssetKind,filterSessionAssets,filterFolderAssets,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "../src/library-query.js";
+import {folderAssetKind,filterSessionAssets,filterFolderAssets,filterSavedRecords,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "../src/library-query.js";
 
 test("archive links select the exact descriptor and reject ambiguous legacy paths",()=>{
   const first={path:"Folder/archive.fdata",fileId:"12345678",ext:"g1m",descriptor:{offset:16}};
@@ -120,6 +120,25 @@ test("session type and case-insensitive search compose",()=>{
   assert.equal(filterSessionAssets(entries,"","unknown").length,0);
 });
 
+test("session movie search uses only stored classification metadata",()=>{
+  const entries=[
+    {name:"My linked cutscene",kind:"movie",data:{container:"webm",codecId:"V_VP9"}},
+    {name:"Another clip",kind:"movie",data:{container:"mp4"}},
+    {name:"Mystery clip",kind:"movie",data:{}},
+    {name:"wave.bin",kind:"model"},
+  ];
+  // Stored container is searchable.
+  assert.deepEqual(filterSessionAssets(entries,"webm","movie"),[entries[0]]);
+  assert.deepEqual(filterSessionAssets(entries,"MP4","movie"),[entries[1]]);
+  // Name still matches.
+  assert.deepEqual(filterSessionAssets(entries,"linked","movie"),[entries[0]]);
+  // No stored container means no invented classification match.
+  assert.deepEqual(filterSessionAssets(entries,"webm","all").map(x=>x.name),["My linked cutscene"]);
+  assert.deepEqual(filterSessionAssets(entries,"mp4","all").map(x=>x.name),["Another clip"]);
+  // Unknown movie without stored classification does not match unrelated container terms.
+  assert.deepEqual(filterSessionAssets(entries,"mp4","movie").map(x=>x.name),["Another clip"]);
+});
+
 test("folder filters use indexed names and IDs without including unsupported entries",()=>{
   const entries=[
     {ext:"g1m",searchText:"Saber 12345678 archive"},
@@ -143,4 +162,15 @@ test("folder MTL entries are visible in material filters",()=>{
   assert.equal(folderAssetKind("g1co"),"g1co");
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"binding","mtl"),[entries[0]]);
+});
+
+test("saved favorites/recent records filter by normalized name and type",()=>{
+  const entries=[
+    {name:"alpha.g1m",ext:"g1m"},
+    {name:"beta.g1t",ext:"g1t"},
+  ];
+  assert.deepEqual(filterSavedRecords(entries," beta "),[entries[1]]);
+  assert.deepEqual(filterSavedRecords(entries,"G1M"),[entries[0]]);
+  assert.deepEqual(filterSavedRecords(entries,""),entries);
+  assert.deepEqual(filterSavedRecords(entries,"missing"),[]);
 });

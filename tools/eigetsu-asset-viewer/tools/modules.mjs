@@ -22,6 +22,7 @@ export const modules = [
   {file: "index.html", mime: HTML, browser: true},
   {file: "style.css", mime: CSS, browser: true},
   {file: "app.js", mime: JS, browser: true},
+  {file: "file-types.js", mime: JS, browser: true, test: "catalog-previewability.test.mjs"},
   {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
   {file: "kidsobjdb.js", mime: JS, browser: true, test: "kidsobjdb.test.mjs"},
   {file: "stage-tree.js", mime: JS, browser: true, test: "stage-tree.test.mjs"},
@@ -107,7 +108,12 @@ export const modules = [
 
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
+  "preview-light.test.mjs",
+  "preview-lighting.browser.mjs",
+  "saved-catalog-regressions.browser.mjs",
+  "category-filter.browser.mjs",
   "catalog-resolution.browser.mjs",
+  "catalog-ui-source.test.mjs",
   "catalog-inventory-limits.test.mjs",
   "sampler-policy-app.test.mjs",
   "breakables-app.test.mjs",

@@ -4,6 +4,17 @@
   "use strict";
   var releases = [
     {
+      id: "2026-12-28.2",
+      title: "Asset Viewer catalog and preview refinements",
+      notes: [
+        "Improved Favorites and Recent search, unavailable items and keyboard focus.",
+        "Aligned supported catalog actions with the local file picker and added catalog type filters.",
+        "Moved unverified Saber DLC candidates out of the standard catalog list into Research mode and simplified the inspector.",
+        "Added adjustable model preview lighting with a reset to the previous default.",
+        "Updated Saber M4 visibility to hide source submesh 34 by default. Real-model appearance remains subject to visual verification."
+      ]
+    },
+    {
       id: "2026-12-28.1",
       title: "Asset Viewer 0.2.0 and website updates",
       notes: [

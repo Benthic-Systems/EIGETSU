@@ -149,8 +149,15 @@
         </select>
       </label>
       <div id="catalog-filters" class="catalog-filters" hidden>
-        <label class="field">Extension<select id="filter-ext"><option value="">All extensions</option></select></label>
-        <label class="field">Identity<select id="filter-identity">
+        <label class="field" id="filter-category-label">Category<select id="filter-category">
+          <option value="">All categories</option>
+          <option value="models">Models</option>
+          <option value="movies">Movies</option>
+          <option value="textures">Textures</option>
+          <option value="other-supported">Other supported</option>
+        </select></label>
+        <label class="field" id="filter-ext-label">Extension<select id="filter-ext"><option value="">All extensions</option></select></label>
+        <label class="field" id="filter-identity-label">Identity<select id="filter-identity">
           <option value="">All identities</option>
           <option value="verified">Verified reference</option>
           <option value="personal">Personal label</option>
@@ -159,7 +166,7 @@
            <option value="hint">File ID hint</option>
           <option value="unknown">Unknown</option>
         </select></label>
-        <label class="check-row"><span>Duplicates only</span><input type="checkbox" id="filter-duplicates"></label>
+        <label class="check-row" id="filter-duplicates-label"><span>Duplicates only</span><input type="checkbox" id="filter-duplicates"></label>
       </div>
       <div class="rail-heading"><span id="rail-title">SESSION FILES</span><button id="clear" class="text-button" type="button" disabled>Clear</button></div>
       <div id="library-list" class="library-list"></div>
@@ -1206,6 +1213,20 @@
           </select>
         </label>
         <p class="field-note" id="viewport-background-note">Independent of the site theme. These are near-neutral greys (equal-channel values are recommended before production), so they never tint the model or its textures.</p>
+        <div class="field preview-lighting" id="preview-lighting-controls">
+          <div class="preview-lighting-head">
+            <span id="preview-lighting-label">Preview lighting</span>
+            <button id="light-reset" class="text-button" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
+          </div>
+          <label class="light-control" for="light-direction">Direction
+            <input id="light-direction" type="range" min="-180" max="180" step="0.1" value="50.7" aria-describedby="preview-lighting-label">
+            <output id="light-direction-value" class="light-value" for="light-direction">50.7°</output>
+          </label>
+          <label class="light-control" for="light-intensity">Intensity
+            <input id="light-intensity" type="range" min="0" max="200" step="1" value="100" aria-describedby="preview-lighting-label">
+            <output id="light-intensity-value" class="light-value" for="light-intensity">100%</output>
+          </label>
+        </div>
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
@@ -1356,7 +1377,7 @@
         <button id="ramp-use" class="secondary" type="button">Use as toon ramp (experimental)</button>
         <p class="field-note">Reuses this G1T entry as the toon ramp for the 3D preview. The row mapping is unverified.</p>
       </div>
-      <div class="inspector-section privacy-card"><span class="shield">◇</span><div><h3>Private by design</h3><p>Files are read in your browser. No game files are uploaded or stored on this site.</p></div></div>
+
       </div>
       </div>
       <div id="catalog-inspector" hidden>
@@ -1368,7 +1389,7 @@
       </div>
       <div id="folder-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Local processing</p><h2>Folder notes</h2></div></div>
-        <div class="inspector-section"><h3>Private by design</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. The library lists supported assets and movies.</p></div>
+        <div class="inspector-section"><h3>Local-only processing</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. The library lists supported assets and movies.</p></div>
         <div class="inspector-section"><h3>Archive support</h3><p class="field-note">FData entries are decoded when opened. Unsupported or damaged archives are reported during indexing. The game folder is never modified.</p></div>
       </div>
     </aside>
