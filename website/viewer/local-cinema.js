@@ -45,7 +45,7 @@ export function createLocalCinema(root, storage = globalThis.localStorage) {
       if (Number.isFinite(t.audio.duration) && video.currentTime >= t.audio.duration) {
         t.audio.pause(); continue;
       }
-      if (Math.abs(t.audio.currentTime - video.currentTime) > 0.12) {
+      if (t.audio.ended || t.audio.currentTime >= t.audio.duration || Math.abs(t.audio.currentTime - video.currentTime) > 0.12) {
         try { t.audio.currentTime = video.currentTime; } catch {}
       }
       if (play && !video.paused && t.audio.paused) {
