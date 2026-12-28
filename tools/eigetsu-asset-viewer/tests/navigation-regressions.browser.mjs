@@ -76,13 +76,13 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       if(!el)return {error:"missing"};
       el.scrollIntoView?.({block:"center"});
       const r=el.getBoundingClientRect(), s=getComputedStyle(el);
-      return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height,
+      return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height,iw:innerWidth,ih:innerHeight,
         disabled:!!el.disabled,hidden:!!el.hidden,display:s.display,visibility:s.visibility,
         pointerEvents:s.pointerEvents,text:el.textContent.slice(0,80)};
     })()`);
     if (box.error || box.w <= 0 || box.h <= 0 || box.disabled || box.hidden ||
         box.display === "none" || box.visibility === "hidden" || box.pointerEvents === "none" ||
-        box.y < 0 || box.y > 900 || box.x < 0 || box.x > 1440)
+        box.y < 0 || box.y > box.ih || box.x < 0 || box.x > box.iw)
       throw new Error("Control not accessible: " + selector + " " + JSON.stringify(box));
     await send("Input.dispatchMouseEvent", {type:"mouseMoved", x:box.x, y:box.y});
     await send("Input.dispatchMouseEvent", {type:"mousePressed", x:box.x, y:box.y, button:"left", buttons:1, clickCount:1});
@@ -101,6 +101,26 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
   };
   const title = name => waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),"title "+name);
   const hashHas = value => waitFor(()=>evaluate(`new URLSearchParams(location.hash.slice(1)).get("asset")===${JSON.stringify(value)}`),"hash "+value);
+  await t.test("first-time sample workflow on desktop and phone",async()=>{
+    for(const [width,height] of [[1920,1080],[390,844]]){
+      await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+      await navigate("?case=first-use-"+width);
+      assert.equal(await evaluate('!document.querySelector("#folder-panel").hidden'),true);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".viewer-steps strong")].map(x=>x.textContent)'),["Open","Browse","Preview"]);
+      await mouseClick("#try-sample");
+      await title("Procedural gate");
+      if(width<600){
+        await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.mobilePanel==="preview"'),"phone preview");
+        await mouseClick("#mobile-inspector-toggle");
+      }
+      await mouseClick("#inspector-tab-model");
+      assert.equal(await evaluate('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")'),"true");
+      await mouseClick("#mode-research");
+      assert.equal(await evaluate('!document.querySelector("#research-area").hidden'),true);
+      await mouseClick("#mode-standard");
+    }
+    await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  });
   await t.test("orbit survives a folder and session tab round trip",async()=>{
     await navigate("?case=camera");
     await mouseClick("#files-tab");await row("Procedural gate");await title("Procedural gate");

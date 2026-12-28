@@ -599,10 +599,18 @@
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
-        <h1>Game folder</h1>
-        <p class="subtitle">Browse models and textures directly from your Fate/Samurai Remnant installation.</p>
+        <div class="viewer-start">
+          <p class="eyebrow">Asset Viewer · Standard workflow</p>
+          <h1>Start a local preview</h1>
+          <p class="subtitle">Choose a folder to browse assets on this device, or open individual files from the top bar.</p>
+          <ol class="viewer-steps">
+            <li><strong>Open</strong><span>Choose your local folder or open files.</span></li>
+            <li><strong>Browse</strong><span>Search the library or use Catalog, then select a result.</span></li>
+            <li><strong>Preview</strong><span>Choose an appearance in Meshes &amp; materials. Use the timeline to play an available motion.</span></li>
+          </ol>
+        </div>
         <div class="catalog-card">
-          <h2>Folder browser</h2>
+          <h2>Choose a source</h2>
           <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
           <div class="folder-actions">
             <button id="folder-choose" class="primary" type="button">Choose game folder</button>
@@ -706,6 +714,7 @@
         <button type="button" role="radio" id="mode-standard" aria-checked="true" tabindex="0">Standard</button>
         <button type="button" role="radio" id="mode-research" aria-checked="false" tabindex="-1">Research</button>
       </div>
+      <p class="viewer-inspector-help">Inspect the selected asset. Use Research for raw records and evidence.</p>
       <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
         <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
         <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Meshes &amp; materials</button>
