@@ -9,6 +9,7 @@ on:
       - 'tools/design-system/**'
       - 'tools/eigetsu-asset-viewer/**'
       - 'tools/dialogue-viewer/**'
+      - 'tools/image-archive/**'
       - 'tools/translation-workbench/**'
       - 'tools/website-visual.test.mjs'
   push:
@@ -20,6 +21,7 @@ on:
       - 'tools/design-system/**'
       - 'tools/eigetsu-asset-viewer/**'
       - 'tools/dialogue-viewer/**'
+      - 'tools/image-archive/**'
       - 'tools/translation-workbench/**'
       - 'tools/website-visual.test.mjs'
 
@@ -64,6 +66,8 @@ jobs:
         run: node tools/website/build-research.mjs --check
       - name: Research tests
         run: node --test tools/website/tests/research-*.test.mjs
+      - name: Image Archive unit tests
+        run: node --test tools/image-archive/*.test.mjs
       - name: Translation workbench tests
         run: node --test tools/translation-workbench/tests/core.test.mjs
       - name: Translation output is current

@@ -1,0 +1,417 @@
+{
+  "version": 1,
+  "title": "Synthetic Media Collection",
+  "sourcePage": "https://example.com/collection",
+  "items": [
+    {
+      "name": "Synthetic item 01",
+      "filename": "item-01.webp",
+      "category": "Category A",
+      "character": null,
+      "size": 1037,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+      "imageUrl": "https://example.com/images/item-01.webp",
+      "hostedPath": "media/item-01.jpg"
+    },
+    {
+      "name": "Synthetic item 02",
+      "filename": "item-02.webp",
+      "category": "Category A",
+      "character": null,
+      "size": 1074,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+      "imageUrl": "https://example.com/images/item-02.webp",
+      "hostedPath": "media/item-02.jpg"
+    },
+    {
+      "name": "Synthetic item 03",
+      "filename": "item-03.webp",
+      "category": "Category A",
+      "character": null,
+      "size": 1111,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+      "imageUrl": "https://example.com/images/item-03.webp",
+      "hostedPath": "media/item-03.jpg"
+    },
+    {
+      "name": "Synthetic item 04",
+      "filename": "item-04.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1148,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+      "imageUrl": "https://example.com/images/item-04.png",
+      "hostedPath": "media/item-04.png"
+    },
+    {
+      "name": "Synthetic item 05",
+      "filename": "item-05.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1185,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000005",
+      "imageUrl": "https://example.com/images/item-05.jpg",
+      "hostedPath": "media/item-05.jpg"
+    },
+    {
+      "name": "Synthetic item 06",
+      "filename": "item-06.png",
+      "category": "Category B",
+      "character": null,
+      "size": 1222,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000006",
+      "imageUrl": "https://example.com/images/item-06.png",
+      "hostedPath": "media/item-06.png"
+    },
+    {
+      "name": "Synthetic item 07",
+      "filename": "item-07.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1259,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000007",
+      "imageUrl": "https://example.com/images/item-07.jpg",
+      "hostedPath": "media/item-07.jpg"
+    },
+    {
+      "name": "Synthetic item 08",
+      "filename": "item-08.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1296,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000008",
+      "imageUrl": "https://example.com/images/item-08.png",
+      "hostedPath": "media/item-08.png"
+    },
+    {
+      "name": "Synthetic item 09",
+      "filename": "item-09.jpg",
+      "category": "Category B",
+      "character": null,
+      "size": 1333,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000009",
+      "imageUrl": "https://example.com/images/item-09.jpg",
+      "hostedPath": "media/item-09.jpg"
+    },
+    {
+      "name": "Synthetic item 10",
+      "filename": "item-10.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1370,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000000a",
+      "imageUrl": "https://example.com/images/item-10.png",
+      "hostedPath": "media/item-10.png"
+    },
+    {
+      "name": "Synthetic item 11",
+      "filename": "item-11.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1407,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000000b",
+      "imageUrl": "https://example.com/images/item-11.jpg",
+      "hostedPath": "media/item-11.jpg"
+    },
+    {
+      "name": "Synthetic item 12",
+      "filename": "item-12.png",
+      "category": "Category B",
+      "character": null,
+      "size": 1444,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000000c",
+      "imageUrl": "https://example.com/images/item-12.png",
+      "hostedPath": "media/item-12.png"
+    },
+    {
+      "name": "Synthetic item 13",
+      "filename": "item-13.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1481,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000000d",
+      "imageUrl": "https://example.com/images/item-13.jpg",
+      "hostedPath": "media/item-13.jpg"
+    },
+    {
+      "name": "Synthetic item 14",
+      "filename": "item-14.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1518,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000000e",
+      "imageUrl": "https://example.com/images/item-14.png",
+      "hostedPath": "media/item-14.png"
+    },
+    {
+      "name": "Synthetic item 15",
+      "filename": "item-15.jpg",
+      "category": "Category B",
+      "character": null,
+      "size": 1555,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000000f",
+      "imageUrl": "https://example.com/images/item-15.jpg",
+      "hostedPath": "media/item-15.jpg"
+    },
+    {
+      "name": "Synthetic item 16",
+      "filename": "item-16.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1592,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000010",
+      "imageUrl": "https://example.com/images/item-16.png",
+      "hostedPath": "media/item-16.png"
+    },
+    {
+      "name": "Synthetic item 17",
+      "filename": "item-17.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1629,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000011",
+      "imageUrl": "https://example.com/images/item-17.jpg",
+      "hostedPath": "media/item-17.jpg"
+    },
+    {
+      "name": "Synthetic item 18",
+      "filename": "item-18.png",
+      "category": "Category B",
+      "character": null,
+      "size": 1666,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000012",
+      "imageUrl": "https://example.com/images/item-18.png",
+      "hostedPath": "media/item-18.png"
+    },
+    {
+      "name": "Synthetic item 19",
+      "filename": "item-19.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1703,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000013",
+      "imageUrl": "https://example.com/images/item-19.jpg",
+      "hostedPath": "media/item-19.jpg"
+    },
+    {
+      "name": "Synthetic item 20",
+      "filename": "item-20.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1740,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000014",
+      "imageUrl": "https://example.com/images/item-20.png",
+      "hostedPath": "media/item-20.png"
+    },
+    {
+      "name": "Synthetic item 21",
+      "filename": "item-21.jpg",
+      "category": "Category B",
+      "character": null,
+      "size": 1777,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000015",
+      "imageUrl": "https://example.com/images/item-21.jpg",
+      "hostedPath": "media/item-21.jpg"
+    },
+    {
+      "name": "Synthetic item 22",
+      "filename": "item-22.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1814,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000016",
+      "imageUrl": "https://example.com/images/item-22.png",
+      "hostedPath": "media/item-22.png"
+    },
+    {
+      "name": "Synthetic item 23",
+      "filename": "item-23.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1851,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000017",
+      "imageUrl": "https://example.com/images/item-23.jpg",
+      "hostedPath": "media/item-23.jpg"
+    },
+    {
+      "name": "Synthetic item 24",
+      "filename": "item-24.png",
+      "category": "Category B",
+      "character": null,
+      "size": 1888,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000018",
+      "imageUrl": "https://example.com/images/item-24.png",
+      "hostedPath": "media/item-24.png"
+    },
+    {
+      "name": "Synthetic item 25",
+      "filename": "item-25.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 1925,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000019",
+      "imageUrl": "https://example.com/images/item-25.jpg",
+      "hostedPath": "media/item-25.jpg"
+    },
+    {
+      "name": "Synthetic item 26",
+      "filename": "item-26.png",
+      "category": "Category A",
+      "character": null,
+      "size": 1962,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000001a",
+      "imageUrl": "https://example.com/images/item-26.png",
+      "hostedPath": "media/item-26.png"
+    },
+    {
+      "name": "Synthetic item 27",
+      "filename": "item-27.jpg",
+      "category": "Category B",
+      "character": null,
+      "size": 1999,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000001b",
+      "imageUrl": "https://example.com/images/item-27.jpg",
+      "hostedPath": "media/item-27.jpg"
+    },
+    {
+      "name": "Synthetic item 28",
+      "filename": "item-28.png",
+      "category": "Category A",
+      "character": null,
+      "size": 2036,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000001c",
+      "imageUrl": "https://example.com/images/item-28.png",
+      "hostedPath": "media/item-28.png"
+    },
+    {
+      "name": "Synthetic item 29",
+      "filename": "item-29.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 2073,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000001d",
+      "imageUrl": "https://example.com/images/item-29.jpg",
+      "hostedPath": "media/item-29.jpg"
+    },
+    {
+      "name": "Synthetic item 30",
+      "filename": "item-30.png",
+      "category": "Category B",
+      "character": null,
+      "size": 2110,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000001e",
+      "imageUrl": "https://example.com/images/item-30.png",
+      "hostedPath": "media/item-30.png"
+    },
+    {
+      "name": "Synthetic item 31",
+      "filename": "item-31.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 2147,
+      "sha256": "000000000000000000000000000000000000000000000000000000000000001f",
+      "imageUrl": "https://example.com/images/item-31.jpg",
+      "hostedPath": "media/item-31.jpg"
+    },
+    {
+      "name": "Synthetic item 32",
+      "filename": "item-32.png",
+      "category": "Category A",
+      "character": null,
+      "size": 2184,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000020",
+      "imageUrl": "https://example.com/images/item-32.png",
+      "hostedPath": "media/item-32.png"
+    },
+    {
+      "name": "Synthetic item 33",
+      "filename": "item-33.jpg",
+      "category": "Category B",
+      "character": null,
+      "size": 2221,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000021",
+      "imageUrl": "https://example.com/images/item-33.jpg",
+      "hostedPath": "media/item-33.jpg"
+    },
+    {
+      "name": "Synthetic item 34",
+      "filename": "item-34.png",
+      "category": "Category A",
+      "character": null,
+      "size": 2258,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000022",
+      "imageUrl": "https://example.com/images/item-34.png",
+      "hostedPath": "media/item-34.png"
+    },
+    {
+      "name": "Synthetic item 35",
+      "filename": "item-35.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 2295,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000023",
+      "imageUrl": "https://example.com/images/item-35.jpg",
+      "hostedPath": "media/item-35.jpg"
+    },
+    {
+      "name": "Synthetic item 36",
+      "filename": "item-36.png",
+      "category": "Category B",
+      "character": null,
+      "size": 2332,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000024",
+      "imageUrl": "https://example.com/images/item-36.png",
+      "hostedPath": "media/item-36.png"
+    },
+    {
+      "name": "Synthetic item 37",
+      "filename": "item-37.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 2369,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000025",
+      "imageUrl": "https://example.com/images/item-37.jpg",
+      "hostedPath": "media/item-37.jpg"
+    },
+    {
+      "name": "Synthetic item 38",
+      "filename": "item-38.png",
+      "category": "Category A",
+      "character": null,
+      "size": 2406,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000026",
+      "imageUrl": "https://example.com/images/item-38.png",
+      "hostedPath": "media/item-38.png"
+    },
+    {
+      "name": "Synthetic item 39",
+      "filename": "item-39.jpg",
+      "category": "Category B",
+      "character": null,
+      "size": 2443,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000027",
+      "imageUrl": "https://example.com/images/item-39.jpg",
+      "hostedPath": "media/item-39.jpg"
+    },
+    {
+      "name": "Synthetic item 40",
+      "filename": "item-40.png",
+      "category": "Category A",
+      "character": null,
+      "size": 2480,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000028",
+      "imageUrl": "https://example.com/images/item-40.png",
+      "hostedPath": "media/item-40.png"
+    },
+    {
+      "name": "Synthetic item 41",
+      "filename": "item-41.jpg",
+      "category": "Category A",
+      "character": null,
+      "size": 2517,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000029",
+      "imageUrl": "https://example.com/images/item-41.jpg",
+      "hostedPath": "media/item-41.jpg"
+    }
+  ]
+}
