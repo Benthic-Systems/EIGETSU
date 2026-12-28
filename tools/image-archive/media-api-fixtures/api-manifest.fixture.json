@@ -1,0 +1,10 @@
+{
+  "schema": "eigetsu-media/1",
+  "kind": "latest-approved-collection",
+  "latest": {
+    "collection": "third-anniversary-official-artwork",
+    "version": "1"
+  },
+  "catalog": "v1/collections/third-anniversary-official-artwork/1/catalog.json",
+  "generated": "2026-01-01T00:00:00Z"
+}

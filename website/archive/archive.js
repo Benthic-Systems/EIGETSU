@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {checkCatalog,checkCollections,checkCollectionConsistency,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait,collectionKindLabel,itemVerificationLabel,matchesArchiveFilters,emptyArchiveMessage} from "./archive-core.js";
+import {resolveMediaApi} from "./archive-media-api.js";
 const $=id=>document.getElementById(id);
 let registry=null,catalog=null,activeId=null,activeEntry=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
-let catalogPositions=new Map(),actualSize=false;
+let catalogPositions=new Map(),actualSize=false,mediaByHash=new Map();
 
 function element(tag,text,cls){
   const e=document.createElement(tag);
@@ -86,6 +87,8 @@ function displayPreview(index,{retry=false}={}){
   $("preview-image-status").textContent="Loading image…";
   $("retry-preview").hidden=true;
   $("preview-state").hidden=false;
+  const staticSrc="./"+hostedImagePath(item.hostedPath)+(retry?"?retry="+Date.now():"");
+  const api=mediaByHash.get(item.sha256);
   image.addEventListener("load",()=>{
     if(token!==previewRequest)return;
     image.hidden=false;$("preview-viewport").hidden=false;
@@ -93,10 +96,18 @@ function displayPreview(index,{retry=false}={}){
   },{once:true});
   image.addEventListener("error",()=>{
     if(token!==previewRequest)return;
+    if(api && !image.dataset.fallback){
+      image.dataset.fallback="static";
+      $("preview-image-status").textContent="Loading image…";
+      $("retry-preview").hidden=true;
+      $("preview-state").hidden=false;
+      image.src=staticSrc;
+      return;
+    }
     $("preview-image-status").textContent="Image could not be loaded.";
     $("retry-preview").hidden=false;
-  },{once:true});
-  image.src="./"+hostedImagePath(item.hostedPath)+(retry?"?retry="+Date.now():"");
+  });
+  image.src=api?api.url+(retry?(api.url.includes("?")?"&":"?")+"retry="+Date.now():""):staticSrc;
 }
 $("retry-preview").addEventListener("click",()=>{
   if(previewIndex>=0)displayPreview(previewIndex,{retry:true});
@@ -236,15 +247,22 @@ function render(){
     button.dataset.sha256=item.sha256;
     button.setAttribute("aria-label","Open preview for "+label);
     const media=element("span",undefined,"tile-media"),image=element("img");
-    image.src="./"+hostedImagePath(item.hostedPath);
+    const staticSrc="./"+hostedImagePath(item.hostedPath);
+    const api=mediaByHash.get(item.sha256);
+    image.src=api?api.url:staticSrc;
     image.alt="";image.loading=fragment.childElementCount<3?"eager":"lazy";
     image.decoding="async";
     const caption=element("span",label,"tile-caption");
     caption.setAttribute("aria-hidden","true");
     image.addEventListener("error",()=>{
+      if(api && !image.dataset.fallback){
+        image.dataset.fallback="static";
+        image.src=staticSrc;
+        return;
+      }
       image.remove();
       media.replaceChildren(element("span","Image unavailable","placeholder"));
-    },{once:true});
+    });
     media.append(image);button.append(media,caption);
     button.addEventListener("click",()=>openPreview(item,button));
     fragment.append(button);
@@ -285,7 +303,7 @@ function fillSelect(select,values,allLabel){
 async function loadCollection(entry){
   request?.abort();
   const controller=new AbortController();request=controller;
-  activeId=entry.id;activeEntry=entry;catalog=null;visibleImages=[];
+  activeId=entry.id;activeEntry=entry;catalog=null;visibleImages=[];mediaByHash=new Map();
   if($("preview").open)$("preview").close();
   $("collection").value=entry.id;
   $("gallery").replaceChildren();$("count").textContent="";
@@ -305,6 +323,8 @@ async function loadCollection(entry){
     if(controller.signal.aborted)return;
     catalog=result;
     catalogPositions=new Map(catalog.items.map((item,index)=>[item,index]));
+    mediaByHash=await resolveMediaApi({locationLike:location,staticCatalog:catalog,collectionId:entry.id,fetchImpl:fetch,signal:controller.signal,timeoutMs:2500})||new Map();
+    if(controller.signal.aborted)return;
     $("catalog-title").textContent=catalog.title;
     const categories=[...new Set(catalog.items.map(x=>x.category))].sort();
     fillSelect($("category"),categories,"All categories");
