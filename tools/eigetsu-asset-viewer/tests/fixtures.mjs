@@ -85,7 +85,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
       if(clothIndexValues)for(let layer=0;layer<4;layer++){
         const wide=stride===120, offset=88+layer*(wide?8:4), type=clothIndexTypes[layer];
         for(let k=0;k<4;k++){
-          const value=clothIndexValues[layer][k];
+          const value=(typeof clothIndexValues==="function"?clothIndexValues(i):clothIndexValues)[layer][k];
           if(type===7)vertex.writeUInt16LE(value,at+offset+k*2);
           else vertex.writeUInt8(value,at+offset+k);
         }
@@ -217,6 +217,9 @@ export function nunoFixture({version="5300",sections=[]}={}) {
 
 
 // Synthetic NUNO5 entry with a configurable number of control points.
+export function wideClothIndices(vertex=0){
+  return [[398-vertex,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15]];
+}
 export function clothNunoFixture(count=399){
   const entry=Buffer.alloc(36+52+count*44);
   entry.writeUInt32LE(1,8); // One LOD.
@@ -224,8 +227,10 @@ export function clothNunoFixture(count=399){
   entry.writeUInt32LE(4,36+48); // Offset from the offset word to the points.
   for(let i=0;i<count;i++){
     const at=36+52+i*44;
-    entry.writeFloatLE(i,at);
-    entry.writeFloatLE(i%3,at+4);
+    // The last four points form a square for the wide-index browser fixture.
+    const corner=count===399?({398:[0,0],397:[1,0],396:[1,1],395:[0,1]})[i]:null;
+    entry.writeFloatLE(corner?corner[0]:i,at);
+    entry.writeFloatLE(corner?corner[1]:i%3,at+4);
     entry.writeFloatLE(1,at+20);
   }
   return nunoFixture({sections:[{type:0x30005,subs:[entry]}]});

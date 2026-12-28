@@ -7,6 +7,7 @@
       id: "2026-12-28.1",
       title: "Asset Viewer 0.2.0 and website updates",
       notes: [
+        "Improved cloth previews for models that use larger sets of control points. Iori’s final appearance still needs visual verification.",
         "Updated Saber M4’s default mesh visibility. Visual and tint accuracy still need verification.",
         "Restored automatic and manual texture choices when reopening a saved workspace, including stage selections.",
         "Added local movie bookmarks. Choose, relink or clear a movie yourself, with no automatic game-file or cue matching.",

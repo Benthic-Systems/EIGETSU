@@ -9,10 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import {connectCDP, findChromium, launchChromium, waitFor} from "../tools/browser-harness.mjs";
 import {browserAssets} from "../tools/modules.mjs";
-import {g1m,clothNunoFixture} from "./fixtures.mjs";
+import {g1m,clothNunoFixture,wideClothIndices} from "./fixtures.mjs";
 
-const layers=[[398,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15]];
-const model=g1m({clothStreams:true,clothDeform:true,clothIndexTypes:[7,7,7,7],clothIndexValues:layers,
+const model=g1m({clothStreams:true,clothDeform:true,clothIndexTypes:[7,7,7,7],clothIndexValues:wideClothIndices,
   nuno:clothNunoFixture(),skeleton:1,
   submeshes:[{primitives:[{}]},{primitives:[{}]}],
   meshGroups:[{name:"body",kind:0,indices:[0]},{name:"cloth",kind:1,externalID:0,indices:[1]}]});
@@ -102,6 +101,23 @@ test("wide cloth opens from files and catalog and survives preset changes", {tim
     dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(localModel.toString("base64"))}),c=>c.charCodeAt(0))],"local.g1m"));
     const el=document.querySelector("#file-input");el.files=dt.files;el.dispatchEvent(new Event("change"));return true;})()`);
   await wait('document.querySelector("#asset-title").textContent==="local.g1m"',"explicit open");
+  // Check the browser decoder on the same bytes opened through the viewer UI.
+  const geometry=await evaluate(`(async()=>{
+    const {parseG1M}=await import("./formats.js");
+    const {clothControlPointEntries,reconstructClothMesh}=await import("./cloth-reconstruct.js");
+    const bytes=Uint8Array.from(atob(${JSON.stringify(localModel.toString("base64"))}),c=>c.charCodeAt(0));
+    const model=parseG1M(bytes.buffer);
+    const entry=clothControlPointEntries(model.nuno).entries[0];
+    const mesh=model.clothSubmeshes[0];
+    return {positions:[...reconstructClothMesh(mesh,entry).positions],indices:[0,1,2,3].map(i=>mesh.cloth.indexLayers[0][i*4])};
+  })()`);
+  assert.deepEqual(geometry.indices,[398,397,396,395]);
+  assert.deepEqual(geometry.positions,[0,0,0,1,0,0,1,1,0,0,1,0]);
+  for(const [a,b,c] of [[0,1,2],[0,2,3]]){
+    const p=i=>geometry.positions.slice(i*3,i*3+3);
+    const [x,y,z]=[p(a),p(b),p(c)];
+    assert.ok(Math.abs((y[0]-x[0])*(z[1]-x[1])-(y[1]-x[1])*(z[0]-x[0]))>0);
+  }
   const surface=()=>evaluate('({enabled:!document.querySelector("#cloth-reconstruct-overlay").disabled,checked:document.querySelector("#cloth-reconstruct-overlay").checked,options:[...document.querySelector("#submesh").options].map(x=>x.textContent),summary:document.querySelector("#cloth-mesh-summary").textContent})');
   const checkSurface=async()=>{
     const s=await surface();

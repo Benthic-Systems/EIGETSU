@@ -5,11 +5,11 @@ import {createHash} from "node:crypto";
 import {parseG1M,estimateG1MPreviewBytes} from "../src/formats.js";
 import {clothIndexLayers,clothControlPointEntries,reconstructClothMesh} from "../src/cloth-reconstruct.js";
 import {createCatalogOpener} from "../src/catalog-open.js";
-import {g1m,clothNunoFixture} from "./fixtures.mjs";
+import {g1m,clothNunoFixture,wideClothIndices} from "./fixtures.mjs";
 
-const layers=[[398,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15]];
+const layers=wideClothIndices();
 const wide=()=>g1m({start:1,clothStreams:true,clothDeform:true,clothIndexTypes:[7,7,7,7],
-  clothIndexValues:layers,nuno:clothNunoFixture(),skeleton:1,
+  clothIndexValues:wideClothIndices,nuno:clothNunoFixture(),skeleton:1,
   meshGroups:[{name:"cloth",kind:1,externalID:0,indices:[0]}]});
 function layoutAttributes(bytes){
   let chunk=bytes.indexOf("GM1G"), at=chunk+48;
@@ -23,11 +23,21 @@ function layoutAttributes(bytes){
 test("type 7 cloth indices retain all four unsigned components and reconstruct",()=>{
   const model=parseG1M(wide()), mesh=model.clothSubmeshes[0];
   assert.ok(mesh.cloth.indexLayers.every(x=>x instanceof Uint16Array));
-  assert.deepEqual(clothIndexLayers(mesh.cloth,3),layers);
+  assert.deepEqual(clothIndexLayers(mesh.cloth,0),layers);
   const entry=clothControlPointEntries(model.nuno).entries[0];
   assert.equal(entry.controlPoints.length,399);
   const result=reconstructClothMesh(mesh,entry);
-  assert.deepEqual([...result.positions.slice(0,3)],[398,2,0]);
+  // Both triangles must have nonzero area, with distinct wide control points.
+  assert.deepEqual([...result.positions],[0,0,0,1,0,0,1,1,0,0,1,0]);
+  for(const [a,b,c] of [[0,1,2],[0,2,3]]){
+    const p=i=>result.positions.subarray(i*3,i*3+3);
+    const [x,y,z]=[p(a),p(b),p(c)];
+    assert.ok(Math.abs((y[0]-x[0])*(z[1]-x[1])-(y[1]-x[1])*(z[0]-x[0]))>0);
+  }
+  for(let i=0;i<4;i++){
+    assert.deepEqual(clothIndexLayers(mesh.cloth,i),wideClothIndices(i));
+    assert.ok(clothIndexLayers(mesh.cloth,i)[0][0]>255);
+  }
   assert.equal(result.vertices,4);
   assert.ok(estimateG1MPreviewBytes(model)>0);
 });
@@ -82,5 +92,5 @@ test("verified catalog open decodes the same wide cloth as explicit file parsing
   assert.equal(status,"opened");
   assert.deepEqual(clothIndexLayers(opened.clothSubmeshes[0].cloth,0),layers);
   const entryPoints=clothControlPointEntries(opened.nuno).entries[0];
-  assert.equal(reconstructClothMesh(opened.clothSubmeshes[0],entryPoints).positions[0],398);
+  assert.deepEqual([...reconstructClothMesh(opened.clothSubmeshes[0],entryPoints).positions],[0,0,0,1,0,0,1,1,0,0,1,0]);
 });
