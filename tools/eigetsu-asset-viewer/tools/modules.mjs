@@ -135,6 +135,8 @@ export const sharedTests = [
   "movie.browser.mjs",
   "local-cinema.browser.mjs",
   "movie-links.browser.mjs",
+  "cloth-indices.test.mjs",
+  "cloth-indices.browser.mjs",
   "cloth-mesh.browser.mjs",
   "coherent-preset.browser.mjs",
   "coherent-iori-46.browser.mjs",

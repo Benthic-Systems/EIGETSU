@@ -3,7 +3,7 @@
 //
 // A kind-1 submesh does not store vertex positions. Every vertex carries four
 // 4-component weight sets over a 4x4 window of cloth control points and four
-// u8x4 index layers that select the window entries:
+// unsigned 8- or 16-bit four-component index layers that select the window entries:
 //
 //   u_l = sum_i controlWeights[i]      * CP[layer_l[i]]
 //   v_l = sum_i controlWeights2[i]     * CP[layer_l[i]]      (l = 0..3)

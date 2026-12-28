@@ -1016,17 +1016,22 @@ function readClothStreams(v, buffers, attrs, vs, vc) {
       out[j*4+k]=v.getFloat32(buffer.at+(vs+j)*buffer.stride+attr.offset+k*4,true);
     return out;
   };
-  const readBytes=attr=>{
+  const readIndices=attr=>{
     const buffer=attr&&buffers[attr.buffer];
-    if(!buffer||attr.type!==5||vs+vc>buffer.count||attr.offset+4>buffer.stride)return null;
-    const out=new Uint8Array(vc*4);
-    for(let j=0;j<vc;j++)for(let k=0;k<4;k++)
-      out[j*4+k]=v.getUint8(buffer.at+(vs+j)*buffer.stride+attr.offset+k);
+    // Types 5 and 7 store four unsigned components of 8 and 16 bits.
+    // Read each layer using its declared width and retain the full values.
+    const bytes=attr?.type===5?1:attr?.type===7?2:0;
+    if(!buffer||!bytes||vs+vc>buffer.count||attr.offset+4*bytes>buffer.stride)return null;
+    const out=bytes===1?new Uint8Array(vc*4):new Uint16Array(vc*4);
+    for(let j=0;j<vc;j++)for(let k=0;k<4;k++){
+      const at=buffer.at+(vs+j)*buffer.stride+attr.offset+k*bytes;
+      out[j*4+k]=bytes===1?v.getUint8(at):v.getUint16(at,true);
+    }
     return out;
   };
   const controlWeights=readFloats(find(0,0)), centerWeights=readFloats(find(1,0));
   const controlWeights2=readFloats(find(7,0)), centerWeights2=readFloats(find(10,1));
-  const indexLayers=[readBytes(find(2,0)),readBytes(find(4,0)),readBytes(find(11,0)),readBytes(find(5,5))];
+  const indexLayers=[readIndices(find(2,0)),readIndices(find(4,0)),readIndices(find(11,0)),readIndices(find(5,5))];
   const depthBuffer=(()=>{const attr=find(3,0);return attr&&buffers[attr.buffer]?{attr,buffer:buffers[attr.buffer]}:null;})();
   const depthLayout=depthBuffer&&vectorLayout(depthBuffer.attr.type,4);
   if(!controlWeights||!centerWeights||!controlWeights2||!centerWeights2||

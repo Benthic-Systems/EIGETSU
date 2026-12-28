@@ -58,12 +58,12 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,tangentOffset=null,uv1Offset=null,g1mm=null}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,clothIndexTypes=[5,5,5,5],clothIndexValues=null,clothDeform=false,tangentOffset=null,uv1Offset=null,g1mm=null}={}) {
   if(clothStreams){
     positionType=3;
     normalOffset=16;
     uvOffset=32;
-    stride=104;
+    stride=clothIndexTypes.some(type=>type===7)?120:104;
   }
   if(blend && stride<48)stride=48;
   if(blend && extraWeightOffset+16>stride)stride=extraWeightOffset+16;
@@ -73,7 +73,24 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   let vertex=b((start+4)*stride);
   pts.forEach((p,i)=>{const at=(i+start)*stride;
     p.forEach((v,j)=>{if(positionType===11)vertex.writeUInt16LE(v?0x3c00:0,at+2*j);else vertex.writeFloatLE(v,at+4*j);});
-    if(clothStreams)vertex.writeFloatLE(1,at+12); // Anchor with zero second control weights.
+    if(clothStreams){
+      vertex.writeFloatLE(1,at+12); // Anchor with zero second control weights.
+      if(clothDeform){
+        vertex.writeFloatLE(0,at+12);
+        for(let k=0;k<3;k++)vertex.writeFloatLE(k===0?1:0,at+k*4);
+        vertex.writeFloatLE(1,at+40);
+        vertex.writeFloatLE(1,at+60);vertex.writeFloatLE(-1,at+64);
+        vertex.writeFloatLE(1,at+72);vertex.writeFloatLE(-1,at+76);
+      }
+      if(clothIndexValues)for(let layer=0;layer<4;layer++){
+        const wide=stride===120, offset=88+layer*(wide?8:4), type=clothIndexTypes[layer];
+        for(let k=0;k<4;k++){
+          const value=clothIndexValues[layer][k];
+          if(type===7)vertex.writeUInt16LE(value,at+offset+k*2);
+          else vertex.writeUInt8(value,at+offset+k);
+        }
+      }
+    }
     if(normalOffset+12<=stride)vertex.writeFloatLE(1,at+normalOffset+8);
     if(uvOffset+8<=stride){vertex.writeFloatLE(p[0],at+uvOffset);vertex.writeFloatLE(p[1],at+uvOffset+4);}
     // Verified tangent-frame shape: xyz unit and orthogonal to the (0,0,1)
@@ -107,7 +124,9 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
   const layout=section(0x10005,clothStreams
     ?cat(u32(1),u32(1),u32(0),u32(10),attr(0,3,0),attr(16,3,3),attr(32,1,5),
-      attr(40,3,1),attr(56,3,7),attr(72,3,10,1),attr(88,5,2),attr(92,5,4),attr(96,5,11),attr(100,5,5,5))
+      attr(40,3,1),attr(56,3,7),attr(72,3,10,1),
+      attr(88,clothIndexTypes[0],2),attr(stride===120?96:92,clothIndexTypes[1],4),
+      attr(stride===120?104:96,clothIndexTypes[2],11),attr(stride===120?112:100,clothIndexTypes[3],5,5))
     :blend
     ?cat(u32(1),u32(2),u32(0),u32(1),u32(5+(extraBlend?2:0)+(extraJointOnly?1:0)),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,weightType,1),attr(0,5,2,jointLayer,1),
       extraBlend?[attr(extraWeightOffset,weightType,1,extraWeightLayer),attr(0,5,2,extraJointLayer,1)]:[],
@@ -196,6 +215,21 @@ export function nunoFixture({version="5300",sections=[]}={}) {
   return cat(bytes("ONUN"),bytes(version),u32(16+body.length),u32(sections.length),body);
 }
 
+
+// Synthetic NUNO5 entry with a configurable number of control points.
+export function clothNunoFixture(count=399){
+  const entry=Buffer.alloc(36+52+count*44);
+  entry.writeUInt32LE(1,8); // One LOD.
+  entry.writeUInt32LE(count,36);
+  entry.writeUInt32LE(4,36+48); // Offset from the offset word to the points.
+  for(let i=0;i<count;i++){
+    const at=36+52+i*44;
+    entry.writeFloatLE(i,at);
+    entry.writeFloatLE(i%3,at+4);
+    entry.writeFloatLE(1,at+20);
+  }
+  return nunoFixture({sections:[{type:0x30005,subs:[entry]}]});
+}
 
 // Combine single-entry synthetic G1T fixtures into one container.
 export function g1tCollection(...files){
