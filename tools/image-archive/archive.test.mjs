@@ -5,7 +5,7 @@ import {readFile,mkdtemp,mkdir,writeFile,rm,realpath} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait,collectionKindLabel,itemVerificationLabel,matchesArchiveFilters,emptyArchiveMessage} from "../../website/archive/archive-core.js";
+import {checkCatalog,checkCollections,checkCollectionConsistency,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait,collectionKindLabel,itemVerificationLabel,matchesArchiveFilters,emptyArchiveMessage} from "../../website/archive/archive-core.js";
 import {verifyHosted,verifyCollections} from "./verify-hosted.mjs";
 
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
@@ -160,6 +160,21 @@ test("collection registry accepts kind/localOnly metadata and rejects invalid va
   assert.throws(()=>checkCollections({...registry,collections:[{...ingame,localOnly:"yes"}]}),/localOnly/);
 });
 
+test("local-only/in-game collections reject hosted media and kind mismatches stay backward-compatible",()=>{
+  const hosted={name:"Hosted",filename:"demo.png",category:"Screenshot",character:null,size:1,sha256:"a".repeat(64),hostedPath:"media/demo.png"};
+  const meta={name:"Meta",filename:"demo.png",category:"Screenshot",character:null,size:1,sha256:"b".repeat(64)};
+  const ingameCatalog={version:1,kind:"in-game",title:"In-game",sourcePage:"https://example.com/eigetsu/demo/in-game",items:[meta]};
+  const badInGame={...ingameCatalog,items:[{...hosted,sha256:"c".repeat(64)}]};
+  assert.throws(()=>checkCatalog(badInGame),/hosted media/);
+  assert.throws(()=>checkCollectionConsistency({id:"in-game-local-demo",title:"In-game",kind:"in-game",localOnly:true,catalog:"collections/in-game-local-demo/catalog.json"},badInGame),/hosted media/);
+  assert.throws(()=>checkCollectionConsistency({id:"in-game-local-demo",title:"In-game",localOnly:true,catalog:"collections/in-game-local-demo/catalog.json"},{version:1,title:"No kind",sourcePage:"https://example.com/eigetsu/demo/in-game",items:[{...hosted,sha256:"d".repeat(64)}]}),/hosted media/);
+  assert.throws(()=>checkCollectionConsistency({id:"official-media-demo",title:"Official",kind:"official-media",catalog:"collections/official-media-demo/catalog.json"},ingameCatalog),/kind/);
+  // Backward-compatible: existing official catalog has no kind and no new required fields.
+  const legacy={version:1,title:"Legacy",sourcePage:"https://example.com/page",items:[{...hosted,sha256:"e".repeat(64),imageUrl:"https://example.com/demo.png"}]};
+  assert.equal(checkCatalog(legacy),legacy);
+  assert.equal(checkCollectionConsistency({id:"fate-sr-third-anniversary",title:"Legacy",kind:"official-media",catalog:"catalog.json"},legacy),legacy);
+});
+
 test("catalog validates official-media metadata fields and verification states",()=>{
   const official=checkCatalog({
     version:1,kind:"official-media",title:"Official media (synthetic demo)",summary:"Synthetic demo.",
@@ -190,6 +205,28 @@ test("filters match category/type/verification/search and keep hosted-only behav
   assert.equal(matchesArchiveFilters(items[0],{hostedOnly:true}),false);
   assert.equal(matchesArchiveFilters(items[1],{hostedOnly:true}),true);
   assert.equal(matchesArchiveFilters(items[1],{query:"incomplete"}),true);
+});
+
+test("search matches computed Collection image labels from the existing catalog",async()=>{
+  const actual=JSON.parse(await readFile(new URL("../../website/archive/catalog.json",import.meta.url),"utf8"));
+  const item17=actual.items[16];
+  const item18=actual.items[17];
+  assert.equal(archiveDisplayName(item17,16),"Collection image 17");
+  assert.equal(archiveDisplayName(item18,17),"Collection image 18");
+  assert.equal(matchesArchiveFilters(item17,{query:"Collection image 17",displayName:archiveDisplayName(item17,16)}),true);
+  assert.equal(matchesArchiveFilters(item18,{query:"collection image 18",displayName:archiveDisplayName(item18,17)}),true);
+  assert.equal(matchesArchiveFilters(item17,{query:"Collection image 18",displayName:archiveDisplayName(item17,16)}),false);
+  // without displayName the computed label is not matched
+  assert.equal(matchesArchiveFilters(item17,{query:"Collection image 17"}),false);
+});
+
+test("search matches computed display label for synthetic metadata records",()=>{
+  const item={name:"demo-ingame-capture-01",filename:"demo-ingame-capture-01.png",category:"Other",size:1,sha256:"1".repeat(64)};
+  const label=archiveDisplayName(item,0);
+  assert.equal(label,"Collection image 1");
+  assert.equal(matchesArchiveFilters(item,{query:"Collection image 1",displayName:label}),true);
+  assert.equal(matchesArchiveFilters(item,{query:"collection image 1",displayName:label}),true);
+  assert.equal(matchesArchiveFilters(item,{query:"Collection image 2",displayName:label}),false);
 });
 
 test("distinct collection kinds and empty states are explicit",()=>{
@@ -230,5 +267,10 @@ test("archive page exposes filter and metadata controls for the pilot",async()=>
   assert.match(script,/collectionKindLabel/);
   assert.match(script,/emptyArchiveMessage/);
   assert.match(script,/matchesArchiveFilters/);
+  assert.match(script,/checkCollectionConsistency/);
+  assert.match(script,/data-sha256/);
+  assert.match(script,/aria-label/);
+  assert.match(script,/displayName:archiveDisplayName/);
+  assert.match(script,/querySelectorAll\("\[data-sha256\]"\)/);
   assert.match(css,/record-card/);
 });

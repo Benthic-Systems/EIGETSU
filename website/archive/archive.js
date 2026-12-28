@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {checkCatalog,checkCollections,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait,collectionKindLabel,itemVerificationLabel,matchesArchiveFilters,emptyArchiveMessage} from "./archive-core.js";
+import {checkCatalog,checkCollections,checkCollectionConsistency,hostedImagePath,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait,collectionKindLabel,itemVerificationLabel,matchesArchiveFilters,emptyArchiveMessage} from "./archive-core.js";
 const $=id=>document.getElementById(id);
 let registry=null,catalog=null,activeId=null,activeEntry=null,request=null,visibleImages=[],previewIndex=-1,opener=null,previewRequest=0;
 let catalogPositions=new Map(),actualSize=false;
@@ -76,10 +76,11 @@ function displayPreview(index,{retry=false}={}){
   image.id="preview-image";image.alt=name;image.hidden=true;
   $("preview-image").replaceWith(image);
   if(!item.hostedPath){
-    $("preview-image-status").textContent="No hosted image for this record. Metadata is shown below.";
+    $("preview-image-status").textContent="No hosted image for this record. The available metadata is shown in Image details.";
     $("retry-preview").hidden=true;
     $("preview-state").hidden=false;
     $("zoom-preview").disabled=true;
+    $("preview-details").open=true;
     return;
   }
   $("preview-image-status").textContent="Loading image…";
@@ -150,7 +151,7 @@ function syncPreviewFromURL(){
   const index=visibleImages.indexOf(item);
   if(index<0)return;
   if(!$("preview").open){
-    opener=[...$("gallery").querySelectorAll(".tile")].find(b=>b.dataset.sha256===hash)||null;
+    opener=[...$("gallery").querySelectorAll("[data-sha256]")].find(b=>b.dataset.sha256===hash)||null;
     displayPreview(index);$("preview").showModal();
   }else displayPreview(index);
 }
@@ -208,7 +209,7 @@ function render(){
   const query=$("search").value.trim().toLowerCase(),category=$("category").value;
   const mediaType=$("media-type").value,verification=$("verification").value;
   const sorted=sortArchiveItems(catalog.items,$("sort").value);
-  const matches=sorted.filter(item=>matchesArchiveFilters(item,{query,category,mediaType,verification,hostedOnly:$("hosted-only").checked}));
+  const matches=sorted.filter(item=>matchesArchiveFilters(item,{query,category,mediaType,verification,hostedOnly:$("hosted-only").checked,displayName:archiveDisplayName(item,catalogPositions.get(item))}));
   visibleImages=matches;
   const gallery=$("gallery"),fragment=document.createDocumentFragment();
   gallery.classList.toggle("portrait-previews",$("portrait-previews").checked);
@@ -222,7 +223,9 @@ function render(){
       const note=item.availability||item.notes||(activeEntry?.localOnly?"Local-only record. No hosted image.":"Metadata record. No hosted image.");
       card.append(element("p",note,"record-note"));
       const details=element("button","View details","secondary record-open");
-      details.type="button";details.addEventListener("click",()=>openPreview(item,details));
+      details.type="button";details.dataset.sha256=item.sha256;
+      details.setAttribute("aria-label","View details for "+label);
+      details.addEventListener("click",()=>openPreview(item,details));
       card.append(details);
       fragment.append(card);
       continue;
@@ -288,13 +291,17 @@ async function loadCollection(entry){
   $("gallery").replaceChildren();$("count").textContent="";
   $("catalog-title").textContent=entry.title;
   $("collection-info").hidden=true;$("collection-info").open=false;
+  $("collection-kind").textContent="";$("collection-summary").textContent="";$("collection-summary").hidden=true;
+  $("collection-local-note").hidden=true;
   $("portrait-option").hidden=true;$("portrait-help").hidden=true;
+  $("media-type-filter").hidden=true;$("verification-filter").hidden=true;
+  $("hosted-filter").hidden=true;
   $("empty").hidden=true;status("Loading collection…");
   $("search").value="";fillSelect($("category"),[],"All categories");fillSelect($("media-type"),[],"All types");
   $("media-type").value="";$("verification").value="";
   $("hosted-only").checked=false;updateFilterState();
   try{
-    const result=checkCatalog(await readJSON(entry.catalog,controller.signal));
+    const result=checkCollectionConsistency(entry,checkCatalog(await readJSON(entry.catalog,controller.signal)));
     if(controller.signal.aborted)return;
     catalog=result;
     catalogPositions=new Map(catalog.items.map((item,index)=>[item,index]));

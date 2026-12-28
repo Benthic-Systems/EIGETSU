@@ -67,7 +67,7 @@ export function checkCatalog(catalog){
   if(!catalog||catalog.version!==1||typeof catalog.title!=="string"||!Array.isArray(catalog.items))
     throw new Error("Invalid image catalog.");
   publicURL(catalog.sourcePage);
-  optionalKind(catalog.kind);
+  const kind=optionalKind(catalog.kind);
   optionalString(catalog.summary,"summary",400);
   const hashes=new Set();
   for(const item of catalog.items){
@@ -78,6 +78,7 @@ export function checkCatalog(catalog){
     hashes.add(item.sha256);
     if(item.imageUrl)publicURL(item.imageUrl);
     if(item.hostedPath!=null)hostedImagePath(item.hostedPath);
+    if(kind==="in-game"&&item.hostedPath!=null)throw new Error("In-game catalog items must not include hosted media.");
     if(item.character!=null&&typeof item.character!=="string")throw new Error("Invalid character.");
     checkOptionalItemMetadata(item);
   }
@@ -110,6 +111,13 @@ export function checkCollections(registry){
   }
   return registry;
 }
+export function checkCollectionConsistency(entry,catalog){
+  if(entry.kind&&catalog.kind&&entry.kind!==catalog.kind)
+    throw new Error("Collection kind does not match catalog kind.");
+  if((entry.localOnly||entry.kind==="in-game")&&catalog.items.some(item=>item.hostedPath!=null))
+    throw new Error("Local-only collections must not include hosted media.");
+  return catalog;
+}
 // Preview links identify a catalog record within a collection and remain on
 // the current site, including when the archive is hosted under a subpath.
 export function previewURL(base,collectionId,sha256){
@@ -139,14 +147,14 @@ export function sortArchiveItems(items,order="original"){
       return (order==="category"?byCategory||byName:order==="name-desc"?-byName:byName)||a.index-b.index;
     }).map(entry=>entry.item);
 }
-export function matchesArchiveFilters(item,{query="",category="",mediaType="",verification="",hostedOnly=false}={}){
+export function matchesArchiveFilters(item,{query="",category="",mediaType="",verification="",hostedOnly=false,displayName=""}={}){
   const q=query.trim().toLowerCase();
   if(category && item.category!==category) return false;
   if(mediaType && (item.mediaType||"")!==mediaType) return false;
   if(verification && (item.verification||"")!==verification) return false;
   if(hostedOnly && !item.hostedPath) return false;
   if(!q) return true;
-  const hay=[item.name,item.title,item.filename,item.category,item.character,item.mediaType,item.date,
+  const hay=[displayName,item.name,item.title,item.filename,item.category,item.character,item.mediaType,item.date,
     ...(item.characters||[]),item.credits,item.rights,item.availability,item.verification,item.notes]
     .filter(Boolean).join(" ").toLowerCase();
   return hay.includes(q);

@@ -2,7 +2,7 @@
 import {readFile,readdir,lstat,realpath} from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {checkCatalog,checkCollections,hostedImagePath,imageType} from "../../website/archive/archive-core.js";
+import {checkCatalog,checkCollections,checkCollectionConsistency,hostedImagePath,imageType} from "../../website/archive/archive-core.js";
 import {createHash} from "node:crypto";
 
 async function verifyItems(items,root){
@@ -49,7 +49,7 @@ export async function verifyCollections(root){
     const target=path.join(base,entry.catalog),stat=await lstat(target),resolved=await realpath(target);
     if(!stat.isFile()||stat.isSymbolicLink()||resolved!==target)
       throw new Error("Unsafe collection catalog: "+entry.catalog);
-    const catalog=checkCatalog(JSON.parse(await readFile(target,"utf8")));
+    const catalog=checkCollectionConsistency(entry,checkCatalog(JSON.parse(await readFile(target,"utf8"))));
     items.push(...catalog.items);
   }
   return {collections:registry.collections.length,records:items.length,hosted:await verifyItems(items,base)};
