@@ -9,6 +9,11 @@ export function createLatestReadGuard(){
   return {
     begin(){return ++latest;},
     isCurrent(request){return request===latest;},
+    commit(request,apply){
+      if(request!==latest)return false;
+      apply();
+      return true;
+    },
   };
 }
 
