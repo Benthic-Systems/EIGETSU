@@ -117,12 +117,12 @@ test("4D gap 1: Favorites + Recent real-browser reload persistence", {timeout:60
       for(const rec of ${JSON.stringify(records)}) s.put(rec);
       tx.oncomplete=()=>{db.close();resolve(true);};tx.onerror=()=>reject(tx.error);}catch(e){reject(e)}};
   })`);
-  const uiRows = () => evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(e=>e.textContent)');
+  const uiRows = () => evaluate('[...document.querySelectorAll("#library-list .asset-row:not([disabled]) .asset-name")].map(e=>e.textContent)');
   // Expected Recent UI order: openedAt descending with deterministic identity tie-break.
   const recentOrder = records => records.slice()
     .sort((a, b) => b.openedAt - a.openedAt || (a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0))
     .map(r => r.name);
-  const uiUnavailable = () => evaluate('[...document.querySelectorAll("#library-list .empty-list")].map(e=>e.textContent)');
+  const uiUnavailable = () => evaluate('[...document.querySelectorAll("#library-list .asset-row:disabled")].map(e=>e.querySelector(".asset-name").textContent+" ("+e.querySelector(".asset-kind").textContent.toLowerCase()+")")');
   const clickTab = tab => evaluate(`document.querySelector("#${tab}-tab").click();true`);
   const waitRows = async (tab, n) => {
     try {

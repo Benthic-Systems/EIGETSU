@@ -22,7 +22,7 @@ import {localCinematicLabel,referenceEntries,searchCatalog,matchCatalog,makePers
 import {assembleInventoryCatalog,catalogInputKind} from "./catalog-inventory.js";
 import {createCatalogOpener,catalogOpenGuidance,catalogSelectionKey} from "./catalog-open.js";
 import {mergePersonalLabels} from "./model-labels.js";
-import {filterSessionAssets,filterFolderAssets,folderAssetKind,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "./library-query.js";
+import {filterSessionAssets,filterFolderAssets,filterSavedRecords,folderAssetKind,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "./library-query.js";
 import * as favoritesRecent from "./favorites-recent.js";
 import {readFDataEntry} from "./fdata.js";
 import {parseMotion,samplePose} from "./g2a.js";
@@ -72,6 +72,7 @@ import {defaultStateHint,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,
 import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
+import {isPreviewableExtension,isKtsrExtension} from "./file-types.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling applications. The hosted viewer does.
@@ -473,7 +474,7 @@ function renderAsset(){
   }
   $("asset-names-more").hidden=names.length<=12;
   $("asset-names-more").textContent="+"+fmt(names.length-12)+" more";
-  const previewable=asset.ext==="g1m"||asset.ext==="g1t"||asset.ext==="g1s"||asset.ext==="g1e"||asset.ext==="efpl"||asset.ext==="ktid"||asset.ext==="kidsobjdb"||asset.ext==="oid"||asset.ext==="texinfo"||asset.ext==="mtl"||asset.ext==="g1co"||asset.ext==="kts"||asset.ext==="grp"||asset.ext==="133d2c3b"||asset.ext==="swg"||asset.ext==="g1em"||asset.ext==="g1mx"||asset.ext==="g1p"||asset.ext==="g1cox"||asset.ext==="kscl"||asset.ext==="rigbin"||asset.ext==="kidsrender"||asset.ext==="kidstask"||asset.ext==="5b2970fc"||asset.ext==="2a7f3f74"||asset.ext==="g1n"||asset.ext==="1a6300fd"||asset.ext==="sclshape"||asset.ext==="6dbd6ea6";
+  const previewable=isPreviewableExtension(asset.ext);
   $("asset-open").hidden=!previewable;$("asset-folder").hidden=!previewable;
   $("asset-preview-note").hidden=previewable;
   $("asset-preview-note").textContent=previewable?"":"Metadata only - ."+asset.ext+" cannot be previewed";
@@ -713,6 +714,25 @@ function favoriteRecordForEntry(entry){
     identity,kind:"folder",name:String(entry.name||"").slice(0,512),folderName:folder.name,
     path:entry.path??null,createdAt:Date.now()});
 }
+// Preserve the currently focused row or toggle across a favorite rebuild.
+function captureFavoriteFocus(state,root){
+  if(!state)return null;
+  const active=document.activeElement,wrap=active?.closest(".asset-row-wrap");
+  if(!wrap||!root.contains(wrap))return null;
+  return {identity:wrap.dataset.favoriteRow,toggle:active.matches(".fav-toggle"),
+    index:[...root.querySelectorAll(".fav-toggle")].indexOf(active),activated:active===state.button};
+}
+function restoreFavoriteFocus(state,root){
+  if(!state)return;
+  const wrap=[...root.querySelectorAll(".asset-row-wrap")].find(w=>w.dataset.favoriteRow===state.identity);
+  const control=wrap?.querySelector(state.toggle?".fav-toggle":".asset-row:not([disabled])");
+  if(control){control.focus();return;}
+  if(!state.activated)return;
+  const toggles=[...root.querySelectorAll(".fav-toggle")];
+  if(toggles.length){toggles[Math.min(Math.max(state.index,0),toggles.length-1)].focus();return;}
+  const row=root.querySelector(".asset-row:not([disabled])");
+  if(row)row.focus();else $("search").focus();
+}
 function favoriteToggle(record,after){
   const active=favoriteIdentities.has(record.identity);
   const b=node("button",undefined,"fav-toggle");b.type="button";
@@ -727,19 +747,20 @@ function favoriteToggle(record,after){
       else await favoritesRecentStore.saveFavorite(record);
     }catch(error){notice("Favorites update failed: "+error.message);return;}
     await refreshFavoriteIdentities();
-    if(after)after();
+    if(after)after({button:b});
   });
   return b;
 }
 function rowWithFavorite(row,record,after){
   if(!record)return row;
   const wrap=node("div",undefined,"asset-row-wrap");
+  wrap.dataset.favoriteRow=record.identity;
   wrap.append(row,favoriteToggle(record,after));
   return wrap;
 }
-function listFolder(){
+function listFolder(restoreFocus){
   folderStatus();
-  const root=$("library-list");root.replaceChildren();
+  const root=$("library-list"),focus=captureFavoriteFocus(restoreFocus,root);root.replaceChildren();
   const matches=filterFolderAssets(folder.entries,$("search").value,typeFilters.folder);
   const count=Math.min(matches.length,folderLimit);
   for(const entry of matches.slice(0,count)){
@@ -757,12 +778,13 @@ function listFolder(){
     b.title=entry.path+" · "+entry.name;
     b.setAttribute("aria-current",String(selected()?.folderKey===entry.key));b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));
-    root.append(rowWithFavorite(b,favoriteRecordForEntry(entry),()=>{if(libraryTab==="folder")listFolder();}));
+    root.append(rowWithFavorite(b,favoriteRecordForEntry(entry),(state)=>{if(libraryTab==="folder")listFolder(state);}));
   }
   if(!matches.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives…":"No matching assets."):"Choose a game folder to begin.","empty-list"));
   setLibraryCount(matches.length);
   $("folder-more").hidden=count>=matches.length;
   $("folder-more").textContent="Show more ("+fmt(matches.length-count)+" remaining)";
+  restoreFavoriteFocus(focus,root);
 }
 function savedFolderEntry(rec){
   if(!favoritesRecent.validateFolderIdentity(rec,folder.name,folder.entries))return null;
@@ -782,19 +804,30 @@ function reopenSavedAsset(rec){
     }
   }
 }
-function listFavorites(){
-  const root=$("library-list");root.replaceChildren();
+function listFavorites(restoreFocus){
+  const root=$("library-list");
+  if(!restoreFocus){root.replaceChildren();setLibraryCount(0);}
+  const query=$("search").value;
   // Resolve stored favorites against the current folder/catalog/demo state.
   favoritesRecentStore.loadFavorites().then(records=>{
     if(libraryTab!=="favorites")return;
     favoriteIdentities.clear();for(const rec of records)favoriteIdentities.add(rec.identity);
+    const matches=filterSavedRecords(records,query);
+    const focus=captureFavoriteFocus(restoreFocus,root);
     root.replaceChildren();
     let count=0;
-    for(const rec of records){
+    for(const rec of matches){
       let available=true;
       if(rec.kind==="folder"){ available=favoritesRecent.validateFolderIdentity(rec, folder.name, folder.entries); }
       if(!available){
-        const p2=document.createElement("p");p2.className="empty-list";p2.textContent=rec.name+" (unavailable)";root.append(p2);
+        const b=document.createElement("button");b.type="button";b.className="asset-row";b.disabled=true;
+        const ico=document.createElement("span");ico.className="asset-icon";ico.textContent="★";
+        const text=document.createElement("span");text.className="asset-text";
+        const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
+        const kind=document.createElement("span");kind.className="asset-kind";kind.textContent="Unavailable";
+        text.append(name,kind);b.append(ico,text);
+        root.append(rowWithFavorite(b,rec,(state)=>{if(libraryTab==="favorites")listFavorites(state);}));
+        count++;
         continue;
       }
       const b=document.createElement("button");b.type="button";b.className="asset-row";
@@ -803,33 +836,43 @@ function listFavorites(){
       const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
       text.append(name);b.append(ico,text);
       b.addEventListener("click",()=>reopenSavedAsset(rec));
-      root.append(rowWithFavorite(b,rec,()=>{if(libraryTab==="favorites")listFavorites();}));count++;
+      root.append(rowWithFavorite(b,rec,(state)=>{if(libraryTab==="favorites")listFavorites(state);}));count++;
     }
-    if(!records.length||!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No favorites yet."}));
+    if(!matches.length) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:query.trim()&&records.length?"No matching favorites.":"No favorites yet."}));
     setLibraryCount(count);
-  }).catch(()=>{});
+    restoreFavoriteFocus(focus,root);
+  }).catch(()=>{
+    if(libraryTab!=="favorites")return;
+    if(restoreFocus&&!root.contains(restoreFocus.button))return;
+    if(!restoreFocus&&root.childElementCount)return;
+    const focused=restoreFocus&&document.activeElement===restoreFocus.button;
+    root.replaceChildren();
+    root.append(node("p","Could not load favorites.","empty-list"));setLibraryCount(0);
+    if(focused)$("search").focus();
+  });
 }
 function listRecent(){
-  const root=$("library-list");root.replaceChildren();
+  const root=$("library-list");root.replaceChildren();setLibraryCount(0);
+  const query=$("search").value;
   favoritesRecentStore.loadRecent().then(records=>{
     if(libraryTab!=="recent")return;
+    const available=records.filter(rec=>rec.kind!=="folder"||favoritesRecent.validateFolderIdentity(rec,folder.name,folder.entries));
+    const matches=filterSavedRecords(available,query);
     root.replaceChildren();
     let count=0;
-    for(const rec of records){
-      let available=true;
-      if(rec.kind==="folder"){ available=favoritesRecent.validateFolderIdentity(rec, folder.name, folder.entries); }
-      if(!available) continue;
+    for(const rec of matches){
       const b=document.createElement("button");b.type="button";b.className="asset-row";
       const ico=document.createElement("span");ico.className="asset-icon";ico.textContent=" ";
       const text=document.createElement("span");text.className="asset-text";
       const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
-      text.append(name);b.append(ico,text);
+      text.append(name);
+      b.append(ico,text);
       b.addEventListener("click",()=>reopenSavedAsset(rec));
       root.append(b);count++;
     }
-    if(!count) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"No recent items."}));
+    if(!matches.length) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:query.trim()&&available.length?"No matching recent items.":"No recent items."}));
     setLibraryCount(count);
-  }).catch(()=>{});
+  }).catch(()=>{ if(libraryTab!=="recent"||root.childElementCount)return; root.replaceChildren(); root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"Could not load recent items."})); setLibraryCount(0); });
 }
 function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
@@ -5331,7 +5374,7 @@ async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=
   for(const file of files){
     if(generation!==loadGeneration||!folderLive())return;
     const ext=file.name.toLowerCase().split(".").pop();
-    if(!["g1m","g1t","g1s","g1e","efpl","g1mx","g1p","g1cox","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","ktid","kidsobjdb","oid","texinfo","mtl","g1co","kts","ktsr","srsa","sgcbin","file","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)){errors.push(file.name+": unsupported file type.");continue;}
+    if(!isPreviewableExtension(ext)){errors.push(file.name+": unsupported file type.");continue;}
     if(file.size>MAX_FILE){errors.push(file.name+": exceeds the 256 MiB limit.");continue;}
     const local=library.filter(x=>!x.demo);
     if(local.length>=MAX_FILES){errors.push("Session limit of 32 files reached.");break;}
@@ -5340,7 +5383,7 @@ async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=
       const bytes=direct?direct.bytes.slice().buffer:await file.arrayBuffer();
       if(direct&&!direct.live())return "cancelled";
       if(generation!==loadGeneration||!folderLive())return;
-      const ktsr=["ktsr","srsa","sgcbin","file"].includes(ext);
+      const ktsr=isKtsrExtension(ext);
       const data=ktsr?parseKTSR(bytes):ext==="g1m"?parseG1M(bytes):ext==="g1t"?parseG1T(bytes):ext==="g1s"?parseG1S(bytes):ext==="g1e"?parseG1E(bytes):ext==="efpl"?parseEFPL(bytes):ext==="grp"?parseGRP(bytes):ext==="133d2c3b"?parseSID(bytes):ext==="swg"?parseSWG(bytes):ext==="g1em"?parseG1EM(bytes):ext==="rigbin"?parseRigbin(bytes):(ext==="kidsrender"||ext==="kidstask")?parseKidsdb(bytes):ext==="5b2970fc"?parseKTF2(bytes):ext==="g1mx"?parseG1MX(bytes):ext==="g1p"?parseG1P(bytes):ext==="g1cox"?parseG1COX(bytes):ext==="texinfo"?parseTexinfo(bytes):ext==="mtl"?parseMTL(bytes):ext==="ktid"?parseKTID(bytes):ext==="kidsobjdb"?parseKidsobjdb(bytes,{compact:true,maxRecords:MAX_KIDSOBJDB_COMPACT_RECORDS}):ext==="g1co"?parseG1CO(bytes):ext==="kts"?parseKTS(bytes):ext==="kscl"?parseKSCL(bytes):ext==="2a7f3f74"?parseMNS(bytes):ext==="g1n"?parseG1N(bytes):ext==="1a6300fd"?parseSE1G(bytes):ext==="sclshape"?parseSclShape(bytes):ext==="6dbd6ea6"?parsePairWords(bytes):parseOID(bytes);
       const sha256=direct?direct.sha256:["ktid","kidsobjdb","oid","g1s","g1e","efpl","texinfo","mtl","g1co","g1mx","g1p","g1cox","kts","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","kscl","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext)||ktsr?await sha256Bytes(bytes):await hashAssetBytes(ext,bytes);
       if(generation!==loadGeneration||!folderLive())return;

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {folderAssetKind,filterSessionAssets,filterFolderAssets,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "../src/library-query.js";
+import {folderAssetKind,filterSessionAssets,filterFolderAssets,filterSavedRecords,folderDeepLinkIdentity,resolveFolderDeepLink,resolveSavedFolderAsset} from "../src/library-query.js";
 
 test("archive links select the exact descriptor and reject ambiguous legacy paths",()=>{
   const first={path:"Folder/archive.fdata",fileId:"12345678",ext:"g1m",descriptor:{offset:16}};
@@ -143,4 +143,15 @@ test("folder MTL entries are visible in material filters",()=>{
   assert.equal(folderAssetKind("g1co"),"g1co");
   assert.deepEqual(filterFolderAssets(entries,"","all"),entries);
   assert.deepEqual(filterFolderAssets(entries,"binding","mtl"),[entries[0]]);
+});
+
+test("saved favorites/recent records filter by normalized name and type",()=>{
+  const entries=[
+    {name:"alpha.g1m",ext:"g1m"},
+    {name:"beta.g1t",ext:"g1t"},
+  ];
+  assert.deepEqual(filterSavedRecords(entries," beta "),[entries[1]]);
+  assert.deepEqual(filterSavedRecords(entries,"G1M"),[entries[0]]);
+  assert.deepEqual(filterSavedRecords(entries,""),entries);
+  assert.deepEqual(filterSavedRecords(entries,"missing"),[]);
 });
