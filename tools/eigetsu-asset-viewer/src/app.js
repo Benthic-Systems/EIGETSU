@@ -66,7 +66,7 @@ import {ANCHOR_MODES,anchorMode,parentAnchorMatrix,perNodeRecordRows,perNodeReco
 import {CLOTH_RECONSTRUCTION_EVIDENCE,clothControlPointEntries,reconstructClothMesh} from "./cloth-reconstruct.js";
 import {meshGroupRows,rowIndicesForList,presetVisibleKeys,hasMainGroups,triState,visibleGroupIdentities,makeSavedSet,resolveSavedSet,geometryFingerprint,meshModelKey,triangleCount,sourceIsVisible,setSourceVisible,visibleGroupSources} from "./mesh-groups.js";
 import {defaultStateHint,modelStateOutcome,nextModelState,MODEL_STATE_ACTIONS,
-  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys,sharedPartsVisibility,sharedPartsSummary} from "./model-state.js";
+  REFERENCE_APPEARANCE_LABEL,referenceStateHint,referenceStateSummary,referenceStateFallback,resolveFolderPartsSets,grpPartBlocks,referenceAppearanceVisibility,referenceVisibleKeys,sharedPartsVisibility,sharedPartsSummary,approvedNeutralVisibility,approvedNeutralSummary} from "./model-state.js";
 import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLINE} from "./coherent-preset.js";
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
@@ -204,6 +204,23 @@ const catalogEntries=()=>[...referenceEntries,localCinematicLabel,...mergePerson
 function savePersonal(){
   try{localStorage.setItem(LABEL_KEY,JSON.stringify(personal));return true;}catch{return false;}
 }
+// Keep the source pane first on phones in both reading and keyboard order.
+// Restore the desktop grid order before leaving the folder view.
+const phoneWorkspace=window.matchMedia("(max-width: 600px)");
+function syncWorkspaceOrder(tab){
+  const workspace=document.querySelector(".workspace"),stage=workspace.querySelector(".stage");
+  const before=phoneWorkspace.matches&&tab==="folder"?workspace.querySelector(".library"):$("splitter-inspector");
+  if(stage.nextElementSibling===before)return;
+  const active=stage.contains(document.activeElement)?document.activeElement:null;
+  workspace.insertBefore(stage,before);
+  active?.focus({preventScroll:true});
+}
+phoneWorkspace.addEventListener("change",()=>syncWorkspaceOrder(libraryTab));
+// Workspace tools stay visible on wide screens and are disclosed on phones.
+const compactToolbar=window.matchMedia("(max-width: 720px)");
+const syncToolbar=()=>{$("viewer-tools").open=!compactToolbar.matches;};
+syncToolbar();
+compactToolbar.addEventListener("change",syncToolbar);
 function setLibraryTab(tab){
   if(tab!=="files" && typeof releaseMovieUrl==="function"){releaseMovieUrl();$("movie-wrap").hidden=true;}
   if(tab!=="files")stopMotion();
@@ -212,6 +229,7 @@ function setLibraryTab(tab){
   libraryTab=tab;
   const workspace=document.querySelector(".workspace");
   workspace.dataset.libraryView=tab;
+  syncWorkspaceOrder(tab);
   workspace.dataset.mobilePanel="library";
   setMobileInspector(false);
   const catalog=tab==="catalog",folderView=tab==="folder",favoritesView=tab==="favorites",recentView=tab==="recent";
@@ -259,6 +277,14 @@ function setMobileInspector(open){
 }
 $("mobile-inspector-toggle").addEventListener("click",()=>setMobileInspector(
   $("mobile-inspector-toggle").getAttribute("aria-expanded")!=="true"));
+function openAppearance(){
+  if(inspectorMode!=="standard")setInspectorMode("standard");
+  setMobileInspector(true);
+  inspectorTabSelect?.("model",true);
+  $("inspector-tab-model").scrollIntoView({block:"nearest"});
+}
+$("mobile-appearance").addEventListener("click",openAppearance);
+$("overview-appearance").addEventListener("click",openAppearance);
 $("preview-shortcut").addEventListener("click",focusPreview);
 $("preview-back").addEventListener("click",()=>{
   notice("");
@@ -568,6 +594,7 @@ function folderStatus(){
   $("folder-forget").hidden=!savedRecord&&!(rememberEnabled&&folder.connected)&&!forgetFailed;
   $("folder-forget").disabled=(!storageReady&&!storageRecovery)||preferencePending;
   $("folder-standard").hidden=!pickerAvailable();
+  $("folder-picker-help").hidden=!pickerAvailable();
   $("folder-why-text").textContent=folderWhyText();
   $("session-restore").checked=sessionRestoreEnabled;
   $("session-status").textContent=sessionNotice;
@@ -5060,6 +5087,9 @@ function showMovie(item){
 function show(){
   wasmHost.cancel();
   const item=selected();if(!item)return;
+  const hasAppearance=item.kind==="model"||item.kind==="model-pack";
+  $("mobile-appearance").hidden=!hasAppearance;
+  $("overview-appearance").hidden=!hasAppearance;
   // The timeline follows the asset kind (remembered per kind).
   applyTimelineForAsset(item.kind);
   $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
@@ -5644,6 +5674,8 @@ async function verifyModelInFolder(item,g1m,generation){
 }
 async function resolveModelState(item,{fresh=false,verifyFolder=false}={}){
   const fallback=reason=>({ok:false,reason});
+  const approved=approvedNeutralVisibility(item);
+  if(approved)return approved;
   if(item?.demo)return fallback("Synthetic demo models have no folder databases.");
   if(item?.g1mxModelIndex!==undefined)return fallback("Embedded G1MX models have no G1M file ID.");
   if(!folder.connected)return fallback("Open the game folder to resolve the model's parts data.");
@@ -5796,7 +5828,7 @@ function buildMeshGroups(item){
   const stateButtons={};
   let resetButton=null;
   for(const [action,label,title] of [
-    ["default","Default","Show parts shared across distinct folder part sets when available. This is an Inferred base selection; the game default is Unknown."],
+    ["default","Default","Use the matching approved neutral reference or infer shared folder parts. The game default is Unknown."],
     ["all","All","Show every mesh group."],
     ["coherent",COHERENT_LABEL,COHERENT_HINT],
     ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()],
@@ -5819,6 +5851,7 @@ function buildMeshGroups(item){
   coherentPreview.setAttribute("aria-label","Coherent (heuristic) preview");
 
   function setModelState(state,notice){
+    if(state!=="default")view.approvedDefault=false;
     view.modelState=state;view.modelStateNotice=notice??"";
     for(const [action,button] of Object.entries(stateButtons))
       button.setAttribute("aria-pressed",String(action===state));
@@ -5851,6 +5884,7 @@ function buildMeshGroups(item){
   // Folder-derived selections cannot outlive the folder that supplied them.
   view.invalidateFolder=()=>{
     if(!stateStatus.isConnected)return;
+    if(view.modelState==="default"&&view.approvedDefault)return;
     if(view.modelState!=="default"&&!view.folderDefaultPending&&view.modelState!=="reference")return;
     view.folderDefaultPending=view.modelState==="default"||view.folderDefaultPending;
     view.stateRequest++;setAllGroups();setModelState("all","Folder changed. Default can be resolved after indexing.");
@@ -5963,12 +5997,13 @@ function buildMeshGroups(item){
     const outcome=modelStateOutcome(action,result);
     if(outcome.state==="default"){
       view.folderGeneration=folderGeneration;
+      view.approvedDefault=!!result.approvedNeutral;
       meshGroupIsolates.delete(item);submeshHidden.clear();
       for(const source of result.hiddenSources)submeshHidden.add(source);
       const keys=referenceVisibleKeys(meshGroupState,result.visibleSources);
       for(const row of meshGroupState){row.checked=keys.has(row.key);checks.set(row.key,row.checked);}
       renderGroups();syncListControls();applyMeshVisibilityAction();
-      setModelState(nextModelState(view.modelState,"default"),sharedPartsSummary(result));
+      setModelState(nextModelState(view.modelState,"default"),result.approvedNeutral?approvedNeutralSummary(result):sharedPartsSummary(result));
     }else{
       setAllGroups();
       setModelState(nextModelState(view.modelState,"all"),outcome.notice);
@@ -6246,7 +6281,7 @@ function buildMeshGroups(item){
   // An inactive model's inspector was detached when the folder changed.
   // Discard only folder-derived visibility on return; manual edits remain owned
   // by the model. Resolve again once the new folder is ready.
-  if(view.folderGeneration!==folderGeneration&&["default","reference"].includes(view.modelState)){
+  if(!view.approvedDefault&&view.folderGeneration!==folderGeneration&&["default","reference"].includes(view.modelState)){
     view.pendingFolderAction=view.modelState;
     view.stateRequest++;setAllGroups();
     setModelState("all","Folder changed. The selection can be resolved after indexing.");
@@ -6261,8 +6296,9 @@ function buildMeshGroups(item){
     // Linking owns the initial database scan. Do not start another scan while
     // a session restore is waiting for its textures and saved surface.
     if(autoLinkEnabled)await autoLinkRun?.catch(()=>{});
-    if(initialFolderGeneration===folderGeneration&&!view.stateRequest&&!view.lastApplied&&folder.connected&&!item?.demo&&
-      (!autoLinkEnabled||autoLinkIndex)&&stateStatus.isConnected&&
+    const approved=approvedNeutralVisibility(item);
+    if(initialFolderGeneration===folderGeneration&&!view.stateRequest&&!view.lastApplied&&(approved||folder.connected)&&!item?.demo&&
+      (approved||!autoLinkEnabled||autoLinkIndex)&&stateStatus.isConnected&&
       (previewModelItem??selected())===item)void chooseModelState("default");
   });
 }
@@ -6486,6 +6522,8 @@ function resetMotion(){
   syncMotionControls();
 }
 function syncMotionControls(){
+  $("timeline").dataset.motionAvailable=String(motions.length>0);
+  $("motion-load-shortcut").disabled=motionLoading;
   const motion=currentMotion(),item=selected(),camera=!!motion?.motion.cameraTracks?.length;
   const canPlay=!!motion&&((item?.kind==="model"&&!!viewport?.skeleton&&motionMatched)||(camera&&cameraMotionEnabled));
   $("motion-camera").checked=cameraMotionEnabled;
@@ -6803,6 +6841,7 @@ function refreshMotionDiscoveryForSelection(){
 }
 $("motion-discover").addEventListener("click",()=>void discoverMotions());
 $("motion-load").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
+$("motion-load-shortcut").addEventListener("click",()=>{$("motion-input").value="";$("motion-input").click();});
 $("motion-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openMotions(files);});
 // Drop every loaded clip and its selection. A folder change invalidates them:
 // a clip's identity belongs to the folder it was loaded from.

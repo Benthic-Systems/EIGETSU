@@ -14,6 +14,24 @@ export function g1t({format=0x59,blocks,system=0,mips=1,version="0600",widthExp=
   const out=cat(hdr,u32(4),tex,ext,blocks);out.writeUInt32LE(out.length,8);return out;
 }
 function section(id,data){return cat(u32(id),u32(data.length+8),data);}
+// One original, constant-transform motion for playback UI tests.
+export function syntheticG1A(){
+  const align=n=>(n+15)&~15, pack=(...parts)=>Buffer.concat(parts.flat(Infinity));
+  const curves=[1,1,1,0,0,0,1,0.2,0,0].map(value=>
+    pack([f32(0),f32(0),f32(0),f32(value),f32(0),f32(0),f32(0),f32(value),f32(0),f32(1)]));
+  const table=align(4+curves.length*8),stride=align(curves[0].length);
+  const block=Buffer.alloc(table+stride*curves.length);
+  block.writeUInt32LE(6,0);
+  curves.forEach((curve,i)=>{
+    const at=4+i*8;
+    block.writeUInt32LE(2,at);block.writeUInt32LE((table+i*stride)/16,at+4);
+    curve.copy(block,table+i*stride);
+  });
+  const file=Buffer.alloc(0x40+block.length);
+  file.write("_A1G2400",0);file.writeFloatLE(1,0x10);
+  file.writeUInt16LE(1,0x30);file.writeUInt32LE(0,0x34);file.writeUInt32LE(1,0x38);
+  block.copy(file,0x40);return file;
+}
 // G1MS stores local joint indices in a table indexed by global ID.
 function skeletonSection(joints,mapping,version,overrides) {
   const ids=version>=32?(mapping??Array.from({length:joints},(_,i)=>i)):[];

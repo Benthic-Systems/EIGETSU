@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
+import {createHash} from "node:crypto";
 import {mkdtemp, realpath, rm, writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -88,12 +89,23 @@ test("character visibility survives individual edits, reload and folder changes"
   }
   const files=[["0x11111111.g1m",model],["0x22222222.grp",grpTable(RECORDS)],
     ["0x33333333.kidsobjdb",database]];
+  let syntheticProfile=false;
   const server=createServer(async (req,res)=>{
     const pathname=new URL(req.url,"http://127.0.0.1").pathname;
     const name=pathname.slice(1)||"index.html";
     if(req.method!=="GET"||!assets.has(name)){res.writeHead(404).end();return;}
     try{
-      const bytes=await readBrowserAsset(name, import.meta.url);
+      let bytes=await readBrowserAsset(name, import.meta.url);
+      // Test-only substitution. The shipped profile remains bound to the
+      // approved source hash; no game file is needed for this test.
+      if(syntheticProfile&&name==="model-state.js"){
+        const hidden=syntheticProfile===2?[0,4,999]:[0,4,8];
+        const visible=Array.from({length:16},(_,i)=>i).filter(i=>![0,4,8].includes(i));
+        const sha256=createHash("sha256").update(model).digest("hex");
+        const source=bytes.toString().replace(/export const SABER_NEUTRAL_PROFILE = Object\.freeze\(\{[\s\S]*?\n\}\);/,
+          "export const SABER_NEUTRAL_PROFILE = "+JSON.stringify({sha256,visible,hidden})+";");
+        bytes=Buffer.from(source);
+      }
       res.writeHead(200,{"Content-Type":assets.get(name),"Cache-Control":"no-store"}).end(bytes);
     }catch{res.writeHead(500).end();}
   });
@@ -272,5 +284,42 @@ test("character visibility survives individual edits, reload and folder changes"
     await releaseVerification();
     assert.match(await count(),/30 \/ 32 triangles/);
     assert.equal(await evaluate('document.querySelector("#mesh-state-custom").getAttribute("aria-pressed")'),"true");
+  });
+  await t.test("approved local reference starts without a folder and preserves manual recovery",async()=>{
+    syntheticProfile=true;
+    const origin="http://127.0.0.1:"+server.address().port;
+    await send("Storage.clearDataForOrigin",{origin,storageTypes:"all"});
+    await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await send("Page.navigate",{url:origin+"/?case=approved"});
+    await waitFor(async()=>{try{return await evaluate('!!document.querySelector("#file-input") && document.querySelector("#folder-tab")?.getAttribute("aria-pressed")==="true"');}catch{return false;}},"fresh viewer");
+    await open();
+    const ready=()=>waitFor(async()=>/26 \/ 32 triangles/.test(await count()),"approved reference applied");
+    await ready();
+    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/Blender-approved.*Inferred/);
+    assert.equal(await evaluate('document.querySelector("#mesh-state-default").getAttribute("aria-pressed")'),"true");
+    if(process.env.EIGETSU_SYNTHETIC_PRESET_SCREENSHOT){
+      await click("#inspector-tab-model");
+      await evaluate('document.querySelector("#mesh-state-status").scrollIntoView({block:"center"});true');
+      const shot=await send("Page.captureScreenshot",{format:"png",captureBeyondViewport:false});
+      await writeFile(process.env.EIGETSU_SYNTHETIC_PRESET_SCREENSHOT,Buffer.from(shot.data,"base64"));
+    }
+    await click("#mesh-state-all");assert.match(await count(),/32 \/ 32 triangles/);
+    await sub(0);assert.match(await count(),/30 \/ 32 triangles/);
+    await click("#mesh-state-default");await ready();
+    await click("#mesh-state-custom");assert.match(await count(),/30 \/ 32 triangles/);
+    await click("#mesh-state-reset");await ready();
+    await connect(alternate);await ready();
+    assert.match(await evaluate('document.querySelector("#mesh-state-status").textContent'),/Blender-approved/);
+  });
+  await t.test("a mismatched approved reference leaves all geometry visible",async()=>{
+    syntheticProfile=2;
+    const origin="http://127.0.0.1:"+server.address().port;
+    await send("Storage.clearDataForOrigin",{origin,storageTypes:"all"});
+    await send("Page.navigate",{url:origin+"/?case=mismatch"});
+    await waitFor(async()=>{try{return await evaluate('!!document.querySelector("#file-input") && document.querySelector("#folder-tab")?.getAttribute("aria-pressed")==="true"');}catch{return false;}},"fresh viewer");
+    await open();
+    await waitFor(()=>evaluate('document.querySelector("#mesh-state-status")?.textContent.includes("identities")'),"mismatch explained");
+    assert.match(await count(),/32 \/ 32 triangles/);
+    assert.equal(await evaluate('document.querySelector("#mesh-state-all").getAttribute("aria-pressed")'),"true");
   });
 });

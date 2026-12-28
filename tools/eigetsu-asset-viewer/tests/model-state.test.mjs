@@ -567,3 +567,22 @@ test("shared parts infer only a distinguishable base and reject missing evidence
   assert.equal(sharedPartsVisibility([{partHashes:[2]},{partHashes:[3]}],blocks).ok,false);
   assert.equal(sharedPartsVisibility(Array(129).fill(sets[0]),blocks).ok,false);
 });
+
+test("approved neutral profile requires the exact file and ordinary source identities", async () => {
+  const {approvedNeutralVisibility,approvedNeutralSummary,SABER_NEUTRAL_PROFILE:p}=await import("../src/model-state.js");
+  const ids=[...p.visible,...p.hidden];
+  assert.equal(ids.length,51);
+  assert.equal(new Set(ids).size,51);
+  const item={sha256:p.sha256,data:{submeshes:ids.map(sourceIndex=>({sourceIndex}))}};
+  const result=approvedNeutralVisibility(item);
+  assert.equal(result.ok,true);
+  assert.equal(result.visibleSources.size,26);
+  assert.equal(result.hiddenSources.size,25);
+  assert.match(approvedNeutralSummary(result),/Blender-approved.*Inferred.*not the game default/);
+  assert.equal(approvedNeutralVisibility({...item,sha256:"0".repeat(64)}),null);
+  assert.equal(approvedNeutralVisibility({...item,demo:true}),null);
+  assert.equal(approvedNeutralVisibility({...item,g1mxModelIndex:0}),null);
+  assert.equal(approvedNeutralVisibility({...item,data:{submeshes:item.data.submeshes.slice(1)}}).ok,false);
+  const duplicate=item.data.submeshes.slice();duplicate[0]=duplicate[1];
+  assert.equal(approvedNeutralVisibility({...item,data:{submeshes:duplicate}}).ok,false);
+});
