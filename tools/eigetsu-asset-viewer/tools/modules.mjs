@@ -114,6 +114,7 @@ export const sharedTests = [
   "category-filter.browser.mjs",
   "catalog-resolution.browser.mjs",
   "catalog-ui-source.test.mjs",
+  "ux-168-173-source.test.mjs",
   "catalog-inventory-limits.test.mjs",
   "sampler-policy-app.test.mjs",
   "breakables-app.test.mjs",
