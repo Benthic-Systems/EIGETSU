@@ -43,7 +43,7 @@ When documents disagree, the higher row wins:
 
 ## Implementation status
 
-The architecture is implemented through Phase F. Phase G is a local candidate pending independent review and deployment approval.
+Phases A-G are merged in the repository. Publication, deployment and user acceptance are separate from merge/review status.
 
 | Phase | Work | Status |
 |---|---|---|
@@ -53,10 +53,13 @@ The architecture is implemented through Phase F. Phase G is a local candidate pe
 | D | Explore integration and existing application links | Merged PR #134 |
 | E | Dialogue Workbench relocation and redirect | Merged PR #137 |
 | F | About page | Merged PR #136 |
-| G | Accessibility, regression testing and deployment verification | Authorized for local preparation; review and deployment pending |
+| G | Accessibility, regression testing and deployment verification | Merged PR #139 |
+
+**Publication status (factual):** production is `05e5697` (2026-12-28). PR #201 (`98ca935`) is merged but awaiting Pages publication. A later candidate adds standalone browsing, inline contact sheets, verified caption auto-linking and an overlay; focused checks passed, but integrated review and deployment are pending, so that candidate is not a release. This does not establish live-site acceptance.
 
 PR #114 preserved sanitized dialogue research. PR #138 merged the Translation Hub and local human Workbench. The Spanish candidate remains unpublished, with human review and runtime validation pending.
-Implementation and deployment require their respective approvals. The architecture does not authorize publication of restricted research or game data.
+
+The Pages publication gate controls publication to the site; it does not control visibility of the public Git repository. Follow the [research publication standard](RESEARCH-PUBLICATION-STANDARD.md). Restricted material belongs in private storage outside the public Git repository; do not name restricted files or describe their contents in public documentation. The owner permission decision remains private. Implementation, publication and deployment require their respective approvals. The architecture does not authorize publication of restricted research or game data.
 
 See `PHASE-G-VERIFICATION.md` for candidate checks and deployment limitations.
 

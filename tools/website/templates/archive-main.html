@@ -27,6 +27,12 @@
             <label>Category
               <select id="category"><option value="">All categories</option></select>
             </label>
+            <label id="media-type-filter" hidden>Type
+              <select id="media-type"><option value="">All types</option></select>
+            </label>
+            <label id="verification-filter" hidden>Verification
+              <select id="verification"><option value="">All records</option><option value="verified">Verified</option><option value="uncertain">Uncertain</option></select>
+            </label>
           </div>
           <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
           <label id="portrait-option" class="check" hidden><input id="portrait-previews" type="checkbox" aria-describedby="portrait-help"> Crop curated portrait thumbnails</label>
@@ -36,6 +42,9 @@
       </div>
       <details id="collection-info" class="collection-info" hidden>
         <summary>Collection details</summary>
+        <p id="collection-kind" class="collection-kind"></p>
+        <p id="collection-summary" class="collection-summary" hidden></p>
+        <p id="collection-local-note" class="collection-local-note" hidden>Local-only collection: no images are hosted or fetched.</p>
         <p><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
       </details>
       <p id="status" class="status" role="status" aria-live="polite">Loading collections…</p>

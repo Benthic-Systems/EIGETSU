@@ -120,7 +120,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
       !document.querySelector("#folder-status").textContent.startsWith("Opening ")`), "open " + name, 15000);
     await new Promise(r => setTimeout(r, 100));
   };
-  const selectFolder = async (folder, ids) => {
+  const selectFolder = async (folder, ids, {reconnectDeepLink=false}={}) => {
     const files = folderFiles(folder, ids);
     await evaluate(`(() => {
       const transfer = new DataTransfer();
@@ -135,6 +135,8 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
       input.dispatchEvent(new Event("change"));
       return true;
     })()`);
+    // Folder selection already activates the folder view. During deep-link reconnect, an extra user click can cancel the pending navigation.
+    if(reconnectDeepLink)return;
     await mouseClick("#folder-tab");
     await waitFor(() => evaluate(`[...document.querySelectorAll(".asset-row")].some(x=>x.textContent.includes(${JSON.stringify(hex(ids[0]) + ".g1t")}))`),
       "folder " + folder + " indexed", 45000);
@@ -317,7 +319,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   // ---- 5: 690 IDs preserved and mode preference/layout preserved on plain reload ----
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(ids.length, 759, "integrated ID count including current viewer controls");
+  assert.equal(ids.length, 773, "integrated ID count including current viewer controls");
   assert.equal(new Set(ids).size, ids.length);
   await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1", JSON.stringify({preset:"technical",timelineCollapsed:true}));true');
   await navigate();
@@ -338,7 +340,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   const afterReload = await uiState();
   assert.equal(afterReload.mode, "research", "deep-link mode applied after reload");
   assert.ok(afterReload.domains.includes("research-shaders"));
-  await selectFolder("FolderA", [1, 2]);
+  await selectFolder("FolderA", [1, 2], {reconnectDeepLink:true});
   await waitFor(() => evaluate(`document.querySelector("#asset-title").textContent === ${JSON.stringify(hex(1) + ".g1t")}`),
     "deep-link asset resolved after folder re-selection", 15000);
   assert.equal((await uiState()).folderName, "FolderA");

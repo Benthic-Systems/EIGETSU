@@ -221,7 +221,7 @@ const IDENTITY_FAMILIES = ["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g
 const IDENTITY_IDS = ["research-identity-summary","research-catalog-source","research-catalog-hash","research-catalog-hash-source",
   ...IDENTITY_FAMILIES.flatMap(f => ["research-"+f+"-identity","research-"+f+"-source","research-"+f+"-hash","research-"+f+"-hash-source"])];
 // The ids 4D-3 on-demand texture thumbnails adds.
-const CINEMA_IDS = ["local-cinema-mode", "local-cinema-options", "local-cinema-dock", "local-cinema-seek", "local-cinema-time", "local-cinema-mute", "local-cinema-restart", "local-cinema-back", "local-cinema-play", "local-cinema-forward", "local-cinema-settings-button", "local-cinema-fullscreen", "local-cinema-status", "local-cinema-disclosure", "local-cinema-transcript", "local-cinema-lines", "local-cinema-settings", "local-cinema-volume", "local-cinema-tracks"];
+const CINEMA_IDS = ["local-cinema-mode", "local-cinema-options", "local-cinema-dock", "local-cinema-seek", "local-cinema-time", "local-cinema-mute", "local-cinema-restart", "local-cinema-back", "local-cinema-play", "local-cinema-forward", "local-cinema-settings-button", "local-cinema-fullscreen", "local-cinema-status", "local-cinema-disclosure", "local-cinema-transcript", "local-cinema-lines", "local-cinema-settings", "local-cinema-volume", "local-cinema-tracks", "local-cinema-caption", "local-cinema-caption-autolink", "local-cinema-caption-file", "local-cinema-caption-status", "local-cinema-caption-toggle", "local-cinema-overlay"];
 const THUMBNAIL_IDS = ["texture-thumbnails-toggle"];
 
 test("Standard | Research mode shell", {timeout:600000}, async t => {
@@ -436,7 +436,8 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     // plus the category filter, viewport controls, library and catalog controls.
     const viewerIds=["catalog-movie-clear","catalog-movie-relink","catalog-open-title","movie-link-choose","movie-link-close","movie-link-dialog","movie-link-file","movie-link-form","movie-link-input","movie-link-name","movie-link-reopen-input","movie-link-save","movie-link-title","status-cache-details","status-cache-scope","connected-browser","folder-search","folder-management","folder-recent-list","mobile-appearance","folder-picker-help","viewer-tools","motion-empty","motion-load-shortcut","overview-appearance","folder-guide","viewer-start","library-toasts","background-popover-toggle","lighting-popover-toggle","background-popover","viewport-custom-color","viewport-custom-hex","viewport-custom-r","viewport-custom-g","viewport-custom-b","viewport-background-reset","lighting-popover","light-dial","light-direction-number","light-intensity","light-intensity-value","light-reset","catalog-back",
       "filter-category-label","filter-category","filter-ext-label","filter-identity-label","filter-duplicates-label","research-resize",
-      "light-intensity","light-intensity-value"];
+      "movie-contact-disclosure","movie-sheet-root","movie-sheets-cancel","movie-sheets-refresh",
+      "catalog-guide-disclosure","catalog-browse-mount","folder-browse-mount","folder-guide-disclosure"];
     assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS,...viewerIds])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only documented additive ids are new");
   });
 

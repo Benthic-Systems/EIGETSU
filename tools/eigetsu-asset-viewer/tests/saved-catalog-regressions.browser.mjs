@@ -96,6 +96,8 @@ test("saved lists and catalog actions in the viewer", {timeout:180000}, async t=
   try{await wait("!!document.querySelector('#folder-remember')&&!document.querySelector('#folder-remember').disabled","viewer ready");}
   catch(error){throw Error(error.message+" "+JSON.stringify(await evaluate("import('./app.js').then(()=>document.title,e=>String(e.stack))")));}
 
+  // Rail tabs are hidden in browse workspaces; return to preview first.
+  await click("#preview-shortcut");
   await click("#favorites-tab");
   await wait("document.querySelectorAll('#library-list .fav-toggle').length===2","unavailable favorites");
   assert.deepEqual(await rows(),["Alpha.g1m","Beta.g1t"]);

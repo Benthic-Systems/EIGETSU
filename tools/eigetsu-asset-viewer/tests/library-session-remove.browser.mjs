@@ -39,6 +39,7 @@ test("session file remove and undo stays local and usable at tablet width",{time
   await send("Page.enable");await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride",{width:768,height:900,deviceScaleFactor:1,mobile:false});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer initialization");
+  await waitFor(()=>evaluate('[...document.styleSheets].some(s=>s.href?.endsWith("/style.css")&&s.cssRules.length>0)'),"viewer stylesheet");
   await evaluate('document.querySelector("#files-tab").click()');
   await waitFor(()=>evaluate('[...document.querySelectorAll(".asset-name")].some(e=>e.textContent==="Procedural gate")'),"session list initialization");
   const a=g1t({widthExp:2,heightExp:2}),b=g1t({widthExp:2,heightExp:2,blocks:Buffer.from([1,2,3,4,5,6,7,8])});

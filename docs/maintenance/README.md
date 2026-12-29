@@ -5,6 +5,8 @@ This proposal reconciles the roadmap and registry against main at
 review, deployment and user acceptance separately. The historical
 [task ledger](../../roadmap/TASK-LEDGER.md) remains a dated record.
 
+**Publication status (2026-12-29, factual):** production is `05e5697` (2026-12-28). PR #201 (`98ca935`) is merged but awaiting Pages publication. A later candidate adds standalone browsing, inline contact sheets, verified caption auto-linking and an overlay; focused checks passed, but integrated review and deployment are pending, so it is not a release. This note does not establish deployment or user acceptance. See [#194](https://github.com/Benthic-Systems/EIGETSU/issues/194), [#140](https://github.com/Benthic-Systems/EIGETSU/issues/140) and [#213](https://github.com/Benthic-Systems/EIGETSU/issues/213); runtime acceptance under #213 remains unverified.
+
 ## Evidence and status
 
 | Area | Implementation and review | Deployment and acceptance |
@@ -19,10 +21,7 @@ review, deployment and user acceptance separately. The historical
 1. **Character acceptance** — Use the [checklist](character-acceptance.md).
    Local preparation can proceed with synthetic fixtures. Final appearance,
    material, pose and large-folder acceptance requires an authorized user.
-2. **Maintenance and release evidence** — Use the [subsystem map](subsystem-map.md)
-   to locate source, generated files and checks. Confirm the locations of the
-   reported QA and resolution tools before recreating anything. Review
-   provenance and licensing before expanding public content.
+2. **Maintenance and release evidence** - Use the [subsystem map](subsystem-map.md#subsystem-maintenance-map) to locate source, generated files and checks. The source file is absent from this documentation-only stage; confirm its location before recreating anything. Review provenance and licensing before expanding public content.
 3. **Character Studio scope** — After acceptance, document one concrete
    editing task, supported inputs and outputs, reversible changes, rights and
    non-goals. Prefer extending the viewer if it already owns that workflow.

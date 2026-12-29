@@ -42,7 +42,8 @@ test("mobile catalog detail has an accessible return path and visible confidence
   assert.match(app, /dataset\.mobilePanel="catalog-detail"/);
   assert.match(app, /const identitySummary=identityLabel\(identity\)\+\(identityConfidence\?/);
   assert.match(app, /libraryViewSearch\.set\(libraryTab,\$\("search"\)\.value\)/);
-  assert.match(app, /workspace\.scrollTop=0/);
+  assert.match(app, /libraryViewScroll\.set\(libraryTab/);
+  assert.match(app, /const restoreScroll=libraryViewScroll\.get\(tab\)\?\?0/);
   assert.match(app, /openCatalogSelection\(entry,"catalog-message"\)/);
 });
 
