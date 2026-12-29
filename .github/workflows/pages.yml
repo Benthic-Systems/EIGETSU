@@ -1,11 +1,6 @@
 name: Deploy EIGETSU website to Pages
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'website/**'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +25,10 @@ jobs:
           persist-credentials: false
       - name: Configure Pages
         uses: actions/configure-pages@v5
+      - name: Validate confirmed history and publication candidate
+        run: node tools/website/validate-release-notes.mjs
+      - name: Stamp the artifact with its build identity
+        run: node tools/website/stamp-release-build.mjs
       - name: Upload website
         uses: actions/upload-pages-artifact@v4
         with:

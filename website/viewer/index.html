@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="../shared/theme/components.css">
   <link rel="stylesheet" href="../shared/site/site-shell.css">
   <link rel="stylesheet" href="./style.css">
+  <script src="./dialogue-arch-core.js"></script>
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -48,8 +49,29 @@
       <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
       <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
         <ul>
-          <li><a href="../" aria-current="page">Explore</a></li>
-          <li><a href="../research/">Research</a></li>
+          <li class="eigetsu-nav-group is-current">
+            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger>Explore<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+            <ul class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+              <li><a href="../">Explore overview</a></li>
+              <li><a href="../viewer/" aria-current="page">Asset Viewer</a></li>
+              <li><a href="../dialogue/">Dialogue Viewer</a></li>
+              <li><a href="../archive/">Image Archive</a></li>
+              <li><a href="../research/tools/translation/">Translation Hub</a></li>
+            </ul>
+          </li>
+          <li class="eigetsu-nav-group">
+            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger>Research<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+            <ul class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+              <li><a href="../research/">Research overview</a></li>
+              <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
+              <li><a href="../research/dialogue-narrative/">Dialogue and Narrative</a></li>
+              <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
+              <li><a href="../research/community-modding/">Community and Modding</a></li>
+              <li><a href="../research/tools/">Development Tools</a></li>
+              <li><a href="../research/tools/dialogue-workbench/">Dialogue Workbench</a></li>
+              <li><a href="../research/publications/">Searchable Publications</a></li>
+            </ul>
+          </li>
           <li><a href="../about/">About</a></li>
           <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
         </ul>
@@ -69,24 +91,13 @@
       </div>
     </div>
     <div class="viewer-toolbar" role="group" aria-label="Asset Viewer tools">
-      <nav class="eigetsu-viewer-breadcrumbs" aria-label="Breadcrumb">
-        <ol class="eigetsu-breadcrumbs"><li><a href="../">Explore</a></li><li aria-current="page">Asset Viewer</li></ol>
-      </nav>
-      <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
-        <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
-        <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
-        <span id="topbar-progress" class="topbar-progress" hidden>
-          <span class="progress-track" aria-hidden="true"><span id="topbar-progress-fill" class="progress-fill"></span></span>
-          <span id="topbar-progress-text" class="topbar-progress-text"></span>
-        </span>
-      </button>
       <div class="header-actions">
-        <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
-        <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
-        <span class="privacy"><span class="status-dot"></span> Local processing</span>
+        <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
+        <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
+        <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" disabled>Preview</button>
         <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-        <details id="viewer-tools" class="viewer-tools" open>
-          <summary>Workspace tools</summary>
+        <details id="viewer-tools" class="viewer-tools">
+          <summary>Workspace options</summary>
           <div class="viewer-tool-controls">
         <label class="topbar-select" for="layout-preset">Layout
           <select id="layout-preset">
@@ -110,16 +121,13 @@
   <div id="notice" class="notice" role="status" hidden></div>
   <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
-      <div class="section-heading"><div><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">⟨</button></div>
-      <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">⟩</button>
+      <div class="section-heading library-heading"><div class="library-heading-title"><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">‹</button></div>
+      <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">›</button>
       <div class="library-tabs" aria-label="Library view">
-        <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Session</span></button>
-        <button id="favorites-tab" type="button" aria-pressed="false" aria-label="Favorites"><span class="tab-full">Favorites</span><span class="tab-short" aria-hidden="true">Fav</span></button>
-        <button id="recent-tab" type="button" aria-pressed="false" aria-label="Recent"><span class="tab-full">Recent</span><span class="tab-short" aria-hidden="true">Recent</span></button>
-        <button id="folder-tab" type="button" aria-pressed="false" aria-label="Game folder"><span class="tab-full">Game folder</span><span class="tab-short" aria-hidden="true">Folder</span></button>
-        <button id="catalog-tab" type="button" aria-pressed="false">Catalog</button>
+        <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files" title="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Files</span></button>
+        <button id="favorites-tab" type="button" aria-pressed="false" aria-label="Favorites" title="Favorites"><span class="tab-full">Favorites</span><span class="tab-short" aria-hidden="true">Fav</span></button>
+        <button id="recent-tab" type="button" aria-pressed="false" aria-label="Recent" title="Recent"><span class="tab-full">Recent</span><span class="tab-short" aria-hidden="true">Recent</span></button>
       </div>
-      <button id="preview-shortcut" class="mobile-jump" type="button" hidden>View current preview</button>
       <label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="Filter assets" placeholder="Filter assets" autocomplete="off"></label>
       <label id="type-filter-label" class="library-filter">Asset type
         <select id="type-filter">
@@ -149,8 +157,15 @@
         </select>
       </label>
       <div id="catalog-filters" class="catalog-filters" hidden>
-        <label class="field">Extension<select id="filter-ext"><option value="">All extensions</option></select></label>
-        <label class="field">Identity<select id="filter-identity">
+        <label class="field" id="filter-category-label">Category<select id="filter-category">
+          <option value="">All categories</option>
+          <option value="models">Models</option>
+          <option value="movies">Movies</option>
+          <option value="textures">Textures</option>
+          <option value="other-supported">Other supported</option>
+        </select></label>
+        <label class="field" id="filter-ext-label">Extension<select id="filter-ext"><option value="">All extensions</option></select></label>
+        <label class="field" id="filter-identity-label">Identity<select id="filter-identity">
           <option value="">All identities</option>
           <option value="verified">Verified reference</option>
           <option value="personal">Personal label</option>
@@ -159,15 +174,17 @@
            <option value="hint">File ID hint</option>
           <option value="unknown">Unknown</option>
         </select></label>
-        <label class="check-row"><span>Duplicates only</span><input type="checkbox" id="filter-duplicates"></label>
+        <label class="check-row" id="filter-duplicates-label"><span>Duplicates only</span><input type="checkbox" id="filter-duplicates"></label>
       </div>
       <div class="rail-heading"><span id="rail-title">SESSION FILES</span><button id="clear" class="text-button" type="button" disabled>Clear</button></div>
       <div id="library-list" class="library-list"></div>
+      <div id="library-toasts" class="library-toasts" role="status" aria-live="polite" aria-atomic="false"></div>
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
-    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="180" aria-valuemax="420" aria-valuenow="248"></div>
+    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="280" aria-valuemax="420" aria-valuenow="280"></div>
     <main class="stage" id="main" tabindex="-1">
+
       <div id="preview-panel">
       <div class="stage-heading">
         <div class="stage-title-line">
@@ -190,11 +207,41 @@
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
           <div class="view-actions">
+            <button id="background-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="background-popover" title="Viewport background" aria-label="Viewport background"><span class="appearance-swatch" aria-hidden="true"></span><span>Background</span></button>
+            <button id="lighting-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="lighting-popover" title="Preview lighting" aria-label="Preview lighting"><span class="light-glyph" aria-hidden="true">☼</span><span>Lighting</span></button>
             <button id="grid-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
             <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
+        <section id="background-popover" class="viewport-popover" aria-label="Viewport background" hidden>
+          <div class="popover-heading"><strong>Background</strong><button class="popover-close" type="button" aria-label="Close background controls">×</button></div>
+          <p class="popover-note">Viewer display only. Model and texture colors are unchanged.</p>
+          <div class="background-presets" role="group" aria-label="Neutral background presets">
+            <button type="button" class="background-preset" data-background-choice="dark" aria-label="Neutral dark background"><span class="preset-swatch swatch-dark"></span><span>Dark</span></button>
+            <button type="button" class="background-preset" data-background-choice="mid" aria-label="Neutral mid background"><span class="preset-swatch swatch-mid"></span><span>Mid</span></button>
+            <button type="button" class="background-preset" data-background-choice="light" aria-label="Neutral light background"><span class="preset-swatch swatch-light"></span><span>Light</span></button>
+          </div>
+          <label class="custom-color-row">Custom color <input id="viewport-custom-color" type="color" value="#303747" aria-label="Custom viewport background color"></label>
+          <label class="custom-color-row">HEX <input id="viewport-custom-hex" type="text" value="#303747" maxlength="7" pattern="#[0-9a-fA-F]{6}" autocomplete="off" spellcheck="false"></label>
+          <div class="rgb-fields" role="group" aria-label="Custom color RGB values">
+            <label>R <input id="viewport-custom-r" type="number" min="0" max="255" step="1" value="48"></label>
+            <label>G <input id="viewport-custom-g" type="number" min="0" max="255" step="1" value="55"></label>
+            <label>B <input id="viewport-custom-b" type="number" min="0" max="255" step="1" value="71"></label>
+          </div>
+          <button id="viewport-background-reset" class="popover-reset" type="button">Reset neutral</button>
+        </section>
+        <section id="lighting-popover" class="viewport-popover lighting-popover" aria-label="Preview lighting" hidden>
+          <div class="popover-heading"><strong>Lighting</strong><button class="popover-close" type="button" aria-label="Close lighting controls">×</button></div>
+          <p class="popover-note">Changes the viewer light direction around the model.</p>
+          <div id="light-dial" class="light-dial" role="slider" tabindex="0" aria-label="Model-relative light direction" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="51" aria-valuetext="51 degrees">
+            <span class="dial-model" aria-hidden="true">●</span><span class="dial-orbit" aria-hidden="true"></span><span class="dial-source" aria-hidden="true"></span>
+          </div>
+          <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span>°</span></label>
+          <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
+          <div class="intensity-steps" role="group" aria-label="Quick light intensity"><button type="button" data-light-intensity="0.5">Soft</button><button type="button" data-light-intensity="1">Studio</button><button type="button" data-light-intensity="1.5">Bright</button></div>
+          <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
+        </section>
         <div id="camera-preview" class="camera-preview" hidden>
           <canvas id="camera-preview-canvas" aria-label="Camera motion preview grid"></canvas>
           <span class="camera-preview-label">Camera motion · no model selected</span>
@@ -471,28 +518,38 @@
             <p id="movie-note" class="field-note movie-note"></p>
             <label>Player <select id="local-cinema-mode"><option value="unified">Cinematic</option><option value="classic">Classic</option></select></label>
           </div>
-          <div class="local-cinema-stage" data-eigetsu-surface="studio"><video id="movie-video" class="movie-video" controls preload="metadata" hidden></video></div>
+          <div class="local-cinema-stage" data-eigetsu-surface="studio">
+            <video id="movie-video" class="movie-video" controls preload="metadata" hidden></video>
+            <div id="local-cinema-caption" class="local-cinema-caption" aria-live="polite" aria-atomic="true" hidden></div>
+            <div id="local-cinema-overlay" class="local-cinema-overlay" data-visible="true">
+              <div class="local-cinema-gradient" aria-hidden="true"></div>
+              <section id="local-cinema-dock" aria-label="Cinematic playback" hidden>
+                <div class="local-cinema-timeline"><input id="local-cinema-seek" type="range" min="0" max="1" step="0.01" aria-label="Playback position"><span id="local-cinema-time"></span></div>
+                <div class="local-cinema-controls">
+                  <button id="local-cinema-mute" type="button">Mute</button>
+                  <button id="local-cinema-restart" type="button">Restart</button>
+                  <button id="local-cinema-back" type="button">−5 s</button>
+                  <button id="local-cinema-play" type="button">Play</button>
+                  <button id="local-cinema-forward" type="button">+5 s</button>
+                  <button id="local-cinema-settings-button" type="button" aria-expanded="false" aria-controls="local-cinema-settings">Settings</button>
+                  <button id="local-cinema-fullscreen" type="button">Fullscreen</button>
+                </div>
+                <p id="local-cinema-status" class="field-note" role="status"></p>
+                <label class="local-cinema-caption-toggle"><input id="local-cinema-caption-toggle" type="checkbox" disabled> English timed captions</label>
+                <p id="local-cinema-caption-status" class="field-note" role="status">Timed captions use a separately chosen local dialogue archive.</p>
+              </section>
+            </div>
+          </div>
           <div id="local-cinema-options" hidden>
-            <section id="local-cinema-dock" aria-label="Cinematic playback" hidden>
-              <div class="local-cinema-timeline"><input id="local-cinema-seek" type="range" min="0" max="1" step="0.01" aria-label="Playback position"><span id="local-cinema-time"></span></div>
-              <div class="local-cinema-controls">
-                <button id="local-cinema-mute" type="button">Mute</button>
-                <button id="local-cinema-restart" type="button">Restart</button>
-                <button id="local-cinema-back" type="button">−5 s</button>
-                <button id="local-cinema-play" type="button">Play</button>
-                <button id="local-cinema-forward" type="button">+5 s</button>
-                <button id="local-cinema-settings-button" type="button" aria-expanded="false">Settings</button>
-                <button id="local-cinema-fullscreen" type="button">Fullscreen</button>
-              </div>
-              <p id="local-cinema-status" class="field-note" role="status"></p>
-            </section>
             <details id="local-cinema-disclosure"><summary>Untimed transcript</summary>
               <textarea id="local-cinema-transcript" maxlength="20000" aria-label="Local untimed transcript"></textarea>
               <p id="local-cinema-lines"></p>
             </details>
             <div id="local-cinema-settings" hidden>
               <label>Volume <input id="local-cinema-volume" type="range" min="0" max="100"></label>
-              <p>Choose optional local audio files. They are not uploaded or saved.</p>
+              <p>Choose a local dialogue archive for optional English timed captions. Dialogue text stays in memory and is not saved. Choose optional local audio files. They are not uploaded or saved.</p>
+              <label class="local-cinema-caption-toggle"><input id="local-cinema-caption-autolink" type="checkbox" checked> Auto-link verified A Wish captions from connected folder</label>
+              <label>Timed caption archive <input id="local-cinema-caption-file" type="file" accept=".bin,application/octet-stream"></label>
               <label>Dialogue <input type="file" accept="audio/*" data-cinema-track="Dialogue"></label>
               <label>Effects <input type="file" accept="audio/*" data-cinema-track="Effects"></label>
               <label>Music <input type="file" accept="audio/*" data-cinema-track="Music"></label>
@@ -603,30 +660,12 @@
       </section>
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
-      <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
-        <div id="connected-browser" hidden>
-          <p class="eyebrow">Connected folder</p>
-          <h1>Browse assets</h1>
-          <p class="subtitle">Search the library by name, ID or archive to open an asset locally.</p>
-          <button id="folder-search" class="secondary" type="button">Search library</button>
-          <h2>Recent assets</h2>
-          <div id="folder-recent-list" class="library-list"></div>
-        </div>
-        <div class="viewer-start">
-          <p class="eyebrow">Asset Viewer · Standard workflow</p>
-          <h1>Start a local preview</h1>
-          <p class="subtitle">Choose a folder to browse assets on this device, or open individual files from the top bar.</p>
-          <ol class="viewer-steps">
-            <li><strong>Open</strong><span>Choose your local folder or open files.</span></li>
-            <li><strong>Browse</strong><span>Search the library or use Catalog, then select a result.</span></li>
-            <li><strong>Preview</strong><span>Open Appearance to choose visible parts. Play an available motion from the timeline.</span></li>
-          </ol>
-        </div>
+      <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
         <details id="folder-management" open>
         <summary>Folder settings</summary>
         <div class="catalog-card">
           <h2>Choose a source</h2>
-          <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
+          <p id="folder-status" role="status" aria-live="polite">Choose your game's installation folder to index supported files and archives.</p>
           <div class="folder-actions">
             <button id="folder-choose" class="primary" type="button">Choose game folder</button>
             <button id="try-sample" class="secondary" type="button" aria-describedby="sample-note">Try sample model</button>
@@ -652,67 +691,122 @@
           <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
         </details>
-        <div class="folder-guide">
-          <h2>Find an asset</h2>
-          <p>Search the library by file ID, archive name or a catalog name such as Saber. Select a result to decode and preview that one file.</p>
-          <p class="field-note">Archive IDs are hints until the decoded file’s hash matches a catalog entry. Character identities may still need visual confirmation.</p>
+        <div id="folder-browse-mount" class="browse-mount"></div>
+        <div id="connected-browser" hidden>
+          <p class="eyebrow">Connected folder</p>
+          <h1>Browse assets</h1>
+          <p class="subtitle">Search the connected folder by name, ID or archive. Recent assets are below.</p>
+          <div class="folder-actions">
+            <button id="folder-search" class="primary" type="button">Search library</button>
+          </div>
+          <h2 class="folder-recent-heading">Recent assets</h2>
+          <div id="folder-recent-list" class="library-list"></div>
+          <details id="movie-contact-disclosure" class="folder-guide-disclosure">
+            <summary>Movie contact sheets</summary>
+            <p class="field-note">Frames are generated only after you select a local movie. The viewer seeks muted video without playing audio and keeps the sheet in memory.</p>
+            <div class="folder-actions"><button id="movie-sheets-refresh" class="secondary" type="button">List indexed movies</button><button id="movie-sheets-cancel" class="secondary" type="button">Cancel frame generation</button></div>
+            <div id="movie-sheet-root"></div>
+          </details>
+        </div>
+        <div id="viewer-start" class="viewer-start">
+          <p class="eyebrow">Asset Viewer · Standard workflow</p>
+          <h1>Start a local preview</h1>
+          <p class="subtitle">Choose a folder to browse assets on this device, or open individual files from the top bar.</p>
+          <ol class="viewer-steps">
+            <li><strong>Open</strong><span>Choose your local folder or open files.</span></li>
+            <li><strong>Browse</strong><span>Search the library or use Catalog, then select a result.</span></li>
+            <li><strong>Preview</strong><span>Open Appearance to choose visible parts. Play an available motion from the timeline.</span></li>
+          </ol>
         </div>
       </section>
-      <section id="catalog-panel" class="catalog-panel" aria-label="Catalog entry" hidden>
-        <p class="eyebrow">Asset catalog</p>
-        <h1 id="catalog-title">Character catalog</h1>
-        <p id="catalog-subtitle" class="subtitle"></p>
-        <div class="catalog-card catalog-import">
-          <h2>Inventory catalog</h2>
-          <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.</p>
-          <div class="folder-actions">
-            <button id="catalog-load" class="primary" type="button">Load catalog</button>
-            <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
+      <section id="catalog-panel" class="catalog-panel" aria-label="Catalog workspace" hidden>
+        <div class="browse-workspace-header">
+          <div>
+            <p class="eyebrow">Catalog workspace</p>
+            <h1>Catalog</h1>
+            <p class="subtitle">Search and browse the catalog in a full workspace. Select an entry to inspect details.</p>
           </div>
-          <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
         </div>
+        <div class="catalog-browser-layout" data-catalog-panel="list">
+          <section class="catalog-results-pane" aria-label="Catalog results">
+            <div id="catalog-browse-mount" class="browse-mount"></div>
+          </section>
+          <section class="catalog-detail-pane" aria-label="Selected catalog entry" aria-live="polite">
+            <button id="catalog-back" class="secondary catalog-back" type="button" hidden>Back to catalog</button>
+            <h2 id="catalog-title">Select an entry</h2>
+            <p id="catalog-subtitle" class="subtitle"></p>
+        <details id="catalog-guide-disclosure" class="folder-guide-disclosure">
+          <summary>Catalog guide</summary>
+          <p>Catalog matches use complete SHA-256 hashes. File ID hints and embedded names do not prove character identity. Personal labels are supplied by you.</p>
+          <p class="field-note">Imported inventories stay in this tab's browser memory. They are not uploaded.</p>
+        </details>
         <div id="catalog-content" hidden>
-          <div class="catalog-card">
-            <span id="catalog-status" class="catalog-status"></span>
-            <p id="catalog-evidence"></p>
-            <dl id="catalog-info" class="info-list"></dl>
-          </div>
-          <div class="catalog-card">
+          <div class="catalog-card catalog-primary-action">
             <h2 id="catalog-open-title">Open the model locally</h2>
             <p id="catalog-instructions"></p>
-            <button id="catalog-open" class="primary" type="button">Open files</button>
-            <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
-            <button id="catalog-movie-clear" class="secondary" type="button" hidden>Clear link</button>
-            <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
-            <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
+            <div class="folder-actions">
+              <button id="catalog-open" class="primary" type="button">Open files</button>
+              <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
+            </div>
+            <div class="folder-actions">
+              <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
+              <button id="catalog-movie-clear" class="secondary" type="button" hidden>Clear link</button>
+              <button id="catalog-remove" class="secondary" type="button" hidden>Remove personal label</button>
+            </div>
             <p id="catalog-message" class="field-note" role="status"></p>
           </div>
+          <details class="catalog-card catalog-evidence-details">
+            <summary>Identity and technical details</summary>
+            <div class="catalog-evidence-body">
+              <span id="catalog-status" class="catalog-status"></span>
+              <p id="catalog-evidence"></p>
+              <dl id="catalog-info" class="info-list"></dl>
+            </div>
+          </details>
         </div>
         <div id="catalog-asset" hidden>
-          <div class="catalog-card">
-            <span id="asset-status" class="catalog-status"></span>
-            <p id="asset-evidence"></p>
-            <dl id="asset-info" class="info-list"></dl>
+          <div class="catalog-card catalog-primary-action">
+            <h2>Open the file locally</h2>
+            <p id="asset-instructions"></p>
+            <p id="asset-preview-note" class="field-note" hidden></p>
+            <div class="folder-actions">
+              <button id="asset-open" class="primary" type="button">Open files</button>
+              <button id="asset-folder" class="secondary" type="button">Find in game folder</button>
+            </div>
+            <p id="asset-message" class="field-note" role="status"></p>
           </div>
-          <div class="catalog-card" id="asset-names-card" hidden>
-            <h2>Matching names</h2>
+          <details class="catalog-card catalog-evidence-details">
+            <summary>Identity and technical details</summary>
+            <div class="catalog-evidence-body">
+              <span id="asset-status" class="catalog-status"></span>
+              <p id="asset-evidence"></p>
+              <dl id="asset-info" class="info-list"></dl>
+            </div>
+          </details>
+          <div id="asset-names-card" class="catalog-card" hidden>
+            <h2>Associated names</h2>
             <ul id="asset-names" class="name-list"></ul>
             <p id="asset-names-more" class="field-note" hidden></p>
           </div>
-          <div class="catalog-card">
-            <h2>Open this asset locally</h2>
-            <p id="asset-instructions"></p>
-            <button id="asset-open" class="primary" type="button">Open files</button>
-            <button id="asset-folder" class="secondary" type="button">Find in game folder</button>
-            <p id="asset-preview-note" class="field-note" hidden></p>
-            <p id="asset-message" class="field-note" role="status"></p>
+        </div>
+        <details class="catalog-card catalog-import">
+          <summary>Inventory catalog (advanced)</summary>
+          <div class="catalog-import-body">
+            <p id="catalog-import-status" role="status" aria-live="polite">No catalog loaded. Import a local eigetsu-catalog/1 or eigetsu-catalog/2 file, or an FData extraction inventory (entries.jsonl with optional archives.jsonl), to browse the full inventory.</p>
+            <div class="folder-actions">
+              <button id="catalog-load" class="primary" type="button">Load catalog</button>
+              <button id="catalog-clear" class="secondary" type="button" hidden>Clear catalog</button>
+            </div>
+            <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
           </div>
+            </details>
+          </section>
         </div>
       </section>
       <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
       <section id="timeline" class="timeline" aria-label="Animation timeline" data-motion-available="false">
         <div id="motion-empty" class="motion-empty">
-          <span>No motion loaded. Open a compatible .g1a or .g2a file to play animation.</span>
+          <span class="motion-empty-label">No motion loaded.</span>
           <button id="motion-load-shortcut" class="secondary" type="button">Load motion</button>
         </div>
         <div class="timeline-row">
@@ -732,13 +826,12 @@
     </main>
     <div id="splitter-inspector" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0" aria-valuemin="220" aria-valuemax="480" aria-valuenow="274"></div>
     <aside class="inspector" aria-label="Asset inspector">
+      <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">‹</button>
       <div id="preview-inspector" tabindex="-1">
-      <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
-      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
-      <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
-      <div id="mode-switch" class="mode-switch" role="radiogroup" aria-label="Inspector mode">
-        <button type="button" role="radio" id="mode-standard" aria-checked="true" tabindex="0">Standard</button>
-        <button type="button" role="radio" id="mode-research" aria-checked="false" tabindex="-1">Research</button>
+      <button id="tablet-inspector-back" class="secondary inspector-back" type="button" aria-label="Back to preview" aria-controls="preview-panel" hidden>Back to preview</button>
+      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
+      <div id="mode-switch" class="mode-switch">
+        <button type="button" id="mode-research" aria-pressed="false" aria-controls="research-area">Show Research</button>
       </div>
       <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
         <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
@@ -747,7 +840,7 @@
         <button role="tab" type="button" id="inspector-tab-more" data-inspector-tab="more" aria-selected="false" aria-controls="inspector-panel-more" tabindex="-1">More</button>
       </div>
       <div class="inspector-content">
-      <p class="viewer-inspector-help">Inspect the selected asset. Use Research for raw records and evidence.</p>
+
       <div class="inspector-tabpanels">
         <section role="tabpanel" id="inspector-panel-overview" aria-labelledby="inspector-tab-overview" tabindex="0"></section>
         <section role="tabpanel" id="inspector-panel-model" aria-labelledby="inspector-tab-model" tabindex="0" hidden></section>
@@ -775,25 +868,25 @@
             <details class="raw-disclosure" id="standard-raw-mtl">
               <summary>MTL bindings <span class="chip" id="mtl-field-count">0 fields</span></summary>
               <p class="field-note">Material binding records and trailing pairs.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-mtl" data-raw-table="mtl"></label>
+              <p class="raw-actions" data-raw-controls="mtl"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-mtl" data-raw-table="mtl"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-mtl" aria-label="Research view for MTL bindings" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="mtl">0</span> fields)</button></p>
             </details>
             <details class="raw-disclosure" id="standard-raw-texinfo">
               <summary>TEXINFO records <span class="chip" id="texinfo-field-count">0 fields</span></summary>
               <p class="field-note">Texture info records.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-texinfo" data-raw-table="texinfo"></label>
+              <p class="raw-actions" data-raw-controls="texinfo"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-texinfo" data-raw-table="texinfo"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-texinfo" aria-label="Research view for TEXINFO records" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="texinfo">0</span> fields)</button></p>
             </details>
             <details class="raw-disclosure" id="standard-raw-bind">
               <summary>KTID bind records <span class="chip" id="bind-field-count">0 fields</span></summary>
               <p class="field-note">Texture bind table records.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-bind" data-raw-table="bind"></label>
+              <p class="raw-actions" data-raw-controls="bind"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-bind" data-raw-table="bind"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-bind" aria-label="Research view for KTID bind records" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="bind">0</span> fields)</button></p>
             </details>
             <details class="raw-disclosure" id="standard-raw-kts">
               <summary>KTS slots <span class="chip" id="kts-field-count">0 fields</span></summary>
               <p class="field-note">Texture slot records and their join.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-kts" data-raw-table="kts"></label>
+              <p class="raw-actions" data-raw-controls="kts"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-kts" data-raw-table="kts"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-kts" aria-label="Research view for KTS slots" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="kts">0</span> fields)</button></p>
             </details>
           </div>
@@ -805,43 +898,43 @@
           <details class="raw-disclosure" id="standard-raw-g1s">
             <summary>G1S shader set <span class="chip" id="g1s-field-count">0 fields</span></summary>
             <p class="field-note">Graph, issues, index table, entry detail, DXBC programs and strings.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1s" data-raw-table="g1s"></label>
+            <p class="raw-actions" data-raw-controls="g1s"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1s" data-raw-table="g1s"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1s" aria-label="Research view for G1S shader set" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1s">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1e">
             <summary>G1E effect container <span class="chip" id="g1e-field-count">0 fields</span></summary>
             <p class="field-note">Matrix, block chain and type records.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1e" data-raw-table="g1e"></label>
+            <p class="raw-actions" data-raw-controls="g1e"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1e" data-raw-table="g1e"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1e" aria-label="Research view for G1E effect container" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1e">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-swg">
             <summary>SWG shader parameters <span class="chip" id="swg-field-count">0 fields</span></summary>
             <p class="field-note">15 f32 values and tail per record.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-swg" data-raw-table="swg"></label>
+            <p class="raw-actions" data-raw-controls="swg"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-swg" data-raw-table="swg"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-swg" aria-label="Research view for SWG shader parameters" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="swg">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1em">
             <summary>G1EM metadata <span class="chip" id="g1em-field-count">0 fields</span></summary>
             <p class="field-note">Offsets and key/value table.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
+            <p class="raw-actions" data-raw-controls="g1em"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1em" aria-label="Research view for G1EM metadata" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1em">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-grp">
             <summary>GRP descriptors <span class="chip" id="grp-field-count">0 fields</span></summary>
             <p class="field-note">Group descriptor records.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-grp" data-raw-table="grp"></label>
+            <p class="raw-actions" data-raw-controls="grp"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-grp" data-raw-table="grp"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-grp" aria-label="Research view for GRP descriptors" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="grp">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-oid">
             <summary>OID entries <span class="chip" id="oid-field-count">0 fields</span></summary>
             <p class="field-note">Object table entries.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-oid" data-raw-table="oid"></label>
+            <p class="raw-actions" data-raw-controls="oid"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-oid" data-raw-table="oid"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-oid" aria-label="Research view for OID entries" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="oid">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-objdb">
             <summary>Object records <span class="chip" id="objdb-field-count">0 fields</span></summary>
             <p class="field-note">kidsobjdb object records and their properties.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-objdb" data-raw-table="objdb"></label>
+            <p class="raw-actions" data-raw-controls="objdb"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-objdb" data-raw-table="objdb"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-objdb" aria-label="Research view for Object records" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="objdb">0</span> fields)</button></p>
           </details>
         </div>
@@ -851,25 +944,25 @@
           <details class="raw-disclosure" id="standard-raw-g1p">
             <summary>G1P physics parameters <span class="chip" id="g1p-field-count">0 fields</span></summary>
             <p class="field-note">SP1G / EP1G / JP1G / GP1G tables and their note.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1p" data-raw-table="g1p"></label>
+            <p class="raw-actions" data-raw-controls="g1p"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1p" data-raw-table="g1p"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1p" aria-label="Research view for G1P physics parameters" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1p">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1cox">
             <summary>G1COX compound collision <span class="chip" id="g1cox-field-count">0 fields</span></summary>
             <p class="field-note">Compound collision entries.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1cox" data-raw-table="g1cox"></label>
+            <p class="raw-actions" data-raw-controls="g1cox"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1cox" data-raw-table="g1cox"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1cox" aria-label="Research view for G1COX compound collision" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1cox">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1co">
             <summary>G1CO collision shapes <span class="chip" id="g1co-field-count">0 fields</span></summary>
             <p class="field-note">Collision shape table and the G1CO view note.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1co" data-raw-table="g1co"></label>
+            <p class="raw-actions" data-raw-controls="g1co"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1co" data-raw-table="g1co"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1co" aria-label="Research view for G1CO collision shapes" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1co">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-coll">
             <summary>COLL sets <span class="chip" id="coll-field-count">0 fields</span></summary>
             <p class="field-note">COLL collision sets.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-coll" data-raw-table="coll"></label>
+            <p class="raw-actions" data-raw-controls="coll"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-coll" data-raw-table="coll"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-coll" aria-label="Research view for COLL sets" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="coll">0</span> fields)</button></p>
           </details>
         </div>
@@ -879,12 +972,14 @@
           <details class="raw-disclosure" id="standard-raw-ktsr">
             <summary>KTSR sound banks <span class="chip" id="ktsr-field-count">0 fields</span></summary>
             <p class="field-note">Entry table, playback status and Ogg save notes.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-ktsr" data-raw-table="ktsr"></label>
+            <p class="raw-actions" data-raw-controls="ktsr"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-ktsr" data-raw-table="ktsr"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-ktsr" aria-label="Research view for KTSR sound banks" data-research-domain="research-sound">Research view (<span class="research-field-count" data-count-for="ktsr">0</span> fields)</button></p>
           </details>
         </div>
 
       </div>
+      </div>
+      <div id="research-resize" class="research-resize" role="separator" aria-orientation="horizontal" aria-label="Resize Research panel" aria-valuemin="120" aria-valuemax="480" aria-valuenow="202" tabindex="0" hidden></div>
       <section id="research-area" class="research-area" aria-labelledby="research-heading" hidden>
         <div class="research-divider" role="separator" aria-hidden="true"></div>
         <div class="section-heading research-heading">
@@ -1181,7 +1276,6 @@
         </details>
         </details>
       </section>
-      </div>
       <div class="inspector-section" id="file-info-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Appearance</h3>
@@ -1193,19 +1287,12 @@
           <p class="field-note">Choose which mesh groups to display, or expand a group to control its submeshes.</p>
           <details class="inspector-disclosure">
             <summary>How presets work</summary>
-            <p class="field-note">Presets, filters and saved sets change only the viewer display. Exports ignore visibility and no archive, texture or shader work is repeated. Main groups and Coherent are viewer heuristics. Default uses a matching approved neutral reference or parts shared across folder part sets. These inferred selections may include shared accessories. The game default is unknown. All shows every group, Custom restores your manual selection, and Reset repeats Default.</p>
+            <p class="field-note">Display only: presets, filters and saved sets change the preview, not exports or source files. <strong>Common:</strong> Default uses a matching approved neutral reference or folder parts when available; All shows every group; Custom restores your manual selection; Reset re-applies Default. <strong>Advanced (inferred):</strong> Main groups, Coherent and Reference appearance are viewer heuristics/reference aids. The game default is unknown and these selections may include shared accessories.</p>
           </details>
           <div id="mesh-group-list"></div>
         </div>
         <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
-        <label class="field">Viewport background
-          <select id="viewport-background" aria-describedby="viewport-background-note">
-            <option value="dark">Neutral dark</option>
-            <option value="mid" selected>Neutral mid</option>
-            <option value="light">Neutral light</option>
-          </select>
-        </label>
-        <p class="field-note" id="viewport-background-note">Independent of the site theme. These are near-neutral greys (equal-channel values are recommended before production), so they never tint the model or its textures.</p>
+
         <label class="field">Surface texture file<select id="surface"><option value="">None</option></select></label>
         <label id="surface-entry-label" class="field" hidden>Texture entry<select id="surface-entry"></select></label>
         <p class="field-note">Choose a G1T and texture entry to apply it to the raw geometry.</p>
@@ -1356,24 +1443,24 @@
         <button id="ramp-use" class="secondary" type="button">Use as toon ramp (experimental)</button>
         <p class="field-note">Reuses this G1T entry as the toon ramp for the 3D preview. The row mapping is unverified.</p>
       </div>
-      <div class="inspector-section privacy-card"><span class="shield">◇</span><div><h3>Private by design</h3><p>Files are read in your browser. No game files are uploaded or stored on this site.</p></div></div>
+
       </div>
       </div>
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>
         <div class="inspector-section"><h3>How matching works</h3><p class="field-note">The viewer compares the SHA-256 of an opened G1M or G1T with the catalog. Files remain on your device.</p></div>
-        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">An imported inventory catalog, or an FData extraction inventory (entries.jsonl with optional archives.jsonl) converted on import, is kept in browser memory for this tab only. It is never saved to storage, bundled with the site or uploaded.</p></div>
+        <div class="inspector-section"><h3>Inventory catalogs</h3><p class="field-note">Imported inventory data stays in browser memory for this tab only. It is not saved, bundled or uploaded.</p></div>
         <div class="inspector-section"><h3>Personal labels</h3><p class="field-note">Open a model and choose Label this model to save your own name and identification note in this browser.</p></div>
         <div class="inspector-section"><h3>Evidence levels</h3><p class="field-note">Embedded names are strings found inside asset files, shown with their source format and confidence. A file ID hint is never an exact match. Scene references can link to a model file while the character identity remains unknown. Personal labels are supplied by you.</p></div>
       </div>
       <div id="folder-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Local processing</p><h2>Folder notes</h2></div></div>
-        <div class="inspector-section"><h3>Private by design</h3><p class="field-note">The browser reads selected files on your device. No game data is uploaded. The library lists supported assets and movies.</p></div>
-        <div class="inspector-section"><h3>Archive support</h3><p class="field-note">FData entries are decoded when opened. Unsupported or damaged archives are reported during indexing. The game folder is never modified.</p></div>
+        <div class="inspector-section"><h3>Local and read-only</h3><p class="field-note">Selected files are read on this device. Game data is not uploaded, and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p></div>
       </div>
     </aside>
   </div>
   <footer class="statusbar" aria-label="Workspace status">
+    <span class="status-item status-privacy" title="Files are read locally on this device. No game data is uploaded."><span class="status-dot" aria-hidden="true"></span>Local only</span>
     <span class="status-item"><span id="status-folder-dot" class="status-dot" aria-hidden="true"></span><span id="status-folder">No folder</span></span>
     <span class="status-item" id="status-indexing">Indexing: idle</span>
     <span class="status-item" id="status-cache">Cache: not saved</span>
@@ -1417,7 +1504,7 @@
   <dialog id="help-dialog" aria-labelledby="help-title">
     <div class="dialog-head"><div><p class="eyebrow">Quick guide</p><h2 id="help-title">Using the viewer</h2></div><button id="close-help" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <ol><li>Select <b>Open game folder</b> and choose your Fate/Samurai Remnant installation folder.</li><li>Wait for the local index, then search the <b>Game folder</b> library by file ID, archive or catalog name.</li><li>Select a result to preview it. You can also use <b>Open files</b> for individual G1M or G1T files.</li><li>Drag to orbit. Scroll or pinch to zoom, and Shift-drag or use two fingers to pan. With the canvas focused, use arrow keys to orbit, + or − to zoom, and F to reset. Use the inspector to switch submeshes, label a model, or export a preview.</li></ol>
-    <p class="field-note">The viewer reads supported PC formats. Supported models can use bind-pose skinning and locally loaded motions. Material stage matches depend on loaded G1T order. Cloth and material effects are not rendered. Surface transparency may differ from the game.</p>
+    <p class="field-note">The viewer parses supported PC formats and shows metadata. Model/texture previews and local motion playback are separate from parse/metadata views. Cloth surface reconstruction is an approximate rest-pose reconstruction; cloth dynamics are a separate viewer-defined approximation, not native cloth simulation. Transparency uses approximate opaque, cutout or blended preview passes and may differ from the game. Load G1T files in the order expected by the model to resolve material stage indices. glTF, DAE and FBX exports capture a static pose; OBJ exports raw geometry. Catalog matches are exact only when decoded SHA-256 matches. Candidate-only connected-folder caption linking covers observed English timings; Settings &rarr; Timed caption archive is the manual fallback. Transcripts are untimed and user-selected audio files remain separate; no dialogue, effects or music matching is claimed. See <a href="https://github.com/Benthic-Systems/EIGETSU/issues/194">#194</a> and <a href="https://github.com/Benthic-Systems/EIGETSU/issues/202">#202</a> for the format/fidelity crosswalk and original-shader fidelity respectively; runtime acceptance under <a href="https://github.com/Benthic-Systems/EIGETSU/issues/213">#213</a> remains unverified.</p>
     <p class="field-note">Files are processed locally in your browser. Game data is never uploaded to this site.</p>
     <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty.</p>
     <p class="field-note">EIGETSU is an independent community project and is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a></p>

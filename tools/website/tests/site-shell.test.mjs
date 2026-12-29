@@ -28,12 +28,18 @@ test("href joins without double slashes", () => {
   assert.equal(href(".", "about/#licensing"), "./about/#licensing");
 });
 
-test("the header has three primary links, a release entry and one current section", () => {
-  const header = renderHeader({ section: "research", base: ".." });
-  assert.equal((header.match(/<li>/g) ?? []).length, 4);
-  assert.match(header, /data-eigetsu-whats-new hidden>What’s New<\/button>/);
+test("the header has Explore and Research disclosures, direct About and the release entry", () => {
+  const header = renderHeader({ section: "research", base: "..", currentPath: "research/" });
+  assert.equal((header.match(/data-eigetsu-nav-trigger/g) ?? []).length, 2);
+  assert.match(header, /aria-controls="eigetsu-nav-explore"/);
+  assert.match(header, /aria-controls="eigetsu-nav-research"/);
+  assert.match(header, /href="\.\.\/about\/">About<\/a>/);
+  for (const label of ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Translation Hub",
+    "Computer Graphics", "Dialogue and Narrative", "Game Data and Formats", "Community and Modding",
+    "Development Tools", "Dialogue Workbench", "Searchable Publications"]) assert.ok(header.includes(label), label);
+  assert.match(header, /data-eigetsu-whats-new hidden>What's New<\/button>/);
   assert.equal((header.match(/aria-current="page"/g) ?? []).length, 1);
-  assert.match(header, /<li><a href="\.\.\/research\/" aria-current="page">Research<\/a><\/li>/);
+  assert.match(header, /href="\.\.\/research\/" aria-current="page">Research overview<\/a>/);
   assert.match(header, /class="eigetsu-skip" href="#main"/);
   assert.match(header, /src="\.\.\/shared\/theme\/moon\.svg"/);
 });

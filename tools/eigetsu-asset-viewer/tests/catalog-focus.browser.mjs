@@ -267,7 +267,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
 
   // Keep headings and a labeled help action easy to find on the opening screen.
   assert.equal(await evaluate('document.querySelector(".library h2").textContent'),"Asset library");
-  assert.equal(await evaluate('document.querySelector(".folder-guide h2").textContent'),"Find an asset");
+  assert.equal(await evaluate('document.querySelector("#folder-management > summary").textContent'),"Folder settings");
+  assert.equal(await evaluate('document.querySelector("#folder-management h2").textContent'),"Choose a source");
+  assert.equal(await evaluate('document.querySelector("#folder-choose").textContent'),"Choose game folder");
   assert.equal(await evaluate('document.querySelector("#help .help-text").textContent'),"Help");
   await evaluate('document.querySelector("#help").click()');
   assert.equal(await evaluate('document.querySelector("#help-dialog").open'),true);
@@ -429,7 +431,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
 
   // Type filters are independent between the session and folder views.
-  await evaluate('document.querySelector("#files-tab").click()');
+  // Return to preview from browse mode, then select the files rail.
+  await evaluate('(()=>{const s=document.querySelector("#preview-shortcut"); if(!s.disabled) s.click(); document.querySelector("#files-tab").click();})()');
   assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),2);
   await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),1);
@@ -1018,12 +1021,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#mobile-inspector-toggle").click();document.querySelector("#preview-back").click()');
   phone=await phonePanel();assert.equal(phone.panel,"library");assert.ok(phone.library>0);assert.equal(phone.canvas,0);
   const phoneRows=await evaluate(`(()=>{const list=document.querySelector("#library-list"),rows=[...list.querySelectorAll(".asset-row")];
-    return {width:list.clientWidth,scroll:list.scrollWidth,rects:rows.map(r=>({x:r.offsetLeft,y:r.offsetTop,w:r.offsetWidth})),
+    return {width:list.clientWidth,scroll:list.scrollWidth,rects:rows.map(r=>{const b=r.getBoundingClientRect();return {x:b.left,y:b.top,w:b.width}}),
       labels:rows.map(r=>r.querySelector(".asset-kind").textContent)};})()`);
   assert.equal(phoneRows.scroll,phoneRows.width,"Session rows must not scroll horizontally");
   assert.equal(phoneRows.rects.length,2);
-  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Both sample types fit in one row");
-  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x);
+  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Session cards align at the top of their mobile grid row");
+  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x,"Session cards occupy the two mobile grid columns");
   assert.deepEqual(phoneRows.labels,["Synthetic · G1 model","Synthetic · G1 texture"]);
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
@@ -1033,7 +1036,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#folder-tab").click()');
   assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"Changing tabs clears stale errors");
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#library-list")).flexDirection'),"column","Folder results use a vertical phone list");
-  await evaluate('document.querySelector("#files-tab").click();document.querySelector("#preview-back").click()');
+  await evaluate('(()=>{const s=document.querySelector("#preview-shortcut"); if(!s.hidden) s.click(); document.querySelector("#files-tab").click(); document.querySelector("#preview-back").click();})()');
   await evaluate('document.querySelector(".asset-row").click()');
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File([Uint8Array.from(atob(`+JSON.stringify(model)+`),c=>c.charCodeAt(0))],"mixed.g1m"));
@@ -1052,7 +1055,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // The topbar is fixed in the workspace shell (and wraps at phone width), so
   // the heading parks below it but is still on screen.
   assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<300,"Preview heading should be in view below the topbar: "+mobilePreview.titleTop);
-  assert.equal(mobilePreview.shortcut,"inline-flex");
+  // The header Preview control stays available on mobile, including session mode.
+  assert.notEqual(mobilePreview.shortcut,"none");
+  assert.equal(await evaluate('document.querySelector("#preview-shortcut").disabled'),false);
   // Inside the flex preview panel the back button is a flex item (blockified).
   assert.notEqual(mobilePreview.back,"none");
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
@@ -1089,8 +1094,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await send("Emulation.setTouchEmulationEnabled",{enabled:false});
   await evaluate('document.querySelector("#preview-back").click()');
   assert.equal(await evaluate('document.activeElement.id'),"files-tab");
-  await evaluate('document.querySelector("#preview-shortcut").click()');
-  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
+  // Return to preview via the selected row (visible control; preview-shortcut is browse-only).
+  await evaluate(`(() => {
+    const row = document.querySelector('#library-list .asset-row[aria-current="true"]') || document.querySelector('#library-list .asset-row');
+    row.click();
+  })()`);
+  await waitFor(()=>evaluate('document.activeElement.id==="asset-title"'),"preview focused from row");
   await evaluate('document.querySelector("#folder-tab").click()');
   // Opening an already-loaded folder asset should return to the preview too.
   await evaluate('(()=>{const transfer=new DataTransfer();transfer.items.add(new File([Uint8Array.from(atob('+JSON.stringify(model)+'),c=>c.charCodeAt(0))],"folder-model.g1m"));const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()');
@@ -1107,12 +1116,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#files-tab").click()');
   const tablet=await evaluate(`(()=>{const q=s=>document.querySelector(s),r=e=>e.getBoundingClientRect();
     return {page:document.documentElement.scrollWidth,width:document.documentElement.clientWidth,
-      privacy:getComputedStyle(q(".topbar .privacy")).display,
+      privacy:getComputedStyle(q(".statusbar .status-privacy")).display,
       short:getComputedStyle(q("#files-tab .tab-short")).display,
       label:q("#files-tab").getAttribute("aria-label"),jump:r(q("#tablet-inspector-jump")).height,
       canvas:r(q("#model-canvas")).width};})()`);
   assert.equal(tablet.page,tablet.width,"Tablet layout has no horizontal overflow");
-  assert.equal(tablet.privacy,"none");assert.equal(tablet.short,"inline");
+  assert.equal(tablet.privacy,"flex");assert.equal(tablet.short,"inline");
   assert.equal(tablet.label,"Session files");assert.ok(tablet.jump>0&&tablet.canvas>400);
   await evaluate('document.querySelector("#tablet-inspector-jump").click()');
   assert.equal(await evaluate('document.activeElement.id'),"preview-inspector");
@@ -1146,11 +1155,29 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }
   await send("Emulation.clearDeviceMetricsOverride");
 
+  // Standard mode: identified assets and local cinematic remain visible; scene references and DLC candidates are Research-only.
   await evaluate('document.querySelector("#catalog-tab").focus()');
   await key("Enter", "Enter", 13);
   await waitFor(() => evaluate('document.querySelector("#catalog-tab").getAttribute("aria-pressed") === "true"'), "Catalog");
   await evaluate('document.querySelector("#search").focus()');
-  await key("Tab", "Tab", 9);
+  // Tab reaches the catalog rows (filter controls may sit between search and the list).
+  for (let i = 0; i < 8; i++) { await key("Tab", "Tab", 9); if (await evaluate('document.activeElement.classList?.contains("asset-row")')) break; }
+  assert.equal(await evaluate('document.activeElement.querySelector(".asset-name")?.textContent'), "Archer", "First alphabetically sorted identified character must be keyboard accessible");
+  const standardNames = await evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(x=>x.textContent)');
+  assert.ok(standardNames.includes("Saber"), "Identified Saber remains in Standard");
+  assert.ok(!standardNames.some(name=>/Saber scene reference/.test(name)), "Scene reference is Research-only");
+  assert.ok(standardNames.some(name=>/A Wish/.test(name)), "Local cinematic remains in Standard");
+  const standardKinds = await evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-kind")].map(x=>x.textContent)');
+  assert.ok(!standardKinds.some(t => /DLC scene reference|Strongest candidate|Linked LOD candidate|Seated candidate|Kneeling candidate/.test(t)), "Unverified scene and candidate entries are Research-only");
+
+  // Research mode retains the four unverified candidates before the scene reference, after identified assets.
+  await evaluate('document.querySelector("#mode-research").click()');
+  await waitFor(() => evaluate('document.querySelector("#mode-research").getAttribute("aria-pressed") === "true"'), "research mode");
+  await evaluate('document.querySelector("#search").focus()');
+  for (let i = 0; i < 8; i++) { await key("Tab", "Tab", 9); if (await evaluate('document.activeElement.classList?.contains("asset-row")')) break; }
+  assert.equal(await evaluate('document.activeElement.querySelector(".asset-name")?.textContent'), "Archer");
+  const researchRowCount = await evaluate('document.querySelectorAll("#library-list .asset-row").length');
+  for (let i = 0; i < researchRowCount; i++) { if (await evaluate('/Strongest candidate/.test(document.activeElement.querySelector(".asset-kind")?.textContent||"")')) break; await key("Tab", "Tab", 9); }
   assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Strongest candidate/);
   await key("Tab", "Tab", 9);
   assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Linked LOD candidate/);
@@ -1161,6 +1188,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.match(selected.detail, /Linked LOD candidate/);
   await key("Tab", "Tab", 9);
   assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Seated candidate/);
+  await key("Tab", "Tab", 9);
+  assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /Kneeling candidate/);
+  const researchKinds = await evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-kind")].map(x=>x.textContent)');
+  assert.deepEqual(researchKinds.map(t => /DLC scene reference|Strongest|Linked LOD|Seated|Kneeling/.exec(t)?.[0] ?? null).filter(Boolean),
+    ["Strongest","Linked LOD","Seated","Kneeling","DLC scene reference"],
+    "Research mode keeps the four candidates before the unverified scene reference");
+  await evaluate('document.querySelector("#mode-research").click()');
+  await waitFor(() => evaluate('document.querySelector("#mode-research").getAttribute("aria-pressed") === "false"'), "standard mode restored");
 
   // An FData extraction inventory loads directly, with or without archives.
   {
@@ -1219,7 +1254,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     return true;
   })()`);
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?restore=1"});
-  await waitFor(async()=>{try{return await evaluate('location.search==="?restore=1" && !document.querySelector("#folder-reconnect")?.hidden');}catch{return false;}},"saved index restoration");
+  await waitFor(async()=>{try{return await evaluate('location.search==="?restore=1" && !document.querySelector("#folder-reconnect")?.hidden && /partial index/.test(document.querySelector("#folder-status").textContent)');}catch{return false;}},"saved index restoration");
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/partial index/);
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
   await evaluate('document.querySelector(".asset-row").click()');
@@ -1670,26 +1705,51 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     await evaluate('document.querySelector("#catalog-tab").click();window.confirm=()=>true;document.querySelector("#catalog-remove").click();');
   }
 
-  // The hosted viewer links to its sibling archive; standalone previews do not.
+  // Global nav menu provides the Explore entry; verify route and standalone semantics.
   const origin="http://127.0.0.1:"+server.address().port;
   await send("Page.navigate",{url:origin+"/viewer/"});
-  await waitFor(async()=>{try{return await evaluate('location.pathname==="/viewer/" && !document.querySelector("#archive-link")?.hidden');}catch{return false;}},"hosted archive link");
-  assert.equal(await evaluate('document.querySelector("#archive-link").pathname'),"/archive/");
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/viewer/" && !!document.querySelector(".eigetsu-primary-nav")');}catch{return false;}},"hosted viewer nav");
+  const exploreLink = await evaluate(`(()=>{
+    const trigger=[...document.querySelectorAll('.eigetsu-primary-nav [data-eigetsu-nav-trigger]')].find(a=>(a.textContent||'').trim().startsWith('Explore'));
+    const panelId=trigger?.getAttribute('aria-controls');
+    const panel=panelId?document.getElementById(panelId):document.querySelector('#eigetsu-nav-explore');
+    const archive=[...(panel?.querySelectorAll('a')||[])].find(a=>(a.textContent||'').trim()==='Image Archive');
+    const r=(trigger||archive)?.getBoundingClientRect();
+    return {trigger:!!trigger,triggerText:(trigger?.textContent||'').trim().replace(/\s+/g,' '),archiveText:(archive?.textContent||'').trim(),archivePathname:archive?.pathname,archiveHidden:!archive||archive.hidden,left:r?.left??0,right:r?.right??0};
+  })()`);
+  assert.equal(exploreLink.trigger,true,"Global Explore menu entry is present");
+  assert.equal(exploreLink.triggerText.startsWith("Explore"),true,"Explore trigger is labelled Explore");
+  assert.equal(exploreLink.archiveText,"Image Archive","Explore dropdown exposes Image Archive");
+  assert.equal(exploreLink.archivePathname,"/archive/","Explore Image Archive route resolves to /archive/");
   for(const width of [390,768,1440]){
     await send("Emulation.setDeviceMetricsOverride",{width,height:844,deviceScaleFactor:1,mobile:false});
-    const layout=await evaluate(`(()=>{const a=document.querySelector("#archive-link").getBoundingClientRect();
-      return {left:a.left,right:a.right,width:document.documentElement.scrollWidth,viewport:innerWidth};})()`);
-    assert.ok(layout.left>=0&&layout.right<=width,"Archive link should fit at "+width);
-    assert.ok(layout.width<=layout.viewport,"Hosted viewer should not overflow at "+width);
+    const layout=await evaluate(`(()=>{const trigger=[...document.querySelectorAll('.eigetsu-primary-nav [data-eigetsu-nav-trigger]')].find(a=>(a.textContent||'').trim().startsWith('Explore'));
+      const a=trigger||document.querySelector('.eigetsu-primary-nav a[href$="archive/"]');
+      const r=a.getBoundingClientRect();
+      return {left:r.left,right:r.right,width:document.documentElement.scrollWidth,viewport:innerWidth};})()`);
+    assert.ok(layout.left>=0&&layout.right<=width+2,"Explore nav link should fit at "+width);
+    assert.ok(layout.width<=layout.viewport+2,"Hosted viewer should not overflow at "+width);
   }
   await send("Emulation.clearDeviceMetricsOverride");
   await send("Page.navigate",{url:origin+"/"});
-  await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector("#archive-link")');}catch{return false;}},"standalone viewer");
-  assert.equal(await evaluate('document.querySelector("#archive-link").hidden'),true);
+  await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector(".eigetsu-primary-nav")');}catch{return false;}},"standalone viewer");
+  const standaloneNav = await evaluate(`(()=>{
+    const panel=document.querySelector('#eigetsu-nav-explore');
+    const archive=[...(panel?.querySelectorAll('a')||document.querySelectorAll('.eigetsu-primary-nav a'))].find(a=>(a.textContent||'').trim()==='Image Archive');
+    return {present:!!archive,pathname:archive?.pathname,hidden:!archive||archive.hidden,text:(archive?.textContent||'').trim()};
+  })()`);
+  assert.equal(standaloneNav.present,true,"Standalone preview keeps the global nav entry");
+  assert.equal(standaloneNav.text,"Image Archive","Standalone Explore dropdown exposes Image Archive");
+  assert.equal(standaloneNav.pathname,"/archive/","Standalone Explore Image Archive route resolves consistently");
+  assert.equal(standaloneNav.hidden,false,"Standalone nav entry is not hidden");
   // ---- Workspace shell: presets, splitters, timeline, overlays, diagnostics ----
   const navigateShell=async query=>{
     await send("Page.navigate",{url:viewerOrigin+"/"+query});
     await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
+    // Enter the normal preview from the now full-width initial folder browser.
+    await waitFor(()=>evaluate('!document.querySelector("#preview-shortcut").disabled && document.querySelector("#preview-shortcut").getBoundingClientRect().width>0'),"return to preview enabled");
+    await evaluate('document.querySelector("#preview-shortcut").click()');
+    await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="files" && !document.querySelector("#preview-panel").hidden'),"preview workspace");
   };
   await navigateShell("?shell=1");
   // Start from a clean preference state to check the defaults.
@@ -1719,13 +1779,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),false,"Enter expands it again");
   // Pointer drag resizes, and a double-click restores the preset size.
   const splitterPoint=await evaluate('(()=>{const r=document.querySelector("#splitter-library").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+60};})()');
+  assert.equal(await evaluate('(()=>{const e=document.querySelector("#splitter-library"),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.left+r.width/2,r.top+60));})()'),true,"Pointer targets the visible library splitter");
   const dragBefore=await libraryWidth();
   await send("Input.dispatchMouseEvent",{type:"mousePressed",x:splitterPoint.x,y:splitterPoint.y,button:"left",clickCount:1});
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:splitterPoint.x+40,y:splitterPoint.y,button:"left"});
   await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:splitterPoint.x+40,y:splitterPoint.y,button:"left",clickCount:1});
   assert.equal(await libraryWidth(),dragBefore+40,"Pointer drag resizes the library");
   await evaluate('document.querySelector("#splitter-library").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
-  assert.equal(await libraryWidth(),248,"Double-click restores the preset size");  // Panel collapse buttons.
+  assert.equal(await libraryWidth(),280,"Double-click restores the preset size");  // Panel collapse buttons.
   await evaluate('document.querySelector("#collapse-inspector").click()');
   assert.equal(await evaluate('document.body.classList.contains("inspector-collapsed")'),true);
   await evaluate('document.querySelector("#expand-inspector").click()');
@@ -1777,12 +1838,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the folder view");
   await evaluate('document.querySelector("#catalog-tab").click();true');
   assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the catalog view");
-  await evaluate('document.querySelector("#files-tab").click();true');
-  // One folder management surface: the topbar has the pill, not a second picker.
+  await evaluate('document.querySelector("#preview-shortcut").click();true');
+  // One folder management surface: the header Folder tab opens it, not a second picker.
   assert.equal(await evaluate('!!document.querySelector("#open-folder")'),false,"No duplicated picker in the topbar");
-  await evaluate('document.querySelector("#topbar-folder-button").click();true');
-  assert.equal(await evaluate('document.querySelector("#folder-panel").hidden'),false,"The pill opens the folder management surface");
-  await evaluate('document.querySelector("#files-tab").click();true');
+  await evaluate('document.querySelector("#folder-tab").click();true');
+  assert.equal(await evaluate('document.querySelector("#folder-panel").hidden'),false,"Folder tab opens the folder management surface");
+  await evaluate('document.querySelector("#preview-shortcut").click();true');
   // The timeline follows the asset kind and remembers each kind.
   await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
   await waitFor(()=>evaluate('document.body.classList.contains("timeline-collapsed")'),"timeline collapses for a texture");

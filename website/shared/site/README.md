@@ -5,54 +5,20 @@ The canonical header, primary navigation, mobile disclosure, breadcrumbs and foo
 | File | Purpose |
 |---|---|
 | `site-shell.css` | Layout and states for the shell. Consumes semantic `--eigetsu-*` tokens only; it defines no palette. |
-| `site-menu.js` | The narrow-screen disclosure (Enter/Space, Escape with focus return, no focus trap). Progressive: without JS the navigation stays visible. |
-| `release-notes.js` | Public website release IDs and concise notes, newest first. |
+| `site-menu.js` | The narrow-screen disclosure and accessible What's New dialog. |
+| `release-notes.js` | Confirmed public releases plus a separate publication candidate. |
 | `../../tools/website/lib/site-shell.mjs` | Node renderer for the same markup, so pages and prototypes are generated rather than hand-copied. |
-
-## Using it on a page
-
-1. Load the design system first (`tokens.css`, `themes.css`, `components.css`), then `site-shell.css`.
-2. Render the header and footer with `tools/website/lib/site-shell.mjs`, passing the page depth as `base` (`"."` at the site root, `".."` one level down) and the active `section` (`explore`, `research` or `about`).
-3. Put the page content in `<main id="main">` so the skip link works.
-4. Load `site-menu.js` at the end of the body (or with `defer`).
-5. Keep `theme-boot.js` as the first script in `<head>`; the shell's theme slot reuses the design system's existing control markup.
 
 ## Website releases
 
-For a new public website release, prepend an entry to `release-notes.js` with a
-new, unique `id`, a short `title`, and an array of factual public `notes`.
-Keep the ID unchanged for corrections that should not trigger another notice.
-Do not include private paths, game data or unverified claims. The first entry
-is the current release. The header opens its notes at any time. Retain earlier
-entries to make them available under **Earlier releases**.
+Keep confirmed deployments in the top-level array, newest first. Each confirmed entry needs its unique date-based ID, categorized user-facing notes, exact UTC `deployedAt`, and full deployed commit SHA. Never replace those deployment facts with a build or preparation time. Existing entries remain available under Earlier releases.
 
-The shared script stores the last shown release in
-`eigetsu-website-release` on this origin. A new visitor silently establishes
-a baseline. An existing site theme preference also identifies some visitors
-from before release notices were introduced. Other visitors without a saved
-preference or release ID are treated as new. A changed ID is recorded before
-the notice opens, so navigation and refresh do not repeat it. Automatic notices
-wait for any open native dialog to close. Opening the notice manually cancels
-the pending automatic check. Closing returns focus to the control that opened
-that invocation when it still owns focus. If storage reads
-or writes fail, automatic notices are skipped and the header remains usable.
-No network service or analytics is involved.
+The optional-by-JavaScript `candidate` property is separate from that array. Give it a newer ordered ID, a short title, complete categorized notes, and `basedOn` values copied from the latest confirmed release. Do not put deployment time or commit fields on a candidate. In an unstamped source preview, What's New labels the candidate as unconfirmed and shows the last confirmed release separately. A deployed artifact displays its stamped current build, without claiming a confirmed success timestamp. Do not label a build or preparation time as a publication time.
 
-After editing the notes or shared shell, rebuild the viewer with
-`node tools/eigetsu-asset-viewer/build.mjs --website` and check
-`node --test tools/eigetsu-asset-viewer/tests/website.integration.mjs`.
-Run `node --test tools/website/tests/whats-new.browser.mjs` for the synthetic
-browser checks. Set `CHROMIUM_PATH` if Chromium is installed elsewhere.
-Set `EIGETSU_CHANGELOG_EVIDENCE` to a directory to capture screenshots.
+After a manual Pages run succeeds, the owner/operator must inspect the successful run and confirm its exact commit and success timestamp. Then promote the candidate to the confirmed release list with those values, move the former current entry into history, and update the next candidate's `basedOn` identity. The workflow cannot know a future success timestamp in advance and does not automatically write deployment metadata back to the repository. Until that follow-up, the current build is labelled with its build time and the last confirmed deployment remains in history. The browser stores the displayed current release ID for once-per-release notices.
 
-## Scope
+Notes may be legacy strings or `{ title, text }` records. Prefer short titles and one plain-language sentence describing the user benefit. The dialog uses text nodes and semantic `<strong>` elements; never put HTML in notes. Keep technical evidence, detailed limitations, and verification records in the relevant repository or GitHub documentation.
 
-Phase B delivers the shell as a shared component. The five existing pages are re-shelled in Phase D, after the open viewer and dialogue PRs resolve. Pages whose build output is generated (`website/viewer/`, `website/dialogue/`) are never hand-edited; their build scripts call the renderer.
+For this source-only scaffold, use `EIGETSU_SOURCE_SCAFFOLD=1` to test its available pages. Set `CHROMIUM_PATH` if Chromium is installed elsewhere. Set `EIGETSU_CHANGELOG_EVIDENCE` to a directory to capture screenshots.
 
-## Release checklist
-
-- Review the user-facing changes for the release and prepend a dated, unique entry in `release-notes.js`. Keep prior releases.
-- Use plain language and distinguish verified behavior from limitations. Never include private evidence or paths.
-- Rebuild the affected static pages and viewer source archive from the repository sources.
-- Run the synthetic website and viewer checks, including the What’s New dialog and keyboard focus.
-- Review the generated changes and the release notice before publishing. The workflow uses the repository’s release notes and makes no external requests.
+The Pages build runner stamps the artifact with the candidate release ID, commit SHA, workflow run, attempt and UTC build time using existing runner environment values. This operation is local and requires no extra network query or token. A stamped artifact displays those candidate notes as the current build, with a **Built** time in the visitor's time zone. The previously confirmed release remains in history. An unstamped local preview clearly labels candidate notes as not confirmed. The build time is not a claim of deployment success. After the actual Pages deployment completes, record its verified success timestamp and commit in the confirmed release history before preparing the next candidate. The static artifact cannot know its own later completion time. No automatic promotion or second deployment is needed just to expose the current candidate notes.

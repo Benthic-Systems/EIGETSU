@@ -19,19 +19,36 @@ test("landing page links to the viewer and the viewer uses the shared shell", as
   assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
   assert.match(html, /<a class="eigetsu-brand" href="\.\.\/" aria-label="EIGETSU home">/);
   assert.match(html, /<nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">/);
-  for (const label of ["Explore", "Research", "About"]) {
-    assert.match(html, new RegExp(">" + label + "<\/a><\/li>"));
+  for (const label of ["Explore", "Research"]) {
+    assert.match(html, new RegExp('<button class="eigetsu-nav-trigger"[^>]*aria-expanded="false"[^>]*>' + label + '<span'));
   }
+  assert.match(html, /<li><a href="\.\.\/about\/">About<\/a><\/li>/);
   assert.match(html, /<a class="eigetsu-skip" href="#main">Skip to content<\/a>/);
   assert.match(html, /<main class="stage" id="main"/);
-  assert.match(html, /<li aria-current="page">Asset Viewer<\/li>/);
-  assert.match(html, /<a id="dialogue-link" class="tool-link" href="\.\.\/dialogue\/" hidden>Dialogue viewer<\/a>/);
-  assert.match(html, /<a id="archive-link" class="tool-link" href="\.\.\/archive\/" hidden>Image archive<\/a>/);
+  // The shared shell keeps Explore current without repeating the viewer name
+  // in a second breadcrumb row.
+  assert.match(html, /<li class="eigetsu-nav-group is-current">\s*<button[^>]*>Explore<span/);
+  assert.match(html, /<li><a href="\.\.\/viewer\/" aria-current="page">Asset Viewer<\/a><\/li>/);
+  assert.match(html, /<li><a href="\.\.\/archive\/">Image Archive<\/a><\/li>/);
+  assert.doesNotMatch(html, /<li aria-current="page">Asset Viewer<\/li>/);
+  assert.doesNotMatch(html, /id="dialogue-link"|id="archive-link"/);
   assert.match(html, /is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);
-  const shellLinks = new Set(["../", "../research/", "../about/", "../archive/", "../dialogue/", "../about/#licensing"]);
+  const shellLinks = new Set(["../", "../viewer/", "../research/", "../about/", "../archive/", "../dialogue/", "../about/#licensing",
+    "../research/computer-graphics/", "../research/dialogue-narrative/", "../research/game-data-formats/",
+    "../research/community-modding/", "../research/tools/", "../research/tools/dialogue-workbench/",
+    "../research/tools/translation/", "../research/publications/"]);
+  for (const link of shellLinks) {
+    if (link.includes("#")) continue;
+    await readFile(new URL(link.slice(3) + "index.html", site));
+  }
   await readFile(new URL("archive/index.html", site));
   await readFile(new URL("dialogue/index.html", site));
-  for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+  // The help guide links to these three public issue records on explicit
+  // user navigation. They are not loaded resources or remote dependencies.
+  const roadmapLinks = new Set([194, 202, 213].map(id => "https://github.com/Benthic-Systems/EIGETSU/issues/" + id));
+  for (const link of roadmapLinks) assert.ok(html.includes('<a href="' + link + '">'), "Missing help roadmap link: " + link);
+  for (const [, attribute, href] of html.matchAll(/\b(href|src)="([^"]+)"/g)) {
+    if (attribute === "href" && roadmapLinks.has(href)) continue;
     if (href.startsWith("#") || href === "https://benthic-systems.github.io/EIGETSU/viewer/" || shellLinks.has(href)) continue;
     if (href.startsWith("../fonts/") || href.startsWith("../shared/")) {
       await readFile(new URL(href.slice(3), site));

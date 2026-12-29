@@ -76,9 +76,9 @@ const FROZEN_G1S = {
  "detail": "Shader translation is unavailable in this build: the optional vkd3d-shader and SPIRV-Cross WASM modules are not configured (wasm-config.js).",
  "strings": "No printable metadata strings."
 };
-const BASELINE_IDS = ["approx-badge","archive-link","asset-evidence","asset-folder","asset-info","asset-instructions","asset-message","asset-names","asset-names-card","asset-names-more","asset-open","asset-preview-note","asset-status","asset-subtitle","asset-title","assignment-linked","assignment-missing","assignment-required","auto-assign","auto-link","autolink-status","bind-rows","bind-scroll","bind-summary","bind-wrap","camera-preview","camera-preview-canvas","catalog-asset","catalog-clear","catalog-content","catalog-evidence","catalog-filters","catalog-folder","catalog-import-status","catalog-info","catalog-input","catalog-inspector","catalog-instructions","catalog-load","catalog-message","catalog-open","catalog-panel","catalog-remove","catalog-status","catalog-subtitle","catalog-tab","catalog-title","clear","close-help","cloth-coll-controls","cloth-mesh-overlay","cloth-mesh-panel","cloth-mesh-rows","cloth-mesh-scroll","cloth-mesh-summary","cloth-reconstruct-evidence","cloth-reconstruct-overlay","coll-overlay","coll-panel","coll-rows","coll-scroll","coll-summary","collapse-inspector","collapse-library","collision-controls","collision-overlay","collision-source","cull-button","dae-export","diagnostics-button","diagnostics-button-2","diagnostics-clear","diagnostics-close","diagnostics-count","diagnostics-count-2","diagnostics-empty","diagnostics-list","diagnostics-popover","dialogue-link","done-help","drop-overlay","dynamics-all-grids","dynamics-anchoring","dynamics-anchoring-note","dynamics-bend","dynamics-collision","dynamics-collision-note","dynamics-collision-summary","dynamics-compliance","dynamics-compliance-label","dynamics-damping","dynamics-damping-label","dynamics-derived-note","dynamics-distance-rows","dynamics-distances","dynamics-distances-note","dynamics-distances-summary","dynamics-evidence","dynamics-gravity","dynamics-gravity-label","dynamics-grid","dynamics-iterations","dynamics-iterations-label","dynamics-labels","dynamics-overlay","dynamics-panel","dynamics-pins","dynamics-play","dynamics-raw","dynamics-raw-rows","dynamics-record-rows","dynamics-records","dynamics-records-note","dynamics-records-summary","dynamics-reset","dynamics-section","dynamics-shear","dynamics-status","dynamics-substeps","dynamics-substeps-label","dynamics-tethers","efpl-dvs-note","efpl-dvs-rows","efpl-dvs-section","efpl-hex","efpl-note","efpl-rows","efpl-scroll","efpl-summary","efpl-wrap","eigetsu-primary-nav","expand-inspector","expand-library","fbx-export","file-info","file-info-section","file-input","files-tab","filter-duplicates","filter-ext","filter-identity","fit","folder-cancel","folder-choose","folder-clear","folder-forget","folder-input","folder-inspector","folder-more","folder-panel","folder-reconnect","folder-remember","folder-standard","folder-status","folder-storage-status","folder-tab","folder-why","folder-why-text","fullscreen-toggle","g1co-panel","g1co-rows","g1co-scroll","g1co-summary","g1co-view-note","g1co-wrap","g1cox-rows","g1cox-scroll","g1cox-summary","g1cox-wrap","g1e-blocks","g1e-matrix","g1e-scroll","g1e-summary","g1e-types","g1e-wrap","g1em-offsets","g1em-rows","g1em-scroll","g1em-summary","g1em-wrap","g1mx-entry","g1mx-entry-label","g1mx-entry-note","g1p-ep-rows","g1p-gp-rows","g1p-jp-rows","g1p-note","g1p-scroll","g1p-sp-rows","g1p-summary","g1p-wrap","g1s-detail","g1s-graph","g1s-index-rows","g1s-issues","g1s-rows","g1s-scroll","g1s-strings","g1s-summary","g1s-wrap","gltf-export","grid-button","grp-rows","grp-scroll","grp-summary","grp-wrap","help","help-dialog","help-title","i-close","i-cube","i-download","i-film","i-fit","i-folder","i-grid","i-help","i-image","i-open","i-orbit","i-search","identity-badge","inspector-overview","inspector-panel-model","inspector-panel-more","inspector-panel-overview","inspector-panel-textures","inspector-tab-model","inspector-tab-more","inspector-tab-overview","inspector-tab-textures","joints-detail","joints-list","joints-panel","joints-summary","kidsdb-rows","kidsdb-scroll","kidsdb-summary","kidsdb-wrap","kind-label","kscl-canvas","kscl-evidence","kscl-mode","kscl-preview-note","kscl-rows","kscl-scroll","kscl-summary","kscl-wrap","ktf2-rows","ktf2-scroll","ktf2-summary","ktf2-wrap","kts-join","kts-rows","kts-scroll","kts-summary","kts-wrap","ktsr-controls","ktsr-entry","ktsr-note","ktsr-play","ktsr-play-status","ktsr-rows","ktsr-save","ktsr-scroll","ktsr-summary","ktsr-wrap","label-aliases","label-close","label-dialog","label-evidence","label-form","label-model","label-name","label-title","label-variant","layout-preset","layout-reset","library-count","library-list","linked-textures-count","linked-textures-disclosure","linked-textures-list","main","mesh-group-list","mesh-groups","mobile-inspector-toggle","model-canvas","model-controls","motion-blend","motion-blend-label","motion-blend-select","motion-camera","motion-camera-list","motion-camera-panel","motion-clear","motion-discover","motion-discovery-list","motion-discovery-status","motion-frame-readout","motion-input","motion-load","motion-loop","motion-play","motion-select","motion-status","motion-time","motion-unknown","motion-unknown-list","movie-note","movie-summary","movie-video","movie-wrap","mtl-rows","mtl-scroll","mtl-summary","mtl-trailing-rows","mtl-wrap","notice","nuno-overlay","nuno-panel","nuno-rows","nuno-scroll","nuno-summary","obj-export","objdb-detail","objdb-detail-rows","objdb-detail-summary","objdb-evidence","objdb-parent","objdb-rows","objdb-scroll","objdb-summary","objdb-wrap","oid-rows","oid-scroll","oid-summary","oid-wrap","oneoff-caption","oneoff-evidence","oneoff-fields","oneoff-head","oneoff-hex","oneoff-rows","oneoff-scroll","oneoff-summary","oneoff-unknown","oneoff-wrap","open","params-help","params-list","params-note","params-panel","params-summary","png-export","preview-back","preview-inspector","preview-notice","preview-panel","preview-shortcut","rail-note","rail-title","ramp-use","retry-autolink","rigbin-rows","rigbin-scroll","rigbin-summary","rigbin-wrap","sample-note","sampler-evidence-rows","sampler-list","sampler-panel","sampler-policy-line","sampler-restore-all","search","session-reset","session-restore","session-status","sid-columns","sid-head","sid-rows","sid-scroll","sid-summary","sid-wrap","splitter-inspector","splitter-library","splitter-timeline","stage-block","stage-camera","stage-camera-collision","stage-camera-focus","stage-camera-guide","stage-camera-mode","stage-camera-noclip","stage-camera-object","stage-camera-reset","stage-camera-sensitivity","stage-camera-speed","stage-detail","stage-detail-rows","stage-detail-summary","stage-evidence","stage-list","stage-note","stage-object-rows","stage-object-scroll","stage-object-summary","stage-placement","stage-placement-canvas","stage-placement-evidence","stage-placement-summary","stage-placement-toggle","stage-real-mesh","stage-real-mesh-evidence","stage-real-mesh-summary","stage-real-mesh-toggle","stage-rows","stage-scroll","stage-summary","stage-warnings","stage-warnings-count","status-cache","status-counts","status-folder","status-folder-dot","status-indexing","status-loading-slot","submesh","submesh-note","summary-grid","surface","surface-entry","surface-entry-label","surface-warning","swg-rows","swg-scroll","swg-summary","swg-wrap","tablet-inspector-back","tablet-inspector-jump","texinfo-rows","texinfo-scroll","texinfo-summary","texinfo-wrap","texture-assignment","texture-assignment-note","texture-assignment-state","texture-canvas","texture-controls","texture-entry","texture-progress","texture-progress-close","texture-progress-detail","texture-progress-fill","texture-progress-percent","texture-progress-spinner","texture-progress-title","texture-progress-track","texture-slice","texture-slice-label","texture-slice-note","texture-wrap","texture-zoom","timeline","timeline-collapse","toon-note","toon-status","toon-toggle","topbar-folder-button","topbar-folder-dot","topbar-folder-name","topbar-progress","topbar-progress-fill","topbar-progress-text","topology-overlay","try-sample","type-filter","type-filter-label","view-badge","view-error","view-hint","viewport","viewport-background","viewport-background-note","wire"];
+const BASELINE_IDS = ["approx-badge","asset-evidence","asset-folder","asset-info","asset-instructions","asset-message","asset-names","asset-names-card","asset-names-more","asset-open","asset-preview-note","asset-status","asset-subtitle","asset-title","assignment-linked","assignment-missing","assignment-required","auto-assign","auto-link","autolink-status","bind-rows","bind-scroll","bind-summary","bind-wrap","camera-preview","camera-preview-canvas","catalog-asset","catalog-clear","catalog-content","catalog-evidence","catalog-filters","catalog-folder","catalog-import-status","catalog-info","catalog-input","catalog-inspector","catalog-instructions","catalog-load","catalog-message","catalog-open","catalog-panel","catalog-remove","catalog-status","catalog-subtitle","catalog-tab","catalog-title","clear","close-help","cloth-coll-controls","cloth-mesh-overlay","cloth-mesh-panel","cloth-mesh-rows","cloth-mesh-scroll","cloth-mesh-summary","cloth-reconstruct-evidence","cloth-reconstruct-overlay","coll-overlay","coll-panel","coll-rows","coll-scroll","coll-summary","collapse-inspector","collapse-library","collision-controls","collision-overlay","collision-source","cull-button","dae-export","diagnostics-button","diagnostics-button-2","diagnostics-clear","diagnostics-close","diagnostics-count","diagnostics-count-2","diagnostics-empty","diagnostics-list","diagnostics-popover","done-help","drop-overlay","dynamics-all-grids","dynamics-anchoring","dynamics-anchoring-note","dynamics-bend","dynamics-collision","dynamics-collision-note","dynamics-collision-summary","dynamics-compliance","dynamics-compliance-label","dynamics-damping","dynamics-damping-label","dynamics-derived-note","dynamics-distance-rows","dynamics-distances","dynamics-distances-note","dynamics-distances-summary","dynamics-evidence","dynamics-gravity","dynamics-gravity-label","dynamics-grid","dynamics-iterations","dynamics-iterations-label","dynamics-labels","dynamics-overlay","dynamics-panel","dynamics-pins","dynamics-play","dynamics-raw","dynamics-raw-rows","dynamics-record-rows","dynamics-records","dynamics-records-note","dynamics-records-summary","dynamics-reset","dynamics-section","dynamics-shear","dynamics-status","dynamics-substeps","dynamics-substeps-label","dynamics-tethers","efpl-dvs-note","efpl-dvs-rows","efpl-dvs-section","efpl-hex","efpl-note","efpl-rows","efpl-scroll","efpl-summary","efpl-wrap","eigetsu-primary-nav","expand-inspector","expand-library","fbx-export","file-info","file-info-section","file-input","files-tab","filter-duplicates","filter-ext","filter-identity","fit","folder-cancel","folder-choose","folder-clear","folder-forget","folder-input","folder-inspector","folder-more","folder-panel","folder-reconnect","folder-remember","folder-standard","folder-status","folder-storage-status","folder-tab","folder-why","folder-why-text","fullscreen-toggle","g1co-panel","g1co-rows","g1co-scroll","g1co-summary","g1co-view-note","g1co-wrap","g1cox-rows","g1cox-scroll","g1cox-summary","g1cox-wrap","g1e-blocks","g1e-matrix","g1e-scroll","g1e-summary","g1e-types","g1e-wrap","g1em-offsets","g1em-rows","g1em-scroll","g1em-summary","g1em-wrap","g1mx-entry","g1mx-entry-label","g1mx-entry-note","g1p-ep-rows","g1p-gp-rows","g1p-jp-rows","g1p-note","g1p-scroll","g1p-sp-rows","g1p-summary","g1p-wrap","g1s-detail","g1s-graph","g1s-index-rows","g1s-issues","g1s-rows","g1s-scroll","g1s-strings","g1s-summary","g1s-wrap","gltf-export","grid-button","grp-rows","grp-scroll","grp-summary","grp-wrap","help","help-dialog","help-title","i-close","i-cube","i-download","i-film","i-fit","i-folder","i-grid","i-help","i-image","i-open","i-orbit","i-search","identity-badge","inspector-overview","inspector-panel-model","inspector-panel-more","inspector-panel-overview","inspector-panel-textures","inspector-tab-model","inspector-tab-more","inspector-tab-overview","inspector-tab-textures","joints-detail","joints-list","joints-panel","joints-summary","kidsdb-rows","kidsdb-scroll","kidsdb-summary","kidsdb-wrap","kind-label","kscl-canvas","kscl-evidence","kscl-mode","kscl-preview-note","kscl-rows","kscl-scroll","kscl-summary","kscl-wrap","ktf2-rows","ktf2-scroll","ktf2-summary","ktf2-wrap","kts-join","kts-rows","kts-scroll","kts-summary","kts-wrap","ktsr-controls","ktsr-entry","ktsr-note","ktsr-play","ktsr-play-status","ktsr-rows","ktsr-save","ktsr-scroll","ktsr-summary","ktsr-wrap","label-aliases","label-close","label-dialog","label-evidence","label-form","label-model","label-name","label-title","label-variant","layout-preset","layout-reset","library-count","library-list","linked-textures-count","linked-textures-disclosure","linked-textures-list","main","mesh-group-list","mesh-groups","mobile-inspector-toggle","model-canvas","model-controls","motion-blend","motion-blend-label","motion-blend-select","motion-camera","motion-camera-list","motion-camera-panel","motion-clear","motion-discover","motion-discovery-list","motion-discovery-status","motion-frame-readout","motion-input","motion-load","motion-loop","motion-play","motion-select","motion-status","motion-time","motion-unknown","motion-unknown-list","movie-note","movie-summary","movie-video","movie-wrap","mtl-rows","mtl-scroll","mtl-summary","mtl-trailing-rows","mtl-wrap","notice","nuno-overlay","nuno-panel","nuno-rows","nuno-scroll","nuno-summary","obj-export","objdb-detail","objdb-detail-rows","objdb-detail-summary","objdb-evidence","objdb-parent","objdb-rows","objdb-scroll","objdb-summary","objdb-wrap","oid-rows","oid-scroll","oid-summary","oid-wrap","oneoff-caption","oneoff-evidence","oneoff-fields","oneoff-head","oneoff-hex","oneoff-rows","oneoff-scroll","oneoff-summary","oneoff-unknown","oneoff-wrap","open","params-help","params-list","params-note","params-panel","params-summary","png-export","preview-back","preview-inspector","preview-notice","preview-panel","preview-shortcut","rail-note","rail-title","ramp-use","retry-autolink","rigbin-rows","rigbin-scroll","rigbin-summary","rigbin-wrap","sample-note","sampler-evidence-rows","sampler-list","sampler-panel","sampler-policy-line","sampler-restore-all","search","session-reset","session-restore","session-status","sid-columns","sid-head","sid-rows","sid-scroll","sid-summary","sid-wrap","splitter-inspector","splitter-library","splitter-timeline","stage-block","stage-camera","stage-camera-collision","stage-camera-focus","stage-camera-guide","stage-camera-mode","stage-camera-noclip","stage-camera-object","stage-camera-reset","stage-camera-sensitivity","stage-camera-speed","stage-detail","stage-detail-rows","stage-detail-summary","stage-evidence","stage-list","stage-note","stage-object-rows","stage-object-scroll","stage-object-summary","stage-placement","stage-placement-canvas","stage-placement-evidence","stage-placement-summary","stage-placement-toggle","stage-real-mesh","stage-real-mesh-evidence","stage-real-mesh-summary","stage-real-mesh-toggle","stage-rows","stage-scroll","stage-summary","stage-warnings","stage-warnings-count","status-cache","status-counts","status-folder","status-folder-dot","status-indexing","status-loading-slot","submesh","submesh-note","summary-grid","surface","surface-entry","surface-entry-label","surface-warning","swg-rows","swg-scroll","swg-summary","swg-wrap","tablet-inspector-back","tablet-inspector-jump","texinfo-rows","texinfo-scroll","texinfo-summary","texinfo-wrap","texture-assignment","texture-assignment-note","texture-assignment-state","texture-canvas","texture-controls","texture-entry","texture-progress","texture-progress-close","texture-progress-detail","texture-progress-fill","texture-progress-percent","texture-progress-spinner","texture-progress-title","texture-progress-track","texture-slice","texture-slice-label","texture-slice-note","texture-wrap","texture-zoom","timeline","timeline-collapse","toon-note","toon-status","toon-toggle","topology-overlay","try-sample","type-filter","type-filter-label","view-badge","view-error","view-hint","viewport","viewport-background","viewport-background-note","wire"];
 // The ids 4A added.
-const MODE_IDS = ["mode-switch","mode-standard","mode-research","mode-badge","research-area",
+const MODE_IDS = ["mode-switch","mode-research","mode-badge","research-area",
   "research-heading","research-note","research-shaders","research-groups","research-physics",
   "research-bindings","research-sound","research-disclosure"];
 // The ids the 4B-1 Shaders & effects migration adds.
@@ -221,7 +221,7 @@ const IDENTITY_FAMILIES = ["g1s","g1e","swg","g1em","grp","oid","objdb","g1p","g
 const IDENTITY_IDS = ["research-identity-summary","research-catalog-source","research-catalog-hash","research-catalog-hash-source",
   ...IDENTITY_FAMILIES.flatMap(f => ["research-"+f+"-identity","research-"+f+"-source","research-"+f+"-hash","research-"+f+"-hash-source"])];
 // The ids 4D-3 on-demand texture thumbnails adds.
-const CINEMA_IDS = ["local-cinema-mode", "local-cinema-options", "local-cinema-dock", "local-cinema-seek", "local-cinema-time", "local-cinema-mute", "local-cinema-restart", "local-cinema-back", "local-cinema-play", "local-cinema-forward", "local-cinema-settings-button", "local-cinema-fullscreen", "local-cinema-status", "local-cinema-disclosure", "local-cinema-transcript", "local-cinema-lines", "local-cinema-settings", "local-cinema-volume", "local-cinema-tracks"];
+const CINEMA_IDS = ["local-cinema-mode", "local-cinema-options", "local-cinema-dock", "local-cinema-seek", "local-cinema-time", "local-cinema-mute", "local-cinema-restart", "local-cinema-back", "local-cinema-play", "local-cinema-forward", "local-cinema-settings-button", "local-cinema-fullscreen", "local-cinema-status", "local-cinema-disclosure", "local-cinema-transcript", "local-cinema-lines", "local-cinema-settings", "local-cinema-volume", "local-cinema-tracks", "local-cinema-caption", "local-cinema-caption-autolink", "local-cinema-caption-file", "local-cinema-caption-status", "local-cinema-caption-toggle", "local-cinema-overlay"];
 const THUMBNAIL_IDS = ["texture-thumbnails-toggle"];
 
 test("Standard | Research mode shell", {timeout:600000}, async t => {
@@ -274,9 +274,9 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await send("Page.navigate",{url:origin+"/"+query});
     // Wait for initialization, not just the static markup: the mode and tab
     // listeners are attached once storage has settled.
-    await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !!document.querySelector("#mode-standard") && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
+    await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !!document.querySelector("#mode-research") && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
   };
-  const checked=()=>evaluate('document.querySelector("#mode-standard").getAttribute("aria-checked")==="true"?"standard":"research"');
+  const checked=()=>evaluate('document.querySelector("#mode-research").getAttribute("aria-pressed")==="true"?"research":"standard"');
   const modeKey=()=>evaluate('localStorage.getItem("eigetsu.inspector-mode.v1")');
   // Every subtest starts from a known preference state (same origin, same profile).
   const reset=async query=>{
@@ -288,27 +288,30 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
 
   await t.test("mode defaults to Standard and persists across reload",async()=>{
     await reset("?modes=1");
-    assert.equal(await evaluate('document.querySelector("#mode-switch").getAttribute("role")'),"radiogroup");
-    assert.equal(await evaluate('document.querySelector("#mode-standard").getAttribute("role")'),"radio");
+    assert.equal(await evaluate('document.querySelector("#mode-switch").getAttribute("role")'),null);
+    assert.equal(await evaluate('document.querySelector("#mode-research").getAttribute("aria-pressed")'),"false");
     assert.equal(await checked(),"standard");
     assert.equal(await evaluate('document.querySelector("#research-area").hidden'),true);
     assert.equal(await evaluate('document.querySelector("#mode-badge").hidden'),true);
+    assert.equal(await evaluate('document.querySelectorAll(".raw-actions:not([hidden])").length'),0,"Standard exposes no raw controls without meaningful table fields");
     await evaluate('document.querySelector("#mode-research").click();true');
     assert.equal(await checked(),"research");
+    assert.equal(await evaluate('document.querySelector(".inspector-content").hidden'),false,"Standard remains visible while Research is open");
     assert.equal(await evaluate('document.querySelector("#research-area").hidden'),false);
     assert.equal(await evaluate('document.querySelector("#mode-badge").hidden'),false);
     assert.equal(await evaluate('document.querySelector("#mode-badge").textContent'),"Research");
     assert.equal(await modeKey(),"research");
     await navigate("?modes=2");
     assert.equal(await checked(),"research","the mode is restored after reload");
-    // Radiogroup keyboard pattern: an arrow selects and focuses the other mode.
-    // An asset is open first: the inspector (which holds the switch) is hidden
-    // while the preview is empty.
+    assert.equal(await evaluate('document.querySelector("#mode-research").textContent'),"Hide Research");
+    // The single toggle follows native button keyboard behavior and retains focus.
     await evaluate('document.querySelector("#try-sample").click();true');
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"sample open for keyboard");
-    await evaluate('document.querySelector("#mode-research").focus();document.querySelector("#mode-research").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));true');
+    await evaluate('document.querySelector("#mode-research").focus();true');
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",windowsVirtualKeyCode:32,nativeVirtualKeyCode:32,text:" "});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32,nativeVirtualKeyCode:32});
     assert.equal(await checked(),"standard");
-    assert.equal(await evaluate('document.activeElement.id'),"mode-standard");
+    assert.equal(await evaluate('document.activeElement.id'),"mode-research");
     await navigate("?modes=3");
     assert.equal(await checked(),"standard","the keyboard change persisted");
   });
@@ -374,7 +377,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
 
   await t.test("switching mode changes no rendered or exported result",async()=>{
     await reset("?modes=5");
-    await evaluate('document.querySelector("#mode-standard").click();document.querySelector("#try-sample").click();true');
+    await evaluate('document.querySelector("#try-sample").click();true');
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"sample model open");
     const snapshot=()=>evaluate(`({
       title:document.querySelector("#asset-title").textContent,
@@ -410,10 +413,12 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await send("Input.dispatchMouseEvent",{type:"mousePressed",x,y,button:"left",clickCount:1});
     await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:x+65,y:y+25,button:"left",buttons:1});
     await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:x+65,y:y+25,button:"left",clickCount:1});
-    await new Promise(resolve=>setTimeout(resolve,200));
+    await new Promise(resolve=>setTimeout(resolve,1200));
     const before=(await send("Page.captureScreenshot",{format:"png",clip:rect})).data;
     await evaluate('document.querySelector("#mode-research").click();true');
     await new Promise(resolve=>setTimeout(resolve,200));
+    await evaluate('if(document.querySelector("#mode-research").getAttribute("aria-pressed")==="true")document.querySelector("#mode-research").click();true');
+    await new Promise(resolve=>setTimeout(resolve,1200));
     const after=(await send("Page.captureScreenshot",{format:"png",clip:rect})).data;
     assert.equal(await evaluate('document.querySelector("#asset-title").textContent'),"Procedural gate");
     assert.equal(after,before,"mode switch preserves the rendered camera view");
@@ -423,10 +428,16 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     const html=await readFile(new URL("../src/index.html",import.meta.url),"utf8");
     const ids=[...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]);
     const current=new Set(ids);
-    const missing=BASELINE_IDS.filter(id=>!current.has(id));
+    const replacedAppearanceIds=new Set(["viewport-background","viewport-background-note"]);
+    const missing=BASELINE_IDS.filter(id=>!replacedAppearanceIds.has(id)&&!current.has(id));
     assert.deepEqual(missing,[],"no existing id was removed");
     const added=[...current].filter(id=>!BASELINE_IDS.includes(id)).sort();
-    const viewerIds=["catalog-movie-clear","catalog-movie-relink","catalog-open-title","movie-link-choose","movie-link-close","movie-link-dialog","movie-link-file","movie-link-form","movie-link-input","movie-link-name","movie-link-reopen-input","movie-link-save","movie-link-title","status-cache-details","status-cache-scope","connected-browser","folder-search","folder-management","folder-recent-list","mobile-appearance","folder-picker-help","viewer-tools","motion-empty","motion-load-shortcut","overview-appearance"];
+    // Added after the structured inventory: catalog/movie polish, folder/cache tools,
+    // plus the category filter, viewport controls, library and catalog controls.
+    const viewerIds=["catalog-movie-clear","catalog-movie-relink","catalog-open-title","movie-link-choose","movie-link-close","movie-link-dialog","movie-link-file","movie-link-form","movie-link-input","movie-link-name","movie-link-reopen-input","movie-link-save","movie-link-title","status-cache-details","status-cache-scope","connected-browser","folder-search","folder-management","folder-recent-list","mobile-appearance","folder-picker-help","viewer-tools","motion-empty","motion-load-shortcut","overview-appearance","viewer-start","library-toasts","background-popover-toggle","lighting-popover-toggle","background-popover","viewport-custom-color","viewport-custom-hex","viewport-custom-r","viewport-custom-g","viewport-custom-b","viewport-background-reset","lighting-popover","light-dial","light-direction-number","light-intensity","light-intensity-value","light-reset","catalog-back",
+      "filter-category-label","filter-category","filter-ext-label","filter-identity-label","filter-duplicates-label","research-resize",
+      "movie-contact-disclosure","movie-sheet-root","movie-sheets-cancel","movie-sheets-refresh",
+      "catalog-guide-disclosure","catalog-browse-mount","folder-browse-mount","eigetsu-nav-explore","eigetsu-nav-research"];
     assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS,...viewerIds])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only documented additive ids are new");
   });
 
@@ -452,7 +463,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await evaluate('document.querySelector("#research-g1s-head .research-stage-link").click();true');
     assert.equal(await evaluate('document.querySelector("#g1s-scroll") === document.activeElement'),true,"the stage link focuses the table");
     await evaluate('document.querySelector("#research-g1s-head .research-backlink").click();true');
-    assert.equal(await checked(),"standard","the hub backlink returns to Standard");
+    assert.equal(await checked(),"standard","the backlink returns to the Standard view");
     // The rendered rows are identical to the frozen control render (164493f).
     const render=await evaluate(`(() => ({
       summary: document.querySelector("#g1s-summary").textContent,
@@ -475,7 +486,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     assert.equal(await evaluate('document.querySelector("#research-shaders").open'),true,"the domain is opened");
     // Research domain -> Show in Standard returns to the More tab.
     await evaluate('document.querySelector("#research-g1s-head .research-backlink").click();true');
-    assert.equal(await checked(),"standard","the backlink returns to Standard");
+    assert.equal(await checked(),"research","the Standard backlink leaves the Research panel available");
     assert.equal(await evaluate('document.querySelector("#inspector-tab-more").getAttribute("aria-selected")'),"true");
     // The raw-fields toggle hides the table and is remembered.
     await evaluate('document.querySelector("#raw-fields-g1s").click();true');
@@ -675,7 +686,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
         const link=document.querySelector(${JSON.stringify("#research-link-"+key)});
         link.click();
         const domain=document.querySelector(${JSON.stringify("#"+domain)}),hub=document.querySelector(${JSON.stringify("#research-"+key+"-head")});
-        return {declared:link.dataset.researchDomain,mode:document.querySelector("#mode-research").getAttribute("aria-checked"),
+        return {declared:link.dataset.researchDomain,mode:document.querySelector("#mode-research").getAttribute("aria-pressed"),
           domainOpen:domain.open,hubInside:domain.contains(hub),focused:document.activeElement===domain.querySelector("summary")};
       })()`);
       if(result.declared!==domain||result.mode!=="true"||!result.domainOpen||!result.hubInside||!result.focused)
@@ -799,7 +810,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     assert.equal(g1sIdentity.hashHidden,false);
     before=await calls();
     assert.ok(before>=1,"openFiles used the existing hash path");
-    await evaluate('document.querySelector("#mode-standard").click();document.querySelector("#mode-research").click();true');
+    await evaluate('if(document.querySelector("#mode-research").getAttribute("aria-pressed")!=="true")document.querySelector("#mode-research").click();true');
     await evaluate('document.querySelector("#layout-preset").value="viewport";document.querySelector("#layout-preset").dispatchEvent(new Event("change"));true');
     assert.equal(await calls(),before,"Research identity and mode/preset switches compute no hash");
     // No hash available: explicit "Not computed" and no hash computation.
@@ -820,7 +831,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     assert.equal(grpIdentity.hash,"Not computed");
     assert.equal(grpIdentity.hashSource,"unavailable");
     before=await calls();
-    await evaluate('document.querySelector("#mode-standard").click();document.querySelector("#mode-research").click();true');
+    await evaluate('if(document.querySelector("#mode-research").getAttribute("aria-pressed")!=="true")document.querySelector("#mode-research").click();true');
     await evaluate('document.querySelector("#layout-preset").value="research";document.querySelector("#layout-preset").dispatchEvent(new Event("change"));true');
     assert.equal(await calls(),before,"Not computed never triggers a hash computation");
     // Catalog identity hash ("from catalog") is reused without hashing.
@@ -970,10 +981,10 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
           focused:document.activeElement===target.querySelector("summary")};
         document.querySelector(${JSON.stringify("#research-link-"+key)}).click();
         const domainElement=document.querySelector(${JSON.stringify("#"+domain)});
-        const cross={mode:document.querySelector("#mode-research").getAttribute("aria-checked"),open:domainElement.open,
+        const cross={mode:document.querySelector("#mode-research").getAttribute("aria-pressed"),open:domainElement.open,
           hubInside:domainElement.contains(document.querySelector(${JSON.stringify("#research-"+key+"-head")})),
           focused:document.activeElement===domainElement.querySelector("summary")};
-        document.querySelector("#mode-standard").click();
+        document.querySelector("#mode-research").click();
         document.querySelector(${JSON.stringify("#stage-research-"+key)}).click();
         const stage={open:domainElement.open,focused:document.activeElement===document.querySelector(${JSON.stringify("#research-"+key+"-head")})};
         return {back,cross,stage,
@@ -1100,7 +1111,20 @@ const spread=values=>[Math.min(...values),Math.max(...values)];
     await flushFrames();
     assert.equal((await stats()).generated,0,"zero thumbnails while the list is closed");
     assert.equal((await stats()).requests,0,"zero requests while the list is closed");
-    await evaluate('document.querySelector("#inspector-tab-textures").click();document.querySelector("#linked-textures-disclosure").open=true;true');
+    await evaluate(`(() => {
+      // Ensure the preview inspector is expanded/visible so Textures rows can intersect.
+      if(document.body.classList.contains("inspector-collapsed")) document.querySelector("#expand-inspector")?.click();
+      const mobileToggle=document.querySelector("#mobile-inspector-toggle");
+      if(mobileToggle && mobileToggle.getAttribute("aria-expanded")==="false" && getComputedStyle(mobileToggle).display!=="none") mobileToggle.click();
+      document.querySelector("#inspector-tab-textures").click();
+      const disc=document.querySelector("#linked-textures-disclosure");
+      disc.open=true;
+      disc.scrollIntoView({block:"nearest"});
+      const row=document.querySelector("#linked-textures-list li");
+      if(row) row.scrollIntoView({block:"center"});
+      return true;
+    })()`);
+    await new Promise(r=>setTimeout(r, 150));
     await waitFor(()=>evaluate('window.__EIGETSU_THUMBNAILS__.stats().generated>0'),"visible rows generate thumbnails");
     await flushFrames();
     const on=await stats();
@@ -1181,7 +1205,7 @@ const spread=values=>[Math.min(...values),Math.max(...values)];
     assert.equal(await evaluate('[...document.querySelectorAll("#linked-textures-list img.texture-thumb")].filter(img=>!img.hidden&&img.src.startsWith("data:image/png")).length'),8,
       "8 rendered <img> data-URL srcs after off->on");
     const beforeMode=await stats();
-    await evaluate('document.querySelector("#mode-research").click();document.querySelector("#layout-preset").value="viewport";document.querySelector("#layout-preset").dispatchEvent(new Event("change"));document.querySelector("#mode-standard").click();true');
+    await evaluate('document.querySelector("#mode-research").click();document.querySelector("#layout-preset").value="viewport";document.querySelector("#layout-preset").dispatchEvent(new Event("change"));if(document.querySelector("#mode-research").getAttribute("aria-pressed")==="true")document.querySelector("#mode-research").click();true');
     assert.deepEqual(await stats(),beforeMode,"mode and preset switches generate no thumbnails");
     // No thumbnail pixels in any storage write.
     const writes=await evaluate('window.__STORAGE_WRITES__');

@@ -1313,9 +1313,12 @@ test("Custom keeps the current selection when nothing was edited",async()=>{
   const item=presetItem();
   const {ui,$,last}=await meshGroupHarness(item);
   ui.buildMeshGroups(item);
+  assert.equal($("mesh-state-custom").disabled,true,"Custom is disabled until a manual selection exists");
   $("mesh-state-custom").handlers.click();
-  assert.deepEqual(last(),[]);
-  assert.equal($("mesh-state-custom").attrs["aria-pressed"],"true");
+  assert.deepEqual(last(),[],"no visibility change without a snapshot");
+  assert.equal($("mesh-state-custom").attrs["aria-pressed"],"false");
+  assert.equal($("mesh-state-all").attrs["aria-pressed"],"true");
+  assert.match($("mesh-state-status").textContent,/No manual selection/);
 });
 
 test("Coherent (heuristic) applies a duplicate mask and leaves the other presets intact",async()=>{

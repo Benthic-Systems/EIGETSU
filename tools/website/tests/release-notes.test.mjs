@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateReleaseNotes } from "../validate-release-notes.mjs";
+import releases from "../../../website/shared/site/release-notes.js";
+
+const deployed = (id, deployedAt = "2026-12-29T03:17:19.5800187Z") => ({
+  id, title: "Confirmed release", deployedAt,
+  deployedCommit: "05e5697d98b1357fc0a2cf47f827e021e1c12b22",
+  categories: [{ name: "Website", notes: ["A shipped change."] }]
+});
+const candidateFor = (release, id = "2026-12-29.1") => ({
+  id, title: "Prepared candidate",
+  basedOn: { releaseId: release.id, deployedCommit: release.deployedCommit },
+  categories: [{ name: "Website", notes: [{ title: "Clear lead", text: "A concise user benefit." }] }]
+});
+const withCandidate = (history, candidate) => Object.assign(history, { candidate });
+
+test("confirmed releases preserve exact deployment identity and have an ordered candidate", () => {
+  assert.deepEqual(validateReleaseNotes(releases), []);
+  assert.equal(releases[0].deployedAt, "2026-12-29T03:17:19.5800187Z");
+  assert.equal(releases[0].deployedCommit, "05e5697d98b1357fc0a2cf47f827e021e1c12b22");
+  assert.equal(releases.candidate.basedOn.releaseId, releases[0].id);
+  assert.equal(releases.candidate.deployedAt, undefined);
+  assert.deepEqual(releases[0].categories.map(category => category.name), ["Asset Viewer", "Image Archive", "Website"]);
+});
+
+test("version ordering compares numeric sequence values", () => {
+  const history = [deployed("2026-12-29.10"), deployed("2026-12-29.2")];
+  assert.deepEqual(validateReleaseNotes(withCandidate(history, candidateFor(history[0], "2026-12-30.1"))), []);
+});
+
+test("invalid calendar dates and malformed records fail validation", () => {
+  const history = [deployed("2026-02-31.1", "2026-02-31T00:00:00Z")];
+  history[0].deployedCommit = "bad";
+  history[0].categories = [{ name: "Other", notes: [""] }, { name: "Website", notes: [] }];
+  const errors = validateReleaseNotes(withCandidate(history, candidateFor(history[0], "bad")));
+  assert.ok(errors.some(error => error.includes("invalid version ID")));
+  assert.ok(errors.some(error => error.includes("valid UTC deployment timestamp")));
+  assert.ok(errors.some(error => error.includes("deployed 40-character commit SHA")));
+  assert.ok(errors.some(error => error.includes("unsupported category")));
+  assert.ok(errors.some(error => error.includes("needs non-empty notes")));
+});
+
+test("candidate must advance the latest deployment and match its confirmed base", () => {
+  const latest = deployed("2026-12-28.3");
+  const history = [latest];
+  const stale = candidateFor(deployed("2026-12-28.2"), "2026-12-29.1");
+  stale.deployedAt = "2026-12-30T10:00:00Z";
+  const errors = validateReleaseNotes(withCandidate(history, stale));
+  assert.ok(errors.some(error => error.includes("candidate is stale")));
+  assert.ok(errors.some(error => error.includes("cannot claim deployment metadata")));
+  assert.ok(validateReleaseNotes(withCandidate([latest], candidateFor(latest, latest.id))).some(error => error.includes("must be newer")));
+});

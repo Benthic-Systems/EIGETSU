@@ -17,7 +17,8 @@
   <meta property="og:description" content="Browse EIGETSU's visual collections, searchable by name, category and character.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/archive/">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- Production CSP: exact prospective media API origin only (flag OFF by default). Local dev preview needs the documented CSP variant (replace API origin with http://127.0.0.1:18768). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://eigetsu-media-api.throbbing-breeze-6683.workers.dev; connect-src 'self' https://eigetsu-media-api.throbbing-breeze-6683.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="stylesheet" href="./archive.css">
   <script type="module" src="./archive.js"></script>
 </head>
@@ -32,10 +33,31 @@
     <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
     <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
       <ul>
-        <li><a href="../" aria-current="page">Explore</a></li>
-        <li><a href="../research/">Research</a></li>
+        <li class="eigetsu-nav-group is-current">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger>Explore<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <ul class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+            <li><a href="../">Explore overview</a></li>
+            <li><a href="../viewer/">Asset Viewer</a></li>
+            <li><a href="../dialogue/">Dialogue Viewer</a></li>
+            <li><a href="../archive/" aria-current="page">Image Archive</a></li>
+            <li><a href="../research/tools/translation/">Translation Hub</a></li>
+          </ul>
+        </li>
+        <li class="eigetsu-nav-group">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger>Research<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <ul class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+            <li><a href="../research/">Research overview</a></li>
+            <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
+            <li><a href="../research/dialogue-narrative/">Dialogue and Narrative</a></li>
+            <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
+            <li><a href="../research/community-modding/">Community and Modding</a></li>
+            <li><a href="../research/tools/">Development Tools</a></li>
+            <li><a href="../research/tools/dialogue-workbench/">Dialogue Workbench</a></li>
+            <li><a href="../research/publications/">Searchable Publications</a></li>
+          </ul>
+        </li>
         <li><a href="../about/">About</a></li>
-        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
+        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What's New</button></li>
       </ul>
     </nav>
     <div class="eigetsu-theme-slot">
@@ -87,6 +109,12 @@
             <label>Category
               <select id="category"><option value="">All categories</option></select>
             </label>
+            <label id="media-type-filter" hidden>Type
+              <select id="media-type"><option value="">All types</option></select>
+            </label>
+            <label id="verification-filter" hidden>Verification
+              <select id="verification"><option value="">All records</option><option value="verified">Verified</option><option value="uncertain">Uncertain</option></select>
+            </label>
           </div>
           <label id="hosted-filter" class="check" hidden><input id="hosted-only" type="checkbox"> Hosted images only</label>
           <label id="portrait-option" class="check" hidden><input id="portrait-previews" type="checkbox" aria-describedby="portrait-help"> Crop curated portrait thumbnails</label>
@@ -96,6 +124,9 @@
       </div>
       <details id="collection-info" class="collection-info" hidden>
         <summary>Collection details</summary>
+        <p id="collection-kind" class="collection-kind"></p>
+        <p id="collection-summary" class="collection-summary" hidden></p>
+        <p id="collection-local-note" class="collection-local-note" hidden>Local-only collection: no images are hosted or fetched.</p>
         <p><a id="source-page" target="_blank" rel="noopener noreferrer">Collection source</a></p>
       </details>
       <p id="status" class="status" role="status" aria-live="polite">Loading collections…</p>
@@ -103,6 +134,7 @@
       <p id="empty" hidden>No matching images.</p>
     </section>
   </main>
+
 <footer class="eigetsu-site-footer">
   <div class="eigetsu-site-footer__inner">
     <div class="eigetsu-site-footer__about">
@@ -116,6 +148,7 @@
           <li><a href="../viewer/">Asset Viewer</a></li>
           <li><a href="../dialogue/">Dialogue Viewer</a></li>
           <li><a href="../archive/">Image Archive</a></li>
+          <li><a href="../research/tools/translation/">Translation Hub</a></li>
         </ul>
       </div>
       <div class="eigetsu-site-footer__column">
@@ -182,9 +215,15 @@
         <details id="preview-details">
           <summary>Image details</summary>
           <dl>
-            <dt>Filename</dt><dd id="preview-filename"></dd>
+            <dt>Title</dt><dd id="preview-display-title"></dd>
+            <dt>Type</dt><dd id="preview-media-type"></dd>
+            <dt>Date</dt><dd id="preview-date"></dd>
             <dt>Category</dt><dd id="preview-category"></dd>
             <dt>Character</dt><dd id="preview-character"></dd>
+            <dt>Credits</dt><dd id="preview-credits"></dd>
+            <dt>Rights / availability</dt><dd id="preview-rights"></dd>
+            <dt>Verification</dt><dd id="preview-verification"></dd>
+            <dt>Filename</dt><dd id="preview-filename"></dd>
             <dt>Size</dt><dd id="preview-size"></dd>
             <dt>SHA-256</dt><dd id="preview-hash"></dd>
           </dl>

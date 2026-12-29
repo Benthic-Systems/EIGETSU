@@ -36,7 +36,7 @@ ${landingCss}
   <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/">
 </head>
 <body>
-${renderHeader({ section: "explore", base: "." })}
+${renderHeader({ section: "explore", base: ".", currentPath: "" })}
 <main id="main" tabindex="-1">
   <section class="hero" id="home" aria-labelledby="page-title">
     <div class="hero-inner">
@@ -49,6 +49,7 @@ ${renderHeader({ section: "explore", base: "." })}
       <a href="./viewer/">Asset viewer</a>
       <a href="./dialogue/">Dialogue viewer</a>
       <a href="./archive/">Image archive</a>
+      <a href="./research/tools/translation/">Translation Hub</a>
       <a href="#priority">Priority</a>
       <a href="#principles">Principles</a>
       <a href="#getting-started">Start here</a>
@@ -83,12 +84,13 @@ const archive = `<!doctype html>
   <meta property="og:description" content="Browse EIGETSU's visual collections, searchable by name, category and character.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/archive/">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- Production CSP: exact prospective media API origin only (flag OFF by default). Local dev preview needs the documented CSP variant (replace API origin with http://127.0.0.1:18768). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://eigetsu-media-api.throbbing-breeze-6683.workers.dev; connect-src 'self' https://eigetsu-media-api.throbbing-breeze-6683.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="stylesheet" href="./archive.css">
   <script type="module" src="./archive.js"></script>
 </head>
 <body>
-${renderHeader({ section: "explore", base: ".." })}
+${renderHeader({ section: "explore", base: "..", currentPath: "archive/" })}
 ${renderBreadcrumbs([{ label: "Explore", path: "" }, { label: "Image Archive" }], { base: ".." })}
 ${archiveMain.replace('<main id="main">', '<main id="main" tabindex="-1">')}
 ${renderFooter({ base: ".." })}

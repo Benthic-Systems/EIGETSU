@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {parseSID,sidSummary,sidEvidenceLines} from "../src/sid.js";
+import {isPreviewableExtension} from "../src/file-types.js";
 
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
 const html=readFileSync(new URL("../src/index.html",import.meta.url),"utf8");
@@ -103,7 +104,9 @@ test(".133d2c3b is wired into the open, drop and folder lists",()=>{
   assert.match(app,/ext==="133d2c3b"\?parseSID\(bytes\)/,"open path parses SID");
   assert.match(app,/ext==="133d2c3b"\?estimateSIDBytes\(data\)/,"open path estimates SID cost");
   assert.match(app,/else if\(item\.kind==="sid"\)showSID\(item\);/,"preview dispatch");
-  assert.equal((app.match(/"grp","133d2c3b"/g)??[]).length,3,"folder kind list, open list and hash list");
+  assert.ok(isPreviewableExtension("133d2c3b"),"SID can be opened");
+  assert.match(app,/if\(!isPreviewableExtension\(ext\)\)/,"open path uses the shared registry");
+  assert.equal((app.match(/"grp","133d2c3b"/g)??[]).length,2,"folder kind list and hash list");
   assert.equal((app.match(/grp\|133d2c3b/g)??[]).length,3,"folder traversal regexes and the loose file id mapping");
   assert.match(folderStore,/"grp", "133d2c3b", "swg"/);
   assert.match(folderStore,/grp\|133d2c3b\|swg/);

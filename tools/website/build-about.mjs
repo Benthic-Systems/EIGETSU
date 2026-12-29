@@ -28,7 +28,7 @@ const head = `<!doctype html>
 
 const output = head
   + template
-    .replace("<!-- HEADER -->", renderHeader({ section: "about", base }))
+    .replace("<!-- HEADER -->", renderHeader({ section: "about", base, currentPath: "about/" }))
     .replace("<!-- BREADCRUMBS -->", renderBreadcrumbs([{ label: "About" }], { base }))
     .replace("<!-- FOOTER -->", renderFooter({ base }));
 

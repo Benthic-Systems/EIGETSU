@@ -55,11 +55,11 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
   cdp.socket?.addEventListener?.("message", e => { const m = JSON.parse(e.data); if (!m.id && /exception|error|crash/i.test(m.method||"")) events.push(m); });
   await send("Emulation.setDeviceMetricsOverride", {width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const ready = () => waitFor(async () => {
-    try { return await evaluate('!!document.querySelector("#mode-standard") && !document.querySelector("#folder-remember").disabled'); }
+    try { return await evaluate('!!document.querySelector("#mode-research") && !document.querySelector("#folder-remember").disabled'); }
     catch (error) { ready.lastError = error.message; return false; }
   }, "viewer init").catch(async error => {
     let state = null;
-    try { state = await evaluate('({href:location.href,mode:!!document.querySelector("#mode-standard"),remember:document.querySelector("#folder-remember")?.disabled,readyState:document.readyState})'); } catch {}
+    try { state = await evaluate('({href:location.href,mode:!document.querySelector("#research-area")?.hidden,remember:document.querySelector("#folder-remember")?.disabled,readyState:document.readyState})'); } catch {}
     throw new Error(error.message + " lastError=" + (ready.lastError||"") + " state=" + JSON.stringify(state) + " events=" + JSON.stringify(events));
   });
   const navigate = async (hash="") => {
@@ -71,7 +71,9 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
     const box = await evaluate(`(() => {
       const el=document.querySelector(${JSON.stringify(selector)});
       if(!el)return {error:"missing"};
-      el.scrollIntoView?.({block:"center"});
+      const r0=el.getBoundingClientRect();
+      const inView = r0.width>0 && r0.height>0 && r0.top>=0 && r0.bottom<=innerHeight && r0.left>=0 && r0.right<=innerWidth;
+      if(!inView) el.scrollIntoView?.({block:"center"});
       const r=el.getBoundingClientRect(), s=getComputedStyle(el);
       return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height,iw:innerWidth,ih:innerHeight,
         disabled:!!el.disabled,hidden:!!el.hidden,display:s.display,visibility:s.visibility,
@@ -85,6 +87,15 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
     await send("Input.dispatchMouseEvent", {type:"mousePressed", x:box.x, y:box.y, button:"left", buttons:1, clickCount:1});
     await send("Input.dispatchMouseEvent", {type:"mouseReleased", x:box.x, y:box.y, button:"left", buttons:0, clickCount:1});
     return box;
+  };
+  // Rail tabs (files/favorites/recent) are only visible in preview; the
+  // browse workspaces expose a real "Return to preview" control.
+  const ensurePreview = async () => {
+    const inBrowse = await evaluate('["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)');
+    if (inBrowse) {
+      await mouseClick("#preview-shortcut");
+      await waitFor(()=>evaluate('!["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)'),"preview visible");
+    }
   };
   const row = async name => {
     const found = await evaluate(`(() => {
@@ -105,6 +116,8 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       assert.equal(await evaluate('!document.querySelector("#folder-panel").hidden'),true);
       assert.deepEqual(await evaluate('[...document.querySelectorAll(".viewer-steps strong")].map(x=>x.textContent)'),["Open","Browse","Preview"]);
       await mouseClick("#try-sample");
+      // Title is the default before click; wait for the real browse->preview transition.
+      await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="files" && !document.querySelector("#preview-inspector").hidden'),"preview visible after sample");
       await title("Procedural gate");
       if(width<600){
         await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.mobilePanel==="preview"'),"phone preview");
@@ -122,7 +135,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       assert.equal(await evaluate('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")'),"true");
       await mouseClick("#mode-research");
       assert.equal(await evaluate('!document.querySelector("#research-area").hidden'),true);
-      await mouseClick("#mode-standard");
+      await mouseClick("#mode-research");
     }
     await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   });
@@ -164,7 +177,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await evaluate(`document.querySelector('[data-eigetsu-theme-value="${theme}"]').click();true`);
       const brandContrast=await contrast(".eigetsu-brand",".eigetsu-site-header");
       assert.ok(brandContrast>=4.5,"brand contrast "+theme+" "+brandContrast);
-      assert.ok(await contrast("#topbar-folder-button",".viewer-toolbar")>=4.5,"toolbar contrast "+theme);
+      assert.ok(await contrast("#folder-tab",".viewer-toolbar")>=4.5,"toolbar contrast "+theme);
     }
     for(const [width,height] of [[1920,1080],[390,844]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
@@ -180,7 +193,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       assert.equal(await evaluate('document.activeElement.matches(":focus-visible")'),true);
-      assert.equal(await evaluate('document.activeElement.matches(`[data-eigetsu-menu-toggle],#eigetsu-primary-nav a`)'),true);
+      assert.equal(await evaluate('document.activeElement.matches(`[data-eigetsu-menu-toggle],#eigetsu-primary-nav a,#eigetsu-primary-nav [data-eigetsu-nav-trigger]`)'),true);
       if(width<600){
         await mouseClick("#viewer-tools summary");
         assert.equal(await evaluate('document.querySelector("#viewer-tools").open'),true);
@@ -192,6 +205,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
   });
   await t.test("orbit survives a folder and session tab round trip",async()=>{
     await navigate("?case=camera");
+    await ensurePreview();
     await mouseClick("#files-tab");await row("Procedural gate");await title("Procedural gate");
     const rect=await evaluate('(()=>{const r=document.querySelector("#model-canvas").getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};})()');
     await new Promise(r=>setTimeout(r,200));
@@ -203,13 +217,16 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
     await new Promise(r=>setTimeout(r,200));
     const before=(await send("Page.captureScreenshot",{format:"png",clip:rect})).data;
     assert.notEqual(digest(before),digest(initial),"orbit changes the rendered view");
-    await mouseClick("#folder-tab");await mouseClick("#files-tab");await title("Procedural gate");
+    await mouseClick("#folder-tab");
+    await ensurePreview();
+    await mouseClick("#files-tab");await title("Procedural gate");
     await new Promise(r=>setTimeout(r,200));
     const after=(await send("Page.captureScreenshot",{format:"png",clip:rect})).data;
     assert.equal(digest(after),digest(before),"same camera after returning to session");
   });
   await t.test("plain visit, direct demo link and history",async()=>{
     await navigate("?case=plain");
+    await ensurePreview();
     await mouseClick("#files-tab");await row("Wave pattern");await title("Wave pattern");
     await hashHas("demo:demo-texture");
     const back=await send("Page.getNavigationHistory");
@@ -226,6 +243,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
   });
   await t.test("demo Recent entries reopen",async()=>{
     await navigate("?case=recent");
+    await ensurePreview();
     await mouseClick("#files-tab");await row("Procedural gate");await title("Procedural gate");
     await row("Wave pattern");await title("Wave pattern");
     await mouseClick("#recent-tab");

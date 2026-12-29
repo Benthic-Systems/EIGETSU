@@ -5,7 +5,7 @@ import {readFile,mkdtemp,mkdir,writeFile,rm,realpath} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import {checkCatalog,checkCollections,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait} from "../../website/archive/archive-core.js";
+import {checkCatalog,checkCollections,checkCollectionConsistency,collectionCatalogPath,hostedImagePath,imageType,publicURL,previewURL,archiveDisplayName,sortArchiveItems,hasCuratedPortrait,collectionKindLabel,itemVerificationLabel,matchesArchiveFilters,emptyArchiveMessage} from "../../website/archive/archive-core.js";
 import {verifyHosted,verifyCollections} from "./verify-hosted.mjs";
 
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=","base64");
@@ -148,4 +148,129 @@ test("opaque source filenames have descriptive labels without changing image ide
     assert.equal(entry.hostedPath,"media/"+filename.replace(/\.webp$/,".jpg"));
     assert.equal(entry.character,null);
   }
+});
+
+
+test("collection registry accepts kind/localOnly metadata and rejects invalid values",()=>{
+  const official={id:"official-media-demo",title:"Official media (synthetic demo)",kind:"official-media",catalog:"collections/official-media-demo/catalog.json"};
+  const ingame={id:"in-game-local-demo",title:"In-game captures (local-only demo)",kind:"in-game",localOnly:true,summary:"Local-only synthetic demo.",catalog:"collections/in-game-local-demo/catalog.json"};
+  const registry={version:1,collections:[official,ingame]};
+  assert.equal(checkCollections(registry),registry);
+  assert.throws(()=>checkCollections({...registry,collections:[{...official,kind:"other"}]}),/kind/);
+  assert.throws(()=>checkCollections({...registry,collections:[{...ingame,localOnly:"yes"}]}),/localOnly/);
+});
+
+test("local-only/in-game collections reject hosted media and kind mismatches stay backward-compatible",()=>{
+  const hosted={name:"Hosted",filename:"demo.png",category:"Screenshot",character:null,size:1,sha256:"a".repeat(64),hostedPath:"media/demo.png"};
+  const meta={name:"Meta",filename:"demo.png",category:"Screenshot",character:null,size:1,sha256:"b".repeat(64)};
+  const ingameCatalog={version:1,kind:"in-game",title:"In-game",sourcePage:"https://example.com/eigetsu/demo/in-game",items:[meta]};
+  const badInGame={...ingameCatalog,items:[{...hosted,sha256:"c".repeat(64)}]};
+  assert.throws(()=>checkCatalog(badInGame),/hosted media/);
+  assert.throws(()=>checkCollectionConsistency({id:"in-game-local-demo",title:"In-game",kind:"in-game",localOnly:true,catalog:"collections/in-game-local-demo/catalog.json"},badInGame),/hosted media/);
+  assert.throws(()=>checkCollectionConsistency({id:"in-game-local-demo",title:"In-game",localOnly:true,catalog:"collections/in-game-local-demo/catalog.json"},{version:1,title:"No kind",sourcePage:"https://example.com/eigetsu/demo/in-game",items:[{...hosted,sha256:"d".repeat(64)}]}),/hosted media/);
+  assert.throws(()=>checkCollectionConsistency({id:"official-media-demo",title:"Official",kind:"official-media",catalog:"collections/official-media-demo/catalog.json"},ingameCatalog),/kind/);
+  // Backward-compatible: existing official catalog has no kind and no new required fields.
+  const legacy={version:1,title:"Legacy",sourcePage:"https://example.com/page",items:[{...hosted,sha256:"e".repeat(64),imageUrl:"https://example.com/demo.png"}]};
+  assert.equal(checkCatalog(legacy),legacy);
+  assert.equal(checkCollectionConsistency({id:"fate-sr-third-anniversary",title:"Legacy",kind:"official-media",catalog:"catalog.json"},legacy),legacy);
+});
+
+test("catalog validates official-media metadata fields and verification states",()=>{
+  const official=checkCatalog({
+    version:1,kind:"official-media",title:"Official media (synthetic demo)",summary:"Synthetic demo.",
+    sourcePage:"https://example.com/eigetsu/demo/official-media",
+    items:[{
+      name:"Demo artwork",filename:"demo-art.png",category:"Artwork",character:"Sample character",
+      characters:["Sample character"],mediaType:"Artwork",title:"Demo artwork",date:"2026-01-01",
+      sourceLink:"https://example.com/eigetsu/demo/artwork-01",credits:"Demo Artist (synthetic)",
+      rights:"Demo rights (synthetic)",availability:"Metadata only.",verification:"verified",
+      synthetic:true,notes:"Synthetic demo record.",size:100,sha256:"1".repeat(64)
+    }]
+  });
+  assert.equal(official.items[0].verification,"verified");
+  assert.throws(()=>checkCatalog({version:1,title:"Bad",sourcePage:"https://example.com/x",items:[{...official.items[0],sha256:"2".repeat(64),verification:"maybe"}]}),/verification/);
+  assert.throws(()=>checkCatalog({version:1,title:"Bad",sourcePage:"https://example.com/x",items:[{...official.items[0],sha256:"3".repeat(64),sourceLink:"javascript:alert(1)"}]}),/source URL/);
+  assert.throws(()=>checkCatalog({version:1,title:"Bad",sourcePage:"https://example.com/x",items:[{...official.items[0],sha256:"4".repeat(64),characters:[123]}]}),/characters/);
+});
+
+test("filters match category/type/verification/search and keep hosted-only behavior",()=>{
+  const items=[
+    {name:"Demo artwork",title:"Demo artwork",filename:"demo-art.png",category:"Artwork",character:"Sample character",characters:["Sample character"],mediaType:"Artwork",verification:"verified",credits:"Demo Artist",sha256:"a".repeat(64),size:1},
+    {name:"Demo merch",title:"Demo merchandise",filename:"demo-merch.jpg",category:"Merchandise",character:null,characters:["Sample character"],mediaType:"Merchandise",verification:"uncertain",notes:"incomplete",hostedPath:"media/demo.png",sha256:"b".repeat(64),size:1}
+  ];
+  assert.equal(matchesArchiveFilters(items[0],{query:"artist"}),true);
+  assert.equal(matchesArchiveFilters(items[1],{category:"Artwork"}),false);
+  assert.equal(matchesArchiveFilters(items[0],{mediaType:"Artwork"}),true);
+  assert.equal(matchesArchiveFilters(items[1],{verification:"verified"}),false);
+  assert.equal(matchesArchiveFilters(items[0],{hostedOnly:true}),false);
+  assert.equal(matchesArchiveFilters(items[1],{hostedOnly:true}),true);
+  assert.equal(matchesArchiveFilters(items[1],{query:"incomplete"}),true);
+});
+
+test("search matches computed Collection image labels from the existing catalog",async()=>{
+  const actual=JSON.parse(await readFile(new URL("../../website/archive/catalog.json",import.meta.url),"utf8"));
+  const item17=actual.items[16];
+  const item18=actual.items[17];
+  assert.equal(archiveDisplayName(item17,16),"Collection image 17");
+  assert.equal(archiveDisplayName(item18,17),"Collection image 18");
+  assert.equal(matchesArchiveFilters(item17,{query:"Collection image 17",displayName:archiveDisplayName(item17,16)}),true);
+  assert.equal(matchesArchiveFilters(item18,{query:"collection image 18",displayName:archiveDisplayName(item18,17)}),true);
+  assert.equal(matchesArchiveFilters(item17,{query:"Collection image 18",displayName:archiveDisplayName(item17,16)}),false);
+  // without displayName the computed label is not matched
+  assert.equal(matchesArchiveFilters(item17,{query:"Collection image 17"}),false);
+});
+
+test("search matches computed display label for synthetic metadata records",()=>{
+  const item={name:"demo-ingame-capture-01",filename:"demo-ingame-capture-01.png",category:"Other",size:1,sha256:"1".repeat(64)};
+  const label=archiveDisplayName(item,0);
+  assert.equal(label,"Collection image 1");
+  assert.equal(matchesArchiveFilters(item,{query:"Collection image 1",displayName:label}),true);
+  assert.equal(matchesArchiveFilters(item,{query:"collection image 1",displayName:label}),true);
+  assert.equal(matchesArchiveFilters(item,{query:"Collection image 2",displayName:label}),false);
+});
+
+test("distinct collection kinds and empty states are explicit",()=>{
+  assert.equal(collectionKindLabel("official-media"),"Official media");
+  assert.equal(collectionKindLabel("in-game"),"In-game");
+  assert.equal(itemVerificationLabel("uncertain"),"Uncertain");
+  assert.match(emptyArchiveMessage({hasItems:false,localOnly:true,kind:"in-game"}),/local-only/i);
+  assert.match(emptyArchiveMessage({hasItems:true,kind:"official-media"}),/No matching/);
+  assert.match(emptyArchiveMessage({hasItems:false,kind:"official-media"}),/No items/);
+});
+
+test("actual archive registry distinguishes in-game and official media demo collections",async()=>{
+  const registry=JSON.parse(await readFile(new URL("../../website/archive/collections.json",import.meta.url),"utf8"));
+  checkCollections(registry);
+  const byId=new Map(registry.collections.map(x=>[x.id,x]));
+  assert.equal(byId.get("fate-sr-third-anniversary").kind,"official-media");
+  assert.equal(byId.get("official-media-demo").kind,"official-media");
+  assert.equal(byId.get("in-game-local-demo").kind,"in-game");
+  assert.equal(byId.get("in-game-local-demo").localOnly,true);
+  for(const id of ["official-media-demo","in-game-local-demo"]){
+    const entry=byId.get(id);
+    const catalog=checkCatalog(JSON.parse(await readFile(new URL("../../website/archive/"+entry.catalog,import.meta.url),"utf8")));
+    assert.ok(catalog.items.length>0);
+    assert.ok(catalog.items.every(item=>item.synthetic===true));
+    assert.ok(catalog.items.every(item=>item.hostedPath==null));
+    assert.ok(catalog.items.every(item=>typeof item.sourceLink==="string"));
+    assert.ok(catalog.items.every(item=>item.verification==="verified"||item.verification==="uncertain"));
+  }
+});
+
+test("archive page exposes filter and metadata controls for the pilot",async()=>{
+  const page=await readFile(new URL("../../website/archive/index.html",import.meta.url),"utf8");
+  const script=await readFile(new URL("../../website/archive/archive.js",import.meta.url),"utf8");
+  const css=await readFile(new URL("../../website/archive/archive.css",import.meta.url),"utf8");
+  for (const token of ["id=\"media-type\"", "id=\"verification\"", "id=\"collection-kind\"", "id=\"collection-local-note\"", "id=\"preview-media-type\"", "id=\"preview-rights\"", "id=\"preview-verification\""]) {
+    assert.ok(page.includes(token), token);
+  }
+  assert.match(script,/collectionKindLabel/);
+  assert.match(script,/emptyArchiveMessage/);
+  assert.match(script,/matchesArchiveFilters/);
+  assert.match(script,/checkCollectionConsistency/);
+  assert.match(script,/data-sha256/);
+  assert.match(script,/aria-label/);
+  assert.match(script,/displayName:archiveDisplayName/);
+  assert.match(script,/querySelectorAll\("\[data-sha256\]"\)/);
+  assert.match(css,/record-card/);
 });

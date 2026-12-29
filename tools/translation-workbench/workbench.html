@@ -1,7 +1,7 @@
   <div class="workbench-intro">
     <p class="eyebrow">Human localization · Local workspace</p>
     <h1>Translation Workbench</h1>
-    <p class="intro-copy">Compare source context, edit Spanish, and move lines through human review. Files and drafts stay in this browser.</p>
+    <p class="intro-copy">Compare source context, edit Spanish, and move lines through human review. Files and drafts stay in this browser. The bundled demo and offline installer preview are synthetic examples, not an approved translation pack. You may import your own private CSV files for local human translation.</p>
   </div>
   <section class="project-bar" aria-label="Local project controls">
     <div class="project-identity"><span class="eyebrow">Active project</span><strong id="project-name">Moonlit Atlas</strong><span id="project-type" class="muted">Fictional demo</span></div>
@@ -84,7 +84,7 @@
       <p id="capability-state" class="muted">No scoped capability manifest loaded.</p>
       <button id="capability-button" type="button">Load capability manifest</button>
       <button id="clear-capability" type="button" hidden>Remove manifest</button>
-      <p class="muted">Formatting and glyph checks are advisory. The offline ARCH repacker currently accepts one mapped edit at a time. Versioned handoff files carry chapter CSV and review metadata for the packaging team.</p>
+      <p class="muted">Formatting and glyph checks are advisory. The offline ARCH repacker currently accepts one mapped edit at a time. Version 1 handoff files carry chapter data and review metadata for the packaging team. Source text and review metadata are private working data; handle only through approved channels. Export a handoff before replacing or restoring the active project. Restore validates the version 1 handoff, asks for confirmation and replaces the active project.</p>
       <details>
         <summary>Export one mapped ARCH edit</summary>
         <p class="muted">Enter coordinates verified outside this page for the selected approved line. CSV IDs are not ARCH coordinates.</p>
@@ -101,7 +101,7 @@
   <dialog id="import-dialog">
     <form id="import-form">
       <h2>Import chapters locally</h2>
-      <p>Each CSV needs <code>id, dialogue_id, ja, en, es</code>. The filename becomes the chapter name. Review names before replacing the active project.</p>
+      <p>Each CSV must be UTF-8 and contain <code>id, dialogue_id, ja, en, es</code> columns in any order. The filename becomes the chapter name. Chapter CSV export omits review metadata. Export a version 1 handoff before replacing or restoring the active project to preserve chapter text and review metadata. A chapter CSV preserves text only. Restore validates the handoff, asks for confirmation, then replaces the active project. Review names before replacing.</p>
       <label>Project name<input id="import-name" value="Local translation" required></label>
       <div id="import-preview"></div>
       <p id="import-error" role="alert"></p>

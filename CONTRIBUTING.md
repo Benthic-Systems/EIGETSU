@@ -19,6 +19,7 @@ Contributions are welcome when they include clear scope, reproducible evidence, 
 ## Code and documentation
 
 - Website changes: read the [website architecture](docs/website/README.md) and the [design system](website/shared/DESIGN-SYSTEM.md) before changing anything under `website/`.
+- Website publication to GitHub Pages is manual; the publication gate does not control visibility of the public Git repository. Follow the [research publication standard](docs/website/RESEARCH-PUBLICATION-STANDARD.md). Restricted material belongs in private storage outside the public Git repository; do not name restricted files or describe their contents in public documentation. The owner permission decision remains private. Do not claim deployment or user acceptance without evidence.
 - Explain the problem being solved.
 - Include tests or validation steps where practical.
 - Update relevant documentation.

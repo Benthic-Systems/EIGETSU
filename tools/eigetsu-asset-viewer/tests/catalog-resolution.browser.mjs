@@ -33,7 +33,20 @@ function archiveFixture(records){
   });
   return Buffer.concat([Buffer.alloc(16),...parts]);
 }
+function wishElement(hex,payload){return Buffer.concat([Buffer.from(hex,"hex"),Buffer.from([0x80|payload.length]),payload]);}
+function wishUint(value,length=1){const out=Buffer.alloc(length);for(let i=length-1;i>=0;i--){out[i]=value&255;value=Math.floor(value/256);}return out;}
+function wishWebm(){
+  const text=s=>Buffer.from(s,"latin1");
+  const ebml=wishElement("1a45dfa3",Buffer.concat([wishElement("4282",text("webm")),wishElement("4287",wishUint(4))]));
+  const info=wishElement("1549a966",wishElement("4489",Buffer.from([0x40,0xc8,0x1c,0x80,0,0,0,0])));
+  const video=wishElement("e0",Buffer.concat([wishElement("b0",wishUint(1920,2)),wishElement("ba",wishUint(1080,2))]));
+  const track=wishElement("ae",Buffer.concat([wishElement("83",wishUint(1)),wishElement("86",text("V_VP9")),video]));
+  const tracks=wishElement("1654ae6b",track);
+  const segment=Buffer.concat([Buffer.from("18538067ff","hex"),info,tracks,Buffer.from("1f43b67580","hex")]);
+  return Buffer.concat([ebml,segment]);
+}
 const hash=b=>createHash("sha256").update(b).digest("hex");
+const wishBytes=wishWebm(),wishHash=hash(wishBytes);
 const target=(name,fileId,bytes)=>({id:name,name,aliases:[],variant:"Synthetic",status:"reference",
   evidence:"Synthetic test fixture",fileId,sha256:hash(bytes)});
 const entries=[
@@ -55,10 +68,17 @@ test("catalog resolution in the browser uses verified local payloads and respect
         catch(error){if(error.code!=="ENOENT")throw error;data=await readFile(new URL("../../../website/"+name,import.meta.url));}
       }else data=await readFile(new URL("../src/"+name,import.meta.url));
       if(name==="catalog.js"){
-        const source=data.toString(), start=source.indexOf("export const referenceEntries = [");
+        const source=data.toString().replace("72c87e7f10fc8742f1aa630ffb26b5dfc883005cf6c508df6cf66591c7fade28",wishHash);
+        const refStart=source.indexOf("export const referenceEntries = [");
+        const researchStart=source.indexOf("export const researchReferenceEntries = [");
+        const start=researchStart>=0?researchStart:refStart;
         const end=source.indexOf("const hashPattern",start);
-        if(start<0||end<0)throw Error("Catalog fixture substitution failed");
-        data=source.slice(0,start)+"export const referenceEntries = "+JSON.stringify(entries)+";"+source.slice(end);
+        if(start<0||refStart<0||end<0)throw Error("Catalog fixture substitution failed");
+        // Preserve exports: app.js imports allReferenceEntries (and referenceEntries).
+        const fixture="export const researchReferenceEntries = [];\n"
+          +"export const referenceEntries = "+JSON.stringify(entries)+";\n"
+          +"export const allReferenceEntries = [...referenceEntries, ...researchReferenceEntries];\n";
+        data=source.slice(0,start)+fixture+source.slice(end);
       }
       res.writeHead(200,{"Content-Type":browserAssets.get(name),"Cache-Control":"no-store"}).end(data);
     }catch(error){console.error("Fixture server:",name,error.message);res.writeHead(500).end();}
@@ -86,11 +106,29 @@ test("catalog resolution in the browser uses verified local payloads and respect
   };
   const wait=(expression,label)=>waitFor(()=>evaluate(expression),label,30000);
   const click=async selector=>{
-    const box=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;
-      e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height};})()`);
-    assert.ok(box?.w&&box.h,"visible control "+selector);
+    // Center the target in every scrollable ancestor, then wait for layout
+    // before measuring the pointer location.
+    const box=await evaluate(`(async()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;
+      for(let parent=e.parentElement;parent;parent=parent.parentElement){
+        const style=getComputedStyle(parent),scrolls=/(auto|scroll|hidden)/.test(style.overflowY)&&parent.scrollHeight>parent.clientHeight;
+        if(scrolls){const r=e.getBoundingClientRect(),p=parent.getBoundingClientRect();parent.scrollTop+=(r.top+r.height/2)-(p.top+p.height/2);}
+      }
+      const r0=e.getBoundingClientRect();if(r0.top<0||r0.bottom>innerHeight)window.scrollBy(0,(r0.top+r0.height/2)-innerHeight/2);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      // Browser Back can restore its previous scroll position after the first layout pass.
+      for(let parent=e.parentElement;parent;parent=parent.parentElement){
+        const style=getComputedStyle(parent),scrolls=/(auto|scroll|hidden)/.test(style.overflowY)&&parent.scrollHeight>parent.clientHeight;
+        if(scrolls){const r=e.getBoundingClientRect(),p=parent.getBoundingClientRect();parent.scrollTop+=(r.top+r.height/2)-(p.top+p.height/2);}
+      }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));      const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,
+        top:r.top,bottom:r.bottom,left:r.left,right:r.right,hit:(()=>{const h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {ok:e.contains(h),tag:h?.tagName,id:h?.id,cls:h?.className};})(),viewportHeight:innerHeight,viewportWidth:innerWidth,ancestors:(()=>{const a=[];for(let p=e.parentElement;p;p=p.parentElement){const q=p.getBoundingClientRect();a.push({tag:p.tagName,id:p.id,cls:p.className,top:q.top,height:q.height,client:p.clientHeight,scroll:p.scrollHeight,st:p.scrollTop,overflow:getComputedStyle(p).overflowY});}return a;})()};})()`);
+    assert.ok(box?.w&&box.h&&box.top>=0&&box.bottom<=box.viewportHeight&&box.left>=0&&box.right<=box.viewportWidth,"visible control "+selector+" "+JSON.stringify(box));
+    assert.equal(box.hit.ok,true,"actual pointer target "+selector+" "+JSON.stringify(box));
     await send("Input.dispatchMouseEvent",{type:"mousePressed",x:box.x,y:box.y,button:"left",clickCount:1});
     await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:box.x,y:box.y,button:"left",clickCount:1});
+  };  const ensurePreview=async()=>{
+    const inBrowse=await evaluate('["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)');
+    if(inBrowse){await click("#preview-shortcut");await wait('!["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)',"preview visible");}
   };
   const selectFolder=async(name,files)=>{
     const items=files.map(([filename,b])=>[name+"/"+filename,b.toString("base64")]);
@@ -102,7 +140,7 @@ test("catalog resolution in the browser uses verified local payloads and respect
       const input=document.querySelector("#folder-input");input.files=dt.files;input.dispatchEvent(new Event("change"));return true;
     })()`);
     await wait(`document.querySelector("#folder-status").textContent.includes("Found ") &&
-      document.querySelector("#topbar-folder-name").textContent.includes(${JSON.stringify(name)})`,"folder indexed "+name);
+      document.querySelector("#status-folder").textContent.includes(${JSON.stringify(name)})`,"folder indexed "+name);
   };
   const selectCatalog=async name=>{
     await click("#catalog-tab");
@@ -167,9 +205,42 @@ test("catalog resolution in the browser uses verified local payloads and respect
       window.__started=true;return new Promise(resolve=>{window.__release=()=>read.call(this).then(resolve);});};})()`);
   await selectCatalog("Slow");
   await wait("window.__started===true","delayed read started");
+  await ensurePreview();
   await click("#files-tab");
   await evaluate("window.__release();true");
   await wait('document.querySelector("#files-tab").getAttribute("aria-pressed")==="true"',"navigation wins");
   await new Promise(r=>setTimeout(r,300));
   assert.equal(await title(),"renamed.g1m");
-});
+
+  // A failed bounded header read remains a relevant uniqueness candidate.
+  await evaluate('(()=>{const arrayBuffer=File.prototype.arrayBuffer,slice=File.prototype.slice;File.prototype.arrayBuffer=function(){if(this.webkitRelativePath.includes("/unreadable/"))return Promise.reject(Error("synthetic denied read"));return arrayBuffer.call(this);};File.prototype.slice=function(...args){const blob=slice.apply(this,args);if(this.webkitRelativePath.includes("/unreadable/"))return {arrayBuffer:()=>Promise.reject(Error("synthetic denied header"))};return blob;};})()');
+  await selectFolder("WishDuplicate",[["readable/da4428a1.bin",wishBytes],["unreadable/da4428a1.bin",wishBytes]]);
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  const selectWish=async()=>{
+    await click("#catalog-tab");
+    await evaluate('document.querySelector("#search").value="A Wish";document.querySelector("#search").dispatchEvent(new Event("input"));true');
+    await wait('!![...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish"))',"A Wish catalog row");
+    await evaluate('(()=>{const row=[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish"));row.dataset.fixture="wish";return true;})()');
+    await click('.asset-row[data-fixture="wish"]');
+  };
+  await selectWish();
+  await wait('document.querySelector("#catalog-message").textContent.includes("A candidate could not be read")',"unreadable duplicate fails closed");
+  assert.equal(await title(),"renamed.g1m");
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Open in viewer","unreadable identity offers explicit fallback");
+  await click("#catalog-open");
+  assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),true,"fallback opens the local file chooser");
+  await click("#movie-link-close");
+
+  // Hold the exact candidate hash while the real mobile Back control is used.
+  await selectFolder("WishUnique",[["da4428a1.bin",wishBytes]]);
+  await evaluate('(()=>{const subtle=crypto.subtle,original=subtle.digest.bind(subtle);window.__holdWishHash=true;window.__wishHashStarted=false;subtle.digest=(algorithm,bytes)=>{if(window.__holdWishHash&&!window.__wishHashStarted){window.__wishHashStarted=true;return new Promise(resolve=>window.__releaseWishHash=()=>original(algorithm,bytes).then(resolve));}return original(algorithm,bytes);};})()');
+  await selectWish();
+  await wait("window.__wishHashStarted===true","held A Wish hash");
+  await click("#catalog-back");
+  await evaluate("window.__holdWishHash=false;window.__releaseWishHash();true");
+  await wait('document.querySelector(".workspace").dataset.mobilePanel==="library"',"Back returns to catalog list");
+  await new Promise(r=>setTimeout(r,300));
+  assert.equal(await evaluate('document.querySelector("#catalog-tab").getAttribute("aria-pressed")'),"true");
+  assert.equal(await title(),"renamed.g1m","stale hash cannot override Back");
+  await selectWish();
+  await wait('document.querySelector("#files-tab").getAttribute("aria-pressed")==="true" && document.querySelector("#asset-title").textContent==="A Wish"',"unique exact match opens A Wish");});

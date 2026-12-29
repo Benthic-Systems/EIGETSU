@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../../../website/shared/theme/tokens.css"><link rel="stylesheet" href="../../../../website/shared/theme/themes.css"><link rel="stylesheet" href="../../../../website/archive/archive.css"><title>Synthetic archive layout</title></head>
+<body><main id="main" tabindex="-1"><h1>Image archive</h1><div class="collection-bar">
+<label id="collection-picker" class="collection-picker">Collection<select id="collection"><option>Paper Lantern Studies</option></select></label>
+<label class="sort-picker">Sort by<select id="sort"><option>Collection order</option><option>Name A-Z</option></select></label>
+<details class="filter-details"><summary>Search &amp; filters</summary><label>Search<input id="search" type="search" placeholder="Name"></label></details></div>
+<div id="gallery" class="gallery" aria-label="Image previews">
+<button class="tile" type="button" aria-label="Open Blue Orbit"><span class="tile-media"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%232d5685'/%3E%3Ccircle cx='50' cy='50' r='28' fill='%23bde5df'/%3E%3C/svg%3E"></span><span class="tile-caption">Blue Orbit</span></button>
+<button class="tile" type="button" aria-label="Open Amber Arch"><span class="tile-media"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23a5592a'/%3E%3Cpath d='M20 80V50a30 30 0 0 1 60 0v30' fill='none' stroke='%23ffe3a1' stroke-width='8'/%3E%3C/svg%3E"></span><span class="tile-caption">Amber Arch</span></button>
+</div><dialog id="preview"><button id="close-preview" type="button">Close preview</button><p>Blue Orbit</p></dialog>
+<script>document.querySelectorAll('.tile').forEach(button=>button.addEventListener('click',()=>{document.querySelector('#preview p').textContent=button.getAttribute('aria-label').replace('Open ','');document.querySelector('#preview').showModal()}));document.querySelector('#close-preview').addEventListener('click',()=>document.querySelector('#preview').close());</script>
+</main></body></html>

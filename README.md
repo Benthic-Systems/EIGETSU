@@ -8,6 +8,8 @@ This repository is the central home for the initiative: its vision, roadmap, pro
 
 Research and tooling initiative. The [master roadmap](roadmap/MASTER-ROADMAP.md) tracks planned work and milestones.
 
+**Website publication (factual):** production is `05e5697` (2026-12-28). PR #201 (`98ca935`) is merged but awaiting publication. Any later candidate is not a release.
+
 ## Focus areas
 
 - **Graphics and performance**: image quality, anti-aliasing, rendering behavior, frame pacing, and performance analysis.

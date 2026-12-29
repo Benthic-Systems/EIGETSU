@@ -33,10 +33,17 @@ test("wide cloth opens from files and catalog and survives preset changes", {tim
       }else data=await readFile(new URL((process.env.EIGETSU_TEST_BUILT_VIEWER==="1"
         ?"../../../website/viewer/":"../src/")+name,import.meta.url));
       if(name==="catalog.js"){
-        const source=data.toString(), start=source.indexOf("export const referenceEntries = [");
+        const source=data.toString();
+        const refStart=source.indexOf("export const referenceEntries = [");
+        const researchStart=source.indexOf("export const researchReferenceEntries = [");
+        const start=researchStart>=0?researchStart:refStart;
         const end=source.indexOf("const hashPattern",start);
-        if(start<0||end<0)throw Error("Catalog fixture substitution failed");
-        data=source.slice(0,start)+"export const referenceEntries = "+JSON.stringify(entries)+";"+source.slice(end);
+        if(start<0||refStart<0||end<0)throw Error("Catalog fixture substitution failed");
+        // Preserve exports: app.js imports allReferenceEntries (and referenceEntries).
+        const fixture="export const researchReferenceEntries = [];\n"
+          +"export const referenceEntries = "+JSON.stringify(entries)+";\n"
+          +"export const allReferenceEntries = [...referenceEntries, ...researchReferenceEntries];\n";
+        data=source.slice(0,start)+fixture+source.slice(end);
       }
       res.writeHead(200,{"Content-Type":browserAssets.get(name),"Cache-Control":"no-store"}).end(data);
     }catch(error){console.error("Fixture server:",name,error.message);res.writeHead(500).end();}
@@ -80,7 +87,7 @@ test("wide cloth opens from files and catalog and survives preset changes", {tim
       const input=document.querySelector("#folder-input");input.files=dt.files;input.dispatchEvent(new Event("change"));return true;
     })()`);
     await wait(`document.querySelector("#folder-status").textContent.includes("Found ") &&
-      document.querySelector("#topbar-folder-name").textContent.includes(${JSON.stringify(name)})`,"folder indexed "+name);
+      document.querySelector("#status-folder").textContent.includes(${JSON.stringify(name)})`,"folder indexed "+name);
   };
   const selectCatalog=async name=>{
     await click("#catalog-tab");

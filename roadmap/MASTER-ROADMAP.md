@@ -87,14 +87,15 @@ Potential projects:
 
 ## Stage 6: Community ecosystem
 
-- [x] Public documentation site implementation. Live-site acceptance remains a separate check.
+- [x] Public documentation site implementation. Publication and live-site acceptance remain separate checks. The Visual QA reference is [the subsystem map](../docs/maintenance/subsystem-map.md#subsystem-maintenance-map); the source file is absent from this documentation-only stage.
   - [x] Phase A - canonical website architecture (PR #118).
   - [x] Phase B - shared navigation and page components (PR #125).
   - [x] Phase C - Research section and publication infrastructure (PR #135). Public examples remain synthetic.
   - [x] Phase D - Explore integration and existing application links (PR #134).
   - [x] Phase E - Dialogue Workbench relocation and legacy redirect (PR #137).
   - [x] Phase F - About page (PR #136).
-  - [x] Phase G - accessibility and regression work merged in PR #139. The Pages workflow succeeded at the baseline recorded in the [maintenance handoff](../docs/maintenance/README.md). Live-site acceptance is a separate check.
+  - [x] Phase G - accessibility and regression work merged in PR #139. The Pages workflow succeeded at the baseline recorded in the [maintenance handoff](../docs/maintenance/README.md).
+  - **Publication status (factual):** production is `05e5697` (2026-12-28). PR #201 (`98ca935`) is merged but awaiting Pages publication. A later candidate adds standalone browsing, inline contact sheets, verified caption auto-linking and an overlay; focused checks passed, but integrated review and deployment are pending, so it is not a release. Live-site acceptance is a separate check. See [#194](https://github.com/Benthic-Systems/EIGETSU/issues/194), [#140](https://github.com/Benthic-Systems/EIGETSU/issues/140) and [#213](https://github.com/Benthic-Systems/EIGETSU/issues/213); runtime acceptance under #213 remains unverified.
 - [x] Translation Hub and local human Translation Workbench baseline (PR #138). PR #142 added a fictional, offline installer preview. Issue #143 awaits a reviewed Spanish pack and authorized runtime validation. Release remains separate.
 - [ ] Character Studio remains proposed pending separate scope and rights approval.
 - [ ] Asset Viewer finish line, issue #144. PR #145 merged Phase 4 navigation and PR #146 merged character visibility and selection recovery. Synthetic checks passed as reported in the PRs. Real-character acceptance remains open.

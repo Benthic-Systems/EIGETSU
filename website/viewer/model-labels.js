@@ -47,7 +47,7 @@ export const curatedLabels = modelLabelRows.map(row => {
     return {...makePersonalLabel({
       name: row.name,
       aliases: (row.aliases || []).join(","),
-      variant: "Contact sheet",
+      variant: "Model",
       evidence: "Character label supplied by the project owner from the model contact sheet (2026-12-20); the identity is not independently verified.",
       sha256: row.sha256,
       fileId: row.fileId

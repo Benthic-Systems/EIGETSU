@@ -529,24 +529,49 @@ export function sharedPartsSummary(result) {
 // cloth streams remain separate and are not excluded by this profile.
 // This is an inferred artistic selection, not the game's authentic default.
 export const SABER_NEUTRAL_PROFILE = Object.freeze({
+  label: "Saber · MASTER-directed M4 appearance (Inferred)",
   sha256: "f559e778d4e032216fe63bba7a68568f1f1dc4204ebeccafd5dbb40eefe57818",
-  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,32,33,34,39,42,47,48,49,50,51,52,62,63]),
-  hidden: Object.freeze([35,36,37,38,40,41,43,44,45,46,59,60,61])
+  visible: Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,32,33,39,42,47,48,49,50,51,52,62,63]),
+  hidden: Object.freeze([34,35,36,37,38,40,41,43,44,45,46,59,60,61])
 });
+
+// Exact local references. Character labels are owner-curated and hash-bound, without claiming a
+// character identity that is not established by the file evidence.
+export const EIGETSU_NEUTRAL_PROFILES = Object.freeze([
+  Object.freeze({label:"Miyamoto Iori appearance (Inferred)",
+    sha256:"eb6f2f8dfb2754e46088fdc7bfdb13fb7bfb7c292d4dc43d73d6d3b238955892",
+    visible:Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,26,27,28,29,30,31,34,42,43,44,45,46,48]),
+    hidden:Object.freeze([32,33,39,40,41,47])}),
+  Object.freeze({label:"Miyamoto Iori DLC appearance (Inferred)",
+    sha256:"89020f6ed85637e8d4bd0268e847bfe5ec20688f058e5d6ee01275d493b40a01",
+    visible:Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,20,21,22,24,26,30,34,35,36,37,38,40]),
+    hidden:Object.freeze([23,28,29,31,32,33,39])}),
+  Object.freeze({label:"Saber DLC appearance (Inferred)",
+    sha256:"4bdf5b3f75cf18504b22d491298f201f077ab2b3ae5bb3a57be423cb2090d61e",
+    visible:Object.freeze([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,44,45,47,51,54,55,56,57,61,62,63]),
+    hidden:Object.freeze([46,48,49,50,52,53,58,59,60])})
+]);
+
+export function approvedNeutralProfile(item) {
+  if (!item || typeof item.sha256 !== "string") return null;
+  const hash=item.sha256.toLowerCase();
+  return [SABER_NEUTRAL_PROFILE,...EIGETSU_NEUTRAL_PROFILES].find(profile=>profile.sha256===hash) ?? null;
+}
 
 // A different file, split primitive, skipped source or changed decoder must
 // never inherit this selection. Return null for unrelated models.
-export function approvedNeutralVisibility(item, profile=SABER_NEUTRAL_PROFILE) {
+export function approvedNeutralVisibility(item, profile=approvedNeutralProfile(item)) {
+  if (!profile) return null;
   if (!item || item.demo || item.g1mxModelIndex !== undefined ||
       typeof item.sha256 !== "string" || item.sha256.toLowerCase() !== profile.sha256) return null;
   const sources=(item.data?.submeshes??[]).map(mesh=>mesh.sourceIndex);
   const expected=new Set([...profile.visible,...profile.hidden]);
   if (sources.length!==expected.size || new Set(sources).size!==expected.size ||
       sources.some(source=>!expected.has(source)))
-    return {ok:false,reason:"The M4 reference does not match this model's ordinary submesh identities. Choose All or a manual selection."};
-  return {ok:true,approvedNeutral:true,visibleSources:new Set(profile.visible),hiddenSources:new Set(profile.hidden)};
+    return {ok:false,reason:"The inferred appearance reference does not match this model's ordinary submesh identities. Choose All or a manual selection."};
+  return {ok:true,approvedNeutral:true,profile,visibleSources:new Set(profile.visible),hiddenSources:new Set(profile.hidden)};
 }
 export function approvedNeutralSummary(result) {
-  return "Saber · MASTER-directed M4 appearance (Inferred): " + result.visibleSources.size +
+  return (result.profile?.label ?? "Saber · MASTER-directed M4 appearance (Inferred)") + ": " + result.visibleSources.size +
     " ordinary submeshes visible. Derived cloth is handled separately. This is an inferred selection, not the game default. Use All or Custom for other parts.";
 }

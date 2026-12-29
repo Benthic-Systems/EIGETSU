@@ -119,7 +119,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     {sha256:"0".repeat(64),filename:"other.png",name:"Other",category:"Illustration",character:"",
       size:100}
   ]};
-  const allowed=new Set(["index.html","archive.css","archive.js","archive-core.js"]);
+  const allowed=new Set(["index.html","archive.css","archive.js","archive-core.js","archive-media-api.js"]);
   const requests=[];
   let singleCollection=false;
   let holdSecond=false,failSecond=false,pendingSecond=false,retryRequests=0,releaseSecond=()=>{};
@@ -238,7 +238,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   assert.equal(await evaluate('document.querySelector("#preview-image").hidden'),true);
   assert.equal(await evaluate('document.querySelector("#preview-image-status").textContent'),"Loading image…");
   assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
-  assert.equal(await evaluate('document.querySelector("#preview-announcement").textContent'),"Second, Image 2 of 2");
+  assert.equal(await evaluate('document.querySelector("#preview-announcement").textContent'),"Second, Image 2 of 3");
   await evaluate('window.stalePreview=document.querySelector("#preview-image")');
   await evaluate('document.querySelector("#preview").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}))');
   await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-title").textContent==="Fixture"'),"previous preview");
@@ -255,6 +255,29 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-image").naturalWidth===1024'),"retried preview");
   assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Second");
   assert.equal(retryRequests,1);
+  // Navigate across hosted -> metadata-only -> hosted to prove mixed preview navigation.
+  const requestsBeforeMeta=requests.length;
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-title").textContent==="Other" && document.querySelector("#preview-position").textContent==="Image 3 of 3"'),"metadata-only preview");
+  assert.equal(await evaluate('document.querySelector("#preview-announcement").textContent'),"Other, Image 3 of 3");
+  assert.match(await evaluate('document.querySelector("#preview-image-status").textContent'),/Image details/);
+  assert.equal(await evaluate('document.querySelector("#zoom-preview").disabled'),true);
+  assert.equal(await evaluate('document.querySelector("#retry-preview").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),true);
+  assert.equal(await evaluate('document.querySelector("#preview-image").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#preview-image").getAttribute("src")'),null);
+  assert.equal(await evaluate('document.querySelector("#preview-state").hidden'),false);
+  assert.ok(!requests.slice(requestsBeforeMeta).some(url=>url.includes("other.png")),"Metadata-only record must not request an image");
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-title").textContent==="Fixture" && document.querySelector("#preview-position").textContent==="Image 1 of 3"'),"wrap to hosted");
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
+  await evaluate('document.querySelector("#previous").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-title").textContent==="Other" && document.querySelector("#preview-position").textContent==="Image 3 of 3"'),"previous to metadata-only");
+  assert.match(await evaluate('document.querySelector("#preview-image-status").textContent'),/Image details/);
+  assert.equal(await evaluate('document.querySelector("#zoom-preview").disabled'),true);
+  await evaluate('document.querySelector("#previous").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview-image").hidden && document.querySelector("#preview-title").textContent==="Second" && document.querySelector("#preview-position").textContent==="Image 2 of 3"'),"back to hosted second");
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
   await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && document.activeElement===document.querySelector(".tile") && !new URL(location.href).searchParams.has("image")'),"focus restoration");
@@ -264,14 +287,31 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"back closes preview");
   await evaluate('document.querySelector("#sort").value="name-desc";document.querySelector("#sort").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.querySelector(".tile").getAttribute("aria-label")'),"Open preview for Second");
-  await evaluate('document.querySelector(".tile").click();document.querySelector("#next").click()');
-  assert.equal(await evaluate('document.querySelector("#preview-title").textContent'),"Fixture");
+  await evaluate('document.querySelector(".tile").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview").open && document.querySelector("#preview-title").textContent==="Second"'),"sorted preview opens");
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-title").textContent==="Other" && document.querySelector("#preview-position").textContent==="Image 2 of 3"'),"sorted metadata-only navigation");
+  assert.match(await evaluate('document.querySelector("#preview-image-status").textContent'),/Image details/);
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),true);
+  assert.equal(await evaluate('document.querySelector("#preview-image").getAttribute("src")'),null);
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-title").textContent==="Fixture" && document.querySelector("#preview-position").textContent==="Image 3 of 3"'),"sorted hosted navigation");
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),false);
   await evaluate('document.querySelector("#close-preview").click()');
   await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"sorted preview closed");
   await evaluate('document.querySelector("#sort").value="original";document.querySelector("#sort").dispatchEvent(new Event("change"))');
 
   await evaluate('document.querySelector(".filter-details").open=true;document.querySelector("#hosted-only").click()');
   assert.equal(await evaluate('document.querySelectorAll("#gallery > *").length'),2);
+  await evaluate('document.querySelector(".tile").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview").open && document.querySelector("#preview-title").textContent==="Fixture"'),"hosted-only preview");
+  assert.equal(await evaluate('document.querySelector("#preview-position").textContent'),"Image 1 of 2");
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-title").textContent==="Second" && document.querySelector("#preview-position").textContent==="Image 2 of 2"'),"hosted-only next");
+  await evaluate('document.querySelector("#next").click()');
+  await waitFor(async()=>await evaluate('document.querySelector("#preview-title").textContent==="Fixture" && document.querySelector("#preview-position").textContent==="Image 1 of 2"'),"hosted-only wrap excludes metadata");
+  await evaluate('document.querySelector("#close-preview").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open'),"hosted-only preview closed");
   await evaluate('document.querySelector("#search").value="missing";document.querySelector("#search").dispatchEvent(new Event("input"));document.querySelector(".filter-details").open=false');
   assert.equal(await evaluate('document.querySelector("#empty").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#filter-badge").textContent'),"2 active");
@@ -290,6 +330,15 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   await waitFor(async()=>{try{return await evaluate('document.querySelector("#preview")?.open && document.querySelector("#preview-title").textContent==="Second"');}catch{return false;}}, "direct image link");
   await evaluate('document.querySelector("#close-preview").click()');
   await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && !new URL(location.href).searchParams.has("image")'),"close direct link");
+  // Direct link to a metadata-only record should show details without loading an image and restore focus.
+  await send("Page.navigate",{url:base+"?collection=first&image="+"0".repeat(64)});
+  await waitFor(async()=>{try{return await evaluate('document.querySelector("#preview")?.open && document.querySelector("#preview-title").textContent==="Other"');}catch{return false;}}, "direct metadata image link");
+  assert.match(await evaluate('document.querySelector("#preview-image-status").textContent'),/Image details/);
+  assert.equal(await evaluate('document.querySelector("#preview-details").open'),true);
+  assert.equal(await evaluate('document.querySelector("#zoom-preview").disabled'),true);
+  assert.equal(await evaluate('document.querySelector("#preview-image").getAttribute("src")'),null);
+  await evaluate('document.querySelector("#close-preview").click()');
+  await waitFor(async()=>await evaluate('!document.querySelector("#preview").open && document.activeElement?.classList?.contains("record-open") && !new URL(location.href).searchParams.has("image")'),"metadata direct link focus restored");
   await send("Page.navigate",{url:base+"?collection=first&image=invalid"});
   await waitFor(async()=>{try{return await evaluate('document.querySelector("#status")?.textContent.includes("unavailable")');}catch{return false;}}, "invalid image link");
   assert.equal(await evaluate('document.querySelector("#preview").open'),false);
@@ -312,6 +361,15 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   const touchTile=await evaluate('(()=>{const c=getComputedStyle(document.querySelector(".tile-caption")),m=document.querySelector(".tile-media").getBoundingClientRect();return {opacity:c.opacity,position:c.position,width:m.width,height:m.height};})()');
   assert.equal(touchTile.opacity,"1");assert.equal(touchTile.position,"static");
   assert.ok(Math.abs(touchTile.width-touchTile.height)<2,"Thumbnail frame remains square");
+  for(const theme of ["light","dark"]){
+    await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
+    const multi=await evaluate('(()=>{const bar=document.querySelector(".collection-bar"),picker=document.querySelector("#collection-picker"),sort=document.querySelector(".sort-picker");return {pickerHidden:picker.hidden,bar:getComputedStyle(bar).display,pickerWidth:picker.getBoundingClientRect().width,sortWidth:sort.getBoundingClientRect().width,stacked:picker.getBoundingClientRect().top<sort.getBoundingClientRect().top,overflow:document.documentElement.scrollWidth>innerWidth};})()');
+    assert.equal(multi.pickerHidden,false,theme+" multiple collections show picker");
+    assert.equal(multi.bar,"grid",theme+" multiple collections stack controls");
+    assert.equal(multi.stacked,true,theme+" picker is above sort");
+    assert.equal(multi.pickerWidth,multi.sortWidth,theme+" stacked controls use equal width");
+    assert.equal(multi.overflow,false,theme+" multiple collections do not overflow");
+  }
   // A single collection needs no selector, while sorting and filters stay available.
   singleCollection=true;
   await send("Emulation.setTouchEmulationEnabled",{enabled:false});
@@ -327,6 +385,14 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     assert.equal(layout.pickerHidden,true);assert.equal(layout.pickerDisplay,"none");
     assert.equal(layout.sortVisible,true);assert.equal(layout.filterVisible,true);assert.equal(layout.overflow,false);
     if(width===390){
+      assert.notEqual(await evaluate('getComputedStyle(document.querySelector(".collection-bar")).display'),"grid","Single collection keeps the compact control row");
+      for(const theme of ["light","dark"]){
+        await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
+        const single=await evaluate('(()=>({tileTop:document.querySelector(".tile").getBoundingClientRect().top,overflow:document.documentElement.scrollWidth>innerWidth,bar:getComputedStyle(document.querySelector(".collection-bar")).display}))()');
+        assert.equal(single.bar,"flex",theme+" single collection keeps compact controls");
+        assert.equal(single.overflow,false,theme+" single collection does not overflow");
+        assert.ok(single.tileTop<400,theme+" first thumbnail remains above 400px: "+single.tileTop);
+      }
       t.diagnostic("First thumbnail top at 390px: "+layout.tileTop+"px");
       // The shared header (brand/theme/menu row) plus breadcrumbs add ~33px
       // above the old compact header; 400px still keeps the first thumbnail

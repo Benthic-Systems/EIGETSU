@@ -1,6 +1,6 @@
 # EIGETSU-DATA archival plan - rev. 3 (local-first, zero-cost)
 
-**Date:** 2026-12-22 · The private preservation branch is pushed to EIGETSU-DATA PR #1; the public research branch is pushed to EIGETSU PR #114. Neither is merged.
+**Historical record (2026-12-22):** The private preservation branch was pushed to EIGETSU-DATA PR #1; the public research branch was pushed to EIGETSU PR #114. Neither was merged at the time of this record.
 
 ## Strategy
 
