@@ -66,18 +66,17 @@ test("category filter works for base catalog and inventory", {timeout:180000}, a
   await evaluate("document.querySelector('#catalog-tab').click();true");
   await wait("document.querySelector('#catalog-tab').getAttribute('aria-pressed') === 'true'", "catalog tab");
 
-  // Base catalog: standard mode shows scene reference (model) + cinematic label (movie).
+  // Base catalog: Standard excludes unverified scene references and keeps the cinematic label.
   const baseNames = await evaluate('[...document.querySelectorAll(".asset-row .asset-name")].map(x=>x.textContent)');
-  assert.ok(baseNames.some(n => /Saber scene reference/.test(n)), "base catalog shows scene reference");
+  assert.ok(!baseNames.some(n => /Saber scene reference/.test(n)), "Standard hides the unverified scene reference");
   assert.ok(baseNames.some(n => /A Wish/.test(n) || /Cinematic/.test(n)), "base catalog shows cinematic label");
   assert.equal(await evaluate("document.querySelector('#filter-category').value"), "", "default is All categories");
 
   // Category: Models only.
   await setSelect("#filter-category", "models");
   const modelNames = await evaluate('[...document.querySelectorAll(".asset-row .asset-name")].map(x=>x.textContent)');
-  assert.ok(modelNames.some(n => /Saber scene reference/.test(n)), "models category keeps scene reference");
+  assert.ok(!modelNames.some(n => /Saber scene reference/.test(n)), "Models category hides the Research-only scene reference");
   assert.ok(!modelNames.some(n => /A Wish/.test(n) || /Cinematic/.test(n)), "models category hides cinematic label");
-  assert.equal(await evaluate('document.querySelector(".empty-list")?.textContent ?? ""'), "");
 
   // Category: Movies only.
   await setSelect("#filter-category", "movies");
@@ -100,7 +99,7 @@ test("category filter works for base catalog and inventory", {timeout:180000}, a
   await evaluate(`(() => { const s = document.querySelector('#search'); s.value = ''; s.dispatchEvent(new Event('input', {bubbles:true})); })()`);
   await setSelect("#filter-category", "");
   const resetNames = await evaluate('[...document.querySelectorAll(".asset-row .asset-name")].map(x=>x.textContent)');
-  assert.ok(resetNames.some(n => /Saber scene reference/.test(n)), "reset restores model reference");
+  assert.ok(!resetNames.some(n => /Saber scene reference/.test(n)), "reset keeps the unverified reference in Research only");
   assert.ok(resetNames.some(n => /A Wish/.test(n) || /Cinematic/.test(n)), "reset restores cinematic label");
 
   // Inventory (synthetic) with mixed extensions.

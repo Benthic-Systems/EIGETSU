@@ -85,8 +85,8 @@
         <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
         <span class="privacy" title="Files are read locally on this device. No game data is uploaded."><span class="status-dot"></span> Local only</span>
         <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
-        <details id="viewer-tools" class="viewer-tools" open>
-          <summary>Workspace tools</summary>
+        <details id="viewer-tools" class="viewer-tools">
+          <summary>Workspace options</summary>
           <div class="viewer-tool-controls">
         <label class="topbar-select" for="layout-preset">Layout
           <select id="layout-preset">
@@ -110,10 +110,10 @@
   <div id="notice" class="notice" role="status" hidden></div>
   <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
-      <div class="section-heading"><div><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">⟨</button></div>
-      <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">⟩</button>
+      <div class="section-heading library-heading"><div class="library-heading-title"><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">‹</button></div>
+      <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">›</button>
       <div class="library-tabs" aria-label="Library view">
-        <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Session</span></button>
+        <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Files</span></button>
         <button id="favorites-tab" type="button" aria-pressed="false" aria-label="Favorites"><span class="tab-full">Favorites</span><span class="tab-short" aria-hidden="true">Fav</span></button>
         <button id="recent-tab" type="button" aria-pressed="false" aria-label="Recent"><span class="tab-full">Recent</span><span class="tab-short" aria-hidden="true">Recent</span></button>
         <button id="folder-tab" type="button" aria-pressed="false" aria-label="Game folder"><span class="tab-full">Game folder</span><span class="tab-short" aria-hidden="true">Folder</span></button>
@@ -170,6 +170,7 @@
       </div>
       <div class="rail-heading"><span id="rail-title">SESSION FILES</span><button id="clear" class="text-button" type="button" disabled>Clear</button></div>
       <div id="library-list" class="library-list"></div>
+      <div id="library-toasts" class="library-toasts" role="status" aria-live="polite" aria-atomic="false"></div>
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
@@ -197,11 +198,41 @@
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
           <div class="view-actions">
+            <button id="background-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="background-popover" title="Viewport background" aria-label="Viewport background"><span class="appearance-swatch" aria-hidden="true"></span><span>Background</span></button>
+            <button id="lighting-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="lighting-popover" title="Preview lighting" aria-label="Preview lighting"><span class="light-glyph" aria-hidden="true">☼</span><span>Lighting</span></button>
             <button id="grid-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
             <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
+        <section id="background-popover" class="viewport-popover" aria-label="Viewport background" hidden>
+          <div class="popover-heading"><strong>Background</strong><button class="popover-close" type="button" aria-label="Close background controls">×</button></div>
+          <p class="popover-note">Viewer display only. Model and texture colors are unchanged.</p>
+          <div class="background-presets" role="group" aria-label="Neutral background presets">
+            <button type="button" class="background-preset" data-background-choice="dark" aria-label="Neutral dark background"><span class="preset-swatch swatch-dark"></span><span>Dark</span></button>
+            <button type="button" class="background-preset" data-background-choice="mid" aria-label="Neutral mid background"><span class="preset-swatch swatch-mid"></span><span>Mid</span></button>
+            <button type="button" class="background-preset" data-background-choice="light" aria-label="Neutral light background"><span class="preset-swatch swatch-light"></span><span>Light</span></button>
+          </div>
+          <label class="custom-color-row">Custom color <input id="viewport-custom-color" type="color" value="#303747" aria-label="Custom viewport background color"></label>
+          <label class="custom-color-row">HEX <input id="viewport-custom-hex" type="text" value="#303747" maxlength="7" pattern="#[0-9a-fA-F]{6}" autocomplete="off" spellcheck="false"></label>
+          <div class="rgb-fields" role="group" aria-label="Custom color RGB values">
+            <label>R <input id="viewport-custom-r" type="number" min="0" max="255" step="1" value="48"></label>
+            <label>G <input id="viewport-custom-g" type="number" min="0" max="255" step="1" value="55"></label>
+            <label>B <input id="viewport-custom-b" type="number" min="0" max="255" step="1" value="71"></label>
+          </div>
+          <button id="viewport-background-reset" class="popover-reset" type="button">Reset neutral</button>
+        </section>
+        <section id="lighting-popover" class="viewport-popover lighting-popover" aria-label="Preview lighting" hidden>
+          <div class="popover-heading"><strong>Lighting</strong><button class="popover-close" type="button" aria-label="Close lighting controls">×</button></div>
+          <p class="popover-note">Changes the viewer light direction around the model.</p>
+          <div id="light-dial" class="light-dial" role="slider" tabindex="0" aria-label="Model-relative light direction" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="51" aria-valuetext="51 degrees">
+            <span class="dial-model" aria-hidden="true">●</span><span class="dial-orbit" aria-hidden="true"></span><span class="dial-source" aria-hidden="true"></span>
+          </div>
+          <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span>°</span></label>
+          <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
+          <div class="intensity-steps" role="group" aria-label="Quick light intensity"><button type="button" data-light-intensity="0.5">Soft</button><button type="button" data-light-intensity="1">Studio</button><button type="button" data-light-intensity="1.5">Bright</button></div>
+          <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
+        </section>
         <div id="camera-preview" class="camera-preview" hidden>
           <canvas id="camera-preview-canvas" aria-label="Camera motion preview grid"></canvas>
           <span class="camera-preview-label">Camera motion · no model selected</span>
@@ -668,6 +699,7 @@
         </div>
       </section>
       <section id="catalog-panel" class="catalog-panel" aria-label="Catalog entry" hidden>
+        <button id="catalog-back" class="secondary catalog-back" type="button" hidden>Back to catalog</button>
         <p class="eyebrow">Asset catalog</p>
         <h1 id="catalog-title">Character catalog</h1>
         <p id="catalog-subtitle" class="subtitle"></p>
@@ -755,13 +787,12 @@
     </main>
     <div id="splitter-inspector" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0" aria-valuemin="220" aria-valuemax="480" aria-valuenow="274"></div>
     <aside class="inspector" aria-label="Asset inspector">
+      <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">‹</button>
       <div id="preview-inspector" tabindex="-1">
-      <button id="tablet-inspector-back" class="secondary tablet-only" type="button">Back to preview</button>
-      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">⟩</button></div>
-      <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">⟨</button>
-      <div id="mode-switch" class="mode-switch" role="radiogroup" aria-label="Inspector mode">
-        <button type="button" role="radio" id="mode-standard" aria-checked="true" tabindex="0">Standard</button>
-        <button type="button" role="radio" id="mode-research" aria-checked="false" tabindex="-1">Research</button>
+      <button id="tablet-inspector-back" class="secondary inspector-back" type="button" aria-label="Back to preview" aria-controls="preview-panel" hidden>Back to preview</button>
+      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
+      <div id="mode-switch" class="mode-switch">
+        <button type="button" id="mode-research" aria-pressed="false" aria-controls="research-area">Show Research</button>
       </div>
       <div class="inspector-tabs" role="tablist" aria-label="Inspector tabs">
         <button role="tab" type="button" id="inspector-tab-overview" data-inspector-tab="overview" aria-selected="true" aria-controls="inspector-panel-overview" tabindex="0">Overview</button>
@@ -770,7 +801,7 @@
         <button role="tab" type="button" id="inspector-tab-more" data-inspector-tab="more" aria-selected="false" aria-controls="inspector-panel-more" tabindex="-1">More</button>
       </div>
       <div class="inspector-content">
-      <p class="viewer-inspector-help">Inspect the selected asset. Use Research for raw records and evidence.</p>
+
       <div class="inspector-tabpanels">
         <section role="tabpanel" id="inspector-panel-overview" aria-labelledby="inspector-tab-overview" tabindex="0"></section>
         <section role="tabpanel" id="inspector-panel-model" aria-labelledby="inspector-tab-model" tabindex="0" hidden></section>
@@ -798,25 +829,25 @@
             <details class="raw-disclosure" id="standard-raw-mtl">
               <summary>MTL bindings <span class="chip" id="mtl-field-count">0 fields</span></summary>
               <p class="field-note">Material binding records and trailing pairs.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-mtl" data-raw-table="mtl"></label>
+              <p class="raw-actions" data-raw-controls="mtl"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-mtl" data-raw-table="mtl"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-mtl" aria-label="Research view for MTL bindings" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="mtl">0</span> fields)</button></p>
             </details>
             <details class="raw-disclosure" id="standard-raw-texinfo">
               <summary>TEXINFO records <span class="chip" id="texinfo-field-count">0 fields</span></summary>
               <p class="field-note">Texture info records.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-texinfo" data-raw-table="texinfo"></label>
+              <p class="raw-actions" data-raw-controls="texinfo"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-texinfo" data-raw-table="texinfo"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-texinfo" aria-label="Research view for TEXINFO records" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="texinfo">0</span> fields)</button></p>
             </details>
             <details class="raw-disclosure" id="standard-raw-bind">
               <summary>KTID bind records <span class="chip" id="bind-field-count">0 fields</span></summary>
               <p class="field-note">Texture bind table records.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-bind" data-raw-table="bind"></label>
+              <p class="raw-actions" data-raw-controls="bind"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-bind" data-raw-table="bind"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-bind" aria-label="Research view for KTID bind records" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="bind">0</span> fields)</button></p>
             </details>
             <details class="raw-disclosure" id="standard-raw-kts">
               <summary>KTS slots <span class="chip" id="kts-field-count">0 fields</span></summary>
               <p class="field-note">Texture slot records and their join.</p>
-              <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-kts" data-raw-table="kts"></label>
+              <p class="raw-actions" data-raw-controls="kts"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-kts" data-raw-table="kts"></label>
                 <button type="button" class="text-button research-crosslink" id="research-link-kts" aria-label="Research view for KTS slots" data-research-domain="research-bindings">Research view (<span class="research-field-count" data-count-for="kts">0</span> fields)</button></p>
             </details>
           </div>
@@ -828,43 +859,43 @@
           <details class="raw-disclosure" id="standard-raw-g1s">
             <summary>G1S shader set <span class="chip" id="g1s-field-count">0 fields</span></summary>
             <p class="field-note">Graph, issues, index table, entry detail, DXBC programs and strings.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1s" data-raw-table="g1s"></label>
+            <p class="raw-actions" data-raw-controls="g1s"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1s" data-raw-table="g1s"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1s" aria-label="Research view for G1S shader set" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1s">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1e">
             <summary>G1E effect container <span class="chip" id="g1e-field-count">0 fields</span></summary>
             <p class="field-note">Matrix, block chain and type records.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1e" data-raw-table="g1e"></label>
+            <p class="raw-actions" data-raw-controls="g1e"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1e" data-raw-table="g1e"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1e" aria-label="Research view for G1E effect container" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1e">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-swg">
             <summary>SWG shader parameters <span class="chip" id="swg-field-count">0 fields</span></summary>
             <p class="field-note">15 f32 values and tail per record.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-swg" data-raw-table="swg"></label>
+            <p class="raw-actions" data-raw-controls="swg"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-swg" data-raw-table="swg"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-swg" aria-label="Research view for SWG shader parameters" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="swg">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1em">
             <summary>G1EM metadata <span class="chip" id="g1em-field-count">0 fields</span></summary>
             <p class="field-note">Offsets and key/value table.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
+            <p class="raw-actions" data-raw-controls="g1em"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1em" data-raw-table="g1em"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1em" aria-label="Research view for G1EM metadata" data-research-domain="research-shaders">Research view (<span class="research-field-count" data-count-for="g1em">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-grp">
             <summary>GRP descriptors <span class="chip" id="grp-field-count">0 fields</span></summary>
             <p class="field-note">Group descriptor records.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-grp" data-raw-table="grp"></label>
+            <p class="raw-actions" data-raw-controls="grp"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-grp" data-raw-table="grp"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-grp" aria-label="Research view for GRP descriptors" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="grp">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-oid">
             <summary>OID entries <span class="chip" id="oid-field-count">0 fields</span></summary>
             <p class="field-note">Object table entries.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-oid" data-raw-table="oid"></label>
+            <p class="raw-actions" data-raw-controls="oid"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-oid" data-raw-table="oid"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-oid" aria-label="Research view for OID entries" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="oid">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-objdb">
             <summary>Object records <span class="chip" id="objdb-field-count">0 fields</span></summary>
             <p class="field-note">kidsobjdb object records and their properties.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-objdb" data-raw-table="objdb"></label>
+            <p class="raw-actions" data-raw-controls="objdb"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-objdb" data-raw-table="objdb"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-objdb" aria-label="Research view for Object records" data-research-domain="research-groups">Research view (<span class="research-field-count" data-count-for="objdb">0</span> fields)</button></p>
           </details>
         </div>
@@ -874,25 +905,25 @@
           <details class="raw-disclosure" id="standard-raw-g1p">
             <summary>G1P physics parameters <span class="chip" id="g1p-field-count">0 fields</span></summary>
             <p class="field-note">SP1G / EP1G / JP1G / GP1G tables and their note.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1p" data-raw-table="g1p"></label>
+            <p class="raw-actions" data-raw-controls="g1p"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1p" data-raw-table="g1p"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1p" aria-label="Research view for G1P physics parameters" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1p">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1cox">
             <summary>G1COX compound collision <span class="chip" id="g1cox-field-count">0 fields</span></summary>
             <p class="field-note">Compound collision entries.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1cox" data-raw-table="g1cox"></label>
+            <p class="raw-actions" data-raw-controls="g1cox"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1cox" data-raw-table="g1cox"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1cox" aria-label="Research view for G1COX compound collision" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1cox">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-g1co">
             <summary>G1CO collision shapes <span class="chip" id="g1co-field-count">0 fields</span></summary>
             <p class="field-note">Collision shape table and the G1CO view note.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1co" data-raw-table="g1co"></label>
+            <p class="raw-actions" data-raw-controls="g1co"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-g1co" data-raw-table="g1co"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-g1co" aria-label="Research view for G1CO collision shapes" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="g1co">0</span> fields)</button></p>
           </details>
           <details class="raw-disclosure" id="standard-raw-coll">
             <summary>COLL sets <span class="chip" id="coll-field-count">0 fields</span></summary>
             <p class="field-note">COLL collision sets.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-coll" data-raw-table="coll"></label>
+            <p class="raw-actions" data-raw-controls="coll"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-coll" data-raw-table="coll"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-coll" aria-label="Research view for COLL sets" data-research-domain="research-physics">Research view (<span class="research-field-count" data-count-for="coll">0</span> fields)</button></p>
           </details>
         </div>
@@ -902,12 +933,14 @@
           <details class="raw-disclosure" id="standard-raw-ktsr">
             <summary>KTSR sound banks <span class="chip" id="ktsr-field-count">0 fields</span></summary>
             <p class="field-note">Entry table, playback status and Ogg save notes.</p>
-            <p class="raw-actions"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-ktsr" data-raw-table="ktsr"></label>
+            <p class="raw-actions" data-raw-controls="ktsr"><label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-standard-ktsr" data-raw-table="ktsr"></label>
               <button type="button" class="text-button research-crosslink" id="research-link-ktsr" aria-label="Research view for KTSR sound banks" data-research-domain="research-sound">Research view (<span class="research-field-count" data-count-for="ktsr">0</span> fields)</button></p>
           </details>
         </div>
 
       </div>
+      </div>
+      <div id="research-resize" class="research-resize" role="separator" aria-orientation="horizontal" aria-label="Resize Research panel" aria-valuemin="120" aria-valuemax="480" aria-valuenow="202" tabindex="0" hidden></div>
       <section id="research-area" class="research-area" aria-labelledby="research-heading" hidden>
         <div class="research-divider" role="separator" aria-hidden="true"></div>
         <div class="section-heading research-heading">
@@ -1204,35 +1237,9 @@
         </details>
         </details>
       </section>
-      </div>
       <div class="inspector-section" id="file-info-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Appearance</h3>
-        <div class="appearance-viewport-controls">
-          <label class="field">Viewport background
-            <select id="viewport-background" aria-describedby="viewport-background-note">
-              <option value="dark">Neutral dark</option>
-              <option value="mid" selected>Neutral mid</option>
-              <option value="light">Neutral light</option>
-            </select>
-          </label>
-          <p class="field-note" id="viewport-background-note">Viewer display only. Neutral greys avoid tinting the model or textures.</p>
-          <div class="field preview-lighting" id="preview-lighting-controls">
-            <div class="preview-lighting-head">
-              <span id="preview-lighting-label">Preview lighting</span>
-              <button id="light-reset" class="text-button" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
-            </div>
-            <label class="light-control" for="light-direction">Direction
-              <input id="light-direction" type="range" min="-180" max="180" step="0.1" value="50.7" aria-describedby="preview-lighting-label">
-              <output id="light-direction-value" class="light-value" for="light-direction">50.7°</output>
-            </label>
-            <label class="light-control" for="light-intensity">Intensity
-              <input id="light-intensity" type="range" min="0" max="200" step="1" value="100" aria-describedby="preview-lighting-label">
-              <output id="light-intensity-value" class="light-value" for="light-intensity">100%</output>
-            </label>
-            <p class="field-note">Affects the 3D viewport only.</p>
-          </div>
-        </div>
         <label class="field" id="g1mx-entry-label" hidden>Pack entry<select id="g1mx-entry"></select></label>
         <p class="field-note" id="g1mx-entry-note" hidden>G1MX packs embed complete G1M models. Pick one to preview it.</p>
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>

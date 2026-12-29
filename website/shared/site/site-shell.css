@@ -294,3 +294,66 @@
 }
 .eigetsu-release-dialog summary { cursor: pointer; color: var(--eigetsu-text-link); }
 .eigetsu-release-dialog summary:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }
+/* Wider release notes panel with shared latest/history category styling. */
+.eigetsu-release-dialog {
+  width: min(50rem, calc(100% - 2rem));
+  max-width: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
+}
+.eigetsu-release-heading { align-items: center; }
+.eigetsu-release-current { display: grid; gap: 0.4rem; }
+.eigetsu-release-candidate {
+  margin-block: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: 0.75rem;
+  background: var(--eigetsu-surface-panel);
+}
+.eigetsu-release-status { margin: 0.25rem 0 0.5rem; color: var(--eigetsu-text-secondary); font-size: 0.88rem; }
+.eigetsu-release-candidate h3 { margin: 0 0 0.35rem; color: var(--eigetsu-text-primary); font: 650 0.85rem/1.25 var(--eigetsu-font-body); letter-spacing: 0.07em; text-transform: uppercase; }
+.eigetsu-release-label { margin: 0.65rem 0 0; color: var(--eigetsu-text-secondary); font-weight: 600; }
+.eigetsu-release-timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.55rem;
+  margin: 0;
+  color: var(--eigetsu-text-secondary);
+  font-size: 0.88rem;
+}
+.eigetsu-release-category { margin-top: 1rem; }
+.eigetsu-release-category h3,
+.eigetsu-release-history-item h3,
+.eigetsu-release-candidate h3 {
+  margin: 0 0 0.35rem;
+  color: var(--eigetsu-text-primary);
+  font: 650 0.85rem/1.25 var(--eigetsu-font-body);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.eigetsu-release-category ul,
+.eigetsu-release-history-item ul { margin: 0; padding-inline-start: 1.25rem; }
+.eigetsu-release-dialog li { margin-block: 0.35rem; }
+.eigetsu-release-history-item { padding-block: 0.7rem; }
+.eigetsu-release-history-item + .eigetsu-release-history-item {
+  border-top: 1px solid var(--eigetsu-border-default);
+}
+.eigetsu-release-history-item .eigetsu-release-label { margin: 0 0 0.5rem; }
+.eigetsu-release-history-item .eigetsu-release-category { margin-top: 0.75rem; }
+.eigetsu-release-history { margin-top: 1.25rem; }
+.eigetsu-release-history > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+@media (max-width: 40rem) {
+  .eigetsu-release-dialog {
+    width: calc(100% - 1rem);
+    max-width: calc(100% - 1rem);
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    padding: 1rem;
+  }
+  .eigetsu-release-heading { align-items: start; }
+  .eigetsu-release-heading h2 { font-size: clamp(1.7rem, 8vw, 2.2rem); }
+  .eigetsu-release-timing { display: grid; gap: 0.15rem; }
+}

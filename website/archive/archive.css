@@ -191,3 +191,12 @@ dialog[open].is-zoomed{display:flex;flex-direction:column;overflow:hidden}
 .record-open{margin-top:auto}
 .filter-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:700px){.filter-fields{grid-template-columns:1fr}}
+
+/* Keep concise image names scannable at rest on every input type. */
+.tile-caption{position:static;display:block;opacity:1;pointer-events:none;background:var(--panel);padding:.45rem .6rem;font-size:.8rem;line-height:1.3;overflow-wrap:anywhere;transition:none}
+@media(max-width:450px){
+  .collection-bar:has(.collection-picker:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:.55rem}
+  .collection-bar:has(.collection-picker:not([hidden])) .collection-picker,
+  .collection-bar:has(.collection-picker:not([hidden])) .sort-picker{width:100%;max-width:none;min-width:0}
+  .collection-bar:has(.collection-picker:not([hidden])) .filter-details{width:100%}
+}

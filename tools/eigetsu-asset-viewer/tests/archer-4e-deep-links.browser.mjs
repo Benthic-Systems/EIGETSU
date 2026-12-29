@@ -71,11 +71,11 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   cdp.socket?.addEventListener?.("message", e => { const m = JSON.parse(e.data); if (!m.id && /exception|error|crash/i.test(m.method||"")) events.push(m); });
   await send("Emulation.setDeviceMetricsOverride", {width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const ready = () => waitFor(async () => {
-    try { return await evaluate('!!document.querySelector("#mode-standard") && !document.querySelector("#folder-remember").disabled'); }
+    try { return await evaluate('!!document.querySelector("#mode-research") && !document.querySelector("#folder-remember").disabled'); }
     catch (error) { ready.lastError = error.message; return false; }
   }, "viewer init").catch(async error => {
     let state = null;
-    try { state = await evaluate('({href:location.href,mode:!!document.querySelector("#mode-standard"),remember:document.querySelector("#folder-remember")?.disabled,readyState:document.readyState})'); } catch {}
+    try { state = await evaluate('({href:location.href,mode:!!document.querySelector("#mode-research"),remember:document.querySelector("#folder-remember")?.disabled,readyState:document.readyState})'); } catch {}
     throw new Error(error.message + " lastError=" + (ready.lastError||"") + " state=" + JSON.stringify(state) + " events=" + JSON.stringify(events));
   });
   const navigate = async (hash="") => {
@@ -141,7 +141,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   };
   const uiState = () => evaluate(`({
     hash:location.hash, search:location.search,
-    mode:document.querySelector("#mode-standard").getAttribute("aria-checked")==="true"?"standard":"research",
+    mode:document.querySelector("#research-area").hidden?"standard":"research",
     researchHidden:document.querySelector("#research-area").hidden,
     tab:[...document.querySelectorAll('[role="tab"]')].find(t=>t.getAttribute("aria-selected")==="true")?.dataset.inspectorTab,
     title:document.querySelector("#asset-title").textContent,
@@ -250,7 +250,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   const goodDemo = await hashNavigate("#asset=demo:demo-model");
   assert.equal(goodDemo.title, "Procedural gate");
   // Viewer remains interactive after malformed/stale links.
-  await mouseClick("#mode-research");
+  if((await uiState()).mode!=="research")await mouseClick("#mode-research");
   assert.equal((await uiState()).mode, "research");
 
   // ---- 4E notice-clear correction: stale deep-link error cleared on successful navigation ----
@@ -317,7 +317,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   // ---- 5: 690 IDs preserved and mode preference/layout preserved on plain reload ----
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(ids.length, 749, "integrated ID count including viewer polish controls");
+  assert.equal(ids.length, 759, "integrated ID count including current viewer controls");
   assert.equal(new Set(ids).size, ids.length);
   await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1", JSON.stringify({preset:"technical",timelineCollapsed:true}));true');
   await navigate();

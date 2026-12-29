@@ -66,7 +66,7 @@ test("metadata-only records are accessible and collection switches reset filters
   const ingame = {version:1, kind:"in-game", title:"In-game", sourcePage:"https://example.com/ingame", items:[
     {name:"demo-scene", filename:"demo-scene.png", category:"Other", character:"Sample character", characters:["Sample character"], mediaType:"Screenshot", title:"Demo scene", verification:"uncertain", date:"2026-03-01", sourceLink:"https://example.com/scene", credits:"Demo", rights:"Demo", availability:"Local-only. No hosted image.", notes:"Synthetic.", synthetic:true, size:200, sha256:sha2}
   ]};
-  const allowed = new Set(["index.html","archive.css","archive.js","archive-core.js"]);
+  const allowed = new Set(["index.html","archive.css","archive.js","archive-core.js","archive-media-api.js"]);
   let failBroken = true;
   const server = createServer(async (req, res) => {
     const name = new URL(req.url, "http://127.0.0.1").pathname;

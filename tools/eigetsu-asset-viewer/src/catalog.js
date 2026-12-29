@@ -6,24 +6,26 @@ const dlcCandidate = (fileId, sha256, archive, detail, note = "") => ({
   variant: detail + " · " + fileId, status: "candidate", fileId, sha256,
   evidence: "Archive " + archive + " is listed for SteamDB depot 2473120. CharacterEditor links this G1M as a model. " + note + " Character identity and costume slot remain unverified."
 });
-// Research notes/evidence preserved for unverified Saber DLC candidates.
-// Kept out of the normal catalog list; available in Research mode.
+// Research notes/evidence preserved for unverified Saber DLC candidates and
+// the Saber scene reference. Kept out of the standard catalog list; available
+// in Research mode.
 export const researchReferenceEntries = [
   dlcCandidate("2d442b8d", "4bdf5b3f75cf18504b22d491298f201f077ab2b3ae5bb3a57be423cb2090d61e", "b1f7d825", "Strongest candidate", "Its silhouette resembles the Phantasmal Dress artwork and it shares a LODModel record with 6f1f12e9."),
   dlcCandidate("6f1f12e9", "3088db415c249f4499e8b3ecc5a557124ece770c3192434191d388af7b31ff2f", "b1f7d825", "Linked LOD candidate", "The same LODModel record also references 2d442b8d."),
   dlcCandidate("772ad530", "fe80197f4ac4e65195683796bda1ea8ea91c49a8dc4b5d65d6d335b5727e8af6", "726108c8", "Seated candidate"),
   dlcCandidate("6bdbeeff", "8fa9ab660ebbe53521adebec5eb62bf4c07ac0f6eb009b35ed522016da73d183", "e0946197", "Kneeling candidate"),
+  {
+    id: "scene-284ce16d",
+    name: "Saber scene reference",
+    aliases: [],
+    variant: "DLC scene reference",
+    status: "reference",
+    fileId: "284ce16d",
+    sha256: "eb4389fa70eeba62092791df6d770b1cdd9d784c44d1ee2ab38d91963430ef6a",
+    evidence: "Scene object obj-s030-dlc-kyaku-saber-01 links to this G1M. The character identity is unverified."
+  }
 ];
-export const referenceEntries = [{
-  id: "scene-284ce16d",
-  name: "Saber scene reference",
-  aliases: [],
-  variant: "DLC scene reference",
-  status: "reference",
-  fileId: "284ce16d",
-  sha256: "eb4389fa70eeba62092791df6d770b1cdd9d784c44d1ee2ab38d91963430ef6a",
-  evidence: "Scene object obj-s030-dlc-kyaku-saber-01 links to this G1M. The character identity is unverified."
-}];
+export const referenceEntries = [];
 // Full reference set for identity matching and evidence-preserving lookups.
 export const allReferenceEntries = [...referenceEntries, ...researchReferenceEntries];
 
@@ -367,4 +369,4 @@ export function pageSlice(items, limit = CATALOG_PAGE_SIZE) {
   return {items: items.slice(0, shown), total, shown, remaining: total - shown, hasMore: shown < total};
 }
 
-export const localCinematicLabel = {id:"local-cinematic-a-wish",name:'“A Wish” Cinematic',aliases:["A Wish"],variant:"Local cinematic label",status:"reference",fileId:null,sha256:null,evidence:"User-requested catalog label. Link an authorized local movie by choice. Its catalog identity remains unverified."};
+export const localCinematicLabel = {id:"local-cinematic-a-wish",name:'"A Wish" Cinematic',aliases:["A Wish"],variant:"User-identified local cinematic",status:"reference",fileId:"da4428a1",filename:"da4428a1.bin",sha256:"72c87e7f10fc8742f1aa630ffb26b5dfc883005cf6c508df6cf66591c7fade28",evidence:"User visually identified A Wish in an audited local contact sheet. Local movie opening requires a unique complete SHA-256 match."};

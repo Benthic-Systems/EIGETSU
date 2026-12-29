@@ -28,14 +28,16 @@ const identity = (over = {}) => ({
 });
 
 test("catalog searches names, aliases, variants and file IDs",()=>{
-  // Normal catalog excludes unverified Saber DLC candidates; research notes remain.
-  assert.equal(searchCatalog(referenceEntries,"sAbEr").length,1);
-  assert.equal(searchCatalog(referenceEntries,"Yamato Takeru").length,0);
-  assert.equal(searchCatalog(referenceEntries,"Saber scene")[0].status,"reference");
+  // Standard catalog excludes unverified Saber DLC candidates and the Saber scene ref.
+  assert.deepEqual(referenceEntries,[]);
+  assert.deepEqual(searchCatalog(referenceEntries,"sAbEr"),[]);
+  assert.deepEqual(searchCatalog(referenceEntries,"Saber scene"),[]);
   assert.deepEqual(searchCatalog(referenceEntries,"no such character"),[]);
   // Research notes/evidence are preserved.
-  assert.equal(searchCatalog(researchReferenceEntries,"sAbEr").length,4);
+  assert.equal(searchCatalog(researchReferenceEntries,"sAbEr").length,5);
   assert.equal(searchCatalog(researchReferenceEntries,"Yamato Takeru").length,4);
+  assert.equal(searchCatalog(researchReferenceEntries,"Saber scene").length,1);
+  assert.equal(searchCatalog(researchReferenceEntries,"Saber scene")[0].status,"reference");
   assert.equal(searchCatalog(allReferenceEntries,"sAbEr").length,5);
   assert.equal(searchCatalog(researchReferenceEntries,"2d442b8d")[0].fileId,"2d442b8d");
 });
@@ -47,22 +49,29 @@ test("reference entries have unique, valid hashes and clearly limited status",()
     assert.match(e.fileId,/^[0-9a-f]{8}$/);assert.match(e.sha256,/^[0-9a-f]{64}$/);
     assert.match(e.status,/^(candidate|reference)$/);assert.match(e.evidence,/unverified/i);
   }
-  // Normal catalog has no Saber DLC candidates.
+  // Standard catalog has no Saber DLC candidates and no Saber scene ref.
   assert.equal(referenceEntries.some(e=>/Saber DLC candidate/i.test(e.name)),false);
-  // Research notes preserve the DLC candidate evidence.
-  assert.equal(researchReferenceEntries.length,4);
-  for(const e of researchReferenceEntries){
+  assert.equal(referenceEntries.some(e=>e.id==="scene-284ce16d"),false);
+  // Research notes preserve the DLC candidate and scene reference evidence.
+  assert.equal(researchReferenceEntries.length,5);
+  assert.equal(researchReferenceEntries.filter(e=>e.status==="candidate").length,4);
+  assert.equal(researchReferenceEntries.filter(e=>e.status==="reference").length,1);
+  for(const e of researchReferenceEntries.filter(e=>e.status==="candidate")){
     assert.match(e.name,/Saber DLC candidate/);
-    assert.equal(e.status,"candidate");
     assert.match(e.evidence,/unverified/i);
   }
+  const scene = researchReferenceEntries.find(e=>e.id==="scene-284ce16d");
+  assert.ok(scene);
+  assert.equal(scene.name,"Saber scene reference");
+  assert.match(scene.evidence,/unverified/i);
 });
 test("file name IDs are hints; matching requires the exact SHA-256",()=>{
   assert.equal(fileIdFromName("000000303710_284CE16D.g1m"),"284ce16d");
   assert.equal(fileIdFromName("284ce16d.g1m"),"284ce16d");
   assert.equal(fileIdFromName("saber.g1m"),null);
   assert.deepEqual(matchCatalog(referenceEntries,"284ce16d"),[]);
-  assert.equal(matchCatalog(referenceEntries,referenceEntries[0].sha256).length,1);
+  // Exact SHA-256 match works against research reference entries.
+  assert.equal(matchCatalog(allReferenceEntries,allReferenceEntries[0].sha256).length,1);
 });
 test("personal labels retain evidence and survive validated storage round trips",()=>{
   const sha="a".repeat(64);
@@ -287,16 +296,21 @@ test("catalog converter merges survey names as identity lines",async()=>{
 });
 
 
-test("normal catalog excludes Saber DLC candidates while research notes remain available",()=>{
-  assert.deepEqual(referenceEntries.map(e=>e.id),["scene-284ce16d"]);
+test("standard catalog excludes Saber DLC candidates and Saber scene ref while research notes remain available",()=>{
+  // Standard (non-research) reference entries are empty: no unverified DLC/scene refs.
+  assert.deepEqual(referenceEntries,[]);
   assert.deepEqual(researchReferenceEntries.map(e=>e.id),[
-    "dlc-2d442b8d","dlc-6f1f12e9","dlc-772ad530","dlc-6bdbeeff"
+    "dlc-2d442b8d","dlc-6f1f12e9","dlc-772ad530","dlc-6bdbeeff","scene-284ce16d"
   ]);
-  for(const e of researchReferenceEntries){
+  for(const e of researchReferenceEntries.filter(e=>e.status==="candidate")){
     assert.match(e.name,/Saber DLC candidate/);
     assert.match(e.evidence,/unverified/i);
     assert.ok(e.evidence.length>40);
   }
+  const scene = researchReferenceEntries.find(e=>e.id==="scene-284ce16d");
+  assert.ok(scene);
+  assert.equal(scene.status,"reference");
+  assert.match(scene.evidence,/unverified/i);
   assert.equal(allReferenceEntries.length,referenceEntries.length+researchReferenceEntries.length);
 });
 

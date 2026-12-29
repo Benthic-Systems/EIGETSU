@@ -53,6 +53,7 @@ import {createFolderStore,folderSnapshot,folderPermission,collectFolderFiles,mat
 import {classifyMovieHeader,MOVIE_LIMITS} from "./movie.js";
 import {createLocalCinema} from "./local-cinema.js";
 import {createMovieLinkUI} from "./movie-link-ui.js";
+import {resolveExactLocalMovie} from "./catalog-movie-match.js";
 import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
@@ -82,6 +83,8 @@ const library=[
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
 let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
+let persistedPreviewLight={...DEFAULT_PREVIEW_LIGHT};
+try{const saved=JSON.parse(localStorage.getItem("eigetsu-preview-light")||"null");if(saved)persistedPreviewLight=normalizePreviewLight(saved);}catch{}
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1, rampSlice=0;
@@ -89,8 +92,11 @@ const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
+const libraryViewSearch=new Map();
+let catalogListScroll=0;
 const catalogOpener=createCatalogOpener();
 let catalogOpening=false;
+let catalogMovieOpenRequest=0;
 let catalogOpenRequest=0;
 let restoredCatalogSelection=false;
 let navigationGeneration=0,navigationLoadGeneration=null,folderOpenToken=0,folderOpenStatus=null;
@@ -98,8 +104,8 @@ const typeFilters={files:"all",folder:"all"};
 let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false,category:""};
 const MAX_CATALOG_BYTES=256*1024*1024;
-let folderQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
-let folder={name:"",files:[],archives:[],entries:[],databases:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+let folderQuery="",sessionQuery="",folderLimit=100,folderGeneration=0,folderWorker=null;
+let folder={name:"",files:[],archives:[],entries:[],databases:[],movieHeaderFailures:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
@@ -250,16 +256,21 @@ function syncWorkspaceOrder(tab){
 phoneWorkspace.addEventListener("change",()=>syncWorkspaceOrder(libraryTab));
 // Workspace tools stay visible on wide screens and are disclosed on phones.
 const compactToolbar=window.matchMedia("(max-width: 720px)");
-const syncToolbar=()=>{$("viewer-tools").open=!compactToolbar.matches;};
+let lastToolbarFocus=null;
+$("viewer-tools").addEventListener("focusin",event=>{lastToolbarFocus=event.target;});
+const syncToolbar=()=>{const tools=$("viewer-tools"),summary=tools.querySelector("summary"),restore=tools.contains(document.activeElement)||(tools.open&&document.activeElement===document.body&&lastToolbarFocus&&tools.contains(lastToolbarFocus));if(restore)summary.focus({preventScroll:true});tools.open=false;if(restore)summary.focus({preventScroll:true});};
 syncToolbar();
 compactToolbar.addEventListener("change",syncToolbar);
 function setLibraryTab(tab){
+  if(tab!==libraryTab)cancelWishOpen();
+  const workspace=document.querySelector(".workspace");
+  libraryViewSearch.set(libraryTab,$("search").value);
   if(tab!=="files" && typeof releaseMovieUrl==="function"){releaseMovieUrl();$("movie-wrap").hidden=true;}
   if(tab!=="files")stopMotion();
   notice("");
   if(libraryTab==="folder")folderQuery=$("search").value;
+  if(libraryTab==="files")sessionQuery=$("search").value;
   libraryTab=tab;
-  const workspace=document.querySelector(".workspace");
   workspace.dataset.libraryView=tab;
   syncWorkspaceOrder(tab);
   workspace.dataset.mobilePanel="library";
@@ -276,8 +287,8 @@ function setLibraryTab(tab){
   $("preview-shortcut").hidden=catalog||folderView;
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
   for(const id of ["folder-panel","folder-inspector"])$(id).hidden=!folderView;
-  $("search").value=folderView?folderQuery:"";
-  $("search").placeholder=catalog?(inventory?"Search ID, name, archive, extension or SHA-256":"Search names or IDs"):folderView?"Search names or IDs":"Filter assets";
+  $("search").value=folderView?folderQuery:(libraryViewSearch.get(tab)??(catalog||favoritesView||recentView?"":sessionQuery));
+  $("search").placeholder=catalog?(inventory?"Search ID, name, archive, extension or SHA-256":"Search names or IDs"):folderView?"Search names or IDs":favoritesView?"Search favorites":recentView?"Search recent assets":"Search files";
   $("search").setAttribute("aria-label",catalog?(inventory?"Search inventory catalog":"Search catalog"):folderView?"Search game folder":"Filter assets");
   $("rail-title").textContent=catalog?(inventory?"INVENTORY CATALOG":"CATALOG ENTRIES"):folderView?"GAME ASSETS":(favoritesView?"FAVORITES":recentView?"RECENT":"SESSION FILES");
   $("clear").hidden=catalog||folderView||favoritesView||recentView;
@@ -293,8 +304,52 @@ function setLibraryTab(tab){
   if(folderView&&folder.connected)void refreshFolderRecent();
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
-  else $("rail-note").textContent="Open individual .g1m, .g1t or .g1s or .texinfo files. Your session clears when you close this page.";
+  else $("rail-note").textContent="Open individual .g1m, .g1t, .g1s or .texinfo files.";
   if(catalog||folderView||favoritesView||recentView)list();else {show();focusPreview();}
+  requestAnimationFrame(()=>{workspace.scrollTop=0;});
+}
+async function openWishFromConnectedFolder(){
+  const request=++catalogMovieOpenRequest, generation=folderGeneration, authority=sessionAuthority;
+  const live=()=>request===catalogMovieOpenRequest&&generation===folderGeneration&&authority===sessionAuthority&&
+    folder.connected&&folder.finished&&libraryTab==="catalog"&&catalogSelection===localCinematicLabel.id;
+  if(!folder.connected){$("catalog-message").textContent="Connect the local game folder, then select A Wish to check its exact file identity.";return;}
+  if(!folder.finished||folder.indexing){$("catalog-message").textContent="The local folder index is still being checked.";return;}
+  $("catalog-message").textContent="Verifying the complete local movie hash…";
+  const candidates=[...folder.entries,...folder.movieHeaderFailures].filter(entry=>entry.ext==="bin"&&(entry.movie||entry.movieHeaderUnreadable));
+  const result=await resolveExactLocalMovie(candidates,localCinematicLabel,{
+    read:readFolderEntryBytes,hash:sha256Bytes,isLive:live
+  });
+  if(result.status==="cancelled"||!live())return;
+  if(result.status!=="match"){
+    $("catalog-message").textContent=result.status==="ambiguous"?
+      "More than one local movie has the audited identity. Use Open in viewer to choose one manually.":
+      result.status==="missing"?"The audited movie was not found in this folder. Use Open in viewer to choose a local file manually.":
+      result.status==="unreadable"?"A candidate could not be read. Reconnect the folder or use Open in viewer.":
+      "No candidate matched the complete audited SHA-256. The filename or file ID alone is not enough. Use Open in viewer to choose manually.";
+    return;
+  }
+  const entry=result.entry;
+  let bytes,digest;
+  try{bytes=await readFolderEntryBytes(entry);if(!live())return;digest=await sha256Bytes(bytes);}
+  catch{if(live())$("catalog-message").textContent="The verified local movie could not be read again. Reconnect the folder or choose a file manually.";return;}
+  if(!live()||digest!==localCinematicLabel.sha256){if(live())$("catalog-message").textContent="The local file changed during verification. Select A Wish again to retry.";return;}
+  const movie=classifyMovieHeader(bytes.subarray(0,MOVIE_LIMITS.maxHeaderBytes));
+  if(!movie?.playable){$("catalog-message").textContent="The verified movie uses a format this viewer cannot play. Use Open in viewer to choose a supported local movie.";return;}
+  let item=library.find(item=>item.catalogMovieSha256===digest);
+  if(!item){
+    if(library.filter(item=>!item.demo).length>=MAX_FILES){$("catalog-message").textContent="Session limit reached. Clear the session before opening another movie.";return;}
+    const file=entry.file??new File([bytes],entry.name,{type:movie.container==="mp4"?"video/mp4":"video/webm"});
+    item={id:"file-"+nextId++,name:"A Wish",size:file.size,cost:0,kind:"movie",data:movie,file,sha256:digest,catalogMovieSha256:digest};
+    library.push(item);
+  }
+  if(!live())return;
+  current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");focusPreview();
+}
+function returnToCatalogList(){
+  cancelWishOpen();
+  const workspace=document.querySelector(".workspace");
+  workspace.dataset.mobilePanel="library";
+  requestAnimationFrame(()=>{workspace.scrollTop=catalogListScroll;$("catalog-tab").focus({preventScroll:true});});
 }
 // Narrow screens show one workspace panel at a time. Move focus after an
 // explicit preview action so keyboard and screen-reader users arrive there too.
@@ -310,11 +365,14 @@ function setMobileInspector(open){
   document.querySelector(".workspace").dataset.mobileInspector=open?"open":"closed";
   $("mobile-inspector-toggle").setAttribute("aria-expanded",String(open));
   $("mobile-inspector-toggle").textContent=open?"Hide inspector":"Show inspector";
+  $("tablet-inspector-back").hidden=!(open&&window.matchMedia("(max-width: 600px)").matches);
 }
+window.matchMedia("(max-width: 600px)").addEventListener("change",()=>{
+  $("tablet-inspector-back").hidden=!(document.querySelector(".workspace").dataset.mobileInspector==="open"&&window.matchMedia("(max-width: 600px)").matches);
+});
 $("mobile-inspector-toggle").addEventListener("click",()=>setMobileInspector(
   $("mobile-inspector-toggle").getAttribute("aria-expanded")!=="true"));
 function openAppearance(){
-  if(inspectorMode!=="standard")setInspectorMode("standard");
   setMobileInspector(true);
   inspectorTabSelect?.("model",true);
   $("inspector-tab-model").scrollIntoView({block:"nearest"});
@@ -329,18 +387,21 @@ $("preview-back").addEventListener("click",()=>{
   $("files-tab").focus({preventScroll:true});
   document.querySelector(".library").scrollIntoView({block:"start",behavior:"auto"});
 });
+$("catalog-back").addEventListener("click",returnToCatalogList);
 $("tablet-inspector-jump").addEventListener("click",()=>{
   const inspector=$("preview-inspector");
   inspector.focus({preventScroll:true});
   inspector.scrollIntoView({block:"start",behavior:"auto"});
 });
 $("tablet-inspector-back").addEventListener("click",()=>{
+  setMobileInspector(false);
   const title=$("asset-title");
   title.focus({preventScroll:true});
   title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
 });
 function renderCatalog(){
   $("catalog-asset").hidden=true;
+  $("catalog-back").hidden=!window.matchMedia("(max-width: 600px)").matches;
   const entry=catalogEntries().find(e=>e.id===catalogSelection);
   $("catalog-content").hidden=!entry;
   $("catalog-title").textContent=entry?entry.name:"Character catalog";
@@ -355,24 +416,28 @@ function renderCatalog(){
   $("catalog-movie-clear").disabled=bookmark.busy;
   $("catalog-movie-relink").disabled=bookmark.busy;
   if(cinematic){
+    const folderMovieCount=folder.connected?folder.entries.filter(entry=>folderAssetKind(entry.ext,entry)==="movie").length:0;
     $("catalog-status").textContent=bookmark.link?"User-selected · identity unverified":"Local cinematic · identity unverified";
     $("catalog-status").dataset.status="reference";
-    $("catalog-evidence").textContent="The catalog does not establish a file identity. Choose an authorized local movie to bookmark it yourself.";
+    $("catalog-evidence").textContent="A Wish is tied to file ID da4428a1 and a user-audited full SHA-256. A unique exact match in the connected local folder opens in the existing viewer.";
     const info=$("catalog-info");info.replaceChildren();
     for(const [label,value] of bookmark.link?[["Bookmark",bookmark.link.label],["Local file",bookmark.link.name],
       ["Identity","User-selected · unverified"],["Storage",bookmark.persistent?"Saved in this browser":"This page only"]]:
-      [["Media","No local movie linked"]]){
+      [["Media","A Wish · exact-hash verified when opened"]]){
       const row=node("div");row.append(node("dt",label),node("dd",value));info.append(row);
     }
     $("catalog-instructions").textContent=bookmark.link?
-      "Open the linked local movie, or clear or relink it. File access may need permission again.":
-      "Choose one local movie and confirm its bookmark name. No catalog file identity is verified.";
-    $("catalog-open").textContent=bookmark.link?"Open linked movie":"Choose and link movie";
-    $("catalog-folder").hidden=true;
+      "Open the linked local movie, or clear or relink it. File access may need permission again. This user-selected bookmark remains separate from the audited folder match.":
+      "Select A Wish to verify the unique local file by its complete SHA-256. If it is unavailable or ambiguous, use Open in viewer to choose a local file or Browse folder movies."+
+      (folderMovieCount?" "+fmt(folderMovieCount)+" indexed movie"+(folderMovieCount===1?"":"s")+" can be browsed without linking.":"");
+    $("catalog-open").textContent=bookmark.link?"Open linked movie":"Open in viewer";
+    $("catalog-folder").hidden=!folder.connected;
+    $("catalog-folder").textContent="Browse folder movies";
     $("catalog-remove").hidden=true;
     $("catalog-message").textContent=bookmark.message;
     return;
   }
+  $("catalog-folder").textContent="Find in game folder";
   $("catalog-status").textContent=entry.status==="personal"?"Personal label":entry.status==="candidate"?"DLC candidate · unverified":"Scene reference · unverified";
   $("catalog-status").dataset.status=entry.status;
   $("catalog-evidence").textContent=entry.evidence;
@@ -410,6 +475,7 @@ function listCatalog(){
   root.replaceChildren();
   if(!entries.some(e=>e.id===catalogSelection))catalogSelection=entries[0]?.id??null;
   let sawUnverified=false;
+  const categoryNames={models:"Model",movies:"Movie",textures:"Texture","other-supported":"Other supported"};
   for(const entry of entries){
     const unverified=catalogEntryPriority(entry)>=2;
     if(unverified && !sawUnverified){
@@ -421,13 +487,21 @@ function listCatalog(){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(entry.id===catalogSelection));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.id===localCinematicLabel.id?"film":"cube"));
     const text=node("span",undefined,"asset-text");
-    const meta=[entry.variant, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
+    const categoryLabel=categoryNames[catalogEntryCategory(entry)]||"Asset";
+    const meta=[categoryLabel, entry.variant, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
     text.append(node("span",entry.name,"asset-name"),node("span",meta,"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
+      cancelWishOpen();
       catalogSelection=entry.id;
       markCatalogSelection(root.children,b);
       renderCatalog();
-      if(entry.id!==localCinematicLabel.id)void openCatalogSelection(entry,"catalog-message");
+      if(window.matchMedia("(max-width: 600px)").matches){
+        catalogListScroll=document.querySelector(".workspace").scrollTop;
+        document.querySelector(".workspace").dataset.mobilePanel="catalog-detail";
+        requestAnimationFrame(()=>{$("catalog-back").focus({preventScroll:true});document.querySelector(".workspace").scrollTop=0;});
+      }
+      if(entry.id===localCinematicLabel.id)void openWishFromConnectedFolder();
+      else {catalogMovieOpenRequest++;void openCatalogSelection(entry,"catalog-message");}
     });root.append(b);
   }
   if(!entries.length)root.append(node("p","No matching catalog entries.","empty-list"));
@@ -458,6 +532,11 @@ function listInventory(){
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
     b.append(ico,text);b.addEventListener("click",()=>{
       assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+      if(window.matchMedia("(max-width: 600px)").matches){
+        catalogListScroll=document.querySelector(".workspace").scrollTop;
+        document.querySelector(".workspace").dataset.mobilePanel="catalog-detail";
+        requestAnimationFrame(()=>{$("catalog-back").focus({preventScroll:true});document.querySelector(".workspace").scrollTop=0;});
+      }
       if(asset.ext==="g1m")void openCatalogSelection(asset,"asset-message");
     });root.append(b);
   }
@@ -478,6 +557,10 @@ function renderAsset(){
   const archive=inventory.meta.archives.get(asset.archive);
   $("catalog-title").textContent=(!identity.hint&&identity.entry?.name)||"0x"+asset.fileId+"."+asset.ext;
   $("catalog-subtitle").textContent=identity.hint?"File ID hint · "+identity.entry.name:identity.entry?.variant??"Inventory asset";
+  const identityConfidence=identity.entry?.confidence;
+  const identitySummary=identityLabel(identity)+(identityConfidence?" · "+identityConfidence+" confidence":"");
+  $("catalog-subtitle").textContent=$("catalog-subtitle").textContent+" · "+identitySummary;
+  $("catalog-back").hidden=!window.matchMedia("(max-width: 600px)").matches;
   const status=$("asset-status");status.textContent=identityLabel(identity);status.dataset.status=identity.kind;
   $("asset-evidence").textContent=identity.hint?
     "Only a file ID hint matched; the SHA-256 differs, so this is not a confirmed identity.":
@@ -574,10 +657,12 @@ function list(){
   const root=$("library-list");root.replaceChildren();
   const entries=filterSessionAssets(library,$("search").value,typeFilters.files);
   for(const item of entries){
+    const row=node("div",undefined,"asset-row-wrap");row.dataset.sessionId=item.id;row.classList.toggle("is-current",item.id===current);row.style.border=item.id===current?"1px solid var(--accent, #d16837)":"1px solid transparent";row.style.borderRadius="9px";
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"||item.kind==="model-pack"?"cube":item.kind==="movie"?"film":"image"));
     const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="efpl"?"EFPL parameter payload":item.kind==="grp"?"GRP group descriptors":item.kind==="sid"?"SID shader bind table":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="rig-table"?"RIGBIN rig table":item.kind==="kids-records"?"KIDS object records":item.kind==="ktf2"?"KTF2 container":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="movie"?"Movie":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":item.kind==="kscl"?"KSCL node tree":item.kind==="oneoff"?"one-off FSR family":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
+      sessionSelectionRevision++;
       current=item.id;textureIndex=0;surface="";show();
       // Switching assets persists the new selection; the zero delay also
       // replaces any debounced write still holding the previous asset.
@@ -586,10 +671,69 @@ function list(){
       if(_item?.demo) void favoritesRecentStore.recordRecent({identity:"demo:"+_item.id,kind:"demo",name:_item.name,folderName:null,openedAt:Date.now()});
       if(window.matchMedia("(max-width: 600px)").matches)focusPreview();
       else root.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
-    });root.append(b);
+    });
+    const remove=node("button",undefined,"session-remove");remove.type="button";
+    remove.setAttribute("aria-label","Remove "+item.name+" from session");remove.title="Remove from session";
+    remove.append(icon("close"));
+    remove.addEventListener("click",event=>{event.stopPropagation();removeSessionItem(item.id);});
+    row.append(b,remove);root.append(row);
   }
   if(!entries.length)root.append(node("p","No matching files.","empty-list"));
   setLibraryCount(entries.length);$("clear").disabled=!loading&&!library.some(x=>!x.demo);
+}
+let sessionRemovalSequence=0;
+let sessionSelectionRevision=0;
+const pendingSessionRemovals=[];
+let sessionOrder=[];
+function ensureSessionOrder(){
+  const live=new Set([...library,...pendingSessionRemovals.map(removal=>removal.item)].map(item=>item.id));
+  sessionOrder=sessionOrder.filter(id=>live.has(id));
+  for(const item of library)if(!sessionOrder.includes(item.id))sessionOrder.push(item.id);
+  for(const removal of pendingSessionRemovals)if(!sessionOrder.includes(removal.item.id))sessionOrder.push(removal.item.id);
+}
+function renderSessionRemovals(){
+  const root=$("library-toasts"),activeId=document.activeElement?.dataset?.undoRemovalId;root.replaceChildren();
+  for(const removal of pendingSessionRemovals){
+    const toast=node("div",undefined,"library-toast");
+    toast.append(node("span","Removed "+removal.item.name));
+    const undo=node("button","Undo","text-button");undo.type="button";undo.setAttribute("aria-label","Undo removal of "+removal.item.name);
+    undo.dataset.undoRemovalId=String(removal.id);undo.addEventListener("click",()=>undoSessionRemoval(removal.id));toast.append(undo);root.append(toast);
+  }
+  if(activeId){
+    const restored=root.querySelector(`[data-undo-removal-id="${CSS.escape(activeId)}"]`);
+    if(restored)restored.focus({preventScroll:true});
+    else ($("library-list").querySelector(".session-remove")??$("files-tab")).focus({preventScroll:true});
+  }
+}
+function removeSessionItem(id){
+  const index=library.findIndex(item=>item.id===id&&!item.demo);if(index<0)return;
+  ensureSessionOrder();
+  const focused= document.activeElement?.closest?.(".asset-row-wrap");
+  const focusIndex=focused?[...$("library-list").children].indexOf(focused):index;
+  const item=library[index],wasActive=current===id;
+  library.splice(index,1);
+  const next=library[Math.min(index,library.length-1)]??library[0];
+  const removal={id:++sessionRemovalSequence,item,index,order:sessionOrder.indexOf(item.id),wasActive,fallbackId:wasActive?next?.id:null,selectionRevision:sessionSelectionRevision,timer:null};
+  pendingSessionRemovals.push(removal);renderSessionRemovals();
+  removal.timer=setTimeout(()=>{const at=pendingSessionRemovals.findIndex(entry=>entry.id===removal.id);if(at>=0){pendingSessionRemovals.splice(at,1);ensureSessionOrder();renderSessionRemovals();}},8000);
+  cancelThumbnails();textureCache.clear();
+  if(wasActive){releaseMovieUrl();current=next?.id??"";textureIndex=0;textureSlice=0;surface="";surfaceIndex=-1;}
+  if(current)show();else list();
+  const rows=[...$("library-list").querySelectorAll(".asset-row-wrap")];
+  (rows[Math.min(Math.max(0,focusIndex),rows.length-1)]?.querySelector(".session-remove")??$("files-tab")).focus({preventScroll:true});
+  scheduleSessionSave(0);
+}
+function undoSessionRemoval(id){
+  const at=pendingSessionRemovals.findIndex(removal=>removal.id===id);if(at<0)return;
+  ensureSessionOrder();
+  const [removal]=pendingSessionRemovals.splice(at,1);
+  clearTimeout(removal.timer);
+  const insertAt=library.findIndex(item=>sessionOrder.indexOf(item.id)>removal.order);
+  library.splice(insertAt<0?library.length:insertAt,0,removal.item);
+  if(removal.wasActive&&current===removal.fallbackId&&sessionSelectionRevision===removal.selectionRevision){current=removal.item.id;textureIndex=0;textureSlice=0;surface="";surfaceIndex=-1;}
+  renderSessionRemovals();textureCache.clear();list();if(current)show();
+  $("library-list").querySelector(`[data-session-id="${CSS.escape(removal.item.id)}"] .session-remove`)?.focus({preventScroll:true});
+  scheduleSessionSave(0);
 }
 function details(rows){
   const dl=$("file-info");dl.replaceChildren();
@@ -925,7 +1069,7 @@ function resetFolder(){
   textureCache.clear();disposeBC7Context();cancelThumbnails();
   // Loaded and pending motion identities belong to the previous folder.
   clearMotions();
-  folder={name:"",archives:[],entries:[],databases:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
+  folder={name:"",archives:[],entries:[],databases:[],movieHeaderFailures:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
   linkedTextures=[];linkedBytes=0;g1tReads.clear();
@@ -1498,11 +1642,12 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     const ext=f.name.toLowerCase().split(".").pop();
     // .bin is a shared extension: keep a loose one only when its header is a
     // movie (WebM or ASF/WMV). ARCH containers and other .bin data stay out.
-    const movie=ext==="bin"?await classifyMovieFile(f):null;
+    const classification=ext==="bin"?await classifyMovieFile(f):null;
+    const movie=classification?.movie??null;
     if(ext==="bin")noteLooseRead();
     if(generation!==folderGeneration)return;
-    if(ext==="bin"&&!movie)return;
     const entry={key:"folder-"+generation+"-loose-"+(looseCounter++),file:f,fileId:looseId(f.name),name:f.name,ext,path:localPath(f),size:f.size,lastModified:f.lastModified};
+    if(ext==="bin"&&!movie){if(classification?.unreadable)folder.movieHeaderFailures.push({...entry,movieHeaderUnreadable:true});return;}
     if(movie)entry.movie=movie;
     if(["g1m","g1t","g1s","g1e","efpl","g1mx","g1p","g1cox","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","texinfo","mtl","g1a","g2a","g1co","kts","ktsr","srsa","sgcbin","file","kscl","bin","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"].includes(ext))addFolderEntry(entry);else addFolderDatabase(entry);
   };
@@ -1770,6 +1915,7 @@ function getTexture(item,index,slice=0){
 function ensureViewport(){
   if(!viewport){
     viewport=new ModelViewport($("model-canvas"));
+    viewport.setPreviewLight(persistedPreviewLight);
     // Technical overlays follow the remembered preference (off by default).
     viewport.grid=overlayPreference("grid");
     viewport.wire=false;
@@ -1781,26 +1927,33 @@ function syncPreviewLightingUI() {
   const light = normalizePreviewLight(viewport?.getPreviewLight?.() ?? DEFAULT_PREVIEW_LIGHT);
   const yaw = Math.round(light.yawDeg * 10) / 10;
   const intensityPct = Math.round(light.intensity * 100);
-  const dir = $("light-direction");
+  const dir = $("light-direction-number");
   const intensity = $("light-intensity");
   if (dir) dir.value = String(yaw);
   if (intensity) intensity.value = String(intensityPct);
-  const dirValue = $("light-direction-value");
   const intensityValue = $("light-intensity-value");
-  if (dirValue) dirValue.textContent = yaw + "°";
   if (intensityValue) intensityValue.textContent = intensityPct + "%";
+  const dial=$("light-dial");
+  if(dial){dial.style.setProperty("--dial-angle",yaw+"deg");dial.setAttribute("aria-valuenow",String(yaw));dial.setAttribute("aria-valuetext",yaw+" degrees");}
 }
-function applyPreviewLighting() {
+function applyPreviewLighting(patch={}) {
   const vp = ensureViewport();
-  const yawDeg = Number($("light-direction")?.value);
-  const intensity = Number($("light-intensity")?.value) / 100;
-  vp.setPreviewLight({ yawDeg, intensity });
+  const yawDeg = patch.yawDeg??Number($("light-direction-number")?.value);
+  const intensity = patch.intensity??(Number($("light-intensity")?.value) / 100);
+  persistedPreviewLight=vp.setPreviewLight({ yawDeg, intensity });
+  try{localStorage.setItem("eigetsu-preview-light",JSON.stringify(persistedPreviewLight));}catch{}
   syncPreviewLightingUI();
 }
 function resetPreviewLighting() {
   const vp = ensureViewport();
-  vp.resetPreviewLight();
+  persistedPreviewLight=vp.resetPreviewLight();
+  try{localStorage.removeItem("eigetsu-preview-light");}catch{}
   syncPreviewLightingUI();
+}
+function setLightDialFromPointer(event){
+  const dial=$("light-dial"),r=dial.getBoundingClientRect();
+  let deg=Math.atan2(event.clientY-(r.top+r.height/2),event.clientX-(r.left+r.width/2))*180/Math.PI;
+  deg=Math.round(deg*10)/10;$("light-direction-number").value=String(deg);applyPreviewLighting({yawDeg:deg});
 }
 function allTextureItems(){return [...linkedTextures,...library.filter(x=>x.kind==="texture")];}
 function textureItem(id){return allTextureItems().find(x=>x.id===id)??null;}
@@ -5284,8 +5437,8 @@ function movieSummary(movie){
 async function classifyMovieFile(file){
   try{
     const head=new Uint8Array(await file.slice(0,MOVIE_LIMITS.maxHeaderBytes).arrayBuffer());
-    return classifyMovieHeader(head);
-  }catch{return null;}
+    return {movie:classifyMovieHeader(head),unreadable:false};
+  }catch{return {movie:null,unreadable:true};}
 }
 function showMovie(item){
   const movie=item.data??{},video=$("movie-video"),note=$("movie-note");
@@ -5342,6 +5495,14 @@ function show(){
   wasmHost.cancel();
   const item=selected();if(!item)return;
   const hasAppearance=item.kind==="model"||item.kind==="model-pack";
+  const isMovie=item.kind==="movie";
+  $("viewport").dataset.assetKind=item.kind;
+  $("viewport").closest(".stage").dataset.assetKind=item.kind;
+  for(const [button,panel] of [["background-popover-toggle","background-popover"],["lighting-popover-toggle","lighting-popover"]]){
+    $(button).hidden=isMovie;
+    if(isMovie){$(panel).hidden=true;$(button).setAttribute("aria-expanded","false");}
+  }
+
   $("mobile-appearance").hidden=!hasAppearance;
   $("overview-appearance").hidden=!hasAppearance;
   // The timeline follows the asset kind (remembered per kind).
@@ -5766,6 +5927,7 @@ $("asset-open").addEventListener("click",()=>{
   requestedCatalogHash=assetSelection.sha256;
   $("file-input").value="";$("file-input").click();
 });
+function cancelWishOpen(){catalogMovieOpenRequest++;}
 function cancelCatalogOpen(){
   catalogOpener.cancel();
   catalogOpenRequest++;
@@ -5819,6 +5981,13 @@ async function openCatalogSelection(target,messageId){
 }
 $("catalog-folder").addEventListener("click",()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
+  if(entry.id===localCinematicLabel.id){
+    if(!folder.connected){void pickFolder();return;}
+    // Generic fallback only: show indexed movie files without linking or
+    // claiming that any one of them is the catalog label.
+    folderQuery="";typeFilters.folder="movie";folderLimit=100;setLibraryTab("folder");
+    return;
+  }
   folderQuery=entry.fileId||entry.name;typeFilters.folder="model";folderLimit=100;setLibraryTab("folder");
   if(!folder.name)void pickFolder();
 });
@@ -5835,6 +6004,7 @@ $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibr
 $("catalog-open").addEventListener("click",async()=>{
   const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   if(entry.id===localCinematicLabel.id){
+    catalogMovieOpenRequest++;
     if(movieLinks.state().link)void movieLinks.open();
     else movieLinks.dialog();
     return;
@@ -5848,8 +6018,8 @@ $("catalog-open").addEventListener("click",async()=>{
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });
-$("catalog-movie-relink").addEventListener("click",()=>movieLinks.dialog());
-$("catalog-movie-clear").addEventListener("click",()=>void movieLinks.clear());
+$("catalog-movie-relink").addEventListener("click",()=>{cancelWishOpen();movieLinks.dialog();});
+$("catalog-movie-clear").addEventListener("click",()=>{cancelWishOpen();void movieLinks.clear();});
 $("label-model").addEventListener("click",()=>{
   const item=selected();if(!item||item.demo||item.kind!=="model"||!item.sha256)return;
   const prior=personal.find(e=>e.sha256===item.sha256);
@@ -5889,11 +6059,15 @@ $("type-filter").addEventListener("change",()=>{
 });
 $("search").addEventListener("input",()=>{
   if(libraryTab==="folder"){folderQuery=$("search").value;folderLimit=100;}
+  else if(libraryTab==="files")sessionQuery=$("search").value;
   else if(libraryTab==="catalog")catalogLimit=CATALOG_PAGE_SIZE;
   list();
 });
 $("clear").addEventListener("click",()=>{
+  cancelWishOpen();
   loadGeneration++;loading=false;
+  for(const removal of pendingSessionRemovals)clearTimeout(removal.timer);
+  pendingSessionRemovals.splice(0);renderSessionRemovals();
   for(let i=library.length-1;i>=0;i--)if(!library[i].demo)library.splice(i,1);
   autoLinkToken++;linkedTextures=[];linkedBytes=0;linkedStageIncomplete=false;cancelThumbnails();
   rampItemId="";rampTextureIndex=-1;rampSlice=0;
@@ -6769,9 +6943,13 @@ $("joints-list").addEventListener("keydown",moveJointFocus);
 $("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
 $("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}});
 $("fit").addEventListener("click",()=>viewport?.reset());
-$("light-direction").addEventListener("input", applyPreviewLighting);
+$("light-direction-number").addEventListener("input",()=>applyPreviewLighting({yawDeg:Number($("light-direction-number").value)}));
 $("light-intensity").addEventListener("input", applyPreviewLighting);
 $("light-reset").addEventListener("click", resetPreviewLighting);
+$("light-dial").addEventListener("pointerdown",event=>{event.currentTarget.setPointerCapture(event.pointerId);setLightDialFromPointer(event);});
+$("light-dial").addEventListener("pointermove",event=>{if(event.buttons)setLightDialFromPointer(event);});
+$("light-dial").addEventListener("keydown",event=>{const step=event.shiftKey?15:5;let yaw=Number($("light-direction-number").value);if(event.key==="ArrowLeft"||event.key==="ArrowDown")yaw-=step;else if(event.key==="ArrowRight"||event.key==="ArrowUp")yaw+=step;else if(event.key==="Home")yaw=DEFAULT_PREVIEW_LIGHT.yawDeg;else if(event.key==="End")yaw=0;else return;event.preventDefault();yaw=Math.max(-180,Math.min(180,yaw));$("light-direction-number").value=String(yaw);applyPreviewLighting({yawDeg:yaw});});
+document.querySelectorAll("[data-light-intensity]").forEach(button=>button.addEventListener("click",()=>applyPreviewLighting({intensity:Number(button.dataset.lightIntensity)})));
 syncPreviewLightingUI();
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);textureSlice=0;viewError("");try{drawTexture(selected(),textureIndex,textureSliceOptions(selected()?.data.textures[textureIndex]).value);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture-slice").value);viewError("");try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
@@ -7280,6 +7458,18 @@ function applyWorkspaceLayout(){
   $("timeline-collapse").setAttribute("aria-pressed",String(layout.timelineCollapsed));
   $("timeline-collapse").textContent=layout.timelineCollapsed?"▸":"▾";
   $("timeline-collapse").setAttribute("aria-label",layout.timelineCollapsed?"Expand timeline":"Collapse timeline");
+  $("collapse-library").textContent="‹";
+  $("collapse-library").setAttribute("aria-controls","library-list");
+  $("collapse-library").setAttribute("aria-expanded",String(!layout.libraryCollapsed));
+  $("expand-library").textContent="›";
+  $("expand-library").setAttribute("aria-controls","library-list");
+  $("expand-library").setAttribute("aria-expanded",String(!layout.libraryCollapsed));
+  $("collapse-inspector").textContent="›";
+  $("collapse-inspector").setAttribute("aria-controls","preview-inspector");
+  $("collapse-inspector").setAttribute("aria-expanded",String(!layout.inspectorCollapsed));
+  $("expand-inspector").textContent="‹";
+  $("expand-inspector").setAttribute("aria-controls","preview-inspector");
+  $("expand-inspector").setAttribute("aria-expanded",String(!layout.inspectorCollapsed));
 }
 function applyPreset(name){
   const preset=LAYOUT_PRESETS[name]??LAYOUT_PRESETS.balanced;
@@ -7328,10 +7518,17 @@ function setupSplitters(){
   setup($("splitter-library"),{key:"library",min:180,max:420,axis:"x",pointer:1,collapse:"libraryCollapsed"});
   setup($("splitter-inspector"),{key:"inspector",min:220,max:480,axis:"x",pointer:-1,collapse:"inspectorCollapsed"});
   setup($("splitter-timeline"),{key:"timeline",min:80,max:260,axis:"y",pointer:-1,collapse:"timelineCollapsed"});
-  $("collapse-library").addEventListener("click",()=>{workspaceLayout.libraryCollapsed=true;applyWorkspaceLayout();saveWorkspaceLayout();});
-  $("expand-library").addEventListener("click",()=>{workspaceLayout.libraryCollapsed=false;applyWorkspaceLayout();saveWorkspaceLayout();});
-  $("collapse-inspector").addEventListener("click",()=>{workspaceLayout.inspectorCollapsed=!workspaceLayout.inspectorCollapsed;applyWorkspaceLayout();saveWorkspaceLayout();});
-  $("expand-inspector").addEventListener("click",()=>{workspaceLayout.inspectorCollapsed=false;applyWorkspaceLayout();saveWorkspaceLayout();});
+  for(const [panel,key] of [["library","libraryCollapsed"],["inspector","inspectorCollapsed"]]){
+    for(const collapsed of [true,false]){
+      const button=$(`${collapsed?"collapse":"expand"}-${panel}`);
+      button.addEventListener("click",()=>{
+        const wasFocused=document.activeElement===button;
+        workspaceLayout[key]=collapsed;
+        applyWorkspaceLayout();saveWorkspaceLayout();
+        if(wasFocused)$(`${collapsed?"expand":"collapse"}-${panel}`).focus({preventScroll:true});
+      });
+    }
+  }
   $("layout-preset").addEventListener("change",()=>applyPreset($("layout-preset").value));
   $("layout-reset").addEventListener("click",()=>applyPreset("balanced"));
 }
@@ -7517,7 +7714,7 @@ function setupInspectorTabs(){
   organizeModelControls();
   // The raw-data disclosures belong to their Standard tab's panel, after its
   // primary controls, so a cross-link always scrolls inside the visible panel.
-  for(const [name,ids] of Object.entries({overview:["inspector-overview","file-info-section"],
+  for(const [name,ids] of Object.entries({overview:["file-info-section","inspector-overview"],
     model:["model-controls"],textures:["texture-controls","standard-bindings"],
     more:["collision-controls","cloth-coll-controls","standard-shaders","standard-physics","standard-sound"]}))
     for(const id of ids){
@@ -7562,14 +7759,14 @@ function readInspectorMode(){
 function saveInspectorMode(){try{localStorage.setItem(INSPECTOR_MODE_KEY,inspectorMode);}catch{}}
 function applyInspectorMode({focus=false}={}){
   const research=inspectorMode==="research";
-  $("mode-standard").setAttribute("aria-checked",String(!research));
-  $("mode-research").setAttribute("aria-checked",String(research));
-  $("mode-standard").tabIndex=research?-1:0;
-  $("mode-research").tabIndex=research?0:-1;
+  $("mode-research").setAttribute("aria-pressed",String(research));
+  $("mode-research").textContent=research?"Hide Research":"Show Research";
   $("research-area").hidden=!research;
   $("mode-badge").hidden=!research;
+  $("research-resize").hidden=!research;
   document.querySelector(".inspector")?.classList.toggle("research-mode",research);
-  if(focus)$(research?"mode-research":"mode-standard").focus();
+  if(focus)$("mode-research").focus();
+  requestAnimationFrame(()=>syncResearchResize());
 }
 function setInspectorMode(mode,{focus=false,save=true}={}){
   inspectorMode=mode==="research"?"research":"standard";
@@ -7578,23 +7775,10 @@ function setInspectorMode(mode,{focus=false,save=true}={}){
   if(libraryTab==="catalog"&&!inventory)listCatalog();
 }
 function setupInspectorMode(){
-  const buttons=INSPECTOR_MODES.map(mode=>$(mode==="research"?"mode-research":"mode-standard"));
-  buttons.forEach((button,index)=>{
-    button.addEventListener("click",()=>setInspectorMode(INSPECTOR_MODES[index]));
-    // Radiogroup pattern: arrows move and select, Home/End jump.
-    button.addEventListener("keydown",event=>{
-      const next=event.key==="ArrowRight"||event.key==="ArrowDown"?(index+1)%buttons.length:
-        event.key==="ArrowLeft"||event.key==="ArrowUp"?(index+buttons.length-1)%buttons.length:
-        event.key==="Home"?0:event.key==="End"?buttons.length-1:null;
-      if(next===null)return;
-      event.preventDefault();
-      setInspectorMode(INSPECTOR_MODES[next],{focus:true});
-    });
-  });
+  $("mode-research").addEventListener("click",()=>setInspectorMode(inspectorMode==="research"?"standard":"research"));
   // Placeholder backlinks open the Standard counterpart and focus it.
   for(const link of document.querySelectorAll(".research-backlink"))
     link.addEventListener("click",()=>{
-      if(inspectorMode!=="standard")setInspectorMode("standard");
       inspectorTabSelect?.(link.dataset.standardTab||"overview",true);
       const target=link.dataset.standardTarget?$(link.dataset.standardTarget):null;
       if(!target)return;
@@ -7607,6 +7791,46 @@ function setupInspectorMode(){
       focusable.focus?.({preventScroll:true});
     });
   setInspectorMode(readInspectorMode(),{save:false});
+}
+let researchSplitRatio=.42;
+function researchResizeBounds(){
+  const splitter=$("research-resize"),area=$("research-area"),content=document.querySelector("#preview-inspector>.inspector-content");
+  if(!splitter||!area||area.hidden||!content)return null;
+  const total=content.getBoundingClientRect().height+area.getBoundingClientRect().height;
+  if(total<=0)return null;
+  const min=Math.min(window.matchMedia("(max-width: 600px)").matches?96:120,Math.floor(total/2));
+  return {splitter,area,total,min,max:Math.max(min,total-min)};
+}
+function setResearchSize(size,bounds=researchResizeBounds()){
+  if(!bounds)return;
+  const {splitter,area,total,min,max}=bounds;
+  const value=Math.max(min,Math.min(max,Math.round(size)));
+  researchSplitRatio=value/total;
+  area.style.flexBasis=value+"px";
+  splitter.setAttribute("aria-valuemin",String(min));splitter.setAttribute("aria-valuemax",String(Math.round(max)));splitter.setAttribute("aria-valuenow",String(value));
+}
+function syncResearchResize(){
+  const bounds=researchResizeBounds();if(bounds)setResearchSize(bounds.total*researchSplitRatio,bounds);
+}
+function setupResearchResize(){
+  const splitter=$("research-resize"),area=$("research-area");if(!splitter||!area)return;
+  let drag=null;
+  splitter.addEventListener("pointerdown",event=>{
+    if(area.hidden||event.button!==0||drag)return;
+    const bounds=researchResizeBounds();if(!bounds)return;
+    event.preventDefault();splitter.focus({preventScroll:true});splitter.setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,y:event.clientY,size:area.getBoundingClientRect().height,bounds};splitter.dataset.dragging="true";
+  });
+  splitter.addEventListener("pointermove",event=>{if(drag?.id===event.pointerId)setResearchSize(drag.size+drag.y-event.clientY,drag.bounds);});
+  const end=event=>{if(drag?.id!==event.pointerId)return;drag=null;delete splitter.dataset.dragging;};
+  splitter.addEventListener("pointerup",end);splitter.addEventListener("pointercancel",end);splitter.addEventListener("lostpointercapture",end);
+  splitter.addEventListener("keydown",event=>{
+    const bounds=researchResizeBounds();if(!bounds)return;
+    const step=event.shiftKey?32:12,delta=event.key==="ArrowUp"?step:event.key==="ArrowDown"?-step:0;
+    if(!delta&&event.key!=="Home"&&event.key!=="End")return;
+    event.preventDefault();setResearchSize(event.key==="Home"?bounds.min:event.key==="End"?bounds.max:area.getBoundingClientRect().height+delta,bounds);
+  });
+  window.addEventListener("resize",()=>{drag=null;delete splitter.dataset.dragging;syncResearchResize();});syncResearchResize();
 }
 // ---- Research raw fields (Phase 4B) ----
 // Per-table preference: hide a table's raw fields even in Research. Remembered
@@ -7699,6 +7923,7 @@ function updateResearchFieldCounts(){
     if(chip)chip.textContent=fmt(count)+" field"+(count===1?"":"s");
     for(const span of document.querySelectorAll('.research-field-count[data-count-for="'+table+'"]'))
       span.textContent=fmt(count);
+    for(const control of document.querySelectorAll('.raw-actions[data-raw-controls="'+table+'"]'))control.hidden=count===0;
   }
   updateResearchIdentity();
 }
@@ -7838,6 +8063,7 @@ function initWorkspaceShell(){
   setupInspectorTabs();
   setupInspectorMode();
   setupResearchFields();
+  setupResearchResize();
   $("topbar-folder-button").addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
@@ -7862,24 +8088,43 @@ folderStatus();
 void initialFolderState.then(()=>folderStatus());
 void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();});
 
-/* Viewport background: a viewer preference, independent of the site theme.
-   Equal-channel greys only - the palette must never tint an inspected asset. */
+/* Viewport background and popovers are viewer-only preferences. */
 {
   const viewport = document.getElementById("viewport");
-  const select = document.getElementById("viewport-background");
   const KEY = "eigetsu-viewport-background";
-  const apply = value => { if (viewport) viewport.dataset.background = value; };
-  if (select) {
-    try {
-      const saved = localStorage.getItem(KEY);
-      if (["dark", "mid", "light"].includes(saved)) select.value = saved;
-    } catch (error) { /* storage unavailable: use the default */ }
-    apply(select.value);
-    select.addEventListener("change", () => {
-      apply(select.value);
-      try { localStorage.setItem(KEY, select.value); } catch (error) { /* session only */ }
-    });
-  }
+  // Match the actual theme-independent studio surface, not a second palette.
+  const studio=getComputedStyle(document.documentElement);
+  const defaults=Object.fromEntries([["dark","--eigetsu-studio-canvas"],["mid","--eigetsu-studio-canvas-mid"],["light","--eigetsu-studio-canvas-light"]].map(([name,token])=>[name,studio.getPropertyValue(token).trim()]));
+  const isPreset=value=>Object.hasOwn(defaults,value);
+  const color=$("viewport-custom-color"),hex=$("viewport-custom-hex");
+  const rgb=["viewport-custom-r","viewport-custom-g","viewport-custom-b"].map(id=>$(id));
+  const apply = value => {
+    if(!viewport)return;
+    if(isPreset(value)){viewport.dataset.background=value;viewport.style.removeProperty("--viewport-custom-background");}
+    else if(/^#[0-9a-f]{6}$/i.test(value)){viewport.dataset.background="custom";viewport.style.setProperty("--viewport-custom-background",value);value=value.toUpperCase();}
+    else return;
+    const parsed=isPreset(value)?defaults[value]:value;
+    const custom=/^#[0-9a-f]{6}$/i.test(parsed)?parsed:"#707070";
+    color.value=custom;hex.value=custom.toUpperCase();hex.removeAttribute("aria-invalid");
+    [1,3,5].forEach((offset,index)=>rgb[index].value=String(parseInt(custom.slice(offset,offset+2),16)));
+    try{localStorage.setItem(KEY,isPreset(value)?value:custom.toUpperCase());}catch{}
+    document.querySelectorAll("[data-background-choice]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.backgroundChoice===value)));
+  };
+  let saved="mid";try{saved=localStorage.getItem(KEY)||saved;}catch{}
+  apply(isPreset(saved)?saved:(/^#[0-9a-f]{6}$/i.test(saved)?saved:"mid"));
+  document.querySelectorAll("[data-background-choice]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.backgroundChoice)));
+  const fromHex=value=>{if(!/^#[0-9a-f]{6}$/i.test(value))return false;apply(value);return true;};
+  color.addEventListener("input",()=>fromHex(color.value));
+  hex.addEventListener("change",()=>{if(!fromHex(hex.value))hex.setAttribute("aria-invalid","true");else hex.removeAttribute("aria-invalid");});
+  rgb.forEach(input=>input.addEventListener("change",()=>{const nums=rgb.map(x=>Math.max(0,Math.min(255,Number(x.value)||0)));fromHex("#"+nums.map(n=>Math.round(n).toString(16).padStart(2,"0")).join(""));}));
+  $("viewport-background-reset").addEventListener("click",()=>apply("mid"));
+}
+{
+  const pairs=[["background-popover-toggle","background-popover"],["lighting-popover-toggle","lighting-popover"]];
+  const close=(button,panel,restore=false)=>{panel.hidden=true;button.setAttribute("aria-expanded","false");if(restore)button.focus();};
+  for(const [buttonId,panelId] of pairs){const button=$(buttonId),panel=$(panelId);button.addEventListener("click",()=>{const open=panel.hidden;pairs.forEach(([b,p])=>close($(b),$(p)));panel.hidden=!open;button.setAttribute("aria-expanded",String(open));if(open)panel.querySelector("button,input,[tabindex='0']")?.focus();});panel.querySelector(".popover-close").addEventListener("click",()=>close(button,panel,true));}
+  document.addEventListener("keydown",event=>{if(event.key!=="Escape")return;for(const [b,p] of pairs)if(!$(p).hidden){close($(b),$(p),true);event.stopPropagation();break;}});
+  document.addEventListener("pointerdown",event=>{for(const [b,p] of pairs){const button=$(b),panel=$(p);if(!panel.hidden&&!panel.contains(event.target)&&!button.contains(event.target))close(button,panel);}});
 }
 
 // ---- Deep links (Phase 4E, local-only fragment state) ----

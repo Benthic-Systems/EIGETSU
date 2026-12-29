@@ -601,13 +601,13 @@ test("blended materials draw after opaque meshes, back to front, with depth writ
   view.gl={
     COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,BLEND:5,
     SRC_ALPHA:6,ONE_MINUS_SRC_ALPHA:7,TRIANGLES:8,UNSIGNED_INT:9,ELEMENT_ARRAY_BUFFER:10,
-    TEXTURE0:11,TEXTURE_2D:12,LEQUAL:13,LESS:14,
+    TEXTURE0:11,TEXTURE_2D:12,LEQUAL:13,LESS:14,ONE:15,
     depthFunc:value=>states.push("depthFunc"+value),
     viewport:noop,clearColor:noop,clear:noop,uniformMatrix4fv:noop,uniform3fv:noop,
     uniform1f:noop,uniform4fv:noop,uniform1i:noop,bindBuffer:noop,useProgram:noop,
     activeTexture:noop,bindTexture:noop,
     enable:kind=>states.push("enable"+kind),disable:kind=>states.push("disable"+kind),
-    blendFunc:()=>states.push("blendFunc"),depthMask:value=>states.push("depthMask"+value),
+    blendFuncSeparate:(...factors)=>states.push(factors),depthMask:value=>states.push("depthMask"+value),
     bindVertexArray:vao=>order.push(vao),drawElements:noop
   };
   view.canvas={clientWidth:100,clientHeight:100,width:100,height:100};
@@ -630,6 +630,8 @@ test("blended materials draw after opaque meshes, back to front, with depth writ
   }
   assert.deepEqual(order,["opaque","far","near",null],"opaque first, then blended far to near, then unbind");
   assert.ok(states.includes("enable5"),"blend enabled for translucent meshes");
+  assert.deepEqual(states.filter(Array.isArray),[[6,7,15,7],[6,7,15,7]],
+    "straight RGB uses source alpha; coverage uses ONE so translucent fragments preserve opaque backing");
   assert.ok(states.includes("depthMaskfalse"),"depth writes disabled while blending");
   assert.ok(states.includes("depthFunc13"),"blended meshes use LEQUAL against the opaque depth");
   assert.deepEqual(states.slice(-3),["disable5","depthMasktrue","depthFunc14"],"state restored after the pass");
@@ -644,10 +646,10 @@ test("blended meshes sort in the normalized space the camera uses",()=>{
   view.gl={
     COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,DEPTH_TEST:3,CULL_FACE:4,BLEND:5,
     SRC_ALPHA:6,ONE_MINUS_SRC_ALPHA:7,TRIANGLES:8,UNSIGNED_INT:9,ELEMENT_ARRAY_BUFFER:10,
-    TEXTURE0:11,TEXTURE_2D:12,LEQUAL:13,LESS:14,
+    TEXTURE0:11,TEXTURE_2D:12,LEQUAL:13,LESS:14,ONE:15,
     viewport:noop,clearColor:noop,clear:noop,uniformMatrix4fv:noop,uniform3fv:noop,
     uniform1f:noop,uniform4fv:noop,uniform1i:noop,bindBuffer:noop,useProgram:noop,
-    enable:noop,disable:noop,blendFunc:noop,depthMask:noop,depthFunc:noop,
+    enable:noop,disable:noop,blendFuncSeparate:noop,depthMask:noop,depthFunc:noop,
     activeTexture:noop,bindTexture:noop,
     bindVertexArray:vao=>order.push(vao),drawElements:noop
   };

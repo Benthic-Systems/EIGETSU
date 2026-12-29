@@ -49,144 +49,41 @@ test("preview lighting controls change/reset and fit narrow layout", {timeout:18
   const wait = (expression, label) => waitFor(() => evaluate(expression), label, 30000);
 
   await send("Page.navigate", {url: "http://127.0.0.1:" + server.address().port + "/"});
-  await wait("!!document.querySelector('#light-direction') && !document.querySelector('#folder-remember')?.disabled", "viewer ready");
-
-  // Load the synthetic sample so the model preview/controls are active.
+  await wait("!!document.querySelector('#light-dial') && !document.querySelector('#folder-remember')?.disabled", "viewer ready");
   await evaluate("document.querySelector('#try-sample')?.click();true");
   await wait("document.querySelector('#asset-title')?.textContent === 'Procedural gate'", "sample model loaded");
 
-  // Default look.
-  const defaults = await evaluate(`(() => ({
-    dir: document.querySelector('#light-direction').value,
-    intensity: document.querySelector('#light-intensity').value,
-    dirText: document.querySelector('#light-direction-value').textContent,
-    intensityText: document.querySelector('#light-intensity-value').textContent,
-    resetText: document.querySelector('#light-reset').textContent,
-    resetLabel: document.querySelector('#light-reset').getAttribute('aria-label'),
-    dirLabel: document.querySelector('label[for="light-direction"]')?.textContent.trim(),
-    intensityLabel: document.querySelector('label[for="light-intensity"]')?.textContent.trim(),
-    controlsVisible: getComputedStyle(document.querySelector('#preview-lighting-controls')).display !== 'none',
-    modelControlsVisible: getComputedStyle(document.querySelector('#model-controls')).display !== 'none',
-  }))()`);
-  assert.equal(defaults.dir, "50.7");
-  assert.equal(defaults.intensity, "100");
-  assert.equal(defaults.dirText, "50.7°");
-  assert.equal(defaults.intensityText, "100%");
-  assert.match(defaults.resetText, /Reset lighting/);
-  assert.match(defaults.resetLabel, /Reset preview lighting to default/);
-  assert.match(defaults.dirLabel, /Direction/);
-  assert.match(defaults.intensityLabel, /Intensity/);
-  assert.equal(defaults.controlsVisible, true);
-  assert.equal(defaults.modelControlsVisible, true);
+  const popup = await evaluate(`(() => { document.querySelector('#background-popover-toggle').click(); document.querySelector('#lighting-popover-toggle').click(); return {backgroundClosed:document.querySelector('#background-popover').hidden,lightOpen:!document.querySelector('#lighting-popover').hidden,expanded:document.querySelector('#lighting-popover-toggle').getAttribute('aria-expanded'),controlsVisible:document.querySelector('#light-dial').getBoundingClientRect().width>0}; })()`);
+  assert.equal(popup.backgroundClosed, true); assert.equal(popup.lightOpen, true); assert.equal(popup.expanded, "true"); assert.equal(popup.controlsVisible, true);
 
-  // Model-only scope: controls live in #model-controls, not in stage-placement.
-  const scope = await evaluate(`(() => {
-    const dir = document.querySelector('#light-direction');
-    const stage = document.querySelector('#stage-placement');
-    const modelControls = document.querySelector('#model-controls');
-    return {
-      inModelControls: !!modelControls?.contains(dir),
-      inStage: !!stage?.contains(dir),
-      modelControlsId: dir.closest('#model-controls')?.id ?? null,
-    };
-  })()`);
-  assert.equal(scope.inModelControls, true);
-  assert.equal(scope.inStage, false);
-  assert.equal(scope.modelControlsId, "model-controls");
+  await evaluate(`(() => { const n=document.querySelector('#light-direction-number'); n.value='-45'; n.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('[data-light-intensity="1.5"]').click(); return true; })()`);
+  const changed = await evaluate(`(() => ({dir:document.querySelector('#light-direction-number').value,intensity:document.querySelector('#light-intensity').value,light:JSON.parse(localStorage.getItem('eigetsu-preview-light'))}))()`);
+  assert.equal(changed.dir, "-45"); assert.equal(changed.intensity, "150"); assert.equal(changed.light.yawDeg, -45); assert.equal(changed.light.intensity, 1.5);
 
-  // Change: update direction and intensity via real input events.
-  const changed = await evaluate(`(() => {
-    const dir = document.querySelector('#light-direction');
-    const intensity = document.querySelector('#light-intensity');
-    dir.value = '-45';
-    dir.dispatchEvent(new Event('input', {bubbles:true}));
-    intensity.value = '25';
-    intensity.dispatchEvent(new Event('input', {bubbles:true}));
-    return {
-      dir: dir.value,
-      intensity: intensity.value,
-      dirText: document.querySelector('#light-direction-value').textContent,
-      intensityText: document.querySelector('#light-intensity-value').textContent,
-    };
-  })()`);
-  assert.equal(changed.dir, "-45");
-  assert.equal(changed.intensity, "25");
-  assert.equal(changed.dirText, "-45°");
-  assert.equal(changed.intensityText, "25%");
+  await evaluate(`(() => { const d=document.querySelector('#light-dial'); d.focus(); d.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})); document.querySelector('[data-background-choice="dark"]').click(); return true; })()`);
+  const keyboardAndPreset = await evaluate(`(() => ({dir:document.querySelector('#light-direction-number').value,bg:document.querySelector('#viewport').dataset.background,preset:document.querySelector('[data-background-choice="dark"]').getAttribute('aria-pressed')}))()`);
+  assert.equal(keyboardAndPreset.dir, "-40"); assert.equal(keyboardAndPreset.bg, "dark"); assert.equal(keyboardAndPreset.preset, "true");
+  await evaluate(`document.querySelector('[data-background-choice="light"]').click()`);
+  assert.equal(await evaluate("document.querySelector('#viewport').dataset.background"), "light");
+  for(const mode of ["dark","mid","light"]){
+    const preset=await evaluate(`(()=>{const button=document.querySelector('[data-background-choice="${mode}"]');button.click();const bg=getComputedStyle(document.querySelector("#viewport")).backgroundColor, swatch=getComputedStyle(button.querySelector("span")).backgroundColor, hex=document.querySelector("#viewport-custom-hex").value;return {bg,swatch,hex};})()`);
+    assert.equal(preset.swatch,preset.bg,mode+" swatch matches viewport");
+    assert.equal(preset.hex,"#"+preset.bg.match(/\d+/g).slice(0,3).map(n=>Number(n).toString(16).padStart(2,"0")).join("").toUpperCase(),mode+" HEX matches viewport");
+  }
 
-  // Change again to confirm not stale.
-  const changed2 = await evaluate(`(() => {
-    const dir = document.querySelector('#light-direction');
-    dir.value = '120';
-    dir.dispatchEvent(new Event('input', {bubbles:true}));
-    return {
-      dir: dir.value,
-      dirText: document.querySelector('#light-direction-value').textContent,
-      intensity: document.querySelector('#light-intensity').value,
-      intensityText: document.querySelector('#light-intensity-value').textContent,
-    };
-  })()`);
-  assert.equal(changed2.dir, "120");
-  assert.equal(changed2.dirText, "120°");
-  assert.equal(changed2.intensity, "25", "intensity unchanged by direction-only edit");
-  assert.equal(changed2.intensityText, "25%");
+  await evaluate(`(() => { document.querySelector('#viewport-custom-hex').value='#123456'; document.querySelector('#viewport-custom-hex').dispatchEvent(new Event('change',{bubbles:true})); return true; })()`);
+  const custom = await evaluate(`(() => ({bg:document.querySelector('#viewport').dataset.background,css:document.querySelector('#viewport').style.getPropertyValue('--viewport-custom-background'),rendered:getComputedStyle(document.querySelector('#viewport')).backgroundColor,hex:document.querySelector('#viewport-custom-hex').value,red:document.querySelector('#viewport-custom-r').value}))()`);
+  assert.equal(custom.bg, "custom"); assert.equal(custom.css, "#123456"); assert.equal(custom.rendered, "rgb(18, 52, 86)"); assert.equal(custom.hex, "#123456"); assert.equal(custom.red, "18");
 
-  // Reset restores defaults.
-  await evaluate(`(() => { document.querySelector('#light-reset').click(); return true; })()`);
-  const reset = await evaluate(`(() => ({
-    dir: document.querySelector('#light-direction').value,
-    intensity: document.querySelector('#light-intensity').value,
-    dirText: document.querySelector('#light-direction-value').textContent,
-    intensityText: document.querySelector('#light-intensity-value').textContent,
-  }))()`);
-  assert.equal(reset.dir, "50.7");
-  assert.equal(reset.intensity, "100");
-  assert.equal(reset.dirText, "50.7°");
-  assert.equal(reset.intensityText, "100%");
+  await evaluate(`(() => { const hex=document.querySelector('#viewport-custom-hex');hex.value='nope';hex.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#viewport-background-reset').click();document.querySelector('#light-reset').click();return true; })()`);
+  const reset = await evaluate(`(() => ({bg:document.querySelector('#viewport').dataset.background,dir:document.querySelector('#light-direction-number').value,intensity:document.querySelector('#light-intensity').value,invalid:document.querySelector('#viewport-custom-hex').getAttribute('aria-invalid')}))()`);
+  assert.equal(reset.bg, "mid"); assert.equal(reset.dir, "50.7"); assert.equal(reset.intensity, "100");assert.equal(reset.invalid,null);
 
-  // Narrow layout: controls fit without horizontal overflow.
-  // Use a narrow desktop width where the inspector remains visible.
-  await send("Emulation.setDeviceMetricsOverride", {width: 980, height: 900, deviceScaleFactor: 1, mobile: false});
-  await evaluate(`(() => { window.dispatchEvent(new Event('resize')); return true; })()`);
-  await evaluate(`(() => {
-    const tab = document.querySelector('#inspector-tab-model');
-    if (tab) tab.click();
-    document.querySelector('#preview-lighting-controls')?.scrollIntoView({block:'center'});
-    return true;
-  })()`);
-  await wait("(() => { const r = document.querySelector('#light-direction').getBoundingClientRect(); return r.width > 30; })()", "narrow layout controls visible");
-  const layout = await evaluate(`(() => {
-    const controls = document.querySelector('#preview-lighting-controls');
-    const dir = document.querySelector('#light-direction');
-    const intensity = document.querySelector('#light-intensity');
-    const resetBtn = document.querySelector('#light-reset');
-    const panel = document.querySelector('#model-controls') || controls.parentElement;
-    const cRect = controls.getBoundingClientRect();
-    const pRect = panel.getBoundingClientRect();
-    const dirRect = dir.getBoundingClientRect();
-    const intRect = intensity.getBoundingClientRect();
-    const resetRect = resetBtn.getBoundingClientRect();
-    const viewportWidth = document.documentElement.clientWidth;
-    return {
-      viewportWidth,
-      controlsWidth: cRect.width,
-      controlsRight: cRect.right,
-      panelRight: pRect.right,
-      dirWidth: dirRect.width,
-      intWidth: intRect.width,
-      dirHeight: dirRect.height,
-      resetVisible: resetRect.width > 0 && resetRect.height > 0,
-      noPageOverflow: document.documentElement.scrollWidth <= viewportWidth + 2,
-      withinPanel: cRect.right <= pRect.right + 2,
-      controlsVisible: getComputedStyle(controls).display !== 'none',
-    };
-  })()`);
-  assert.equal(layout.viewportWidth, 980);
-  assert.equal(layout.controlsVisible, true);
-  assert.ok(layout.dirWidth > 30, "direction slider has usable width at narrow layout: " + JSON.stringify(layout));
-  assert.ok(layout.intWidth > 30, "intensity slider has usable width at narrow layout: " + JSON.stringify(layout));
-  assert.ok(layout.dirHeight > 0, "direction slider visible");
-  assert.equal(layout.resetVisible, true);
-  assert.equal(layout.noPageOverflow, true, "no horizontal page overflow at 980px: " + JSON.stringify(layout));
-  assert.equal(layout.withinPanel, true, "lighting controls stay within model-controls panel: " + JSON.stringify(layout));
+  await evaluate(`(() => { if(document.querySelector('#lighting-popover').hidden)document.querySelector('#lighting-popover-toggle').click(); document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); return true; })()`);
+  const escape = await evaluate(`(() => ({closed:document.querySelector('#lighting-popover').hidden,focused:document.activeElement.id}))()`);
+  assert.equal(escape.closed, true); assert.equal(escape.focused, "lighting-popover-toggle");
+
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
+  const narrow = await evaluate(`(() => { const v=document.querySelector('#viewport').getBoundingClientRect(); const b=document.querySelector('#background-popover-toggle').getBoundingClientRect(); return {viewportWidth:document.documentElement.clientWidth,viewportRight:v.right,buttonRight:b.right,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}; })()`);
+  assert.equal(narrow.viewportWidth, 390); assert.equal(narrow.overflow, false, JSON.stringify(narrow)); assert.ok(narrow.buttonRight<=narrow.viewportRight+1,JSON.stringify(narrow));
 });

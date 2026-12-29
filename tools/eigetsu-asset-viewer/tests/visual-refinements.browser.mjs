@@ -113,7 +113,7 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
           const tab=document.querySelector(".inspector-tabs"),r=tab.getBoundingClientRect();
           const style=getComputedStyle(tab);
           return {background:style.backgroundColor,tabWidth:r.width,scrollWidth:tab.scrollWidth,
-            labels:[...tab.querySelectorAll("button")].map(b=>b.textContent),backgroundChoice:document.querySelector("#viewport-background").value};
+            labels:[...tab.querySelectorAll("button")].map(b=>b.textContent),backgroundChoice:document.querySelector("#viewport").dataset.background};
         })()`);
         assert.deepEqual(state.labels,["Overview","Appearance","Textures","More"]);
         assert.notEqual(state.background,"rgba(0, 0, 0, 0)");
@@ -126,7 +126,7 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
         const contrast=await evaluate(`(()=>{
           const rgb=s=>(s.match(/[\\d.]+/g)||[]).map(Number);
           const lum=c=>c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
-          return ["#inspector-tab-model",".viewer-inspector-help","#mesh-groups .field-note"].map(sel=>{
+          return ["#inspector-tab-model","#submesh-note","#stage-note"].map(sel=>{
             const el=document.querySelector(sel);let bg=el;
             while(bg&&(!rgb(getComputedStyle(bg).backgroundColor).length||rgb(getComputedStyle(bg).backgroundColor)[3]===0))bg=bg.parentElement;
             const a=lum(rgb(getComputedStyle(el).color)),b=lum(rgb(getComputedStyle(bg).backgroundColor));
@@ -134,12 +134,12 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
           });
         })()`);
         for(const ratio of contrast)assert.ok(ratio>=4.5,"text contrast "+ratio);
-        await evaluate('document.querySelector("#viewport-background").value="dark";document.querySelector("#viewport-background").dispatchEvent(new Event("change"));true');
+        await evaluate('document.querySelector("[data-background-choice=dark]").click();true');
         assert.equal(await evaluate('localStorage.getItem("eigetsu-viewport-background")'),"dark");
         assert.equal(await evaluate('document.querySelector("#viewport").dataset.background'),"dark");
         await send("Page.reload");
         await until('document.readyState==="complete"&&document.querySelector("#viewport")?.dataset.background==="dark"',"background preference restored");
-        assert.equal(await evaluate('document.querySelector("#viewport-background").value'),"dark");
+        assert.equal(await evaluate('document.querySelector("#viewport").dataset.background'),"dark");
       }
       await cdp.call("Target.disposeBrowserContext",{browserContextId});
     }

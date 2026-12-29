@@ -134,13 +134,13 @@ test("local movie bookmark: choose, link, reload, open, reject stale and clear",
   await wait('document.querySelector("#catalog-message").textContent.includes("changed")',"stale identity rejected");
   await screenshot("stale");
   await click("catalog-movie-clear");
-  await wait('document.querySelector("#catalog-open").textContent==="Choose and link movie"',"cleared");
+  await wait('document.querySelector("#catalog-open").textContent==="Open in viewer"',"cleared");
   await evaluate("window.testNavigationMarker=true");
   await send("Page.navigate",{url});
   await wait('!window.testNavigationMarker && !!window.__EIGETSU_THUMBNAILS__',"second reload");
   await catalog();
   await wait('!document.querySelector("#catalog-open").disabled',"storage ready");
-  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Choose and link movie");
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Open in viewer");
   // Exercise the standard input fallback when a browser cannot retain handles.
   await evaluate("window.showOpenFilePicker=undefined;true");
   await send("Page.setInterceptFileChooserDialog",{enabled:true});
@@ -163,6 +163,6 @@ test("local movie bookmark: choose, link, reload, open, reject stale and clear",
   })()`);
   await wait('!document.querySelector("#movie-video").hidden && document.querySelector("#movie-video").readyState>=1',"fallback reopened");
   await catalog();await click("catalog-movie-clear");
-  await wait('document.querySelector("#catalog-open").textContent==="Choose and link movie"',"fallback cleared");
+  await wait('document.querySelector("#catalog-open").textContent==="Open in viewer"',"fallback cleared");
   t.diagnostic("Verified selection, approval, persisted reopen, stale rejection and persistent clear using silent synthetic WebM.");
 });

@@ -31,16 +31,19 @@ test("#169 local/privacy help is consolidated but guarantee remains", () => {
   assert.match(html, /Game data is never uploaded to this site\./);
 });
 
-test("#170 viewport background and preview lighting are near top of Appearance", () => {
-  const appearance = html.indexOf('<h3>Appearance</h3>');
-  const bg = html.indexOf('id="viewport-background"', appearance);
-  const lighting = html.indexOf('id="preview-lighting-controls"', appearance);
-  const submesh = html.indexOf('id="submesh"', appearance);
-  const wire = html.indexOf('id="wire"', appearance);
-  assert.ok(appearance > -1);
-  assert.ok(appearance < bg && bg < lighting && lighting < submesh && submesh < wire);
-  // compact control, not permanent toolbar
-  assert.doesNotMatch(html, /id="preview-lighting-toolbar"/);
+test("#170 viewport background and preview lighting use compact viewport popovers", () => {
+  const viewport = html.indexOf('id="viewport"');
+  const background = html.indexOf('id="background-popover-toggle"');
+  const backgroundPopover = html.indexOf('id="background-popover"');
+  const lighting = html.indexOf('id="lighting-popover-toggle"');
+  const lightingPopover = html.indexOf('id="lighting-popover"');
+  assert.ok(viewport > -1 && background > viewport && backgroundPopover > background);
+  assert.ok(lighting > background && lightingPopover > lighting);
+  assert.match(html.slice(backgroundPopover, lightingPopover), /type="color"/);
+  assert.match(html.slice(lightingPopover), /id="light-dial"/);
+  // The controls live on the viewport and do not duplicate Inspector settings.
+  assert.doesNotMatch(html, /id="preview-lighting-controls"/);
+  assert.doesNotMatch(html, /id="viewport-background"/);
 });
 
 test("#171 preset controls separate common and advanced inferred disclosures", () => {
@@ -426,7 +429,6 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   "mobile-inspector-toggle",
   "mode-badge",
   "mode-research",
-  "mode-standard",
   "mode-switch",
   "model-canvas",
   "model-controls",
@@ -848,14 +850,15 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   const dupes = [...seen.entries()].filter(([,c])=>c>1).map(([id,c])=>id+"("+c+")");
   assert.deepEqual(dupes, [], "duplicate IDs in src/index.html: "+dupes.join(", "));
   // baseline ID coverage (all baseline IDs must exist in candidate)
-  const missing = [...new Set(baseIds)].filter(id=>!candSet.has(id));
+  const replacedAppearanceIds = new Set(["light-direction","light-direction-value","preview-lighting-controls","preview-lighting-label","viewport-background","viewport-background-note"]);
+  const missing = [...new Set(baseIds)].filter(id=>!replacedAppearanceIds.has(id)&&!candSet.has(id));
   assert.deepEqual(missing, [], "baseline IDs missing from src/index.html: "+missing.join(", "));
   // critical motion/timeline controls (startup wiring depends on these)
   for (const id of ["motion-select","motion-loop","motion-blend-select","motion-camera","motion-time","motion-blend","motion-play","motion-frame-readout","motion-status","motion-load-shortcut","motion-blend-label","timeline","splitter-timeline","timeline-collapse","motion-empty"]) {
     assert.match(html, new RegExp('id="' + id + '"'), id);
   }
   // appearance viewport controls present once
-  for (const id of ["viewport-background","viewport-background-note","preview-lighting-controls","light-direction","light-intensity","light-direction-value","light-intensity-value","light-reset","wire"]) {
+  for (const id of ["background-popover-toggle","background-popover","viewport-background-reset","lighting-popover-toggle","lighting-popover","light-dial","light-direction-number","light-intensity","light-reset","wire"]) {
     const count = candIds.filter(x=>x===id).length;
     assert.equal(count, 1, id+" should appear exactly once");
   }
