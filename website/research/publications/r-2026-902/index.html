@@ -31,10 +31,31 @@
     <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
     <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
       <ul>
-        <li><a href="../../../">Explore</a></li>
-        <li><a href="../../../research/" aria-current="page">Research</a></li>
+        <li class="eigetsu-nav-group">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger>Explore<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <ul class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+            <li><a href="../../../">Explore overview</a></li>
+            <li><a href="../../../viewer/">Asset Viewer</a></li>
+            <li><a href="../../../dialogue/">Dialogue Viewer</a></li>
+            <li><a href="../../../archive/">Image Archive</a></li>
+            <li><a href="../../../research/tools/translation/">Translation Hub</a></li>
+          </ul>
+        </li>
+        <li class="eigetsu-nav-group is-current">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger>Research<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <ul class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+            <li><a href="../../../research/">Research overview</a></li>
+            <li><a href="../../../research/computer-graphics/">Computer Graphics</a></li>
+            <li><a href="../../../research/dialogue-narrative/">Dialogue and Narrative</a></li>
+            <li><a href="../../../research/game-data-formats/">Game Data and Formats</a></li>
+            <li><a href="../../../research/community-modding/">Community and Modding</a></li>
+            <li><a href="../../../research/tools/">Development Tools</a></li>
+            <li><a href="../../../research/tools/dialogue-workbench/">Dialogue Workbench</a></li>
+            <li><a href="../../../research/publications/">Searchable Publications</a></li>
+          </ul>
+        </li>
         <li><a href="../../../about/">About</a></li>
-        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
+        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What's New</button></li>
       </ul>
     </nav>
     <div class="eigetsu-theme-slot">

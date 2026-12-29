@@ -25,20 +25,33 @@ test("session file rows highlight the whole row on hover/focus without breaking 
   assert.match(app, /Undo removal of/);
 });
 
-test("asset library tabs stay compact and non-overflowing at narrow widths", async () => {
+test("asset library tabs fit full labels at minimum expanded desktop width with compact padding", async () => {
   const html = await read("index.html");
   const css = await read("style.css");
   const app = await read("app.js");
-  // Min usable desktop width is raised to 224px.
-  assert.match(app, /splitter-library"[^;]*min:224/);
-  assert.match(html, /id="splitter-library"[^>]*aria-valuemin="224"/);
+  // Min usable desktop width is raised to fit full tab labels.
+  assert.match(app, /splitter-library"[^;]*min:280/);
+  assert.match(html, /id="splitter-library"[^>]*aria-valuemin="280"/);
   // Full accessible names remain available.
   assert.match(html, /id="files-tab"[^>]*aria-label="Session files"[^>]*title="Session files"/);
   assert.match(html, /id="favorites-tab"[^>]*aria-label="Favorites"[^>]*title="Favorites"/);
   assert.match(html, /id="recent-tab"[^>]*aria-label="Recent"[^>]*title="Recent"/);
-  // No mid-word wrapping / no horizontal overflow: ellipsis + nowrap + min-width:0.
-  assert.match(css, /\.library-tabs\{[^}]*min-width:0[^}]*overflow:hidden/);
-  assert.match(css, /\.library-tabs button\{[^}]*min-width:0[^}]*white-space:nowrap[^}]*overflow:hidden[^}]*text-overflow:ellipsis/);
-  // Grid layout still uses minmax(0,1fr) so columns can shrink.
-  assert.match(css, /\.library-tabs\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)[^}]*\}/);
+  // Full label text is present (no abbreviated-only labels).
+  assert.match(html, /id="files-tab"[\s\S]*?>\s*<span class="tab-full">Session files<\/span>/);
+  assert.match(html, /id="favorites-tab"[\s\S]*?>\s*<span class="tab-full">Favorites<\/span>/);
+  assert.match(html, /id="recent-tab"[\s\S]*?>\s*<span class="tab-full">Recent<\/span>/);
+  // Compact padding/min width and no horizontal overflow.
+  assert.match(css, /\.library-tabs\{[^}]*min-width:0/);
+  assert.match(css, /\.library-tabs\{[^}]*gap:2px/);
+  assert.match(css, /\.library-tabs\{[^}]*padding:2px/);
+  assert.match(css, /\.library-tabs button\{[^}]*min-width:0[^}]*white-space:nowrap[^}]*padding:6px 3px/);
+  // No ellipsis truncation on tab labels (full labels must fit).
+  assert.doesNotMatch(css, /\.library-tabs button\{[^}]*text-overflow:ellipsis/);
+});
+
+test("file subtitles wrap readably without midword truncation or horizontal scroll", async () => {
+  const css = await read("style.css");
+  // Desktop/default rule wraps instead of ellipsis-truncating.
+  assert.match(css, /\.asset-name,\.asset-kind\{[^}]*white-space:normal[^}]*overflow-wrap:break-word/);
+  assert.doesNotMatch(css, /\.asset-name,\.asset-kind\{[^}]*text-overflow:ellipsis/);
 });

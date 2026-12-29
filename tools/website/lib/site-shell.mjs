@@ -111,13 +111,40 @@ export function renderThemeControl() {
  * Canonical site header.
  * @param {{section?: "explore"|"research"|"about"|null, base?: string}} options
  */
-export function renderHeader({ section = null, base = "." } = {}) {
+export function renderHeader({ section = null, base = ".", currentPath = null } = {}) {
   assertBase(base);
   assertSection(section);
-  const items = SECTIONS.map(({ id, label, path }) => {
-    const current = id === section ? ' aria-current="page"' : "";
-    return `        <li><a href="${escapeHtml(href(base, path))}"${current}>${label}</a></li>`;
-  }).join("\n");
+  const current = (path) => currentPath !== null && String(currentPath).replace(/^\/+|\/+$/g, "") === String(path).replace(/^\/+|\/+$/g, "");
+  const link = (label, path) => `<li><a href="${escapeHtml(href(base, path))}"${current(path) ? ' aria-current="page"' : ""}>${label}</a></li>`;
+  const dropdown = (id, label, links, current) => `        <li class="eigetsu-nav-group${current ? " is-current" : ""}">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-${id}" data-eigetsu-nav-trigger>${label}<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <ul class="eigetsu-nav-panel" id="eigetsu-nav-${id}" data-eigetsu-nav-panel>
+${links}
+          </ul>
+        </li>`;
+  const exploreLinks = [
+    link("Explore overview", ""),
+    link("Asset Viewer", "viewer/"),
+    link("Dialogue Viewer", "dialogue/"),
+    link("Image Archive", "archive/"),
+    link("Translation Hub", "research/tools/translation/"),
+  ].map((item) => "            " + item).join("\n");
+  const researchLinks = [
+    link("Research overview", "research/"),
+    link("Computer Graphics", "research/computer-graphics/"),
+    link("Dialogue and Narrative", "research/dialogue-narrative/"),
+    link("Game Data and Formats", "research/game-data-formats/"),
+    link("Community and Modding", "research/community-modding/"),
+    link("Development Tools", "research/tools/"),
+    link("Dialogue Workbench", "research/tools/dialogue-workbench/"),
+    link("Searchable Publications", "research/publications/"),
+  ].map((item) => "            " + item).join("\n");
+  const items = [
+    dropdown("explore", "Explore", exploreLinks, section === "explore"),
+    dropdown("research", "Research", researchLinks, section === "research"),
+    `        <li><a href="${escapeHtml(href(base, "about/"))}"${section === "about" ? ' aria-current="page"' : ""}>About</a></li>`,
+    '        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What\'s New</button></li>',
+  ].join("\n");
   return `<header class="eigetsu-site-header eigetsu-on-chrome">
   <a class="eigetsu-skip" href="#main">Skip to content</a>
   <div class="eigetsu-site-header__inner">
@@ -129,7 +156,6 @@ export function renderHeader({ section = null, base = "." } = {}) {
     <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
       <ul>
 ${items}
-        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
       </ul>
     </nav>
     <div class="eigetsu-theme-slot">

@@ -12,10 +12,44 @@
     if (!toggle || !nav) return;
 
     var open = false;
+    var dropdowns = Array.prototype.map.call(
+      header.querySelectorAll ? header.querySelectorAll("[data-eigetsu-nav-trigger]") : [],
+      function (button) {
+        return { button: button, panel: document.getElementById(button.getAttribute("aria-controls")), open: false };
+      }
+    ).filter(function (item) { return item.panel; });
+    function setDropdown(item, next) {
+      item.open = next;
+      item.button.setAttribute("aria-expanded", String(next));
+      item.button.parentNode.setAttribute("data-open", String(next));
+    }
+    function closeDropdowns(except) {
+      dropdowns.forEach(function (item) { if (item !== except) setDropdown(item, false); });
+    }
+    dropdowns.forEach(function (item) {
+      setDropdown(item, false);
+      item.button.addEventListener("click", function () {
+        var next = !item.open;
+        closeDropdowns(item);
+        setDropdown(item, next);
+      });
+      item.button.addEventListener("focus", function () { closeDropdowns(item); });
+      var group = item.button.parentNode;
+      group.addEventListener("pointerenter", function (event) {
+        if (event.pointerType !== "touch" && !window.matchMedia(MOBILE).matches) {
+          closeDropdowns(item);
+          setDropdown(item, true);
+        }
+      });
+      group.addEventListener("pointerleave", function (event) {
+        if (event.pointerType !== "touch" && !group.contains(document.activeElement)) setDropdown(item, false);
+      });
+    });
     function setOpen(next) {
       open = next;
       toggle.setAttribute("aria-expanded", String(open));
       nav.setAttribute("data-open", String(open));
+      if (!open) closeDropdowns();
     }
 
     header.setAttribute("data-menu", "ready");
@@ -26,10 +60,16 @@
     });
 
     function closeOnEscape(event) {
-      if (event.key !== "Escape" || !open ||
+      if (event.key !== "Escape" ||
           (event.target && event.target.closest && event.target.closest("dialog"))) return;
-      setOpen(false);
-      toggle.focus();
+      var activeDropdown = dropdowns.find(function (item) { return item.open; });
+      if (activeDropdown) {
+        setDropdown(activeDropdown, false);
+        activeDropdown.button.focus();
+      } else if (open) {
+        setOpen(false);
+        toggle.focus();
+      }
     }
     // While open, Escape closes from anywhere in the header (nav link or theme slot).
     header.addEventListener("keydown", closeOnEscape);
@@ -67,10 +107,18 @@
 
     header.addEventListener("focusout", function (event) {
       if (open && event.relatedTarget && !header.contains(event.relatedTarget)) setOpen(false);
+      if (event.relatedTarget && !header.contains(event.relatedTarget)) closeDropdowns();
+    });
+    header.addEventListener("focusin", function (event) {
+      var insideOpenGroup = dropdowns.some(function (item) {
+        return item.open && item.button.parentNode.contains(event.target);
+      });
+      if (!insideOpenGroup) closeDropdowns();
     });
 
     document.addEventListener("click", function (event) {
       if (open && !header.contains(event.target)) setOpen(false);
+      if (!header.contains(event.target)) closeDropdowns();
     });
   }
 
@@ -130,6 +178,7 @@
           var timing = document.createElement("p");
           timing.className = "eigetsu-release-timing";
           var absolute = document.createElement("time");
+          absolute.className = "eigetsu-release-time";
           absolute.dateTime = currentTime;
           absolute.textContent = (release.deployedAt ? "Published " : "Built ") + new Intl.DateTimeFormat(undefined, {
             year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
@@ -163,6 +212,7 @@
             item.textContent = note;
           } else if (note && typeof note.title === "string" && typeof note.text === "string") {
             var lead = document.createElement("strong");
+            lead.className = "eigetsu-release-note-title";
             lead.textContent = note.title + ". ";
             item.append(lead, document.createTextNode(note.text));
           }

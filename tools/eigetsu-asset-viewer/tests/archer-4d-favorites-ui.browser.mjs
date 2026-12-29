@@ -161,9 +161,21 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     await mouseClick("#folder-tab");
     await waitFor(() => evaluate(`[...document.querySelectorAll(".asset-row")].some(x=>x.textContent.includes(${JSON.stringify(hex(ids[0]) + ".g1t")}))`),
       "folder " + folder + " indexed", 45000);
-    return evaluate('({folderName:document.querySelector("#topbar-folder-name").textContent, rows:[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(e=>e.textContent)})');
+    return evaluate('({folderName:document.querySelector("#status-folder").textContent, rows:[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(e=>e.textContent)})');
   };
   const clickToggle = async (name, opts={}) => {
+    const scroll = await evaluate(`(() => {
+      const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")]
+        .find(w=>w.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
+      if(!wrap)return {error:"row missing for " + ${JSON.stringify(name)}};
+      const btn=wrap.querySelector(".fav-toggle");
+      if(!btn)return {error:"fav-toggle missing for " + ${JSON.stringify(name)}};
+      btn.scrollIntoView({block:"center", inline:"nearest"});
+      wrap.scrollIntoView({block:"center", inline:"nearest"});
+      return {ok:true};
+    })()`);
+    if (scroll.error) throw new Error("Favorite control inaccessible: " + JSON.stringify(scroll));
+    await new Promise(r => setTimeout(r, 100));
     const info = await evaluate(`(() => {
       const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")]
         .find(w=>w.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
@@ -171,10 +183,13 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
       const btn=wrap.querySelector(".fav-toggle");
       if(!btn)return {error:"fav-toggle missing for " + ${JSON.stringify(name)}};
       const r=btn.getBoundingClientRect(), s=getComputedStyle(btn);
-      return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height,
+      const x=r.left+r.width/2, y=r.top+r.height/2;
+      const hit=document.elementFromPoint(x,y);
+      return {x,y,w:r.width,h:r.height,
         disabled:!!btn.disabled,hidden:!!btn.hidden,display:s.display,visibility:s.visibility,
         pointerEvents:s.pointerEvents,ariaPressed:btn.getAttribute("aria-pressed"),
-        ariaLabel:btn.getAttribute("aria-label"),favorite:btn.dataset.favorite,text:btn.textContent};
+        ariaLabel:btn.getAttribute("aria-label"),favorite:btn.dataset.favorite,text:btn.textContent,
+        hitOk:!!hit && (hit===btn || btn.contains(hit)), hitTag:hit?.tagName, hitClass:hit?.className};
     })()`);
     if (info.error || info.w <= 0 || info.h <= 0 || info.disabled || info.hidden ||
         info.display === "none" || info.visibility === "hidden" || info.pointerEvents === "none")
@@ -186,12 +201,30 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
         const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")]
           .find(w=>w.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
         const btn=wrap.querySelector(".fav-toggle");
+        btn.scrollIntoView({block:"center", inline:"nearest"});
         btn.click();btn.click();return true;
       })()`);
     } else {
-      await send("Input.dispatchMouseEvent", {type:"mouseMoved", x:info.x, y:info.y});
-      await send("Input.dispatchMouseEvent", {type:"mousePressed", x:info.x, y:info.y, button:"left", buttons:1, clickCount:1});
-      await send("Input.dispatchMouseEvent", {type:"mouseReleased", x:info.x, y:info.y, button:"left", buttons:0, clickCount:1});
+      // Ensure the actual control is the hit target at center before real CDP click.
+      if (!info.hitOk) {
+        await evaluate(`(()=>{
+          const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")]
+            .find(w=>w.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
+          wrap?.querySelector(".fav-toggle")?.scrollIntoView({block:"center", inline:"nearest"});
+          return true;
+        })()`);
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const target = info.hitOk ? info : await evaluate(`(() => {
+        const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")]
+          .find(w=>w.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
+        const btn=wrap.querySelector(".fav-toggle");
+        const r=btn.getBoundingClientRect();
+        return {x:r.left+r.width/2,y:r.top+r.height/2};
+      })()`);
+      await send("Input.dispatchMouseEvent", {type:"mouseMoved", x:target.x, y:target.y});
+      await send("Input.dispatchMouseEvent", {type:"mousePressed", x:target.x, y:target.y, button:"left", buttons:1, clickCount:1});
+      await send("Input.dispatchMouseEvent", {type:"mouseReleased", x:target.x, y:target.y, button:"left", buttons:0, clickCount:1});
     }
     return info;
   };

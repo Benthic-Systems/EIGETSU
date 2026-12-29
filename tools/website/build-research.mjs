@@ -37,7 +37,7 @@ function pageHead({ title, description, canonicalPath, base, extra = "" }) {
   <meta property="og:url" content="${canonical}">
 ${extra}</head>
 <body>
-${renderHeader({ section: "research", base })}`;
+${renderHeader({ section: "research", base, currentPath: canonicalPath })}`;
 }
 
 function pageFoot({ base }) {

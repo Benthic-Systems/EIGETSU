@@ -151,7 +151,7 @@ test("4D gap 1: Favorites + Recent real-browser reload persistence", {timeout:60
     await evaluate('document.querySelector("#folder-tab").click();true');
     await waitFor(() => evaluate(`[...document.querySelectorAll(".asset-row")].some(x=>x.textContent.includes(${JSON.stringify(hex(ids[0]) + ".g1t")}))`),
       "folder " + folder + " indexed", 45000);
-    return evaluate('({folderName:document.querySelector("#topbar-folder-name").textContent, rows:[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(e=>e.textContent)})');
+    return evaluate('({folderName:document.querySelector("#status-folder").textContent, rows:[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(e=>e.textContent)})');
   };
   const clickRecord = async (name, expectedIdentityFragment) => {
     await clickAsset(name);

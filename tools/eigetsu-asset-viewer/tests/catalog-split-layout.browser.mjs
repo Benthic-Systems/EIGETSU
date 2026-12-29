@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {mkdtemp,readFile,realpath,rm} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {connectCDP,findChromium,launchChromium,waitFor} from "../tools/browser-harness.mjs";
+
+const website=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../../../website");
+const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".svg":"image/svg+xml",".ttf":"font/ttf",".woff2":"font/woff2"};
+
+test("catalog keeps compact results left and selected details right, with mobile Back",{timeout:120000},async t=>{
+  const executable=await findChromium(),profile=await mkdtemp(path.join(os.tmpdir(),"catalog-split-"));
+  const server=createServer(async(req,res)=>{
+    const pathname=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname);
+    const file=path.resolve(website,"."+pathname);
+    if(!file.startsWith(website+path.sep)){res.writeHead(403).end();return;}
+    try{const data=await readFile(file);res.writeHead(200,{"Content-Type":mime[path.extname(file)]||"application/octet-stream","Cache-Control":"no-store"}).end(data);}
+    catch{res.writeHead(404).end();}
+  });
+  let launched,cdp;
+  t.after(async()=>{
+    if(cdp){try{await cdp.call("Browser.close");}catch{}cdp.close();}
+    if(launched?.browser.exitCode===null&&launched.browser.signalCode===null)launched.browser.kill();
+    if(launched)await Promise.race([launched.exited,new Promise(r=>setTimeout(r,3000))]);
+    server.closeAllConnections();await new Promise(r=>server.close(r));
+    const actual=await realpath(profile),parent=await realpath(os.tmpdir());
+    if(path.dirname(actual)!==parent||!path.basename(actual).startsWith("catalog-split-"))throw Error("Unexpected browser profile path");
+    await rm(actual,{recursive:true,force:true,maxRetries:6,retryDelay:200});
+  });
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  launched=await launchChromium(executable,profile);cdp=await connectCDP(launched.endpoint);
+  const {targetId}=await cdp.call("Target.createTarget",{url:"about:blank"});
+  const {sessionId}=await cdp.call("Target.attachToTarget",{targetId,flatten:true});
+  const send=(method,params={})=>cdp.call(method,params,sessionId);
+  const evaluate=async expression=>{const result=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(result.exceptionDetails)throw Error(result.exceptionDetails.text);return result.result.value;};
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await send("Page.enable");await send("Runtime.enable");
+  await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
+  await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer controls initialized");
+  await evaluate('document.querySelector("#catalog-tab").click()');
+  await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"catalog results listed");
+  await evaluate(`(()=>{
+    const root=document.querySelector("#library-list");root.replaceChildren();
+    for(const name of ["Aster (synthetic)","Mica (synthetic)"]){
+      const row=document.createElement("button");row.type="button";row.className="asset-row";
+      const thumb=document.createElement("span");thumb.className="asset-icon";thumb.setAttribute("aria-hidden","true");
+      const icon=document.createElementNS("http://www.w3.org/2000/svg","svg");icon.classList.add("icon");icon.setAttribute("aria-hidden","true");
+      const use=document.createElementNS("http://www.w3.org/2000/svg","use");use.setAttribute("href","#i-cube");icon.append(use);thumb.append(icon);
+      const label=document.createElement("span");label.className="asset-text";
+      const title=document.createElement("span");title.className="asset-name";title.textContent=name;
+      const meta=document.createElement("span");meta.className="asset-kind";meta.textContent="Model";
+      label.append(title,meta);row.append(thumb,label);root.append(row);
+    }
+  })()`);
+  const layout=await evaluate(`(()=>{
+    const results=document.querySelector(".catalog-results-pane").getBoundingClientRect();
+    const detail=document.querySelector(".catalog-detail-pane").getBoundingClientRect();
+    const row=document.querySelector("#library-list .asset-row"),thumb=row.querySelector(".asset-icon").getBoundingClientRect();
+    return {left:results.left,right:results.right,detailLeft:detail.left,detailRight:detail.right,
+      title:document.querySelector("#catalog-title").textContent,thumbWidth:thumb.width,thumbHeight:thumb.height,
+      rows:[...document.querySelectorAll("#library-list .asset-name")].map(n=>n.textContent)};
+  })()`);
+  assert.ok(layout.right<=layout.detailLeft,"results and details occupy separate columns: "+JSON.stringify(layout));
+  assert.ok(layout.detailRight>layout.detailLeft&&layout.thumbWidth>=40&&layout.thumbHeight>=40,"selected details and neutral thumbnail are visible: "+JSON.stringify(layout));
+  assert.deepEqual(layout.rows,["Aster (synthetic)","Mica (synthetic)"],"synthetic placeholder rows remain compact and ordered");
+  await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
+  await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer reloaded");
+  await evaluate('document.querySelector("#catalog-tab").click()');
+  await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"built-in catalog restored");
+  await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await evaluate(`(()=>{
+    const root=document.querySelector("#library-list");
+    for(let i=0;i<60;i++){
+      const row=document.createElement("div");row.className="asset-row";
+      const thumb=document.createElement("span");thumb.className="asset-icon";
+      const text=document.createElement("span");text.className="asset-text";
+      const name=document.createElement("span");name.className="asset-name";name.textContent="Scroll fixture "+i;
+      text.append(name);row.append(thumb,text);root.append(row);
+    }
+    const workspace=document.querySelector(".workspace");
+    workspace.scrollTop=0;workspace.scrollTop=260;
+  })()`);
+  const scrollBefore=await evaluate('document.querySelector(".workspace").scrollTop');
+  assert.ok(scrollBefore>0,"synthetic list has a restorable scroll position in the real workspace: "+scrollBefore);
+  await evaluate('document.querySelector("#library-list .asset-row").click()');
+  await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.mobilePanel==="catalog-detail"'),"mobile selected details");
+  assert.equal(await evaluate('document.querySelector(".catalog-browser-layout").dataset.catalogPanel'),"detail");
+  assert.equal(await evaluate('document.querySelector("#catalog-back").hidden'),false,"mobile Back is available");
+  await evaluate('document.querySelector("#catalog-back").click()');
+  assert.equal(await evaluate('document.querySelector(".catalog-browser-layout").dataset.catalogPanel'),"list");
+  assert.equal(await evaluate('document.querySelector(".workspace").dataset.mobilePanel'),"library");
+  await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  assert.equal(await evaluate('document.querySelector(".workspace").scrollTop'),scrollBefore,"mobile Back restores the synthetic list scroll position");
+});

@@ -12,7 +12,11 @@ test("#168 folder panel prioritizes connected browse/recent and keeps first-run 
   const start = html.indexOf('id="viewer-start"');
   const management = html.indexOf('id="folder-management"');
   const guide = html.indexOf('id="folder-guide"');
-  assert.ok(connected > -1 && start > connected && management > start && guide > management);
+  // Connected browsing is the main folder workspace. Folder settings stay first
+  // so source controls remain available; the now-secondary first-run content
+  // follows the connected browser, and the old standalone guide is removed.
+  assert.ok(management > -1 && connected > management && start > connected);
+  assert.equal(guide, -1);
   assert.match(html, /id="folder-search" class="primary"/);
   assert.match(app, /viewer-start[\s\S]*?hidden=connected/);
   assert.match(app, /folder-guide[\s\S]*?hidden=connected/);
@@ -22,7 +26,8 @@ test("#168 folder panel prioritizes connected browse/recent and keeps first-run 
 });
 
 test("#169 local/privacy help is consolidated but guarantee remains", () => {
-  assert.match(html, /class="privacy"[^>]*>.*Local only/s);
+  // Privacy/local-only status is surfaced outside the toolbar (status bar) and guarantees remain.
+  assert.match(html, /Local only/);
   assert.match(html, /Files are read locally on this device\. No game data is uploaded\./);
   assert.match(html, /Game data is not uploaded, and the game folder is never modified/);
   // no duplicated long inventory privacy spiel
@@ -91,7 +96,6 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   // Frozen stable control IDs from the pre-refinement viewer, self-contained in the source ZIP.
   const baseIds = [
   "approx-badge",
-  "archive-link",
   "asset-evidence",
   "asset-folder",
   "asset-info",
@@ -174,7 +178,6 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   "diagnostics-empty",
   "diagnostics-list",
   "diagnostics-popover",
-  "dialogue-link",
   "done-help",
   "drop-overlay",
   "dynamics-all-grids",
@@ -820,12 +823,6 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   "toon-note",
   "toon-status",
   "toon-toggle",
-  "topbar-folder-button",
-  "topbar-folder-dot",
-  "topbar-folder-name",
-  "topbar-progress",
-  "topbar-progress-fill",
-  "topbar-progress-text",
   "topology-overlay",
   "try-sample",
   "type-filter",

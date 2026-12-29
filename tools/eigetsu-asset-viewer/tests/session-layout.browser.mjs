@@ -40,29 +40,33 @@ test("session rows and library tabs behave at narrow widths",{timeout:90000},asy
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/index.html"});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer initialization");
   await waitFor(()=>evaluate('[...document.styleSheets].some(s=>s.href?.endsWith("/style.css")&&s.cssRules.length>0)'),"viewer stylesheet");
+  // Open Session files so the actual library rail is visible (initial state is a full-width folder workspace).
+  await evaluate('document.querySelector("#files-tab").click()');
+  await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="files" && getComputedStyle(document.querySelector(".library")).display!=="none" && document.querySelector("#library-list").getBoundingClientRect().width>0'),"session files library visible");
   const tabs=await evaluate('(()=>["files-tab","favorites-tab","recent-tab"].map(id=>{const b=document.getElementById(id);return {id,label:b.getAttribute("aria-label"),title:b.title}}))()');
   assert.deepEqual(tabs.map(x=>x.label),["Session files","Favorites","Recent"]);
   for(const b of tabs)assert.equal(b.title,b.label);
-  assert.equal(await evaluate('document.querySelector("#splitter-library").getAttribute("aria-valuemin")'),"224");
-  await evaluate('document.documentElement.style.setProperty("--library-width","224px")');
+  assert.equal(await evaluate('document.querySelector("#splitter-library").getAttribute("aria-valuemin")'),"280");
+  await evaluate('document.documentElement.style.setProperty("--library-width","280px")');
 
-  // Render very long real-shaped session rows and move the browser pointer over X.
-  const selected=await evaluate(`(()=>{const row=document.querySelector("#library-list");row.replaceChildren();const item=document.createElement("div");item.className="asset-row-wrap is-current";item.innerHTML='<button type="button" class="asset-row" aria-current="true"><span class="asset-icon"></span><span class="asset-text"><span class="asset-name">very-very-long-session-file-name-that-must-not-expand-the-sidebar.g1m</span><span class="asset-kind">G1 model</span></span></button><button type="button" class="session-remove" aria-label="Remove long session file" title="Remove from session">X</button>';row.append(item);return {border:getComputedStyle(item).borderTopStyle,width:getComputedStyle(item).borderTopWidth}})()`);
+  // Render very long real-shaped session rows on the actual preview rail and move the browser pointer over X.
+  const selected=await evaluate(`(()=>{const row=document.querySelector("#library-list");row.replaceChildren();const item=document.createElement("div");item.className="asset-row-wrap is-current";item.innerHTML='<button type="button" class="asset-row" aria-current="true"><span class="asset-icon"></span><span class="asset-text"><span class="asset-name">very-very-long-session-file-name-that-must-not-expand-the-sidebar.g1m</span><span class="asset-kind">G1 model</span></span></button><button type="button" class="session-remove" aria-label="Remove long session file" title="Remove from session">X</button>';row.append(item);return {border:getComputedStyle(item).borderTopStyle,width:getComputedStyle(item).borderTopWidth,libraryVisible:getComputedStyle(document.querySelector(".library")).display!=="none"}})()`);
+  assert.equal(selected.libraryVisible,true,"session files library is visible");
   assert.equal(selected.border,"solid");assert.equal(selected.width,"1px","selected orange outline remains visible");
   const rowData=await evaluate(`(()=>{const row=document.querySelector(".asset-row-wrap");row.classList.remove("is-current");row.querySelector(".asset-row").setAttribute("aria-current","false");return {row:(()=>{const r=row.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})(),remove:(()=>{const r=row.querySelector(".session-remove").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()}})()`);
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:rowData.remove.x,y:rowData.remove.y});
-  const hover=await evaluate('(()=>{const r=document.querySelector(".asset-row-wrap"),x=r.querySelector(".session-remove"),b=r.getBoundingClientRect(),z=x.getBoundingClientRect();return {hover:r.matches(":hover"),opacity:getComputedStyle(x).opacity,bg:getComputedStyle(r).backgroundColor,xInside:z.left>=b.left&&z.right<=b.right&&z.top>=b.top&&z.bottom<=b.bottom,nameOverflow:r.querySelector(".asset-name").scrollWidth>r.querySelector(".asset-name").clientWidth}})()');
-  assert.equal(hover.hover,true,"moving the pointer onto X hovers the full row");assert.ok(Number(hover.opacity)>=1,"X is visible on pointer hover");assert.equal(hover.xInside,true,"X remains inside the row background");assert.equal(hover.nameOverflow,false,"long file name is clipped within its row");
+  const hover=await evaluate('(()=>{const r=document.querySelector(".asset-row-wrap"),x=r.querySelector(".session-remove"),b=r.getBoundingClientRect(),z=x.getBoundingClientRect();const name=r.querySelector(".asset-name");return {hover:r.matches(":hover"),opacity:getComputedStyle(x).opacity,bg:getComputedStyle(r).backgroundColor,xInside:z.left>=b.left&&z.right<=b.right&&z.top>=b.top&&z.bottom<=b.bottom,nameOverflow:name.scrollWidth>name.clientWidth+1,nameText:name.textContent,nameWrap:getComputedStyle(name).whiteSpace,rowWidth:b.width,nameRight:name.getBoundingClientRect().right,rowRight:b.right}})()');
+  assert.equal(hover.hover,true,"moving the pointer onto X hovers the full row");assert.ok(Number(hover.opacity)>=1,"X is visible on pointer hover");assert.equal(hover.xInside,true,"X remains inside the row background");assert.equal(hover.nameOverflow,false,"long file name stays fully readable without overflowing its row: "+JSON.stringify(hover));
   await evaluate('document.querySelector(".session-remove").focus()');
   assert.equal(await evaluate('document.querySelector(".asset-row-wrap").matches(":focus-within")'),true);
   assert.ok(Number(await evaluate('getComputedStyle(document.querySelector(".session-remove")).opacity'))>=1);
 
   // Check tabs and document at minimum sidebar width and common tablet/mobile sizes.
   const layouts=[];
-  for(const width of [224,601,768,850]){
+  for(const width of [280,601,768,850]){
     await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width<600});
-    const v=await evaluate('(()=>{const t=document.querySelector(".library-tabs"),buttons=[...t.querySelectorAll("button")];return {viewport:innerWidth,doc:document.documentElement.scrollWidth,tabs:t.clientWidth,tabsScroll:t.scrollWidth,buttons:buttons.map(b=>({id:b.id,over:b.scrollWidth-b.clientWidth,white:getComputedStyle(b).whiteSpace,ellipsis:getComputedStyle(b).textOverflow}))}})()');
+    const v=await evaluate('(()=>{const t=document.querySelector(".library-tabs"),buttons=[...t.querySelectorAll("button")];return {viewport:innerWidth,doc:document.documentElement.scrollWidth,tabs:t.clientWidth,tabsScroll:t.scrollWidth,buttons:buttons.map(b=>({id:b.id,label:(b.getAttribute("aria-label")||b.textContent||"").trim(),over:b.scrollWidth-b.clientWidth,white:getComputedStyle(b).whiteSpace,ellipsis:getComputedStyle(b).textOverflow}))}})()');
     layouts.push(v);
   }
-  for(const v of layouts){assert.ok(v.doc<=v.viewport+1,`document horizontal overflow at ${v.viewport}px: ${JSON.stringify(v)}`);assert.ok(v.tabsScroll<=v.tabs+1,`tab strip overflow at ${v.viewport}px`);for(const b of v.buttons){assert.ok(b.over<=2,`${b.id} overflows at ${v.viewport}px`);assert.equal(b.white,"nowrap");assert.equal(b.ellipsis,"ellipsis");}}
+  for(const v of layouts){assert.ok(v.doc<=v.viewport+1,`document horizontal overflow at ${v.viewport}px: ${JSON.stringify(v)}`);assert.ok(v.tabsScroll<=v.tabs+1,`tab strip overflow at ${v.viewport}px`);for(const b of v.buttons){assert.ok(b.over<=2,`${b.id} overflows at ${v.viewport}px`);assert.notEqual(b.ellipsis,"ellipsis",`${b.id} should not truncate labels at ${v.viewport}px`);assert.ok((b.label||"").length>0,`${b.id} label readable at ${v.viewport}px`);}}
 });

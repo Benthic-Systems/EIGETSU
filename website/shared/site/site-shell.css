@@ -67,6 +67,43 @@
   color: var(--eigetsu-text-on-chrome);
   border-bottom-color: var(--eigetsu-text-on-chrome);
 }
+.eigetsu-primary-nav > ul > li { position: relative; }
+.eigetsu-site-header .eigetsu-nav-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.1rem;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--eigetsu-chrome-muted);
+  font: 600 0.9rem/1 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.eigetsu-site-header .eigetsu-nav-trigger:hover,
+.eigetsu-nav-group:focus-within > .eigetsu-nav-trigger,
+.eigetsu-nav-group[data-open="true"] > .eigetsu-nav-trigger { color: var(--eigetsu-text-on-chrome); }
+.eigetsu-nav-group.is-current > .eigetsu-nav-trigger { color: var(--eigetsu-text-on-chrome); border-bottom-color: var(--eigetsu-text-on-chrome); }
+.eigetsu-nav-chevron { width: 0.42rem; height: 0.42rem; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-0.12rem) rotate(45deg); }
+.eigetsu-nav-panel {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 0.15rem);
+  inset-inline-start: -0.75rem;
+  display: grid;
+  min-width: 14rem;
+  padding: 0.4rem;
+  border: 1px solid var(--eigetsu-border-subtle);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-overlay);
+  box-shadow: var(--eigetsu-shadow-overlay);
+}
+.eigetsu-site-header[data-menu="ready"] .eigetsu-nav-panel { display: none; }
+.eigetsu-nav-group[data-open="true"] > .eigetsu-nav-panel { display: grid; gap: 0.1rem; }
+.eigetsu-nav-panel a { display: flex; min-height: 40px; padding: 0.45rem 0.65rem; border: 0; border-radius: var(--eigetsu-radius-sm); color: var(--eigetsu-text-primary); }
+.eigetsu-nav-panel a:hover, .eigetsu-nav-panel a:focus-visible { background: var(--eigetsu-surface-panel); color: var(--eigetsu-text-primary); }
+.eigetsu-nav-panel a[aria-current="page"] { border: 0; background: var(--eigetsu-surface-panel); color: var(--eigetsu-text-primary); }
 .eigetsu-theme-slot {
   order: 3;
   display: flex;
@@ -117,6 +154,14 @@
     min-height: 44px;
     border-bottom: 1px solid var(--eigetsu-border-subtle);
   }
+  .eigetsu-primary-nav > ul > li { width: 100%; }
+  .eigetsu-site-header .eigetsu-nav-trigger { width: 100%; justify-content: space-between; border-bottom: 1px solid var(--eigetsu-border-subtle); text-align: start; }
+  .eigetsu-nav-panel { position: static; min-width: 0; padding: 0.25rem 0 0.25rem 0.75rem; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .eigetsu-nav-panel a { color: var(--eigetsu-chrome-muted); }
+  .eigetsu-nav-panel a:hover, .eigetsu-nav-panel a:focus-visible { background: transparent; color: var(--eigetsu-text-on-chrome); }
+}
+@media (hover: hover) and (min-width: 721px) {
+  .eigetsu-site-header[data-menu="ready"] .eigetsu-nav-group:hover > .eigetsu-nav-panel { display: grid; gap: 0.1rem; }
 }
 
 /* ---- Breadcrumbs ------------------------------------------------------ */
@@ -250,11 +295,12 @@
 @media (max-width: 720px) {
   .eigetsu-site-header .eigetsu-whats-new-link { width: 100%; text-align: start; }
 }
+
 .eigetsu-release-dialog {
   box-sizing: border-box;
-  width: min(32rem, calc(100% - 2rem));
+  width: min(50rem, calc(100% - 2rem));
   max-width: calc(100% - 2rem);
-  max-height: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
   overflow: auto;
   margin: auto;
   padding: clamp(1rem, 4vw, 2rem);
@@ -267,7 +313,7 @@
   text-align: start;
 }
 .eigetsu-release-dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
-.eigetsu-release-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.eigetsu-release-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .eigetsu-release-heading h2 {
   margin: 0;
   color: var(--eigetsu-text-primary);
@@ -284,23 +330,7 @@
   cursor: pointer;
 }
 .eigetsu-release-close:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }
-.eigetsu-release-label { margin: 0.5rem 0 1rem; color: var(--eigetsu-text-secondary); }
-.eigetsu-release-dialog ul { margin: 0; padding-inline-start: 1.4rem; }
-.eigetsu-release-dialog li { margin-block: 0.5rem; }
-.eigetsu-release-dialog details {
-  margin-top: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--eigetsu-border-default);
-}
-.eigetsu-release-dialog summary { cursor: pointer; color: var(--eigetsu-text-link); }
-.eigetsu-release-dialog summary:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }
-/* Wider release notes panel with shared latest/history category styling. */
-.eigetsu-release-dialog {
-  width: min(50rem, calc(100% - 2rem));
-  max-width: calc(100% - 2rem);
-  max-height: calc(100dvh - 2rem);
-}
-.eigetsu-release-heading { align-items: center; }
+
 .eigetsu-release-current { display: grid; gap: 0.4rem; }
 .eigetsu-release-candidate {
   margin-block: 0.75rem;
@@ -309,9 +339,16 @@
   border-radius: 0.75rem;
   background: var(--eigetsu-surface-panel);
 }
-.eigetsu-release-status { margin: 0.25rem 0 0.5rem; color: var(--eigetsu-text-secondary); font-size: 0.88rem; }
-.eigetsu-release-candidate h3 { margin: 0 0 0.35rem; color: var(--eigetsu-text-primary); font: 650 0.85rem/1.25 var(--eigetsu-font-body); letter-spacing: 0.07em; text-transform: uppercase; }
-.eigetsu-release-label { margin: 0.65rem 0 0; color: var(--eigetsu-text-secondary); font-weight: 600; }
+.eigetsu-release-status {
+  margin: 0.25rem 0 0.5rem;
+  color: var(--eigetsu-text-tertiary);
+  font-size: 0.88rem;
+}
+.eigetsu-release-label {
+  margin: 0.65rem 0 0;
+  color: var(--eigetsu-text-primary);
+  font-weight: 600;
+}
 .eigetsu-release-timing {
   display: flex;
   flex-wrap: wrap;
@@ -320,36 +357,46 @@
   color: var(--eigetsu-text-secondary);
   font-size: 0.88rem;
 }
+.eigetsu-release-relative { color: var(--eigetsu-text-tertiary); }
+
 .eigetsu-release-category { margin-top: 1rem; }
-.eigetsu-release-category h3,
-.eigetsu-release-history-item h3,
-.eigetsu-release-candidate h3 {
+.eigetsu-release-category h3 {
   margin: 0 0 0.35rem;
-  color: var(--eigetsu-text-primary);
+  color: var(--eigetsu-accent);
   font: 650 0.85rem/1.25 var(--eigetsu-font-body);
   letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 .eigetsu-release-category ul,
 .eigetsu-release-history-item ul { margin: 0; padding-inline-start: 1.25rem; }
-.eigetsu-release-dialog li { margin-block: 0.35rem; }
+.eigetsu-release-dialog li { margin-block: 0.35rem; color: var(--eigetsu-text-secondary); }
+.eigetsu-release-dialog li strong { color: var(--eigetsu-text-primary); }
+
+.eigetsu-release-history { margin-top: 1.25rem; }
+.eigetsu-release-history > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--eigetsu-text-link);
+}
+.eigetsu-release-dialog summary:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 3px; }
 .eigetsu-release-history-item { padding-block: 0.7rem; }
 .eigetsu-release-history-item + .eigetsu-release-history-item {
   border-top: 1px solid var(--eigetsu-border-default);
 }
 .eigetsu-release-history-item .eigetsu-release-label { margin: 0 0 0.5rem; }
 .eigetsu-release-history-item .eigetsu-release-category { margin-top: 0.75rem; }
-.eigetsu-release-history { margin-top: 1.25rem; }
-.eigetsu-release-history > summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
+.eigetsu-release-dialog details {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--eigetsu-border-default);
 }
+
 @media (max-width: 40rem) {
   .eigetsu-release-dialog {
     width: calc(100% - 1rem);
     max-width: calc(100% - 1rem);
-    max-height: calc(100vh - 1rem);
     max-height: calc(100dvh - 1rem);
     padding: 1rem;
   }

@@ -177,7 +177,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await evaluate(`document.querySelector('[data-eigetsu-theme-value="${theme}"]').click();true`);
       const brandContrast=await contrast(".eigetsu-brand",".eigetsu-site-header");
       assert.ok(brandContrast>=4.5,"brand contrast "+theme+" "+brandContrast);
-      assert.ok(await contrast("#topbar-folder-button",".viewer-toolbar")>=4.5,"toolbar contrast "+theme);
+      assert.ok(await contrast("#folder-tab",".viewer-toolbar")>=4.5,"toolbar contrast "+theme);
     }
     for(const [width,height] of [[1920,1080],[390,844]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
@@ -193,7 +193,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       assert.equal(await evaluate('document.activeElement.matches(":focus-visible")'),true);
-      assert.equal(await evaluate('document.activeElement.matches(`[data-eigetsu-menu-toggle],#eigetsu-primary-nav a`)'),true);
+      assert.equal(await evaluate('document.activeElement.matches(`[data-eigetsu-menu-toggle],#eigetsu-primary-nav a,#eigetsu-primary-nav [data-eigetsu-nav-trigger]`)'),true);
       if(width<600){
         await mouseClick("#viewer-tools summary");
         assert.equal(await evaluate('document.querySelector("#viewer-tools").open'),true);
