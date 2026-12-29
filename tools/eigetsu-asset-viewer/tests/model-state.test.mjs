@@ -591,3 +591,30 @@ test("approved neutral profile requires the exact file and ordinary source ident
   const duplicate=item.data.submeshes.slice();duplicate[0]=duplicate[1];
   assert.equal(approvedNeutralVisibility({...item,data:{submeshes:duplicate}}).ok,false);
 });
+
+test("Iori base, Iori DLC and Saber DLC use exact hash-bound inferred masks", async () => {
+  const {approvedNeutralVisibility,approvedNeutralSummary,EIGETSU_NEUTRAL_PROFILES,SABER_NEUTRAL_PROFILE}=await import("../src/model-state.js");
+  const cases=[
+    {profile:EIGETSU_NEUTRAL_PROFILES[0],sources:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,26,27,28,29,30,31,32,33,34,39,40,41,42,43,44,45,46,47,48],hidden:[32,33,39,40,41,47]},
+    {profile:EIGETSU_NEUTRAL_PROFILES[1],sources:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,20,21,22,23,24,26,28,29,30,31,32,33,34,35,36,37,38,39,40],hidden:[23,28,29,31,32,33,39]},
+    {profile:EIGETSU_NEUTRAL_PROFILES[2],sources:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63],hidden:[46,48,49,50,52,53,58,59,60]}
+  ];
+  assert.deepEqual(cases.map(c=>c.profile.label),["Miyamoto Iori appearance (Inferred)","Miyamoto Iori DLC appearance (Inferred)","Saber DLC appearance (Inferred)"]);
+  for(const {profile,sources,hidden} of cases){
+    assert.deepEqual([...profile.hidden],hidden);
+    const item={sha256:profile.sha256,data:{submeshes:sources.map(sourceIndex=>({sourceIndex})),clothSubmeshes:[{sourceIndex:999}]}};
+    const result=approvedNeutralVisibility(item);
+    assert.equal(result.ok,true,profile.label);
+    assert.deepEqual([...result.hiddenSources].sort((a,b)=>a-b),hidden);
+    assert.deepEqual([...result.visibleSources].sort((a,b)=>a-b),sources.filter(id=>!hidden.includes(id)));
+    assert.match(approvedNeutralSummary(result),new RegExp(profile.label.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")));
+    const swapped={...item,sha256:cases.find(c=>c.profile!==profile).profile.sha256};
+    assert.equal(approvedNeutralVisibility(swapped).ok,false,"wrong profile hash is never borrowed");
+    assert.equal(approvedNeutralVisibility({...item,data:{submeshes:sources.slice(1).map(sourceIndex=>({sourceIndex}))}}).ok,false,"missing source fails closed");
+    const duplicate=sources.map(sourceIndex=>({sourceIndex}));duplicate[0]={sourceIndex:sources[1]};
+    assert.equal(approvedNeutralVisibility({...item,data:{submeshes:duplicate}}).ok,false,"duplicate source fails closed");
+    const split=sources.map(sourceIndex=>({sourceIndex}));split[0]={sourceIndex:999};
+    assert.equal(approvedNeutralVisibility({...item,data:{submeshes:split}}).ok,false,"split or changed source fails closed");
+  }
+  assert.equal(SABER_NEUTRAL_PROFILE.sha256,"f559e778d4e032216fe63bba7a68568f1f1dc4204ebeccafd5dbb40eefe57818");
+});
