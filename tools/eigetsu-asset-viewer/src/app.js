@@ -79,7 +79,7 @@ import {isPreviewableExtension,isKtsrExtension} from "./file-types.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling applications. The hosted viewer does.
-if(/\/viewer\/(?:index\.html)?$/.test(location.pathname)){ $("dialogue-link").hidden=false; $("archive-link").hidden=false; }
+if(/\/viewer\/(?:index\.html)?$/.test(location.pathname)){ const dl=$("dialogue-link"); if(dl) dl.hidden=false; const al=$("archive-link"); if(al) al.hidden=false; }
 const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
@@ -292,12 +292,22 @@ function mountBrowseControls(tab){
     }
   }
 }
-function setLibraryTab(tab){
+function libraryScrollEl(tab,workspace=document.querySelector(".workspace")){
+  const narrow=window.matchMedia("(max-width: 600px)").matches;
+  if(tab==="catalog"||tab==="folder"){
+    if(narrow) return workspace;
+    return $(tab==="catalog"?"catalog-panel":"folder-panel");
+  }
+  return narrow?workspace:document.querySelector(".library");
+}
+let timelineCollapsedBeforeBrowse = null;
+function setLibraryTab(tab, opts={}){
   if(tab!==libraryTab){cancelWishOpen();movieContactSheets?.cancel();}
   const workspace=document.querySelector(".workspace");
   const narrow=window.matchMedia("(max-width: 600px)").matches;
+  const prevTab=libraryTab;
   const browse = tab==="catalog"||tab==="folder";
-  if(tab!==libraryTab)libraryViewScroll.set(libraryTab,narrow?workspace.scrollTop:(browse?workspace.scrollTop:document.querySelector(".library").scrollTop));
+  if(tab!==libraryTab){const scrollEl=libraryScrollEl(libraryTab,workspace);libraryViewScroll.set(libraryTab,scrollEl?scrollEl.scrollTop:0);}
   libraryViewSearch.set(libraryTab,$("search").value);
   if(tab!=="files" && typeof releaseMovieUrl==="function"){releaseMovieUrl();$("movie-wrap").hidden=true;}
   if(tab!=="files")stopMotion();
@@ -305,6 +315,7 @@ function setLibraryTab(tab){
   if(libraryTab==="folder")folderQuery=$("search").value;
   if(libraryTab==="files")sessionQuery=$("search").value;
   libraryTab=tab;
+  if(tab==="catalog")document.querySelector(".catalog-browser-layout").dataset.catalogPanel="list";
   workspace.dataset.libraryView=tab;
   syncWorkspaceOrder(tab);
   mountBrowseControls(tab);
@@ -312,7 +323,7 @@ function setLibraryTab(tab){
   const browseMode = (tab==="catalog"||tab==="folder");
   workspace.style.gridTemplateColumns = browseMode ? "minmax(0,1fr)" : "";
   workspace.style.display = browseMode ? "block" : "";
-  workspace.dataset.mobilePanel=(tab==="catalog"||tab==="folder")?"preview":"library";
+  workspace.dataset.mobilePanel="library";
   setMobileInspector(false);
   const catalog=tab==="catalog",folderView=tab==="folder",favoritesView=tab==="favorites",recentView=tab==="recent";
   $("type-filter-label").hidden=catalog||favoritesView||recentView;
@@ -324,8 +335,8 @@ function setLibraryTab(tab){
   $("folder-tab").setAttribute("aria-pressed",String(folderView));
   for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
   document.querySelector(".library").hidden = catalog||folderView;
-  // Full-width browse workspaces show a return action in the stage.
-  $("preview-shortcut").hidden=!(catalog||folderView);
+  // Full-width browse workspaces expose Preview in the toolbar (and mobile needs it to reach the preview).
+  { const ps=$("preview-shortcut"); if(ps) ps.disabled=!(catalog||folderView||window.matchMedia("(max-width: 600px)").matches); }
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
   for(const id of ["folder-panel","folder-inspector"])$(id).hidden=!folderView;
   $("search").value=folderView?folderQuery:(libraryViewSearch.get(tab)??(catalog||favoritesView||recentView?"":sessionQuery));
@@ -339,16 +350,29 @@ function setLibraryTab(tab){
   $("filter-duplicates-label").hidden=!inventory;
   if(!folderView)$("folder-more").hidden=true;
   // The timeline belongs to the asset workspace: folder and catalog views
-  // have no animatable asset, so it collapses there too.
-  if(!workspaceLayout){}else if(tab!=="files"){workspaceLayout.timelineCollapsed=true;applyWorkspaceLayout();}
-  else applyTimelineForAsset(selected()?.kind);
+  // have no animatable asset, so it collapses there too. When a browse
+  // round trip returns to the same asset workspace, preserve the user's
+  // timeline/layout state so the model viewport geometry stays stable.
+  if(!workspaceLayout){}else if(tab!=="files"){
+    if(prevTab==="files" && timelineCollapsedBeforeBrowse===null) timelineCollapsedBeforeBrowse = workspaceLayout.timelineCollapsed;
+    workspaceLayout.timelineCollapsed=true;applyWorkspaceLayout();
+  } else {
+    if(opts.restoreTimeline && timelineCollapsedBeforeBrowse!==null){
+      workspaceLayout.timelineCollapsed=timelineCollapsedBeforeBrowse;
+      timelineCollapsedBeforeBrowse=null;
+      applyWorkspaceLayout();
+    } else {
+      timelineCollapsedBeforeBrowse=null;
+      applyTimelineForAsset(selected()?.kind);
+    }
+  }
   if(folderView&&folder.connected)void refreshFolderRecent();
   if(folderView)$("rail-note").textContent="Search by name, ID or archive. Select a result to decode it locally.";
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t, .g1s or .texinfo files.";
   if(catalog||folderView||favoritesView||recentView)list();else {show();focusPreview();}
   const restoreScroll=libraryViewScroll.get(tab)??0;
-  requestAnimationFrame(()=>{if(narrow||tab==="catalog"||tab==="folder")workspace.scrollTop=restoreScroll;else {const lib=document.querySelector(".library"); if(lib) lib.scrollTop=restoreScroll;}});
+  requestAnimationFrame(()=>{const el=libraryScrollEl(tab,workspace); if(el) el.scrollTop=restoreScroll;});
 }
 async function openWishFromConnectedFolder(){
   const request=++catalogMovieOpenRequest, generation=folderGeneration, authority=sessionAuthority;
@@ -403,6 +427,7 @@ async function openWishFromConnectedFolder(){
 function returnToCatalogList(){
   cancelWishOpen();
   const workspace=document.querySelector(".workspace");
+  document.querySelector(".catalog-browser-layout").dataset.catalogPanel="list";
   workspace.dataset.mobilePanel="library";
   requestAnimationFrame(()=>{workspace.scrollTop=catalogListScroll;$("catalog-tab").focus({preventScroll:true});});
 }
@@ -422,8 +447,33 @@ function setMobileInspector(open){
   $("mobile-inspector-toggle").textContent=open?"Hide inspector":"Show inspector";
   $("tablet-inspector-back").hidden=!(open&&window.matchMedia("(max-width: 600px)").matches);
 }
-window.matchMedia("(max-width: 600px)").addEventListener("change",()=>{
-  $("tablet-inspector-back").hidden=!(document.querySelector(".workspace").dataset.mobileInspector==="open"&&window.matchMedia("(max-width: 600px)").matches);
+const workspaceNarrowMedia=window.matchMedia("(max-width: 600px)");
+let wasWorkspaceNarrow=workspaceNarrowMedia.matches,lastCatalogFocus=null;
+// A CSS breakpoint may hide a focused control before the media event arrives.
+document.addEventListener("focusin",event=>{
+  if(event.target===document.body && workspaceNarrowMedia.matches!==wasWorkspaceNarrow)return;
+  lastCatalogFocus=libraryTab==="catalog"&&(event.target===$("catalog-back")||
+    document.querySelector(".catalog-results-pane").contains(event.target))?event.target:null;
+});
+document.addEventListener("focusout",event=>{
+  if(!event.relatedTarget && workspaceNarrowMedia.matches===wasWorkspaceNarrow)lastCatalogFocus=null;
+});
+workspaceNarrowMedia.addEventListener("change",()=>{
+  const narrow=workspaceNarrowMedia.matches,workspace=document.querySelector(".workspace");
+  $("tablet-inspector-back").hidden=!(workspace.dataset.mobileInspector==="open"&&narrow);
+  const ps=$("preview-shortcut"); if(ps) ps.disabled=!(libraryTab==="catalog"||libraryTab==="folder"||narrow);
+  if(libraryTab==="catalog"){
+    const detail=document.querySelector(".catalog-browser-layout").dataset.catalogPanel==="detail";
+    const back=$("catalog-back"),focused=document.activeElement===document.body?lastCatalogFocus:document.activeElement;
+    back.hidden=!narrow;
+    workspace.dataset.mobilePanel=narrow&&detail?"catalog-detail":"library";
+    if(narrow&&detail&&focused&&document.querySelector(".catalog-results-pane").contains(focused)){
+      back.focus({preventScroll:true});workspace.scrollTop=0;
+    }else if(!narrow&&focused===back){
+      (document.querySelector('#library-list .asset-row[aria-current="true"]')||$("catalog-tab")).focus({preventScroll:true});
+    }
+  }
+  wasWorkspaceNarrow=narrow;
 });
 $("mobile-inspector-toggle").addEventListener("click",()=>setMobileInspector(
   $("mobile-inspector-toggle").getAttribute("aria-expanded")!=="true"));
@@ -434,7 +484,7 @@ function openAppearance(){
 }
 $("mobile-appearance").addEventListener("click",openAppearance);
 $("overview-appearance").addEventListener("click",openAppearance);
-$("preview-shortcut").addEventListener("click",()=>{if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files");if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}focusPreview();});
+$("preview-shortcut").addEventListener("click",()=>{if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}focusPreview();});
 $("preview-back").addEventListener("click",()=>{
   notice("");
   document.querySelector(".workspace").dataset.mobilePanel="library";
@@ -522,10 +572,10 @@ function listCatalog(){
   const root=$("library-list");
   const base=searchCatalog(catalogEntries(),$("search").value);
   const filtered=catalogFilters.category?base.filter(e=>catalogEntryCategory(e)===catalogFilters.category):base;
-  // Prioritize identified entries; keep relative order within each group.
+  // Sort identified entries by name; retain evidence order for research and unverified entries.
   const entries=filtered.map((e,i)=>({e,i})).sort((a,b)=>{
     const pa=catalogEntryPriority(a.e), pb=catalogEntryPriority(b.e);
-    return pa-pb || a.i-b.i;
+    return pa-pb || (pa===0?a.e.name.localeCompare(b.e.name,undefined,{sensitivity:"base"}):0) || a.i-b.i;
   }).map(x=>x.e);
   root.replaceChildren();
   if(!entries.some(e=>e.id===catalogSelection))catalogSelection=entries[0]?.id??null;
@@ -548,6 +598,7 @@ function listCatalog(){
     b.append(ico,text);b.addEventListener("click",()=>{
       cancelWishOpen();
       catalogSelection=entry.id;
+      document.querySelector(".catalog-browser-layout").dataset.catalogPanel="detail";
       markCatalogSelection(root.children,b);
       renderCatalog();
       if(window.matchMedia("(max-width: 600px)").matches){
@@ -587,6 +638,7 @@ function listInventory(){
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
     b.append(ico,text);b.addEventListener("click",()=>{
       assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+      document.querySelector(".catalog-browser-layout").dataset.catalogPanel="detail";
       if(window.matchMedia("(max-width: 600px)").matches){
         catalogListScroll=document.querySelector(".workspace").scrollTop;
         document.querySelector(".workspace").dataset.mobilePanel="catalog-detail";
@@ -802,7 +854,12 @@ function undoSessionRemoval(id){
 }
 function details(rows){
   const dl=$("file-info");dl.replaceChildren();
-  for(const [a,b] of rows){const pair=node("div");pair.append(node("dt",a),node("dd",String(b)));dl.append(pair);}
+  for(const row of rows){
+    if(!row) continue;
+    const [a,b]=row;
+    if(b===undefined||b===null||b===false) continue;
+    const pair=node("div");pair.append(node("dt",a),node("dd",String(b)));dl.append(pair);
+  }
 }
 function metrics(rows){
   const el=$("summary-grid");el.replaceChildren();
@@ -1010,7 +1067,17 @@ function listFolder(restoreFocus){
   const root=$("library-list"),focus=captureFavoriteFocus(restoreFocus,root);root.replaceChildren();
   const matches=filterFolderAssets(folder.entries,$("search").value,typeFilters.folder);
   const count=Math.min(matches.length,folderLimit);
+  const groups=new Map();
   for(const entry of matches.slice(0,count)){
+    const type=entry.movie?"Movies":entry.ext==="g1m"?"Models":entry.ext==="g1t"||entry.ext==="texinfo"?"Textures":"Other supported files";
+    if(!groups.has(type))groups.set(type,[]);
+    groups.get(type).push(entry);
+  }
+  for(const [type,entries] of groups){
+    const heading=node("h3",type,"folder-type-heading");
+    heading.setAttribute("aria-label",type+", "+fmt(entries.length)+" results");
+    root.append(heading);
+    for(const entry of entries){
     const b=node("button",undefined,"asset-row");b.type="button";
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":entry.movie?"film":"image"));
     const text=node("span",undefined,"asset-text");
@@ -1026,6 +1093,7 @@ function listFolder(restoreFocus){
     b.setAttribute("aria-current",String(selected()?.folderKey===entry.key));b.append(ico,text);
     b.addEventListener("click",()=>openFolderEntry(entry));
     root.append(rowWithFavorite(b,favoriteRecordForEntry(entry),(state)=>{if(libraryTab==="folder")listFolder(state);}));
+    }
   }
   if(!matches.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives…":"No matching assets."):"Choose a game folder to begin.","empty-list"));
   setLibraryCount(matches.length);
@@ -3512,7 +3580,12 @@ function showModel(item,{keepCamera=false}={}){
     s.append(document.createTextNode(label));$("view-hint").append(s);
   }
   if(item.demo)$("view-hint").append(node("span","F to reset","desktop-hint"));
-  details([["Format","G1M model"],["Version",model.version],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  details([
+    ["Format","G1M model"],
+    (item.demo && (!model.version || model.version==="Procedural")) ? null : ["Version", model.version || "Unknown"],
+    ["Source",item.demo?"Synthetic":"Local file"],
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)],
+  ]);
   $("wire").checked=false;surfaceOptions();buildMeshGroups(item);
   try{
     const vp=ensureViewport();vp.wire=false;vp.grid=overlayPreference("grid");$("grid-button").setAttribute("aria-pressed",String(vp.grid));
@@ -3558,7 +3631,12 @@ function drawTexture(item,index,slice=0){
   $("texture-wrap").classList.toggle("native",zoom!=="fit");
   $("png-export").disabled=false;
   const t=item.data.textures[index];
-  details([["Format",t.formatName],["Container","G1T"],["Version",item.data.version],["Source",item.demo?"Synthetic":"Local file"]]);
+  details([
+    ["Format",t.formatName],
+    ["Container","G1T"],
+    (item.demo && (!item.data.version || item.data.version==="Procedural")) ? null : ["Version", item.data.version || "Unknown"],
+    ["Source",item.demo?"Synthetic":"Local file"],
+  ]);
   metrics([["Dimensions",t.width+" × "+t.height],["Entries",fmt(item.data.textures.length)],["Mip levels",fmt(t.mips||1)],
     ...(t.slices>1?[["Faces/slices",fmt(t.slices)],["Showing",fmt(slice+1)+" of "+fmt(t.slices)]]:[])]);
 }
@@ -3600,7 +3678,7 @@ function showKTID(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
   const slots=new Set(),objects=new Set();
   for(const record of records){slots.add(record.slot);objects.add(record.object);}
-  details([["Format","KTID bind table"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  details([["Format","KTID bind table"],["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(records.length)],["Slots",fmt(slots.size)],["Object hashes",fmt(objects.size)]]);
   $("bind-summary").textContent=fmt(records.length)+" bind record"+(records.length===1?"":"s")+
     " · "+fmt(slots.size)+" unique slot"+(slots.size===1?"":"s")+
@@ -3836,7 +3914,7 @@ function showKidsobjdb(item){
     ["Database name id",header.present?hash8(header.nameKtid)+" · Unknown":"n/a"],
     ["Entry count",header.present?fmt(header.entryCount)+" declared · "+fmt(stats.records)+" read":fmt(stats.records)],
     ["Total size",fmt(header.present?header.totalSize:data.view.byteLength)+" bytes"],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(stats.records)],["IDOK / RDOK",fmt(stats.idok)+" / "+fmt(stats.rdok)],
     ["Size equations",stats.sizeErrors?fmt(stats.sizeErrors)+" inconsistent":"0 inconsistent"],
     ["Padding",stats.paddingErrors?fmt(stats.paddingErrors)+" non-zero":"0 non-zero"]]);
@@ -4262,7 +4340,7 @@ function showOID(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the entry table"));
   const objects=new Set();
   for(const entry of entries)objects.add(entry.object);
-  details([["Format","OID object table"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)],["Schema hash",hash8(item.data.schema)]]);
+  details([["Format","OID object table"],["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)],["Schema hash",hash8(item.data.schema)]]);
   metrics([["Entries",fmt(entries.length)],["Declared max index",fmt(item.data.maxIndex)],["Object hashes",fmt(objects.size)]]);
   $("oid-summary").textContent=fmt(entries.length)+" entr"+(entries.length===1?"y":"ies")+
     " · declared max index "+fmt(item.data.maxIndex)+
@@ -4314,7 +4392,7 @@ function showG1S(item){
   const stageCount=stage=>blobs.filter(blob=>blob.stage===stage).length;
   details([["Format","G1S shader set"],["Version",data.version],["Shader version",data.shaderVersion||"Unknown"],
     ["Permutation",data.name],["Source",item.demo?"Synthetic":"Local file"],
-    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["DXBC programs",fmt(blobs.length)],
     ["VS / PS",fmt(stageCount("vs"))+" / "+fmt(stageCount("ps"))],
     ["HS / DS / GS / CS",["hs","ds","gs","cs"].map(stage=>fmt(stageCount(stage))).join(" / ")],
@@ -4563,7 +4641,7 @@ function showTexinfo(item){
   }
   const flags=new Map();
   for(const r of records)flags.set(r.flag,(flags.get(r.flag)||0)+1);
-  details([["Format","TEXINFO texture-name table"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  details([["Format","TEXINFO texture-name table"],["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(records.length)],["Unique names",fmt(names.size)],
     ["Flags",[...flags].slice(0,4).map(([f,c])=>fmt(f)+" × "+fmt(c)).join(" · ")+(flags.size>4?" · …":"")||"None"]]);
   $("texinfo-summary").textContent=fmt(records.length)+" record"+(records.length===1?"":"s")+
@@ -4602,7 +4680,7 @@ function showMTL(item){
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the material list"));
-  details([["Format","MTL material binding list"],["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+  details([["Format","MTL material binding list"],["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Materials",fmt(data.materialCount)],["Stages",fmt(data.stageCount)],["Trailing pairs",fmt(data.trailingCount)]]);
   $("mtl-summary").textContent=fmt(data.materialCount)+" materials · "+fmt(data.stageCount)+" stages · "+fmt(data.trailingCount)+" trailing pairs ("+fmt(data.trailingFirstCount)+" C + "+fmt(data.trailingSecondCount)+" D)";
   function paginate(host,total,append,empty){
@@ -4645,7 +4723,7 @@ function showG1CO(item){
   $("model-controls").hidden=true;$("texture-controls").hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   details([["Format","G1CO collision"],["Variant",data.variant+(data.subtype!==null?" · subtype "+data.subtype:"")],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   if(data.variant==="HLP_3")metrics([["Vertices",fmt(counts.vertices)],["Triangles",fmt(counts.triangles)],["Max index",fmt(counts.maxIndex)]]);
   else if(data.variant==="HVB_2")metrics([["Nodes",fmt(counts.nodes)],["Node stride",fmt(data.header.nodeStride)],["Node table",fmt(data.header.nodeTable)]]);
   else metrics([["Subtype",String(data.subtype)],["Drawable shapes",fmt(data.shapes.length)]]);
@@ -4749,7 +4827,7 @@ function showG1MXEntry(item,index){
     $("kind-label").textContent="Model pack";
     $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" G1MX MODEL PACK"));
     details([["Format","G1MX model pack"],["Model",index+" of "+item.data.models.length],["Decode error",error],
-      ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+      ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
     return;
   }
   // Each pack entry is a fresh model view: reset the cloth toggles to their
@@ -4775,7 +4853,7 @@ function showG1P(item){
   $("g1p-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the parameter tables"));
   details([["Format","G1P physics parameters"],["Container","_P1G0000"],["Source",item.demo?"Synthetic":"Local file"],
-    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["EP1G records",fmt(data.ep.count)],["JP1G records",fmt(data.jp.count)],["GP1G records",fmt(data.gp.count)]]);
   $("g1p-summary").textContent=fmt(data.ep.count)+" part records · "+fmt(data.jp.count)+" joint-like records · "+
     fmt(data.gp.count)+" index records · record meanings mostly Unknown";
@@ -4829,7 +4907,7 @@ function showG1COX(item){
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("g1cox-wrap").hidden=false;
   details([["Format","G1COX compound collision"],["Flags word",fmt(data.flags)+" (Unknown)"],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Entries",fmt(data.entryCount)],["Hull blobs",fmt(data.counts.hulls)],["Primitive blobs",fmt(data.counts.primitives)]]);
   $("g1cox-summary").textContent=fmt(data.entryCount)+" entries · "+fmt(data.counts.hulls)+" hull · "+
     fmt(data.counts.primitives)+" primitive · "+fmt(data.counts.failed)+" undecoded · "+fmt(shapes.length)+" drawable shapes";
@@ -4878,7 +4956,7 @@ function showKSCL(item){
     .map(([type,count])=>"type "+type+": "+fmt(count)).join(" · ");
   details([["Format","KSCL node tree"],["Version",data.version],["Records",fmt(data.counts.records)+" ("+census+")"],
     ["Nodes",fmt(data.counts.nodes)+" of "+fmt(data.counts.declaredNodes)],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(data.counts.records)],["Nodes",fmt(data.counts.nodes)],["Max depth",fmt(data.counts.maxDepth)]]);
   $("kscl-summary").textContent="LCSK "+data.version+" · "+fmt(data.counts.records)+" records · "+
     fmt(data.counts.nodes)+" nodes · max depth "+fmt(data.counts.maxDepth)+
@@ -5017,7 +5095,7 @@ function showKTSR(item){
   $("view-hint").replaceChildren(node("span",ogg?"Choose an entry to play or save its Ogg stream":"Arrow keys scroll the entry table"));
   details([["Format","KTSR sound bank"],["Wrapper",bank.wrapper?bank.wrapper+" (SRS)":"None (bare KTSR)"],
     ["Container",bank.container==="idrk"?"IDRK record":bank.container==="srs"?"SRS wrapper":"Raw"],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   if(ogg){
     metrics([["Stream blocks",fmt(bank.entries.length)],["Ogg pages",fmt(bank.pageCount)],
       ["Sample rate",bank.sampleRates.length?bank.sampleRates.map(rate=>fmt(rate)+" Hz").join(", "):"Unknown"],
@@ -5175,7 +5253,7 @@ function showGRP(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the descriptor table"));
   const hashes=new Set(data.records.map(r=>r.hash));
   details([["Format","GRP group descriptors"],["Source",item.demo?"Synthetic":"Local file"],
-    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(data.recordCount)],["Distinct hashes",fmt(hashes.size)],["Warnings",fmt(data.warningCount)]]);
   $("grp-summary").textContent=fmt(data.recordCount)+" record"+(data.recordCount===1?"":"s")+
     " · "+fmt(hashes.size)+" distinct hash"+(hashes.size===1?"":"es")+" · field meanings Unknown";
@@ -5204,7 +5282,7 @@ function showSID(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the bind table"));
   details([["Format","SID shader bind table"],["Source",item.demo?"Synthetic":"Local file"],
     ["Stride",data.strideWords+" words ("+data.recordBytes+" bytes per record)"],
-    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(data.recordCount)],["Stride",data.strideWords+" words"],
     ["Distinct shader IDs",fmt(data.distinct[0])],["Distinct object IDs",fmt(data.distinct[1])]]);
   $("sid-summary").textContent=sidSummary(data);
@@ -5231,7 +5309,7 @@ function showSWG(item){
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the parameter table"));
   details([["Format","SWG shader parameters"],["Name field",data.name],
     ["Endianness",data.endianness],["Header word",fmt(data.headerWord)],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(data.recordCount)],["Endianness",data.endianness==="little"?"Little":"Big"],
     ["Header word",fmt(data.headerWord)]]);
   $("swg-summary").textContent=fmt(data.recordCount)+" record"+(data.recordCount===1?"":"s")+
@@ -5259,7 +5337,7 @@ function showEFPL(item){
   $("efpl-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the classification listing"));
   details([["Format","EFPL parameter/payload"],["Source",item.demo?"Synthetic":"Local file"],
-    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   const summary=[data.family.label,size(data.size)];
   if(data.header20)summary.push("count "+fmt(data.header20.count),"size law "+(data.header20.sizeLawHolds?"holds":"violated"));
   if(data.dvs)summary.push("_DVS "+(data.dvs.version||"n/a"),"records "+fmt(data.dvs.count??0));
@@ -5305,7 +5383,7 @@ function showG1EM(item){
   $("g1em-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the entry table"));
   details([["Format","G1EM effect metadata"],["Version",data.version],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Entries",fmt(data.entryCount)],["Entry 0 count",data.recordCount===null?"Unknown":fmt(data.recordCount)],
     ["Payload",size(data.payloadLength)]]);
   $("g1em-summary").textContent=fmt(data.entryCount)+" entr"+(data.entryCount===1?"y":"ies")+
@@ -5348,7 +5426,7 @@ function showRigbin(item){
     ["ID",data.idHex+" · Unknown"],
     ["Records","16-byte float4 · "+data.evidence.records],
     ["Semantics",data.evidence.semantics+" · rig/bone constraint metadata"],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(data.recordCount)],["Non-finite values",fmt(data.nonFinite)],["Warnings",fmt(data.warnings.length)]]);
   $("rigbin-summary").textContent=fmt(data.recordCount)+" record"+(data.recordCount===1?"":"s")+
     " · 16-byte float4 records ("+data.evidence.records+") · column meanings "+data.evidence.columns;
@@ -5377,7 +5455,7 @@ function showKidsdb(item){
     ["Header count",fmt(data.declaredCount)+" · "+data.evidence.records+" against the record walk"],
     ["Database ID",data.databaseIdHex+" · Unknown"],
     ["Payload grammar",data.evidence.payloadGrammar+" · semantics "+data.evidence.semantics],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Records",fmt(data.recordCount)],["Distinct object IDs",fmt(data.distinctObjectIds)],["Payload",size(data.payloadBytes)]]);
   $("kidsdb-summary").textContent=fmt(data.recordCount)+" INGK record"+(data.recordCount===1?"":"s")+
     " · "+fmt(data.distinctObjectIds)+" distinct object ID"+(data.distinctObjectIds===1?"":"s")+
@@ -5407,7 +5485,7 @@ function showKtf2(item){
     ["Size field",fmt(data.declaredSize)+" bytes · "+data.evidence.container],
     ["_MHK0100 block",fmt(data.block.size)+" bytes at "+fmt(data.block.offset)],
     ["Block meaning",data.evidence.block],["Semantics",data.evidence.semantics],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Block version",fmt(data.block.version)],["Pair words",data.block.pairA+" × "+data.block.pairB],
     ["f32 value",floatText(data.block.value)],["Table words = 2",fmt(data.block.twoWords)]]);
   $("ktf2-summary").textContent="2FTK header "+fmt(data.declaredSize)+" bytes · _MHK0100 block at 0x"+
@@ -5446,7 +5524,7 @@ function showOneoff(item){
   $("oneoff-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the listing"));
   details([["Format",data.format+" one-off family"],["Source",item.demo?"Synthetic":"Local file"],
-    ["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    (item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Size",item.size===undefined?"-":size(item.size)],["Fields",fmt(data.fields.length)],["Unknowns",fmt(data.unknown.length)]]);
   $("oneoff-summary").textContent=data.summary;
   $("oneoff-evidence").textContent="Each field carries its own evidence label: Verified, Strongly supported, Hypothesis or Unknown.";
@@ -5595,7 +5673,7 @@ function showMovie(item){
     ["Resolution",movieResolutionLabel(movie)],["Duration",movieDurationLabel(movie.durationSeconds)],
     ["Video tracks",movie.videoTrackCount==null?"Unknown":fmt(movie.videoTrackCount)],
     ["Audio tracks",movie.audioTrackCount==null?"Unknown":fmt(movie.audioTrackCount)],
-    ["Source",item.demo?"Synthetic":"Local file"],["Size",item.size===undefined?"Procedural":size(item.size)]]);
+    ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
   metrics([["Resolution",movieResolutionLabel(movie)],["Duration",movieDurationLabel(movie.durationSeconds)],
     ["Audio tracks",movie.audioTrackCount==null?"Unknown":fmt(movie.audioTrackCount)]]);
   $("movie-summary").textContent=movieSummary(movie);
@@ -6154,7 +6232,7 @@ $("try-sample").addEventListener("click",()=>{
   revealCurrent();setLibraryTab("files");
   $("asset-title").focus();
 });
-$("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files");});
+$("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files",{restoreTimeline:true});});
 $("favorites-tab").addEventListener("click",()=>{if(libraryTab!=="favorites")setLibraryTab("favorites");});
 $("recent-tab").addEventListener("click",()=>{if(libraryTab!=="recent")setLibraryTab("recent");});
 $("catalog-tab").addEventListener("click",()=>{if(libraryTab!=="catalog")setLibraryTab("catalog");});
@@ -7200,9 +7278,16 @@ function resetMotion(){
   syncMotionControls();
 }
 function syncMotionControls(){
-  $("timeline").dataset.motionAvailable=String(motions.length>0);
+  const item=selected();
+  const applicable=!item || animatableKind(item.kind);
+  const timeline=$("timeline");
+  if(timeline){
+    timeline.dataset.motionApplicable=String(applicable);
+    timeline.dataset.motionAvailable=String(motions.length>0);
+  }
   $("motion-load-shortcut").disabled=motionLoading;
-  const motion=currentMotion(),item=selected(),camera=!!motion?.motion.cameraTracks?.length;
+  $("motion-load-shortcut").hidden=!applicable;
+  const motion=currentMotion(),camera=!!motion?.motion.cameraTracks?.length;
   const canPlay=!!motion&&((item?.kind==="model"&&!!viewport?.skeleton&&motionMatched)||(camera&&cameraMotionEnabled));
   $("motion-camera").checked=cameraMotionEnabled;
   $("motion-camera").disabled=!camera;
@@ -7591,8 +7676,8 @@ window.addEventListener("drop",async e=>{
 // Presets only set panel sizes and collapsed states; they never change what the
 // viewer can do. Standard/Research mode (Phase 4) stays independent of them.
 const LAYOUT_PRESETS={
-  balanced:{library:248,inspector:274,timeline:150,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false},
-  viewport:{library:248,inspector:274,timeline:150,libraryCollapsed:true,inspectorCollapsed:true,timelineCollapsed:true},
+  balanced:{library:280,inspector:274,timeline:150,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false},
+  viewport:{library:280,inspector:274,timeline:150,libraryCollapsed:true,inspectorCollapsed:true,timelineCollapsed:true},
   research:{library:300,inspector:420,timeline:170,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false}
 };
 function readWorkspaceLayout(){
@@ -7612,7 +7697,7 @@ function applyWorkspaceLayout(){
   document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
   document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
   document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
-  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.hidden=!(libraryTab==="catalog"||libraryTab==="folder");
+  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.disabled=!(libraryTab==="catalog"||libraryTab==="folder"||window.matchMedia("(max-width: 600px)").matches);
   document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
   document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
   $("layout-preset").value=layout.preset;
@@ -7678,7 +7763,7 @@ function setupSplitters(){
       workspaceLayout[collapse]=false;applyWorkspaceLayout();saveWorkspaceLayout();
     });
   };
-  setup($("splitter-library"),{key:"library",min:224,max:420,axis:"x",pointer:1,collapse:"libraryCollapsed"});
+  setup($("splitter-library"),{key:"library",min:280,max:420,axis:"x",pointer:1,collapse:"libraryCollapsed"});
   setup($("splitter-inspector"),{key:"inspector",min:220,max:480,axis:"x",pointer:-1,collapse:"inspectorCollapsed"});
   setup($("splitter-timeline"),{key:"timeline",min:80,max:260,axis:"y",pointer:-1,collapse:"timelineCollapsed"});
   for(const [panel,key] of [["library","libraryCollapsed"],["inspector","inspectorCollapsed"]]){
@@ -7815,15 +7900,15 @@ function savedBrowsableCount(snapshot){
 function updateWorkspaceStatus(){
   const saved=savedRecord?.snapshot??null,name=folder.name||saved?.name||"No folder";
   const dotClass="status-dot"+(folder.connected?" connected":saved?" saved":"");
-  $("topbar-folder-name").textContent=name;
-  $("topbar-folder-dot").className=dotClass;
+  const topbarName=$("topbar-folder-name"); if(topbarName) topbarName.textContent=name;
+  const topbarDot=$("topbar-folder-dot"); if(topbarDot) topbarDot.className=dotClass;
   $("status-folder-dot").className=dotClass;
   $("status-folder").textContent=folder.connected?"Folder connected: "+name:saved?"Saved index: "+name:"No folder";
   const progress=folderProgress();
-  $("topbar-progress").hidden=!progress;
+  const topbarProgress=$("topbar-progress"); if(topbarProgress) topbarProgress.hidden=!progress;
   if(progress){
-    $("topbar-progress-fill").style.width=progress.percent+"%";
-    $("topbar-progress-text").textContent=progress.percent+"%";
+    const fill=$("topbar-progress-fill"); if(fill) fill.style.width=progress.percent+"%";
+    const tpt=$("topbar-progress-text"); if(tpt) tpt.textContent=progress.percent+"%";
   }
   // The loose-file pass is index preparation, not a worker pass: it never
   // sets folder.indexing, but it is not "idle" either.
@@ -8234,7 +8319,8 @@ function initWorkspaceShell(){
   setupInspectorMode();
   setupResearchFields();
   setupResearchResize();
-  $("topbar-folder-button").addEventListener("click",()=>{
+  const topbarFolderButton=$("topbar-folder-button");
+  if(topbarFolderButton) topbarFolderButton.addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
     (folder.connected?$("folder-search"):$("folder-choose")).focus({preventScroll:true});

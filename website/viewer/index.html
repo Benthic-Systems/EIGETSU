@@ -49,8 +49,29 @@
       <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
       <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
         <ul>
-          <li><a href="../" aria-current="page">Explore</a></li>
-          <li><a href="../research/">Research</a></li>
+          <li class="eigetsu-nav-group is-current">
+            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger>Explore<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+            <ul class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+              <li><a href="../">Explore overview</a></li>
+              <li><a href="../viewer/" aria-current="page">Asset Viewer</a></li>
+              <li><a href="../dialogue/">Dialogue Viewer</a></li>
+              <li><a href="../archive/">Image Archive</a></li>
+              <li><a href="../research/tools/translation/">Translation Hub</a></li>
+            </ul>
+          </li>
+          <li class="eigetsu-nav-group">
+            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger>Research<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+            <ul class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+              <li><a href="../research/">Research overview</a></li>
+              <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
+              <li><a href="../research/dialogue-narrative/">Dialogue and Narrative</a></li>
+              <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
+              <li><a href="../research/community-modding/">Community and Modding</a></li>
+              <li><a href="../research/tools/">Development Tools</a></li>
+              <li><a href="../research/tools/dialogue-workbench/">Dialogue Workbench</a></li>
+              <li><a href="../research/publications/">Searchable Publications</a></li>
+            </ul>
+          </li>
           <li><a href="../about/">About</a></li>
           <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
         </ul>
@@ -70,23 +91,10 @@
       </div>
     </div>
     <div class="viewer-toolbar" role="group" aria-label="Asset Viewer tools">
-      <nav class="eigetsu-viewer-breadcrumbs" aria-label="Breadcrumb">
-        <ol class="eigetsu-breadcrumbs"><li><a href="../">Explore</a></li><li aria-current="page">Asset Viewer</li></ol>
-      </nav>
-      <button id="topbar-folder-button" class="topbar-status folder-pill" type="button" aria-label="Folder status and management" title="Manage the game folder">
-        <span id="topbar-folder-dot" class="status-dot" aria-hidden="true"></span>
-        <span id="topbar-folder-name" class="topbar-folder-name">No folder</span>
-        <span id="topbar-progress" class="topbar-progress" hidden>
-          <span class="progress-track" aria-hidden="true"><span id="topbar-progress-fill" class="progress-fill"></span></span>
-          <span id="topbar-progress-text" class="topbar-progress-text"></span>
-        </span>
-      </button>
       <div class="header-actions">
-        <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
-        <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
-        <span class="privacy" title="Files are read locally on this device. No game data is uploaded."><span class="status-dot"></span> Local only</span>
         <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
         <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
+        <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" disabled>Preview</button>
         <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
         <details id="viewer-tools" class="viewer-tools">
           <summary>Workspace options</summary>
@@ -174,9 +182,9 @@
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
-    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="224" aria-valuemax="420" aria-valuenow="248"></div>
+    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="280" aria-valuemax="420" aria-valuenow="280"></div>
     <main class="stage" id="main" tabindex="-1">
-      <button id="preview-shortcut" class="secondary collapsed-preview-shortcut" type="button" hidden aria-label="Return to model or movie preview">Return to preview</button>
+
       <div id="preview-panel">
       <div class="stage-heading">
         <div class="stage-title-line">
@@ -653,6 +661,36 @@
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
+        <details id="folder-management" open>
+        <summary>Folder settings</summary>
+        <div class="catalog-card">
+          <h2>Choose a source</h2>
+          <p id="folder-status" role="status" aria-live="polite">Choose your game's installation folder to index supported files and archives.</p>
+          <div class="folder-actions">
+            <button id="folder-choose" class="primary" type="button">Choose game folder</button>
+            <button id="try-sample" class="secondary" type="button" aria-describedby="sample-note">Try sample model</button>
+            <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
+            <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
+            <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
+            <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
+          </div>
+          <details id="folder-picker-help" class="folder-why" hidden>
+            <summary>Folder access help</summary>
+            <p class="field-note">If the main folder picker does not work, try the standard picker.</p>
+            <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
+          </details>
+          <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
+          <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status" checked disabled></label>
+          <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
+          <details id="folder-why" class="folder-why">
+            <summary>Why?</summary>
+            <p id="folder-why-text" class="field-note"></p>
+          </details>
+          <label class="check-row folder-remember"><span>Restore the last session (asset, camera, motion)</span><input id="session-restore" type="checkbox" aria-describedby="session-status" checked></label>
+          <div class="folder-actions"><button id="session-reset" class="secondary" type="button">Reset session</button></div>
+          <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
+        </div>
+        </details>
         <div id="folder-browse-mount" class="browse-mount"></div>
         <div id="connected-browser" hidden>
           <p class="eyebrow">Connected folder</p>
@@ -680,44 +718,6 @@
             <li><strong>Preview</strong><span>Open Appearance to choose visible parts. Play an available motion from the timeline.</span></li>
           </ol>
         </div>
-        <details id="folder-management" open>
-        <summary>Folder settings</summary>
-        <div class="catalog-card">
-          <h2>Choose a source</h2>
-          <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
-          <div class="folder-actions">
-            <button id="folder-choose" class="primary" type="button">Choose game folder</button>
-            <button id="try-sample" class="secondary" type="button" aria-describedby="sample-note">Try sample model</button>
-            <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
-            <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
-            <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
-            <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
-          </div>
-          <details id="folder-picker-help" class="folder-why" hidden>
-            <summary>Folder access help</summary>
-            <p class="field-note">If the main folder picker does not work, try the standard picker.</p>
-            <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
-          </details>
-          <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
-          <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status" checked disabled></label>
-          <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
-          <details id="folder-why" class="folder-why">
-            <summary>Why?</summary>
-            <p id="folder-why-text" class="field-note"></p>
-          </details>
-          <label class="check-row folder-remember"><span>Restore the last session (asset, camera, motion)</span><input id="session-restore" type="checkbox" aria-describedby="session-status" checked></label>
-          <div class="folder-actions"><button id="session-reset" class="secondary" type="button">Reset session</button></div>
-          <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
-        </div>
-        </details>
-        <details id="folder-guide-disclosure" class="folder-guide-disclosure">
-          <summary>Folder guide</summary>
-          <div id="folder-guide" class="folder-guide">
-            <h2>Find an asset</h2>
-            <p>Search by file ID, archive name or a catalog name such as Saber. Selecting a result decodes and previews that file locally.</p>
-            <p class="field-note">Archive IDs are hints until the decoded file's hash matches a catalog entry. Character identities may still need visual confirmation.</p>
-          </div>
-        </details>
       </section>
       <section id="catalog-panel" class="catalog-panel" aria-label="Catalog workspace" hidden>
         <div class="browse-workspace-header">
@@ -727,11 +727,14 @@
             <p class="subtitle">Search and browse the catalog in a full workspace. Select an entry to inspect details.</p>
           </div>
         </div>
-        <div id="catalog-browse-mount" class="browse-mount"></div>
-        <button id="catalog-back" class="secondary catalog-back" type="button" hidden>Back to catalog</button>
-        <p class="eyebrow">Asset catalog</p>
-        <h1 id="catalog-title">Character catalog</h1>
-        <p id="catalog-subtitle" class="subtitle"></p>
+        <div class="catalog-browser-layout" data-catalog-panel="list">
+          <section class="catalog-results-pane" aria-label="Catalog results">
+            <div id="catalog-browse-mount" class="browse-mount"></div>
+          </section>
+          <section class="catalog-detail-pane" aria-label="Selected catalog entry" aria-live="polite">
+            <button id="catalog-back" class="secondary catalog-back" type="button" hidden>Back to catalog</button>
+            <h2 id="catalog-title">Select an entry</h2>
+            <p id="catalog-subtitle" class="subtitle"></p>
         <details id="catalog-guide-disclosure" class="folder-guide-disclosure">
           <summary>Catalog guide</summary>
           <p>Catalog matches use complete SHA-256 hashes. File ID hints and embedded names do not prove character identity. Personal labels are supplied by you.</p>
@@ -796,12 +799,14 @@
             </div>
             <input id="catalog-input" type="file" accept=".jsonl,.json" multiple hidden>
           </div>
-        </details>
+            </details>
+          </section>
+        </div>
       </section>
       <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
       <section id="timeline" class="timeline" aria-label="Animation timeline" data-motion-available="false">
         <div id="motion-empty" class="motion-empty">
-          <span>No motion loaded. Open a compatible .g1a or .g2a file to play animation.</span>
+          <span class="motion-empty-label">No motion loaded.</span>
           <button id="motion-load-shortcut" class="secondary" type="button">Load motion</button>
         </div>
         <div class="timeline-row">
@@ -1455,6 +1460,7 @@
     </aside>
   </div>
   <footer class="statusbar" aria-label="Workspace status">
+    <span class="status-item status-privacy" title="Files are read locally on this device. No game data is uploaded."><span class="status-dot" aria-hidden="true"></span>Local only</span>
     <span class="status-item"><span id="status-folder-dot" class="status-dot" aria-hidden="true"></span><span id="status-folder">No folder</span></span>
     <span class="status-item" id="status-indexing">Indexing: idle</span>
     <span class="status-item" id="status-cache">Cache: not saved</span>

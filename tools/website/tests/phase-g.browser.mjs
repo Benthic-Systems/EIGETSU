@@ -34,7 +34,7 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
   try {
     // Playwright installs its matching Chromium revision and manages the
     // isolated browser profile and platform launch requirements.
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, ...(process.env.EIGETSU_TEST_BROWSER ? { executablePath: process.env.EIGETSU_TEST_BROWSER } : {}) });
     const context = await browser.newContext();
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
@@ -54,11 +54,15 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
     };
     await page.setViewportSize({ width: 721, height: 900 });
     await go('');
-    await page.locator('#eigetsu-primary-nav a').nth(1).focus();
+    await page.locator('[data-eigetsu-nav-trigger][aria-controls="eigetsu-nav-explore"]').focus();
     await page.setViewportSize({ width: 720, height: 900 });
     await page.waitForFunction(() => document.activeElement?.hasAttribute('data-eigetsu-menu-toggle'));
     await page.setViewportSize({ width: 721, height: 900 });
-    await page.waitForFunction(() => document.activeElement === document.querySelector('#eigetsu-primary-nav [aria-current="page"]'));
+    await page.waitForFunction(() => {
+      const current = document.querySelector('#eigetsu-primary-nav [aria-current="page"]');
+      const expected = current?.closest('.eigetsu-nav-group')?.querySelector('[data-eigetsu-nav-trigger]') || current;
+      return document.activeElement === expected && expected?.getClientRects().length > 0;
+    });
     for (const width of [390, 768, 1024, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
       await go('');
@@ -96,6 +100,19 @@ test('Phase G website entry and responsive navigation', { timeout: 120000 }, asy
         if (index < 0 && width === 390) {
           await page.locator('[data-eigetsu-menu-toggle]').click();
           index = await visibleLink();
+        }
+        if (index < 0) {
+          // Destinations now live inside accessible disclosure groups.
+          const panelId = await links.evaluateAll((elements, href) => {
+            const a = elements.find(link => link.href === href && link.closest('.eigetsu-nav-panel'));
+            return a?.closest('.eigetsu-nav-panel')?.id;
+          }, base + path);
+          if (panelId) {
+            const trigger = page.locator('[aria-controls="' + panelId + '"]');
+            await trigger.focus();
+            await key('Enter', 'Enter', 13);
+            index = await visibleLink();
+          }
         }
         assert.ok(index >= 0, `visible entry link ${path}`);
         await links.nth(index).click();

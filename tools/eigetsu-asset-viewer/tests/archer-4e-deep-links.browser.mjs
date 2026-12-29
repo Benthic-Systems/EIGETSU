@@ -150,7 +150,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
     domains:[...document.querySelectorAll(".research-domain")].filter(d=>d.open).map(d=>d.id),
     notice:document.querySelector("#notice").textContent,
     noticeHidden:document.querySelector("#notice").hidden,
-    folderName:document.querySelector("#topbar-folder-name").textContent,
+    folderName:document.querySelector("#status-folder").textContent,
     modePref:localStorage.getItem("eigetsu.inspector-mode.v1"),
     layoutPref:localStorage.getItem("eigetsu.workspace-layout.v1")
   })`);
@@ -319,7 +319,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   // ---- 5: 690 IDs preserved and mode preference/layout preserved on plain reload ----
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(ids.length, 773, "integrated ID count including current viewer controls");
+  assert.equal(ids.length, 765, "integrated ID count after documented toolbar removal and nav dropdown additions");
   assert.equal(new Set(ids).size, ids.length);
   await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1", JSON.stringify({preset:"technical",timelineCollapsed:true}));true');
   await navigate();
@@ -343,7 +343,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   await selectFolder("FolderA", [1, 2], {reconnectDeepLink:true});
   await waitFor(() => evaluate(`document.querySelector("#asset-title").textContent === ${JSON.stringify(hex(1) + ".g1t")}`),
     "deep-link asset resolved after folder re-selection", 15000);
-  assert.equal((await uiState()).folderName, "FolderA");
+  assert.equal((await uiState()).folderName, "Folder connected: FolderA");
 
   t.diagnostic("ARCHER_4E_RESULT " + JSON.stringify({browser: await send("Browser.getVersion"),
     ids: ids.length, historyEntries: histLen, noticeTrace, events}));

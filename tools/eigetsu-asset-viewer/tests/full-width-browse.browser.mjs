@@ -66,7 +66,7 @@ test("catalog and game folder use a full workspace and return to preview with br
   assert.equal(folder.libraryVisible,false,"Game Folder opens as an independent full-width workspace, not a widened sidebar: "+JSON.stringify(folder));
   assert.ok(folder.stage>folder.workspace*.85,"Game Folder workspace uses full width: "+JSON.stringify(folder));
   assert.equal(folder.returnVisible,true,"Return to preview is visible in Game Folder browsing");
-  await evaluate('document.querySelector("#search").value="models";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector(".workspace").scrollTop=180');
+  await evaluate('(()=>{document.querySelector("#search").value="models";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}));const w=document.querySelector(".workspace");w.scrollTop=180;window.__browseScrollBefore=w.scrollTop;})()');
   await evaluate('document.querySelector("#preview-shortcut").click()');
   await evaluate('document.querySelector("#folder-tab").click()');
   assert.equal(await evaluate('document.querySelector("#search").value'),"models","Game Folder query is retained after returning to preview");
@@ -76,20 +76,42 @@ test("catalog and game folder use a full workspace and return to preview with br
   assert.equal(mobile.visible,true,"Mobile catalog has an obvious return action");
   assert.equal(mobile.libraryVisible,false,"Mobile catalog does not show the Asset Library sidebar");
   assert.ok(mobile.width>=mobile.viewport*.9,"Mobile catalog browser fills the viewport width: "+JSON.stringify(mobile));
-  await evaluate('document.querySelector("#search").value="Saber";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}))');
-  await evaluate('document.querySelector(".workspace").scrollTop=240;document.querySelector("#preview-shortcut").click()');
+  // Long unfiltered catalog list: use the real production scroll container (no artificial CSS override).
+  await evaluate('document.querySelector("#search").value="";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}))');
+  await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>8'),"unfiltered catalog results");
+  const catalogBefore=await evaluate(`(()=>{const w=document.querySelector(".workspace");w.scrollTop=0;w.scrollTop=260;return {top:w.scrollTop,max:w.scrollHeight-w.clientHeight};})()`);
+  assert.ok(catalogBefore.top>0,"Mobile catalog long list is scrollable in the real workspace: "+JSON.stringify(catalogBefore));
+  await evaluate('window.__browseScrollBefore=document.querySelector(".workspace").scrollTop;document.querySelector("#preview-shortcut").click()');
   assert.equal(await evaluate('document.querySelector(".workspace").dataset.mobilePanel'),"preview","Mobile return action reveals the current preview");
   assert.equal(await evaluate('document.activeElement.id'),"asset-title","Keyboard focus moves into the preview");
   await evaluate('document.querySelector("#preview-back").click();document.querySelector("#catalog-tab").click()');
+  await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+  const catalogScroll=await evaluate('document.querySelector(".workspace").scrollTop');
+  assert.equal(catalogScroll,catalogBefore.top,"Mobile Catalog scroll position is restored: "+catalogScroll+" before="+catalogBefore.top);
+  // Query retention is separate from scroll restoration; a short filtered list cannot scroll.
+  await evaluate('const w=document.querySelector(".workspace");w.scrollTop=0;document.querySelector("#search").value="Saber";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}))');
+  await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"filtered catalog results");
+  await evaluate('document.querySelector("#preview-shortcut").click()');
+  await evaluate('document.querySelector("#preview-back").click();document.querySelector("#catalog-tab").click()');
   assert.equal(await evaluate('document.querySelector("#search").value'),"Saber","Mobile catalog filter survives return to preview and back");
   await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
-  assert.equal(await evaluate('document.querySelector(".workspace").scrollTop'),240,"Mobile Catalog scroll position is restored");
-  await evaluate('document.querySelector("#folder-tab").click();for(let i=0;i<24;i++){const row=document.createElement("p");row.textContent="Synthetic folder index row "+i;document.querySelector("#folder-panel").append(row)}document.querySelector(".workspace").style.height="400px";document.querySelector(".workspace").style.overflow="auto";');
-  await evaluate('document.querySelector("#search").value="models";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector(".workspace").scrollTop=180');
+  const shortCatalogScroll=await evaluate('document.querySelector(".workspace").scrollTop');
+  assert.equal(shortCatalogScroll,0,"Short filtered catalog list stays at zero scroll: "+shortCatalogScroll);
+
+  // Folder browse: synthetic long list, production scroll container, no inline overflow override.
+  await evaluate('document.querySelector("#folder-tab").click()');
+  await evaluate(`(()=>{
+    const panel=document.querySelector("#folder-panel");
+    for(let i=0;i<80;i++){const row=document.createElement("p");row.textContent="Synthetic folder index row "+i;row.style.margin="0";row.style.padding="10px 0";panel.append(row);}
+  })()`);
+  const folderBefore=await evaluate(`(()=>{const w=document.querySelector(".workspace");w.scrollTop=0;w.scrollTop=180;return {top:w.scrollTop,max:w.scrollHeight-w.clientHeight};})()`);
+  assert.ok(folderBefore.top>0,"Mobile folder long list is scrollable in the real workspace: "+JSON.stringify(folderBefore));
+  await evaluate('window.__browseScrollBefore=document.querySelector(".workspace").scrollTop');
   await evaluate('document.querySelector("#preview-shortcut").click()');
   assert.equal(await evaluate('document.querySelector(".workspace").dataset.mobilePanel'),"preview","Mobile Game Folder returns to the current preview");
   await evaluate('document.querySelector("#preview-back").click();document.querySelector("#folder-tab").click()');
   assert.equal(await evaluate('document.querySelector("#search").value'),"models","Mobile Game Folder query survives preview navigation");
   await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
-  assert.equal(await evaluate('document.querySelector(".workspace").scrollTop'),180,"Mobile Game Folder scroll position is restored");
+  const folderScroll=await evaluate('document.querySelector(".workspace").scrollTop');
+  assert.equal(folderScroll,folderBefore.top,"Mobile Game Folder scroll position is restored: "+folderScroll+" before="+folderBefore.top);
 });

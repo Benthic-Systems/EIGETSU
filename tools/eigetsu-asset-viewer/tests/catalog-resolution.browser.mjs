@@ -140,7 +140,7 @@ test("catalog resolution in the browser uses verified local payloads and respect
       const input=document.querySelector("#folder-input");input.files=dt.files;input.dispatchEvent(new Event("change"));return true;
     })()`);
     await wait(`document.querySelector("#folder-status").textContent.includes("Found ") &&
-      document.querySelector("#topbar-folder-name").textContent.includes(${JSON.stringify(name)})`,"folder indexed "+name);
+      document.querySelector("#status-folder").textContent.includes(${JSON.stringify(name)})`,"folder indexed "+name);
   };
   const selectCatalog=async name=>{
     await click("#catalog-tab");

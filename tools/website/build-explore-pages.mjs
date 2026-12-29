@@ -36,7 +36,7 @@ ${landingCss}
   <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/">
 </head>
 <body>
-${renderHeader({ section: "explore", base: "." })}
+${renderHeader({ section: "explore", base: ".", currentPath: "" })}
 <main id="main" tabindex="-1">
   <section class="hero" id="home" aria-labelledby="page-title">
     <div class="hero-inner">
@@ -90,7 +90,7 @@ const archive = `<!doctype html>
   <script type="module" src="./archive.js"></script>
 </head>
 <body>
-${renderHeader({ section: "explore", base: ".." })}
+${renderHeader({ section: "explore", base: "..", currentPath: "archive/" })}
 ${renderBreadcrumbs([{ label: "Explore", path: "" }, { label: "Image Archive" }], { base: ".." })}
 ${archiveMain.replace('<main id="main">', '<main id="main" tabindex="-1">')}
 ${renderFooter({ base: ".." })}

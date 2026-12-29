@@ -38,7 +38,7 @@ const html = `<!doctype html>
   </style>
 </head>
 <body>
-${renderHeader({ section: "explore", base: assetBase })}
+${renderHeader({ section: "explore", base: assetBase, currentPath: "" })}
 ${renderBreadcrumbs([{ label: "Explore", path: "" }, { label: "Shared shell preview" }], { base: assetBase })}
 <main id="main" class="demo-main" tabindex="-1">
   <h1>Shared shell preview</h1>

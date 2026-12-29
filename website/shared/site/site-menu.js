@@ -12,10 +12,44 @@
     if (!toggle || !nav) return;
 
     var open = false;
+    var dropdowns = Array.prototype.map.call(
+      header.querySelectorAll ? header.querySelectorAll("[data-eigetsu-nav-trigger]") : [],
+      function (button) {
+        return { button: button, panel: document.getElementById(button.getAttribute("aria-controls")), open: false };
+      }
+    ).filter(function (item) { return item.panel; });
+    function setDropdown(item, next) {
+      item.open = next;
+      item.button.setAttribute("aria-expanded", String(next));
+      item.button.parentNode.setAttribute("data-open", String(next));
+    }
+    function closeDropdowns(except) {
+      dropdowns.forEach(function (item) { if (item !== except) setDropdown(item, false); });
+    }
+    dropdowns.forEach(function (item) {
+      setDropdown(item, false);
+      item.button.addEventListener("click", function () {
+        var next = !item.open;
+        closeDropdowns(item);
+        setDropdown(item, next);
+      });
+      item.button.addEventListener("focus", function () { closeDropdowns(item); });
+      var group = item.button.parentNode;
+      group.addEventListener("pointerenter", function (event) {
+        if (event.pointerType !== "touch" && !window.matchMedia(MOBILE).matches) {
+          closeDropdowns(item);
+          setDropdown(item, true);
+        }
+      });
+      group.addEventListener("pointerleave", function (event) {
+        if (event.pointerType !== "touch" && !group.contains(document.activeElement)) setDropdown(item, false);
+      });
+    });
     function setOpen(next) {
       open = next;
       toggle.setAttribute("aria-expanded", String(open));
       nav.setAttribute("data-open", String(open));
+      if (!open) closeDropdowns();
     }
 
     header.setAttribute("data-menu", "ready");
@@ -26,13 +60,21 @@
     });
 
     function closeOnEscape(event) {
-      if (event.key !== "Escape" || !open ||
+      if (event.key !== "Escape" ||
           (event.target && event.target.closest && event.target.closest("dialog"))) return;
-      setOpen(false);
-      toggle.focus();
+      var activeDropdown = dropdowns.find(function (item) { return item.open; });
+      if (activeDropdown) {
+        var focusWasInside = activeDropdown.button.parentNode.contains(document.activeElement);
+        setDropdown(activeDropdown, false);
+        if (focusWasInside) activeDropdown.button.focus();
+      } else if (open) {
+        setOpen(false);
+        toggle.focus();
+      }
     }
-    // While open, Escape closes from anywhere in the header (nav link or theme slot).
-    header.addEventListener("keydown", closeOnEscape);
+    // A hovered dropdown can be open while focus is outside the header.
+    // Use the same disclosure state for Escape as for pointer and click actions.
+    document.addEventListener("keydown", closeOnEscape);
 
     var media = window.matchMedia(MOBILE);
     var wasMobile = media.matches;
@@ -53,12 +95,16 @@
         setOpen(false);
         if (focused && nav.contains(focused)) toggle.focus();
       } else {
-        // The toggle is hidden on desktop. Keep focus in the visible navigation.
-        if (focused === toggle) {
-          var current = nav.querySelector('[aria-current="page"]') || nav.querySelector("a");
-          if (current) current.focus();
-        }
+        // The mobile toggle is hidden on desktop. If the current page is
+        // inside a collapsed dropdown, focus its visible trigger instead.
         setOpen(false);
+        if (focused === toggle) {
+          var current = nav.querySelector('[aria-current="page"]');
+          var currentGroup = current && dropdowns.find(function (item) { return item.panel.contains(current); });
+          var destination = currentGroup ? currentGroup.button :
+            current || (dropdowns.length ? dropdowns[0].button : nav.querySelector("a"));
+          if (destination) destination.focus();
+        }
       }
       wasMobile = media.matches;
     }
@@ -67,10 +113,18 @@
 
     header.addEventListener("focusout", function (event) {
       if (open && event.relatedTarget && !header.contains(event.relatedTarget)) setOpen(false);
+      if (event.relatedTarget && !header.contains(event.relatedTarget)) closeDropdowns();
+    });
+    header.addEventListener("focusin", function (event) {
+      var insideOpenGroup = dropdowns.some(function (item) {
+        return item.open && item.button.parentNode.contains(event.target);
+      });
+      if (!insideOpenGroup) closeDropdowns();
     });
 
     document.addEventListener("click", function (event) {
       if (open && !header.contains(event.target)) setOpen(false);
+      if (!header.contains(event.target)) closeDropdowns();
     });
   }
 
@@ -130,6 +184,7 @@
           var timing = document.createElement("p");
           timing.className = "eigetsu-release-timing";
           var absolute = document.createElement("time");
+          absolute.className = "eigetsu-release-time";
           absolute.dateTime = currentTime;
           absolute.textContent = (release.deployedAt ? "Published " : "Built ") + new Intl.DateTimeFormat(undefined, {
             year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
@@ -163,6 +218,7 @@
             item.textContent = note;
           } else if (note && typeof note.title === "string" && typeof note.text === "string") {
             var lead = document.createElement("strong");
+            lead.className = "eigetsu-release-note-title";
             lead.textContent = note.title + ". ";
             item.append(lead, document.createTextNode(note.text));
           }
