@@ -1018,12 +1018,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#mobile-inspector-toggle").click();document.querySelector("#preview-back").click()');
   phone=await phonePanel();assert.equal(phone.panel,"library");assert.ok(phone.library>0);assert.equal(phone.canvas,0);
   const phoneRows=await evaluate(`(()=>{const list=document.querySelector("#library-list"),rows=[...list.querySelectorAll(".asset-row")];
-    return {width:list.clientWidth,scroll:list.scrollWidth,rects:rows.map(r=>({x:r.offsetLeft,y:r.offsetTop,w:r.offsetWidth})),
+    return {width:list.clientWidth,scroll:list.scrollWidth,rects:rows.map(r=>{const b=r.getBoundingClientRect();return {x:b.left,y:b.top,w:b.width}}),
       labels:rows.map(r=>r.querySelector(".asset-kind").textContent)};})()`);
   assert.equal(phoneRows.scroll,phoneRows.width,"Session rows must not scroll horizontally");
   assert.equal(phoneRows.rects.length,2);
-  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Both sample types fit in one row");
-  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x);
+  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Session cards align at the top of their mobile grid row");
+  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x,"Session cards occupy the two mobile grid columns");
   assert.deepEqual(phoneRows.labels,["Synthetic · G1 model","Synthetic · G1 texture"]);
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
@@ -1146,7 +1146,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }
   await send("Emulation.clearDeviceMetricsOverride");
 
-  // Standard mode: identified catalog assets precede unverified scene references (DLC candidates remain Research-only).
+  // Standard mode: identified assets and local cinematic remain visible; scene references and DLC candidates are Research-only.
   await evaluate('document.querySelector("#catalog-tab").focus()');
   await key("Enter", "Enter", 13);
   await waitFor(() => evaluate('document.querySelector("#catalog-tab").getAttribute("aria-pressed") === "true"'), "Catalog");
@@ -1155,25 +1155,15 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   for (let i = 0; i < 8; i++) { await key("Tab", "Tab", 9); if (await evaluate('document.activeElement.classList?.contains("asset-row")')) break; }
   assert.equal(await evaluate('document.activeElement.querySelector(".asset-name")?.textContent'), "Saber", "Identified Saber must be the first keyboard-accessible row");
   const standardNames = await evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-name")].map(x=>x.textContent)');
-  assert.ok(standardNames.indexOf("Saber") < standardNames.findIndex(n=>/Saber scene reference/.test(n)), "Identified assets precede scene references");
-  for (let i = 0; i < standardNames.length; i++) { if (await evaluate('/Saber scene reference/.test(document.activeElement.querySelector(".asset-name")?.textContent||"")')) break; await key("Tab", "Tab", 9); }
-  assert.match(await evaluate('document.activeElement.querySelector(".asset-name")?.textContent'), /Saber scene reference/);
-  assert.match(await evaluate('document.activeElement.querySelector(".asset-kind")?.textContent'), /DLC scene reference/);
+  assert.ok(standardNames.includes("Saber"), "Identified Saber remains in Standard");
+  assert.ok(!standardNames.some(name=>/Saber scene reference/.test(name)), "Scene reference is Research-only");
+  assert.ok(standardNames.some(name=>/A Wish/.test(name)), "Local cinematic remains in Standard");
   const standardKinds = await evaluate('[...document.querySelectorAll("#library-list .asset-row .asset-kind")].map(x=>x.textContent)');
-  assert.deepEqual(standardKinds.filter(t => /Strongest candidate|Linked LOD candidate|Seated candidate|Kneeling candidate/.test(t)), [],
-    "Standard mode must not list unverified DLC candidates");
-  // Standard catalog retains scene reference and local cinematic label (no unverified DLC candidates).
-  assert.ok(standardKinds.some(t => /DLC scene reference/.test(t)), "scene reference present");
-  assert.ok(!standardKinds.some(t => /Strongest candidate|Linked LOD|Seated candidate|Kneeling candidate/.test(t)));
-  await key("Enter", "Enter", 13);
-  const selectedScene = await evaluate('({name:document.activeElement.querySelector(".asset-name")?.textContent, kind:document.activeElement.querySelector(".asset-kind")?.textContent, current:document.activeElement.getAttribute("aria-current"), detail:document.querySelector("#catalog-subtitle").textContent})');
-  assert.match(selectedScene.name || "", /Saber scene reference/);
-  assert.equal(selectedScene.current, "true");
-  assert.match(selectedScene.detail, /DLC scene reference/);
+  assert.ok(!standardKinds.some(t => /DLC scene reference|Strongest candidate|Linked LOD candidate|Seated candidate|Kneeling candidate/.test(t)), "Unverified scene and candidate entries are Research-only");
 
   // Research mode retains the four unverified candidates before the scene reference, after identified assets.
   await evaluate('document.querySelector("#mode-research").click()');
-  await waitFor(() => evaluate('document.querySelector("#mode-research").getAttribute("aria-checked") === "true"'), "research mode");
+  await waitFor(() => evaluate('document.querySelector("#mode-research").getAttribute("aria-pressed") === "true"'), "research mode");
   await evaluate('document.querySelector("#search").focus()');
   for (let i = 0; i < 8; i++) { await key("Tab", "Tab", 9); if (await evaluate('document.activeElement.classList?.contains("asset-row")')) break; }
   assert.equal(await evaluate('document.activeElement.querySelector(".asset-name")?.textContent'), "Saber");
@@ -1195,8 +1185,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.deepEqual(researchKinds.map(t => /DLC scene reference|Strongest|Linked LOD|Seated|Kneeling/.exec(t)?.[0] ?? null).filter(Boolean),
     ["Strongest","Linked LOD","Seated","Kneeling","DLC scene reference"],
     "Research mode keeps the four candidates before the unverified scene reference");
-  await evaluate('document.querySelector("#mode-standard").click()');
-  await waitFor(() => evaluate('document.querySelector("#mode-standard").getAttribute("aria-checked") === "true"'), "standard mode restored");
+  await evaluate('document.querySelector("#mode-research").click()');
+  await waitFor(() => evaluate('document.querySelector("#mode-research").getAttribute("aria-pressed") === "false"'), "standard mode restored");
 
   // An FData extraction inventory loads directly, with or without archives.
   {

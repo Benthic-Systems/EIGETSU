@@ -41,11 +41,11 @@ test("local cinematic mode, seek, volume and close", () => {
   assert.equal(element("local-cinema-options").hidden, true);
   assert.equal(element("movie-video").paused, true);
 });
-test("catalog label has no bundled media identity or timing", () => {
+test("catalog label carries the user-audited ID and hash without timing", () => {
   const label = localCinematicLabel;
   assert.ok(label);
-  assert.equal(label.sha256, null);
-  assert.equal(label.fileId, null);
+  assert.equal(label.sha256, "72c87e7f10fc8742f1aa630ffb26b5dfc883005cf6c508df6cf66591c7fade28");
+  assert.equal(label.fileId, "da4428a1");
 });
 test("all local player elements are present in the viewer", async () => {
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");

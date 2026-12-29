@@ -55,11 +55,11 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
   cdp.socket?.addEventListener?.("message", e => { const m = JSON.parse(e.data); if (!m.id && /exception|error|crash/i.test(m.method||"")) events.push(m); });
   await send("Emulation.setDeviceMetricsOverride", {width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const ready = () => waitFor(async () => {
-    try { return await evaluate('!!document.querySelector("#mode-standard") && !document.querySelector("#folder-remember").disabled'); }
+    try { return await evaluate('!!document.querySelector("#mode-research") && !document.querySelector("#folder-remember").disabled'); }
     catch (error) { ready.lastError = error.message; return false; }
   }, "viewer init").catch(async error => {
     let state = null;
-    try { state = await evaluate('({href:location.href,mode:!!document.querySelector("#mode-standard"),remember:document.querySelector("#folder-remember")?.disabled,readyState:document.readyState})'); } catch {}
+    try { state = await evaluate('({href:location.href,mode:!document.querySelector("#research-area")?.hidden,remember:document.querySelector("#folder-remember")?.disabled,readyState:document.readyState})'); } catch {}
     throw new Error(error.message + " lastError=" + (ready.lastError||"") + " state=" + JSON.stringify(state) + " events=" + JSON.stringify(events));
   });
   const navigate = async (hash="") => {
@@ -122,7 +122,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       assert.equal(await evaluate('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")'),"true");
       await mouseClick("#mode-research");
       assert.equal(await evaluate('!document.querySelector("#research-area").hidden'),true);
-      await mouseClick("#mode-standard");
+      await mouseClick("#mode-research");
     }
     await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   });

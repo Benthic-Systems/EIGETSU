@@ -72,35 +72,26 @@ test("ModelViewport preview light state changes and resets cleanly", () => {
   vp.resetPreviewLight();
 });
 
-test("preview lighting controls are compact, labelled, and scoped to model controls", () => {
+test("viewport appearance popovers are compact, labelled, and isolated from Inspector", () => {
   const html = read("src/index.html");
-  const start = html.indexOf('id="model-controls"');
-  const end = html.indexOf('id="texture-controls"', start);
-  assert.ok(start > -1 && end > start);
-  const modelControls = html.slice(start, end);
-
-  for (const id of ["preview-lighting-controls", "light-direction", "light-intensity", "light-reset", "light-direction-value", "light-intensity-value"]) {
-    assert.ok(modelControls.includes(`id="${id}"`), id);
-  }
-  // Accessible names / association.
-  assert.match(modelControls, /for="light-direction"/);
-  assert.match(modelControls, /for="light-intensity"/);
-  assert.match(modelControls, /aria-label="Reset preview lighting to default"/);
-  assert.match(modelControls, /Direction/);
-  assert.match(modelControls, /Intensity/);
-  assert.match(modelControls, /Reset lighting/);
-
-  // Controls are scoped to model preview controls, not the stage-placement view.
+  for (const id of ["background-popover-toggle", "background-popover", "viewport-custom-color", "viewport-custom-hex", "viewport-background-reset", "lighting-popover-toggle", "lighting-popover", "light-dial", "light-direction-number", "light-intensity", "light-reset"]) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /aria-expanded="false" aria-controls="background-popover"/);
+  assert.match(html, /aria-expanded="false" aria-controls="lighting-popover"/);
+  assert.match(html, /role="slider"[^>]*aria-label="Model-relative light direction"/);
+  assert.match(html, /type="color"/);
+  assert.match(html, /type="number" min="0" max="255"/);
+  assert.match(html, /Viewer display only/);
+  const viewportStart = html.indexOf('id="viewport"');
+  const previewPanelStart = html.indexOf('id="preview-panel"');
+  assert.ok(previewPanelStart > -1 && viewportStart > previewPanelStart);
   const stageStart = html.indexOf('id="stage-placement"');
-  const stageEnd = html.indexOf('id="model-controls"');
-  assert.ok(stageStart > -1 && stageEnd > stageStart);
-  const stageBlock = html.slice(stageStart, stageEnd);
-  assert.ok(!stageBlock.includes('id="light-direction"'));
+  assert.ok(stageStart > viewportStart);
+  assert.ok(html.indexOf('id="light-dial"') > viewportStart && html.indexOf('id="light-dial"') < stageStart);
 });
 
 test("narrow-layout CSS keeps lighting controls from overflowing", () => {
   const css = read("src/style.css");
-  assert.match(css, /\.light-control\{[^}]*min-width:0/);
-  assert.match(css, /\.light-control input\[type="range"\]\{[^}]*min-width:0/);
-  assert.match(css, /@media \(max-width: 420px\)[\s\S]*\.light-control\{[^}]*flex-wrap:wrap/);
+  assert.match(css, /\.viewport-popover\{[^}]*pointer-events:auto/);
+  assert.ok(css.includes(".viewport-popover{top:54px;right:10px}"));
+  assert.match(css, /\.light-dial\{[^}]*touch-action:none/);
 });

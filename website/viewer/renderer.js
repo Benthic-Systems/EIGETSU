@@ -917,7 +917,11 @@ export class ModelViewport {
     const blendedSet=new Set(blended);
     for(const m of [...visible.filter(m=>!blendedSet.has(m)),...blended]) {
       if(blendedSet.has(m)){
-        gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+        gl.enable(gl.BLEND);
+        // RGB source is straight; framebuffer alpha must accumulate coverage for
+        // the browser's premultiplied canvas composite, including over opaque depth.
+        gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
         // Coplanar overlays (decals, brows) sit at exactly the opaque depth.
         gl.depthFunc(gl.LEQUAL);
       }

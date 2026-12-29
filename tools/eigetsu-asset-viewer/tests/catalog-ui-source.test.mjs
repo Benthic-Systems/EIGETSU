@@ -35,3 +35,38 @@ test("catalog wiring preserves selection, search and direct loading hooks", () =
   assert.match(app, /setInspectorMode/);
   assert.match(app, /researchReferenceEntries/);
 });
+
+test("mobile catalog detail has an accessible return path and visible confidence", () => {
+  assert.match(html, /id="catalog-back"[^>]*>Back to catalog/);
+  assert.match(app, /addEventListener\("click",returnToCatalogList\)/);
+  assert.match(app, /dataset\.mobilePanel="catalog-detail"/);
+  assert.match(app, /const identitySummary=identityLabel\(identity\)\+\(identityConfidence\?/);
+  assert.match(app, /libraryViewSearch\.set\(libraryTab,\$\("search"\)\.value\)/);
+  assert.match(app, /workspace\.scrollTop=0/);
+  assert.match(app, /openCatalogSelection\(entry,"catalog-message"\)/);
+});
+
+test("standard catalog rows use category labels and keep scene ref out of standard entries", () => {
+  // Category row labels are shown in the catalog list.
+  assert.match(app, /categoryNames/);
+  assert.match(app, /catalogEntryCategory\(entry\)/);
+  assert.match(app, /categoryLabel/);
+  // Saber scene reference is not in standard referenceEntries.
+  assert.match(app, /researchReferenceEntries/);
+  const catalog = readFileSync(new URL("../src/catalog.js", import.meta.url), "utf8");
+  assert.match(catalog, /export const referenceEntries = \[\];/);
+  assert.match(catalog, /id: "scene-284ce16d"/);
+  assert.match(catalog, /export const researchReferenceEntries = \[/);
+});
+
+test("A Wish requires exact identity and keeps manual fallback", () => {
+  const cinematic = app.slice(app.indexOf("async function openWishFromConnectedFolder"), app.indexOf("function returnToCatalogList"));
+  assert.match(cinematic, /resolveExactLocalMovie/);
+  assert.match(cinematic, /digest!==localCinematicLabel.sha256/);
+  assert.match(cinematic, /!live\(\)/);
+  assert.match(cinematic, /!movie\?\.playable/);
+  assert.match(app, /if\(entry\.id===localCinematicLabel\.id\)void openWishFromConnectedFolder\(\)/);
+  assert.match(app, /if\(movieLinks\.state\(\)\.link\)void movieLinks\.open\(\)/);
+  assert.match(app, /Browse folder movies/);
+  assert.match(app, /Open in viewer/);
+});

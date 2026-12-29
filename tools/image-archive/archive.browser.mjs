@@ -119,7 +119,7 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     {sha256:"0".repeat(64),filename:"other.png",name:"Other",category:"Illustration",character:"",
       size:100}
   ]};
-  const allowed=new Set(["index.html","archive.css","archive.js","archive-core.js"]);
+  const allowed=new Set(["index.html","archive.css","archive.js","archive-core.js","archive-media-api.js"]);
   const requests=[];
   let singleCollection=false;
   let holdSecond=false,failSecond=false,pendingSecond=false,retryRequests=0,releaseSecond=()=>{};
@@ -361,6 +361,15 @@ test("collection gallery supports previews, filters and history", {timeout:60000
   const touchTile=await evaluate('(()=>{const c=getComputedStyle(document.querySelector(".tile-caption")),m=document.querySelector(".tile-media").getBoundingClientRect();return {opacity:c.opacity,position:c.position,width:m.width,height:m.height};})()');
   assert.equal(touchTile.opacity,"1");assert.equal(touchTile.position,"static");
   assert.ok(Math.abs(touchTile.width-touchTile.height)<2,"Thumbnail frame remains square");
+  for(const theme of ["light","dark"]){
+    await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
+    const multi=await evaluate('(()=>{const bar=document.querySelector(".collection-bar"),picker=document.querySelector("#collection-picker"),sort=document.querySelector(".sort-picker");return {pickerHidden:picker.hidden,bar:getComputedStyle(bar).display,pickerWidth:picker.getBoundingClientRect().width,sortWidth:sort.getBoundingClientRect().width,stacked:picker.getBoundingClientRect().top<sort.getBoundingClientRect().top,overflow:document.documentElement.scrollWidth>innerWidth};})()');
+    assert.equal(multi.pickerHidden,false,theme+" multiple collections show picker");
+    assert.equal(multi.bar,"grid",theme+" multiple collections stack controls");
+    assert.equal(multi.stacked,true,theme+" picker is above sort");
+    assert.equal(multi.pickerWidth,multi.sortWidth,theme+" stacked controls use equal width");
+    assert.equal(multi.overflow,false,theme+" multiple collections do not overflow");
+  }
   // A single collection needs no selector, while sorting and filters stay available.
   singleCollection=true;
   await send("Emulation.setTouchEmulationEnabled",{enabled:false});
@@ -376,6 +385,14 @@ test("collection gallery supports previews, filters and history", {timeout:60000
     assert.equal(layout.pickerHidden,true);assert.equal(layout.pickerDisplay,"none");
     assert.equal(layout.sortVisible,true);assert.equal(layout.filterVisible,true);assert.equal(layout.overflow,false);
     if(width===390){
+      assert.notEqual(await evaluate('getComputedStyle(document.querySelector(".collection-bar")).display'),"grid","Single collection keeps the compact control row");
+      for(const theme of ["light","dark"]){
+        await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
+        const single=await evaluate('(()=>({tileTop:document.querySelector(".tile").getBoundingClientRect().top,overflow:document.documentElement.scrollWidth>innerWidth,bar:getComputedStyle(document.querySelector(".collection-bar")).display}))()');
+        assert.equal(single.bar,"flex",theme+" single collection keeps compact controls");
+        assert.equal(single.overflow,false,theme+" single collection does not overflow");
+        assert.ok(single.tileTop<400,theme+" first thumbnail remains above 400px: "+single.tileTop);
+      }
       t.diagnostic("First thumbnail top at 390px: "+layout.tileTop+"px");
       // The shared header (brand/theme/menu row) plus breadcrumbs add ~33px
       // above the old compact header; 400px still keeps the first thumbnail

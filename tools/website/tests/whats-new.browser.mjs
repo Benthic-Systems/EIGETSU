@@ -72,7 +72,7 @@ async function connect(port) {
 test("website releases across pages, themes and storage modes", { timeout: 120000 }, async () => {
   const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
     ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf" };
-  let syntheticHistory = false;
+  let syntheticHistory = false, stampedBuild = false;
   const server = createServer(async (req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
@@ -93,8 +93,10 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
         bytes = bytes.toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, tag =>
           /\bsrc="[^"]*shared\/(?:theme|site)\//i.test(tag) ? tag : "");
       }
-      if (syntheticHistory && relative === "shared/site/release-notes.js") {
-        res.end(bytes.toString() + "\nwindow.EIGETSU_RELEASES.push({id:'test-old',title:'Test release',notes:['Synthetic note']});");
+      if (stampedBuild && relative === "shared/site/release-notes.js") {
+        res.end(bytes.toString() + "\nwindow.EIGETSU_RELEASE_BUILD={releaseId:window.EIGETSU_RELEASES.candidate.id,commit:\"" + "a".repeat(40) + "\",runId:\"1234\",attempt:\"1\",builtAt:\"2026-12-29T06:25:00.000Z\"};");
+      } else if (syntheticHistory && relative === "shared/site/release-notes.js") {
+        res.end(bytes.toString() + "\nwindow.EIGETSU_RELEASES.push({id:'test-old',title:'Test release',categories:[{name:'Website',notes:['Synthetic note']}]});");
       } else res.end(bytes);
     } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
   });
@@ -145,8 +147,30 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     await evaluate("localStorage.setItem(" + JSON.stringify(key) + ", 'older-release')");
     await go("viewer/");
     await until(opened, "returning visitor notice");
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-candidate .eigetsu-release-status')?.textContent"),
+      "Candidate · publication not confirmed");
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-candidate').textContent"), /Cleaner workspace/);
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-current .eigetsu-release-timing').textContent"), /Published/);
     assert.equal(await evaluate("document.activeElement.textContent"), "Close");
     assert.equal(await evaluate("document.querySelector('.eigetsu-release-dialog').getAttribute('aria-labelledby')"), "eigetsu-release-title");
+    const releaseView = await evaluate(`(() => {
+      const dialog = document.querySelector(".eigetsu-release-dialog");
+      const timing = dialog.querySelector(".eigetsu-release-timing");
+      return {
+        width: dialog.getBoundingClientRect().width,
+        timestamp: timing.querySelector("time").dateTime,
+        relative: timing.querySelector(".eigetsu-release-relative").textContent,
+        currentLabelCount: dialog.querySelectorAll(".eigetsu-release-current .eigetsu-release-label").length,
+        emphasizedLeads: dialog.querySelectorAll(".eigetsu-release-current .eigetsu-release-category li strong").length,
+        categories: [...dialog.querySelectorAll(".eigetsu-release-current .eigetsu-release-category h3")].map(node => node.textContent)
+      };
+    })()`);
+    assert.ok(releaseView.width > 500, "desktop release dialog uses the wider layout");
+    assert.equal(releaseView.timestamp, release.deployedAt, "UTC deployment timestamp remains machine readable");
+    assert.equal(releaseView.currentLabelCount, 0, "the current title and version are not repeated under the dialog heading");
+    assert.equal(releaseView.emphasizedLeads, release.categories.reduce((count, category) => count + category.notes.filter(note => typeof note === "object").length, 0), "concise feature leads use semantic strong markup");
+    assert.match(releaseView.relative, /^Updated \d+ (?:minute|hour|day)s? ago$/);
+    assert.deepEqual(releaseView.categories, ["Asset Viewer", "Image Archive", "Website"]);
     await screenshot("viewer-desktop");
     await keypress("Escape", "Escape", 27);
     await until(async () => !(await opened()), "escape closes");
@@ -231,24 +255,29 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
       const path = file.replaceAll("\\", "/");
       rendered.push(path === "index.html" ? "" : path.replace(/index\.html$/, ""));
     }
-    assert.equal(rendered.filter(path => path !== "404.html").length, 18);
-    assert.deepEqual(pages.slice().sort(), rendered.sort(), "all rendered pages are covered");
+    const sourceScaffold = process.env.EIGETSU_SOURCE_SCAFFOLD === "1";
+    const pagesUnderTest = sourceScaffold ? pages.filter(path => rendered.includes(path)) : pages;
+    const expectedPageCount = sourceScaffold ? pagesUnderTest.filter(path => path !== "404.html").length : 18;
+    assert.equal(rendered.filter(path => path !== "404.html").length, expectedPageCount);
+    assert.deepEqual(pagesUnderTest.slice().sort(), rendered.sort(), "all rendered pages are covered");
     for (const width of [1440, 390]) {
       await size(width, 900);
       await go("");
       const theme = width === 1440 ? "light" : "dark";
       await evaluate("EIGETSUTheme.set(" + JSON.stringify(theme) + ")");
-      for (const path of pages) {
+      for (const path of pagesUnderTest) {
         await go(path);
         assert.equal(await opened(), false, "no repeated prompt: " + path);
         assert.equal(await evaluate("document.documentElement.dataset.eigetsuTheme"),
           theme === "light" ? "first-light" : "last-light", "theme: " + path);
         assert.equal(await evaluate("document.querySelectorAll('[data-eigetsu-whats-new]:not([hidden])').length"), 1, path);
+        if (!sourceScaffold) {
         assert.equal(await evaluate(`(() => {
           const brand = document.querySelector('.eigetsu-brand').getBoundingClientRect();
           const controls = document.querySelector('.eigetsu-theme-slot').getBoundingClientRect();
           return brand.left < controls.left;
         })()`), true, "brand stays left: " + path);
+        }
         assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "overflow: " + path);
       }
     }
@@ -265,6 +294,12 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     await evaluate("document.querySelector('[data-eigetsu-theme-select]').value = 'dark'; document.querySelector('[data-eigetsu-theme-select]').dispatchEvent(new Event('change', {bubbles:true}))");
     await click("[data-eigetsu-whats-new]");
     await until(opened, "manual reopen");
+    const mobileDialog = await evaluate(`(() => {
+      const dialog = document.querySelector(".eigetsu-release-dialog").getBoundingClientRect();
+      return { width: dialog.width, viewport: innerWidth, categories: document.querySelectorAll(".eigetsu-release-current .eigetsu-release-category").length };
+    })()`);
+    assert.ok(mobileDialog.width <= mobileDialog.viewport - 16, "mobile release dialog stays within viewport");
+    assert.equal(mobileDialog.categories, 3, "mobile release dialog keeps all categories");
     await screenshot("home-mobile-dark");
     await click(".eigetsu-release-close");
     await until(async () => !(await opened()), "close button");
@@ -288,7 +323,7 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     syntheticHistory = false;
 
     await evaluate("localStorage.removeItem(" + JSON.stringify(key) + "); localStorage.setItem('eigetsu-theme', 'dark')");
-    await go("about/");
+    await go(sourceScaffold ? "archive/" : "about/");
     await until(opened, "existing site preference identifies a returning visitor");
     await click(".eigetsu-release-close");
     await evaluate("localStorage.setItem(" + JSON.stringify(key) + ", 'older-release')");
@@ -310,6 +345,19 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     await click(".eigetsu-release-close");
     await until(async () => !(await opened()), "close with storage denied");
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: denied.identifier });
+    stampedBuild = true;
+    await size(1440, 900);
+    await go("");
+    await until(opened, "new stamped candidate build notice");
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-current .eigetsu-release-timing').textContent"), /^Built /);
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-current time').dateTime"), "2026-12-29T06:25:00.000Z");
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-current').textContent"), /Cleaner workspace/);
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-candidate')"), null);
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-history').textContent"), /Published/);
+    await click(".eigetsu-release-close");
+    await go("archive/");
+    assert.equal(await opened(), false, "stamped build notice dismissed across pages");
+
   } finally {
     cdp?.close();
     if (browser && browser.exitCode === null && browser.signalCode === null) {

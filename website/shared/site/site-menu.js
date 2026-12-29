@@ -90,10 +90,13 @@
   function initWhatsNew() {
     var releases = window.EIGETSU_RELEASES;
     var current = Array.isArray(releases) && releases[0];
+    var build = window.EIGETSU_RELEASE_BUILD;
+    var builtCandidate = !!(releases && releases.candidate && build && build.releaseId === releases.candidate.id && /^[a-f0-9]{40}$/.test(build.commit || "") && /^[0-9]+$/.test(build.runId || "") && Number.isFinite(Date.parse(build.builtAt)));
+    if (builtCandidate) current = Object.assign({}, releases.candidate, { builtAt: build.builtAt, buildCommit: build.commit });
     var trigger = document.querySelector("[data-eigetsu-whats-new]");
     var header = trigger && trigger.closest(".eigetsu-site-header");
     if (!header || !current || typeof current.id !== "string" ||
-        !Array.isArray(current.notes) || typeof HTMLDialogElement === "undefined" ||
+        !Array.isArray(current.categories) || typeof HTMLDialogElement === "undefined" ||
         !HTMLDialogElement.prototype.showModal) return;
 
     var key = "eigetsu-website-release";
@@ -102,40 +105,93 @@
     dialog.setAttribute("aria-labelledby", "eigetsu-release-title");
     var heading = document.createElement("h2");
     heading.id = "eigetsu-release-title";
-    heading.textContent = "What’s New";
+    heading.textContent = "What's New";
     var close = document.createElement("button");
     close.type = "button";
     close.className = "eigetsu-release-close";
     close.textContent = "Close";
-    var label = document.createElement("p");
-    label.className = "eigetsu-release-label";
-    label.textContent = current.title + " · " + current.id;
-    var list = document.createElement("ul");
-    current.notes.forEach(function (note) {
-      var item = document.createElement("li");
-      item.textContent = note;
-      list.appendChild(item);
-    });
     var top = document.createElement("div");
     top.className = "eigetsu-release-heading";
     top.append(heading, close);
-    dialog.append(top, label, list);
-    if (releases.length > 1) {
+
+    function appendRelease(parent, release, isCurrent) {
+      var section = document.createElement(isCurrent ? "section" : "article");
+      section.className = isCurrent ? "eigetsu-release-current" : "eigetsu-release-history-item";
+      if (!isCurrent) {
+        var label = document.createElement("p");
+        label.className = "eigetsu-release-label";
+        label.textContent = release.title + " · " + release.id;
+        section.appendChild(label);
+      }
+      if (release.deployedAt || (isCurrent && release.builtAt)) {
+        var currentTime = release.deployedAt || release.builtAt;
+        var deployed = new Date(currentTime);
+        if (!Number.isNaN(deployed.getTime())) {
+          var timing = document.createElement("p");
+          timing.className = "eigetsu-release-timing";
+          var absolute = document.createElement("time");
+          absolute.dateTime = currentTime;
+          absolute.textContent = (release.deployedAt ? "Published " : "Built ") + new Intl.DateTimeFormat(undefined, {
+            year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+          }).format(deployed);
+          var relative = document.createElement("span");
+          relative.className = "eigetsu-release-relative";
+          relative.setAttribute("aria-live", "off");
+          function updateRelative() {
+            var minutes = Math.max(0, Math.floor((Date.now() - deployed.getTime()) / 60000));
+            var amount, unit;
+            if (minutes < 60) { amount = minutes; unit = "minute"; }
+            else if (minutes < 1440) { amount = Math.floor(minutes / 60); unit = "hour"; }
+            else { amount = Math.floor(minutes / 1440); unit = "day"; }
+            relative.textContent = (release.deployedAt ? "Updated " : "Built ") + amount + " " + unit + (amount === 1 ? "" : "s") + " ago";
+          }
+          updateRelative();
+          timing.append(absolute, document.createTextNode(" · "), relative);
+          section.appendChild(timing);
+          section.updateRelative = updateRelative;
+        }
+      }
+      (release.categories || []).forEach(function (category) {
+        var group = document.createElement("section");
+        group.className = "eigetsu-release-category";
+        var categoryHeading = document.createElement("h3");
+        categoryHeading.textContent = category.name;
+        var list = document.createElement("ul");
+        (category.notes || []).forEach(function (note) {
+          var item = document.createElement("li");
+          if (typeof note === "string") {
+            item.textContent = note;
+          } else if (note && typeof note.title === "string" && typeof note.text === "string") {
+            var lead = document.createElement("strong");
+            lead.textContent = note.title + ". ";
+            item.append(lead, document.createTextNode(note.text));
+          }
+          list.appendChild(item);
+        });
+        group.append(categoryHeading, list);
+        section.appendChild(group);
+      });
+      parent.appendChild(section);
+      return section;
+    }
+
+    dialog.appendChild(top);
+    if (!builtCandidate && releases.candidate && Array.isArray(releases.candidate.categories)) {
+      var candidateSection = appendRelease(dialog, releases.candidate, false);
+      candidateSection.className = "eigetsu-release-candidate";
+      var candidateStatus = document.createElement("p");
+      candidateStatus.className = "eigetsu-release-status";
+      candidateStatus.textContent = "Candidate · publication not confirmed";
+      candidateSection.insertBefore(candidateStatus, candidateSection.firstChild);
+    }
+    var currentSection = appendRelease(dialog, current, true);
+    if (releases.length > 1 || builtCandidate) {
       var history = document.createElement("details");
+      history.className = "eigetsu-release-history";
       var summary = document.createElement("summary");
       summary.textContent = "Earlier releases";
       history.appendChild(summary);
-      releases.slice(1).forEach(function (release) {
-        var title = document.createElement("h3");
-        title.textContent = release.title + " · " + release.id;
-        var notes = document.createElement("ul");
-        (release.notes || []).forEach(function (note) {
-          var item = document.createElement("li");
-          item.textContent = note;
-          notes.appendChild(item);
-        });
-        history.append(title, notes);
-      });
+      releases.slice(builtCandidate ? 0 : 1).forEach(function (release) { appendRelease(history, release, false); });
       dialog.appendChild(history);
     }
     // Keep the dialog inside the header so a mobile menu stays open for focus return.
@@ -145,6 +201,7 @@
     var automaticAllowed = true;
     var loaded = false;
     var scheduled = null;
+    var relativeTimer = null;
     function remember() {
       try {
         localStorage.setItem(key, current.id);
@@ -157,13 +214,16 @@
         previousFocus: document.activeElement };
       dialog.showModal();
       close.focus();
+      if (currentSection.updateRelative) {
+        currentSection.updateRelative();
+        relativeTimer = setInterval(currentSection.updateRelative, 60000);
+      }
     }
     function restoreFocus(owner) {
       if (!owner || invocation !== owner || owner.generation !== generation || dialog.open) return;
       invocation = null;
       var focused = document.activeElement;
       var target = owner.returnFocus;
-      // A different dialog or an intentional focus move owns focus now.
       if (document.querySelector("dialog[open]") ||
           (focused && focused !== document.body && !dialog.contains(focused) &&
             focused !== target && focused !== owner.previousFocus)) return;
@@ -180,7 +240,8 @@
     function closeDialog() {
       var owner = invocation;
       dialog.close();
-      // Native close events are queued. Finish this invocation before a reopen.
+      if (relativeTimer !== null) clearInterval(relativeTimer);
+      relativeTimer = null;
       restoreFocus(owner);
     }
     close.addEventListener("click", closeDialog);
@@ -189,9 +250,11 @@
       closeDialog();
     });
     dialog.addEventListener("close", function () {
-      // Also support callers that close the native dialog directly. A queued
-      // event from an earlier opening must leave an open invocation alone.
-      if (!dialog.open) restoreFocus(invocation);
+      if (!dialog.open) {
+        if (relativeTimer !== null) clearInterval(relativeTimer);
+        relativeTimer = null;
+        restoreFocus(invocation);
+      }
     });
     trigger.addEventListener("click", function () {
       automaticAllowed = false;
@@ -205,24 +268,19 @@
     function checkRelease() {
       scheduled = null;
       if (!automaticAllowed || !loaded) return;
-      // Wait for all native dialogs, including the viewer's Help, to close.
       if (document.querySelector("dialog[open]")) return;
-      // A saved site theme also identifies visitors who used the site before
-      // release notices existed. Unknown visitors establish a silent baseline.
       try {
         var previous = localStorage.getItem(key);
         if (previous === current.id) { automaticAllowed = false; return; }
         var knownVisitor = previous !== null ||
           /^(light|dark|system)$/.test(localStorage.getItem("eigetsu-theme") || "");
-        // Record before opening to prevent prompts on refresh or another page.
         automaticAllowed = false;
         if (remember() && knownVisitor) openDialog();
-      } catch (error) { automaticAllowed = false; /* Keep manual access only. */ }
+      } catch (error) { automaticAllowed = false; }
     }
     function scheduleCheck() {
       if (loaded && automaticAllowed && scheduled === null) scheduled = setTimeout(checkRelease, 0);
     }
-    // close does not bubble. Recheck after the closing dialog has restored focus.
     document.addEventListener("close", scheduleCheck, true);
     function onLoad() { loaded = true; scheduleCheck(); }
     if (document.readyState === "complete") onLoad();
