@@ -64,15 +64,17 @@
           (event.target && event.target.closest && event.target.closest("dialog"))) return;
       var activeDropdown = dropdowns.find(function (item) { return item.open; });
       if (activeDropdown) {
+        var focusWasInside = activeDropdown.button.parentNode.contains(document.activeElement);
         setDropdown(activeDropdown, false);
-        activeDropdown.button.focus();
+        if (focusWasInside) activeDropdown.button.focus();
       } else if (open) {
         setOpen(false);
         toggle.focus();
       }
     }
-    // While open, Escape closes from anywhere in the header (nav link or theme slot).
-    header.addEventListener("keydown", closeOnEscape);
+    // A hovered dropdown can be open while focus is outside the header.
+    // Use the same disclosure state for Escape as for pointer and click actions.
+    document.addEventListener("keydown", closeOnEscape);
 
     var media = window.matchMedia(MOBILE);
     var wasMobile = media.matches;

@@ -160,9 +160,6 @@
   .eigetsu-nav-panel a { color: var(--eigetsu-chrome-muted); }
   .eigetsu-nav-panel a:hover, .eigetsu-nav-panel a:focus-visible { background: transparent; color: var(--eigetsu-text-on-chrome); }
 }
-@media (hover: hover) and (min-width: 721px) {
-  .eigetsu-site-header[data-menu="ready"] .eigetsu-nav-group:hover > .eigetsu-nav-panel { display: grid; gap: 0.1rem; }
-}
 
 /* ---- Breadcrumbs ------------------------------------------------------ */
 .eigetsu-breadcrumbs {

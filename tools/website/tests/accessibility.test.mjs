@@ -46,7 +46,7 @@ test('mobile disclosure restores focus on escape and breakpoint changes', async 
   handlers['toggle:click']();
   assert.equal(attrs['toggle:aria-expanded'], 'true');
   link.focus();
-  handlers['header:keydown']({ key: 'Escape' });
+  handlers['doc:keydown']({ key: 'Escape' });
   assert.equal(doc.activeElement, toggle);
   assert.equal(attrs['toggle:aria-expanded'], 'false');
   media.matches = false;

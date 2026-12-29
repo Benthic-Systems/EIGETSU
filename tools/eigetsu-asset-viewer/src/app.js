@@ -447,9 +447,33 @@ function setMobileInspector(open){
   $("mobile-inspector-toggle").textContent=open?"Hide inspector":"Show inspector";
   $("tablet-inspector-back").hidden=!(open&&window.matchMedia("(max-width: 600px)").matches);
 }
-window.matchMedia("(max-width: 600px)").addEventListener("change",()=>{
-  $("tablet-inspector-back").hidden=!(document.querySelector(".workspace").dataset.mobileInspector==="open"&&window.matchMedia("(max-width: 600px)").matches);
-  const ps=$("preview-shortcut"); if(ps) ps.disabled=!(libraryTab==="catalog"||libraryTab==="folder"||window.matchMedia("(max-width: 600px)").matches);
+const workspaceNarrowMedia=window.matchMedia("(max-width: 600px)");
+let wasWorkspaceNarrow=workspaceNarrowMedia.matches,lastCatalogFocus=null;
+// A CSS breakpoint may hide a focused control before the media event arrives.
+document.addEventListener("focusin",event=>{
+  if(event.target===document.body && workspaceNarrowMedia.matches!==wasWorkspaceNarrow)return;
+  lastCatalogFocus=libraryTab==="catalog"&&(event.target===$("catalog-back")||
+    document.querySelector(".catalog-results-pane").contains(event.target))?event.target:null;
+});
+document.addEventListener("focusout",event=>{
+  if(!event.relatedTarget && workspaceNarrowMedia.matches===wasWorkspaceNarrow)lastCatalogFocus=null;
+});
+workspaceNarrowMedia.addEventListener("change",()=>{
+  const narrow=workspaceNarrowMedia.matches,workspace=document.querySelector(".workspace");
+  $("tablet-inspector-back").hidden=!(workspace.dataset.mobileInspector==="open"&&narrow);
+  const ps=$("preview-shortcut"); if(ps) ps.disabled=!(libraryTab==="catalog"||libraryTab==="folder"||narrow);
+  if(libraryTab==="catalog"){
+    const detail=document.querySelector(".catalog-browser-layout").dataset.catalogPanel==="detail";
+    const back=$("catalog-back"),focused=document.activeElement===document.body?lastCatalogFocus:document.activeElement;
+    back.hidden=!narrow;
+    workspace.dataset.mobilePanel=narrow&&detail?"catalog-detail":"library";
+    if(narrow&&detail&&focused&&document.querySelector(".catalog-results-pane").contains(focused)){
+      back.focus({preventScroll:true});workspace.scrollTop=0;
+    }else if(!narrow&&focused===back){
+      (document.querySelector('#library-list .asset-row[aria-current="true"]')||$("catalog-tab")).focus({preventScroll:true});
+    }
+  }
+  wasWorkspaceNarrow=narrow;
 });
 $("mobile-inspector-toggle").addEventListener("click",()=>setMobileInspector(
   $("mobile-inspector-toggle").getAttribute("aria-expanded")!=="true"));

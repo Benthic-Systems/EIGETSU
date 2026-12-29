@@ -40,6 +40,29 @@ test("catalog keeps compact results left and selected details right, with mobile
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer controls initialized");
+  // Real pointer hover with focus outside the global header: Escape must close
+  // even while the pointer remains over the group and hidden links must not focus.
+  await evaluate('document.querySelector("main").focus({preventScroll:true})');
+  const hover=await evaluate('(()=>{const r=document.querySelector("[aria-controls=eigetsu-nav-explore]").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()');
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:hover.x,y:hover.y});
+  await waitFor(()=>evaluate('document.querySelector("[aria-controls=eigetsu-nav-explore]").getAttribute("aria-expanded")==="true"'),"desktop hover opens global disclosure");
+  const menuVisible=()=>evaluate('(()=>{const b=document.querySelector("[aria-controls=eigetsu-nav-explore]"),p=document.getElementById(b.getAttribute("aria-controls"));return getComputedStyle(p).display!=="none";})()');
+  assert.equal(await menuVisible(),true);
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  assert.equal(await menuVisible(),false,"Escape hides hovered disclosure");
+  assert.equal(await evaluate('document.activeElement.id'),"main","Pointer-only menu dismissal preserves unrelated focus");
+  assert.equal(await evaluate('document.querySelector("[aria-controls=eigetsu-nav-explore]").getAttribute("aria-expanded")'),"false");
+  assert.equal(await evaluate('(()=>{const b=document.querySelector("[aria-controls=eigetsu-nav-explore]"),p=document.getElementById(b.getAttribute("aria-controls"));p.querySelector("a").focus();return p.contains(document.activeElement);})()'),false,"Hidden dropdown links cannot acquire focus");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:1,y:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:hover.x,y:hover.y});
+  await waitFor(menuVisible,"pointer reentry reopens disclosure");
+  await evaluate('document.querySelector("#eigetsu-nav-explore a").focus()');
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  assert.equal(await menuVisible(),false,"Escape closes from focused dropdown link");
+  assert.equal(await evaluate('document.activeElement.getAttribute("aria-controls")'),"eigetsu-nav-explore","Keyboard dismissal returns focus to trigger");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:1,y:1});
   await evaluate('document.querySelector("#catalog-tab").click()');
   await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"catalog results listed");
   await evaluate(`(()=>{
@@ -70,7 +93,15 @@ test("catalog keeps compact results left and selected details right, with mobile
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer reloaded");
   await evaluate('document.querySelector("#catalog-tab").click()');
   await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"built-in catalog restored");
+  // Selection made on desktop must become a navigable details pane on mobile.
+  const desktopName=await evaluate('(()=>{const row=document.querySelector("#library-list .asset-row");row.focus();row.click();return row.querySelector(".asset-name").textContent;})()');
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.mobilePanel==="catalog-detail"&&!document.querySelector("#catalog-back").hidden'),"desktop selection retains mobile Back");
+  assert.equal(await evaluate('document.querySelector("#catalog-title").textContent'),desktopName);
+  assert.ok(await evaluate('document.querySelector("#catalog-back").getBoundingClientRect().height>0'),"Back is actually visible after resize");
+  await evaluate('document.querySelector("#catalog-back").click()');
+  assert.equal(await evaluate('document.querySelector(".catalog-browser-layout").dataset.catalogPanel'),"list");
+  await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
   await evaluate(`(()=>{
     const root=document.querySelector("#library-list");
     for(let i=0;i<60;i++){
