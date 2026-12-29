@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 // Exercises the shipped UI in an isolated headless profile using only
 // generated models, a corrupt byte string and a synthetic catalog.
 import test from "node:test";
@@ -106,11 +106,29 @@ test("catalog resolution in the browser uses verified local payloads and respect
   };
   const wait=(expression,label)=>waitFor(()=>evaluate(expression),label,30000);
   const click=async selector=>{
-    const box=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;
-      e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height};})()`);
-    assert.ok(box?.w&&box.h,"visible control "+selector);
+    // Center the target in every scrollable ancestor, then wait for layout
+    // before measuring the pointer location.
+    const box=await evaluate(`(async()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;
+      for(let parent=e.parentElement;parent;parent=parent.parentElement){
+        const style=getComputedStyle(parent),scrolls=/(auto|scroll|hidden)/.test(style.overflowY)&&parent.scrollHeight>parent.clientHeight;
+        if(scrolls){const r=e.getBoundingClientRect(),p=parent.getBoundingClientRect();parent.scrollTop+=(r.top+r.height/2)-(p.top+p.height/2);}
+      }
+      const r0=e.getBoundingClientRect();if(r0.top<0||r0.bottom>innerHeight)window.scrollBy(0,(r0.top+r0.height/2)-innerHeight/2);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      // Browser Back can restore its previous scroll position after the first layout pass.
+      for(let parent=e.parentElement;parent;parent=parent.parentElement){
+        const style=getComputedStyle(parent),scrolls=/(auto|scroll|hidden)/.test(style.overflowY)&&parent.scrollHeight>parent.clientHeight;
+        if(scrolls){const r=e.getBoundingClientRect(),p=parent.getBoundingClientRect();parent.scrollTop+=(r.top+r.height/2)-(p.top+p.height/2);}
+      }
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));      const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,
+        top:r.top,bottom:r.bottom,left:r.left,right:r.right,hit:(()=>{const h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {ok:e.contains(h),tag:h?.tagName,id:h?.id,cls:h?.className};})(),viewportHeight:innerHeight,viewportWidth:innerWidth,ancestors:(()=>{const a=[];for(let p=e.parentElement;p;p=p.parentElement){const q=p.getBoundingClientRect();a.push({tag:p.tagName,id:p.id,cls:p.className,top:q.top,height:q.height,client:p.clientHeight,scroll:p.scrollHeight,st:p.scrollTop,overflow:getComputedStyle(p).overflowY});}return a;})()};})()`);
+    assert.ok(box?.w&&box.h&&box.top>=0&&box.bottom<=box.viewportHeight&&box.left>=0&&box.right<=box.viewportWidth,"visible control "+selector+" "+JSON.stringify(box));
+    assert.equal(box.hit.ok,true,"actual pointer target "+selector+" "+JSON.stringify(box));
     await send("Input.dispatchMouseEvent",{type:"mousePressed",x:box.x,y:box.y,button:"left",clickCount:1});
     await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:box.x,y:box.y,button:"left",clickCount:1});
+  };  const ensurePreview=async()=>{
+    const inBrowse=await evaluate('["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)');
+    if(inBrowse){await click("#preview-shortcut");await wait('!["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)',"preview visible");}
   };
   const selectFolder=async(name,files)=>{
     const items=files.map(([filename,b])=>[name+"/"+filename,b.toString("base64")]);
@@ -187,6 +205,7 @@ test("catalog resolution in the browser uses verified local payloads and respect
       window.__started=true;return new Promise(resolve=>{window.__release=()=>read.call(this).then(resolve);});};})()`);
   await selectCatalog("Slow");
   await wait("window.__started===true","delayed read started");
+  await ensurePreview();
   await click("#files-tab");
   await evaluate("window.__release();true");
   await wait('document.querySelector("#files-tab").getAttribute("aria-pressed")==="true"',"navigation wins");

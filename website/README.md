@@ -6,6 +6,8 @@ To preview locally, run `python -m http.server 8000` from this directory and ope
 
 The fonts are bundled in `fonts/` under the SIL Open Font License; see the included license files. The page has no analytics or tracking code.
 
+**Publication:** GitHub Pages publication is manual (workflow dispatch); that gate does not control public Git repository visibility. Production is `05e5697` (2026-12-28). PR #201 (`98ca935`) is merged but awaiting Pages publication. A later candidate adds standalone browsing, inline contact sheets, verified caption auto-linking and an overlay; focused checks passed, but integrated review and deployment are pending, so it is not a release.
+
 The asset viewer, dialogue viewer and archive use a flat dark ink and slate
 palette and reuse the landing page's crescent in their home links. The viewer offers mobile shortcuts
 between the library and preview, with pinch zoom and two-finger pan. Archive
@@ -29,9 +31,7 @@ commit the updated `website/dialogue/` files with the source changes.
 `node --test tools/dialogue-viewer/tests/website.test.cjs` verifies the
 committed copy is current and that the page uses this site's navigation.
 
-The public preview uses only the fictional sample collection from
-`demo.js`, exposed through a static demo API under `dialogue/demo-api/`. It
-never contains extracted game dialogue.
+The public preview uses only the fictional sample collection from `demo.js`, exposed through a static demo API under `dialogue/demo-api/`. This local-only demo does not read a game install and never contains extracted game dialogue.
 
 ## Image archive
 
@@ -39,13 +39,9 @@ The archive page serves cataloged raster images from `archive/media/` on the
 same site. The 41 anniversary files were recovered from the recorded viviON
 BLUE URLs and matched against the original local inventory by size and SHA-256.
 Source URLs remain in the catalog for attribution. The images retain their
-respective owners' rights. No independent redistribution license has been verified.
-The page has no browser storage, backup, upload, or remote image-fetching workflow.
+respective owners' rights. No independent redistribution license has been verified; attribution alone does not establish permission to redistribute. Rights and source records are required before adding or hosting media. The page has no browser storage, backup, upload, or remote image-fetching workflow.
 
-To add an image, place it under `website/archive/media/` and set its catalog
-record's `hostedPath` to a relative path such as `media/example.png`. The
-recorded size and SHA-256 must match the file. Record its source and any
-applicable license or permission alongside the change.
+Hosted media is allowed only for collections that permit it. Local-only and in-game collections reject hosted media; omit `hostedPath` for metadata-only records. To add an image to an eligible collection, place it under `website/archive/media/` and set its catalog record’s `hostedPath` to a relative path such as `media/example.png`. The recorded size and SHA-256 must match. Record source and applicable license or permission with the change. A metadata-only record can open from a share link to its record details without an image. A share link for a record absent from the selected collection remains unavailable. The local-only demo does not read a game installation; a share link carries only collection and record identity and grants no access to another person’s installation. See [#163](https://github.com/Benthic-Systems/EIGETSU/issues/163) and [#190](https://github.com/Benthic-Systems/EIGETSU/issues/190) for collection behavior and local-resolution scope.
 
 Use **Sort by** to browse in collection order, by name, or by category.
 Previous and Next follow the current sort and filters. Use **Zoom to actual size**
@@ -67,7 +63,7 @@ The first registry entry is the default. Collection links use
 '?collection=another-event' and support browser back and forward navigation.
 
 Put hosted raster files directly in 'website/archive/media/' and reference
-them with 'media/filename.ext' in any collection. The path is relative to the
+them with 'media/filename.ext' only in collections that permit hosted media. In-game and local-only collections must omit hosted media. The path is relative to the
 archive root even for nested catalogs. Shared paths must have the same size
 and SHA-256 in every collection. Keep source attribution and rights records
 with each collection.

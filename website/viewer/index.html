@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="../shared/theme/components.css">
   <link rel="stylesheet" href="../shared/site/site-shell.css">
   <link rel="stylesheet" href="./style.css">
+  <script src="./dialogue-arch-core.js"></script>
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -84,6 +85,8 @@
         <a id="dialogue-link" class="tool-link" href="../dialogue/" hidden>Dialogue viewer</a>
         <a id="archive-link" class="tool-link" href="../archive/" hidden>Image archive</a>
         <span class="privacy" title="Files are read locally on this device. No game data is uploaded."><span class="status-dot"></span> Local only</span>
+        <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
+        <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
         <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
         <details id="viewer-tools" class="viewer-tools">
           <summary>Workspace options</summary>
@@ -113,13 +116,10 @@
       <div class="section-heading library-heading"><div class="library-heading-title"><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">‹</button></div>
       <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">›</button>
       <div class="library-tabs" aria-label="Library view">
-        <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Files</span></button>
-        <button id="favorites-tab" type="button" aria-pressed="false" aria-label="Favorites"><span class="tab-full">Favorites</span><span class="tab-short" aria-hidden="true">Fav</span></button>
-        <button id="recent-tab" type="button" aria-pressed="false" aria-label="Recent"><span class="tab-full">Recent</span><span class="tab-short" aria-hidden="true">Recent</span></button>
-        <button id="folder-tab" type="button" aria-pressed="false" aria-label="Game folder"><span class="tab-full">Game folder</span><span class="tab-short" aria-hidden="true">Folder</span></button>
-        <button id="catalog-tab" type="button" aria-pressed="false">Catalog</button>
+        <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files" title="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Files</span></button>
+        <button id="favorites-tab" type="button" aria-pressed="false" aria-label="Favorites" title="Favorites"><span class="tab-full">Favorites</span><span class="tab-short" aria-hidden="true">Fav</span></button>
+        <button id="recent-tab" type="button" aria-pressed="false" aria-label="Recent" title="Recent"><span class="tab-full">Recent</span><span class="tab-short" aria-hidden="true">Recent</span></button>
       </div>
-      <button id="preview-shortcut" class="mobile-jump" type="button" hidden>View current preview</button>
       <label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" aria-label="Filter assets" placeholder="Filter assets" autocomplete="off"></label>
       <label id="type-filter-label" class="library-filter">Asset type
         <select id="type-filter">
@@ -174,8 +174,9 @@
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
-    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="180" aria-valuemax="420" aria-valuenow="248"></div>
+    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="224" aria-valuemax="420" aria-valuenow="248"></div>
     <main class="stage" id="main" tabindex="-1">
+      <button id="preview-shortcut" class="secondary collapsed-preview-shortcut" type="button" hidden aria-label="Return to model or movie preview">Return to preview</button>
       <div id="preview-panel">
       <div class="stage-heading">
         <div class="stage-title-line">
@@ -509,28 +510,38 @@
             <p id="movie-note" class="field-note movie-note"></p>
             <label>Player <select id="local-cinema-mode"><option value="unified">Cinematic</option><option value="classic">Classic</option></select></label>
           </div>
-          <div class="local-cinema-stage" data-eigetsu-surface="studio"><video id="movie-video" class="movie-video" controls preload="metadata" hidden></video></div>
+          <div class="local-cinema-stage" data-eigetsu-surface="studio">
+            <video id="movie-video" class="movie-video" controls preload="metadata" hidden></video>
+            <div id="local-cinema-caption" class="local-cinema-caption" aria-live="polite" aria-atomic="true" hidden></div>
+            <div id="local-cinema-overlay" class="local-cinema-overlay" data-visible="true">
+              <div class="local-cinema-gradient" aria-hidden="true"></div>
+              <section id="local-cinema-dock" aria-label="Cinematic playback" hidden>
+                <div class="local-cinema-timeline"><input id="local-cinema-seek" type="range" min="0" max="1" step="0.01" aria-label="Playback position"><span id="local-cinema-time"></span></div>
+                <div class="local-cinema-controls">
+                  <button id="local-cinema-mute" type="button">Mute</button>
+                  <button id="local-cinema-restart" type="button">Restart</button>
+                  <button id="local-cinema-back" type="button">−5 s</button>
+                  <button id="local-cinema-play" type="button">Play</button>
+                  <button id="local-cinema-forward" type="button">+5 s</button>
+                  <button id="local-cinema-settings-button" type="button" aria-expanded="false" aria-controls="local-cinema-settings">Settings</button>
+                  <button id="local-cinema-fullscreen" type="button">Fullscreen</button>
+                </div>
+                <p id="local-cinema-status" class="field-note" role="status"></p>
+                <label class="local-cinema-caption-toggle"><input id="local-cinema-caption-toggle" type="checkbox" disabled> English timed captions</label>
+                <p id="local-cinema-caption-status" class="field-note" role="status">Timed captions use a separately chosen local dialogue archive.</p>
+              </section>
+            </div>
+          </div>
           <div id="local-cinema-options" hidden>
-            <section id="local-cinema-dock" aria-label="Cinematic playback" hidden>
-              <div class="local-cinema-timeline"><input id="local-cinema-seek" type="range" min="0" max="1" step="0.01" aria-label="Playback position"><span id="local-cinema-time"></span></div>
-              <div class="local-cinema-controls">
-                <button id="local-cinema-mute" type="button">Mute</button>
-                <button id="local-cinema-restart" type="button">Restart</button>
-                <button id="local-cinema-back" type="button">−5 s</button>
-                <button id="local-cinema-play" type="button">Play</button>
-                <button id="local-cinema-forward" type="button">+5 s</button>
-                <button id="local-cinema-settings-button" type="button" aria-expanded="false">Settings</button>
-                <button id="local-cinema-fullscreen" type="button">Fullscreen</button>
-              </div>
-              <p id="local-cinema-status" class="field-note" role="status"></p>
-            </section>
             <details id="local-cinema-disclosure"><summary>Untimed transcript</summary>
               <textarea id="local-cinema-transcript" maxlength="20000" aria-label="Local untimed transcript"></textarea>
               <p id="local-cinema-lines"></p>
             </details>
             <div id="local-cinema-settings" hidden>
               <label>Volume <input id="local-cinema-volume" type="range" min="0" max="100"></label>
-              <p>Choose optional local audio files. They are not uploaded or saved.</p>
+              <p>Choose a local dialogue archive for optional English timed captions. Dialogue text stays in memory and is not saved. Choose optional local audio files. They are not uploaded or saved.</p>
+              <label class="local-cinema-caption-toggle"><input id="local-cinema-caption-autolink" type="checkbox" checked> Auto-link verified A Wish captions from connected folder</label>
+              <label>Timed caption archive <input id="local-cinema-caption-file" type="file" accept=".bin,application/octet-stream"></label>
               <label>Dialogue <input type="file" accept="audio/*" data-cinema-track="Dialogue"></label>
               <label>Effects <input type="file" accept="audio/*" data-cinema-track="Effects"></label>
               <label>Music <input type="file" accept="audio/*" data-cinema-track="Music"></label>
@@ -641,7 +652,8 @@
       </section>
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
-      <section id="folder-panel" class="catalog-panel" aria-label="Game folder browser" hidden>
+      <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
+        <div id="folder-browse-mount" class="browse-mount"></div>
         <div id="connected-browser" hidden>
           <p class="eyebrow">Connected folder</p>
           <h1>Browse assets</h1>
@@ -651,6 +663,12 @@
           </div>
           <h2 class="folder-recent-heading">Recent assets</h2>
           <div id="folder-recent-list" class="library-list"></div>
+          <details id="movie-contact-disclosure" class="folder-guide-disclosure">
+            <summary>Movie contact sheets</summary>
+            <p class="field-note">Frames are generated only after you select a local movie. The viewer seeks muted video without playing audio and keeps the sheet in memory.</p>
+            <div class="folder-actions"><button id="movie-sheets-refresh" class="secondary" type="button">List indexed movies</button><button id="movie-sheets-cancel" class="secondary" type="button">Cancel frame generation</button></div>
+            <div id="movie-sheet-root"></div>
+          </details>
         </div>
         <div id="viewer-start" class="viewer-start">
           <p class="eyebrow">Asset Viewer · Standard workflow</p>
@@ -692,17 +710,33 @@
           <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
         </details>
-        <div id="folder-guide" class="folder-guide">
-          <h2>Find an asset</h2>
-          <p>Search by file ID, archive name or a catalog name such as Saber. Selecting a result decodes and previews that file locally.</p>
-          <p class="field-note">Archive IDs are hints until the decoded file’s hash matches a catalog entry. Character identities may still need visual confirmation.</p>
-        </div>
+        <details id="folder-guide-disclosure" class="folder-guide-disclosure">
+          <summary>Folder guide</summary>
+          <div id="folder-guide" class="folder-guide">
+            <h2>Find an asset</h2>
+            <p>Search by file ID, archive name or a catalog name such as Saber. Selecting a result decodes and previews that file locally.</p>
+            <p class="field-note">Archive IDs are hints until the decoded file's hash matches a catalog entry. Character identities may still need visual confirmation.</p>
+          </div>
+        </details>
       </section>
-      <section id="catalog-panel" class="catalog-panel" aria-label="Catalog entry" hidden>
+      <section id="catalog-panel" class="catalog-panel" aria-label="Catalog workspace" hidden>
+        <div class="browse-workspace-header">
+          <div>
+            <p class="eyebrow">Catalog workspace</p>
+            <h1>Catalog</h1>
+            <p class="subtitle">Search and browse the catalog in a full workspace. Select an entry to inspect details.</p>
+          </div>
+        </div>
+        <div id="catalog-browse-mount" class="browse-mount"></div>
         <button id="catalog-back" class="secondary catalog-back" type="button" hidden>Back to catalog</button>
         <p class="eyebrow">Asset catalog</p>
         <h1 id="catalog-title">Character catalog</h1>
         <p id="catalog-subtitle" class="subtitle"></p>
+        <details id="catalog-guide-disclosure" class="folder-guide-disclosure">
+          <summary>Catalog guide</summary>
+          <p>Catalog matches use complete SHA-256 hashes. File ID hints and embedded names do not prove character identity. Personal labels are supplied by you.</p>
+          <p class="field-note">Imported inventories stay in this tab's browser memory. They are not uploaded.</p>
+        </details>
         <div id="catalog-content" hidden>
           <div class="catalog-card catalog-primary-action">
             <h2 id="catalog-open-title">Open the model locally</h2>
@@ -1464,7 +1498,7 @@
   <dialog id="help-dialog" aria-labelledby="help-title">
     <div class="dialog-head"><div><p class="eyebrow">Quick guide</p><h2 id="help-title">Using the viewer</h2></div><button id="close-help" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <ol><li>Select <b>Open game folder</b> and choose your Fate/Samurai Remnant installation folder.</li><li>Wait for the local index, then search the <b>Game folder</b> library by file ID, archive or catalog name.</li><li>Select a result to preview it. You can also use <b>Open files</b> for individual G1M or G1T files.</li><li>Drag to orbit. Scroll or pinch to zoom, and Shift-drag or use two fingers to pan. With the canvas focused, use arrow keys to orbit, + or − to zoom, and F to reset. Use the inspector to switch submeshes, label a model, or export a preview.</li></ol>
-    <p class="field-note">The viewer reads supported PC formats. Supported models can use bind-pose skinning and locally loaded motions. Material stage matches depend on loaded G1T order. Cloth and material effects are not rendered. Surface transparency may differ from the game.</p>
+    <p class="field-note">The viewer parses supported PC formats and shows metadata. Model/texture previews and local motion playback are separate from parse/metadata views. Cloth surface reconstruction is an approximate rest-pose reconstruction; cloth dynamics are a separate viewer-defined approximation, not native cloth simulation. Transparency uses approximate opaque, cutout or blended preview passes and may differ from the game. Load G1T files in the order expected by the model to resolve material stage indices. glTF, DAE and FBX exports capture a static pose; OBJ exports raw geometry. Catalog matches are exact only when decoded SHA-256 matches. Candidate-only connected-folder caption linking covers observed English timings; Settings &rarr; Timed caption archive is the manual fallback. Transcripts are untimed and user-selected audio files remain separate; no dialogue, effects or music matching is claimed. See <a href="https://github.com/Benthic-Systems/EIGETSU/issues/194">#194</a> and <a href="https://github.com/Benthic-Systems/EIGETSU/issues/202">#202</a> for the format/fidelity crosswalk and original-shader fidelity respectively; runtime acceptance under <a href="https://github.com/Benthic-Systems/EIGETSU/issues/213">#213</a> remains unverified.</p>
     <p class="field-note">Files are processed locally in your browser. Game data is never uploaded to this site.</p>
     <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty.</p>
     <p class="field-note">EIGETSU is an independent community project and is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a></p>

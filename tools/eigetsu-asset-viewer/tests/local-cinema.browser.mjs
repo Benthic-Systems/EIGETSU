@@ -82,9 +82,16 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await evaluate('document.querySelector("#local-cinema-mode").value="unified";document.querySelector("#local-cinema-mode").dispatchEvent(new Event("change"));document.querySelector("#local-cinema-settings-button").click();true');
   assert.equal(await evaluate('document.querySelector("#local-cinema-settings").hidden'),false);
   await evaluate(`(()=>{
+    const dt=new DataTransfer();dt.items.add(new File(["synthetic archive fixture"],"synthetic.bin",{type:"application/octet-stream"}));
+    const input=document.querySelector("#local-cinema-caption-file");input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));return true;
+  })()`);
+  await waitFor(async()=>await evaluate('document.querySelector("#local-cinema-caption-status").textContent.includes("Movie identity did not match")'),"wrong movie caption gate");
+  assert.equal(await evaluate('document.querySelector("#local-cinema-caption-toggle").disabled'),true);
+  assert.equal(await evaluate('document.querySelector("#local-cinema-caption").textContent'),"");
+  await evaluate(`(()=>{
     const OriginalAudio=window.Audio;
     window.testAudio=[];
-    window.Audio=function(...args){const a=new OriginalAudio(...args);window.testAudio.push(a);return a;};
+    window.Audio=function(...args){const a=new OriginalAudio(...args);a.muted=true;window.testAudio.push(a);return a;};
     const n=64000, b=new ArrayBuffer(44+n*2), v=new DataView(b);
     const str=(at,s)=>{for(let i=0;i<s.length;i++)v.setUint8(at+i,s.charCodeAt(i));};
     str(0,"RIFF");v.setUint32(4,36+n*2,true);str(8,"WAVEfmt ");v.setUint32(16,16,true);

@@ -54,23 +54,23 @@
   ];
   releases.candidate = {
     id: "2026-12-29.1",
-    title: "Viewer workspace and website refinements",
+    title: "Viewer workspace, local movie, and website candidate",
     basedOn: { releaseId: "2026-12-28.3", deployedCommit: "05e5697d98b1357fc0a2cf47f827e021e1c12b22" },
     categories: [
       { name: "Asset Viewer", notes: [
-        { title: "Cleaner workspace", text: "Compact header, clearer Library and Inspector controls, and simpler startup." },
-        { title: "Separate Research panel", text: "Open and resize Research without losing the Standard inspector." },
-        { title: "Viewport appearance", text: "Set a custom background or adjust model lighting directly in the preview." },
-        { title: "Remove and Undo", text: "Remove individual session files and restore them without clearing the session." },
-        { title: "Open A Wish directly", text: "Open a unique, exact local movie match from the connected game folder. Audio and captions are separate research." },
-        { title: "Correct eye transparency", text: "Model eye overlays no longer pick up the viewport background through incorrect blending." },
-        { title: "Movie player appearance", text: "Video playback keeps a neutral surface separate from model appearance controls." }
+        { title: "Full-width browsing", text: "Game Folder and Catalog have dedicated workspaces; the Asset Library stays compact." },
+        { title: "Movie contact sheets", text: "Generate local frames directly inside each movie's card." },
+        { title: "Cinematic player", text: "Playback controls overlay the video and hide when idle. Model lighting and background controls stay separate." },
+        { title: "A Wish captions", text: "The verified connected-folder archive can automatically supply observed English timing; manual selection remains available. Dialogue audio, effects and music are not matched." },
+        { title: "Cleaner workspace", text: "Resizable Research panel, consistent collapse controls, full-row removal hover and Undo, and a more readable library." },
+        { title: "Character previews", text: "Improved eye-overlay blending, lighting and viewport appearance; real-model fidelity needs visual confirmation." }
       ] },
       { name: "Image Archive", notes: [
         { title: "Clearer galleries", text: "Visible collection labels and responsive mobile collection controls." }
       ] },
       { name: "Website", notes: [
-        { title: "Readable What's New", text: "Broader, categorized release notes highlight major features and show local build or confirmed publication times." }
+        { title: "Translation Hub", text: "Open it directly from Explore. Human translation is still pending." },
+        { title: "Readable What's New", text: "Major changes are highlighted. This preview is not a published release." }
       ] }
     ]
   };

@@ -278,4 +278,4 @@ Synthetic inputs (committed):
 - Pillow documentation, ImageGrab: <https://pillow.readthedocs.io/en/stable/reference/ImageGrab.html>
 - Microsoft Learn, PrintWindow: <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow>
 - PresentMon CSV documentation: <https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md>
-- Toolkit README: [tools/qa/README.md](../tools/qa/README.md)
+- Toolkit source is absent from the checked tree; see the [maintenance subsystem map](../docs/maintenance/subsystem-map.md#subsystem-maintenance-map) for current source/check locations.

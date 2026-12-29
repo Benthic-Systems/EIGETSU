@@ -35,7 +35,7 @@ ${renderHeader({ section: null, base: basePath })}
 <main id="main" class="eigetsu-page-main" tabindex="-1">
   <h1>Page not found</h1>
   <p>The page you requested does not exist, or it has moved.</p>
-  <p>Try <a href="${basePath}/">Explore</a>, <a href="${basePath}/viewer/">the Asset Viewer</a>, <a href="${basePath}/dialogue/">the Dialogue Viewer</a>, <a href="${basePath}/archive/">the Image Archive</a> or the repository <a href="https://github.com/Benthic-Systems/EIGETSU">README</a>.</p>
+  <p>Try <a href="${basePath}/">Explore</a>, <a href="${basePath}/viewer/">the Asset Viewer</a>, <a href="${basePath}/dialogue/">the Dialogue Viewer</a>, <a href="${basePath}/archive/">the Image Archive</a>, <a href="${basePath}/research/tools/translation/">the Translation Hub</a> or the repository <a href="https://github.com/Benthic-Systems/EIGETSU">README</a>.</p>
 </main>
 ${renderFooter({ base: basePath })}
 <script type="module" src="${basePath}/shared/theme/theme.js"></script>

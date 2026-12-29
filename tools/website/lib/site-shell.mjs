@@ -20,6 +20,7 @@ export const FOOTER_COLUMNS = Object.freeze([
       { label: "Asset Viewer", path: "viewer/" },
       { label: "Dialogue Viewer", path: "dialogue/" },
       { label: "Image Archive", path: "archive/" },
+      { label: "Translation Hub", path: "research/tools/translation/" },
     ],
   },
   {

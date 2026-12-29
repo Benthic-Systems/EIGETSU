@@ -429,7 +429,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   }else t.diagnostic("WebGL 2 unavailable; renderer unit tests cover draw submission.");
 
   // Type filters are independent between the session and folder views.
-  await evaluate('document.querySelector("#files-tab").click()');
+  // Return to preview from browse mode, then select the files rail.
+  await evaluate('(()=>{const s=document.querySelector("#preview-shortcut"); if(!s.hidden) s.click(); document.querySelector("#files-tab").click();})()');
   assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),2);
   await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change"))');
   assert.equal(await evaluate('document.querySelectorAll(".asset-row").length'),1);
@@ -1033,7 +1034,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#folder-tab").click()');
   assert.equal(await evaluate('document.querySelector("#notice").hidden'),true,"Changing tabs clears stale errors");
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#library-list")).flexDirection'),"column","Folder results use a vertical phone list");
-  await evaluate('document.querySelector("#files-tab").click();document.querySelector("#preview-back").click()');
+  await evaluate('(()=>{const s=document.querySelector("#preview-shortcut"); if(!s.hidden) s.click(); document.querySelector("#files-tab").click(); document.querySelector("#preview-back").click();})()');
   await evaluate('document.querySelector(".asset-row").click()');
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File([Uint8Array.from(atob(`+JSON.stringify(model)+`),c=>c.charCodeAt(0))],"mixed.g1m"));
@@ -1052,7 +1053,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // The topbar is fixed in the workspace shell (and wraps at phone width), so
   // the heading parks below it but is still on screen.
   assert.ok(mobilePreview.titleTop>=0&&mobilePreview.titleTop<300,"Preview heading should be in view below the topbar: "+mobilePreview.titleTop);
-  assert.equal(mobilePreview.shortcut,"inline-flex");
+  // "Return to preview" is shown only in browse (catalog/folder) workspaces.
+  assert.equal(mobilePreview.shortcut,"none");
   // Inside the flex preview panel the back button is a flex item (blockified).
   assert.notEqual(mobilePreview.back,"none");
   assert.equal(mobilePreview.grid,"Grid");assert.equal(mobilePreview.reset,"Reset view");
@@ -1089,8 +1091,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await send("Emulation.setTouchEmulationEnabled",{enabled:false});
   await evaluate('document.querySelector("#preview-back").click()');
   assert.equal(await evaluate('document.activeElement.id'),"files-tab");
-  await evaluate('document.querySelector("#preview-shortcut").click()');
-  assert.equal(await evaluate('document.activeElement.id'),"asset-title");
+  // Return to preview via the selected row (visible control; preview-shortcut is browse-only).
+  await evaluate(`(() => {
+    const row = document.querySelector('#library-list .asset-row[aria-current="true"]') || document.querySelector('#library-list .asset-row');
+    row.click();
+  })()`);
+  await waitFor(()=>evaluate('document.activeElement.id==="asset-title"'),"preview focused from row");
   await evaluate('document.querySelector("#folder-tab").click()');
   // Opening an already-loaded folder asset should return to the preview too.
   await evaluate('(()=>{const transfer=new DataTransfer();transfer.items.add(new File([Uint8Array.from(atob('+JSON.stringify(model)+'),c=>c.charCodeAt(0))],"folder-model.g1m"));const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()');
@@ -1245,7 +1251,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     return true;
   })()`);
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/?restore=1"});
-  await waitFor(async()=>{try{return await evaluate('location.search==="?restore=1" && !document.querySelector("#folder-reconnect")?.hidden');}catch{return false;}},"saved index restoration");
+  await waitFor(async()=>{try{return await evaluate('location.search==="?restore=1" && !document.querySelector("#folder-reconnect")?.hidden && /partial index/.test(document.querySelector("#folder-status").textContent)');}catch{return false;}},"saved index restoration");
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/partial index/);
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
   await evaluate('document.querySelector(".asset-row").click()');
@@ -1716,6 +1722,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const navigateShell=async query=>{
     await send("Page.navigate",{url:viewerOrigin+"/"+query});
     await waitFor(async()=>{try{return await evaluate(`location.search===${JSON.stringify(query)} && !document.querySelector("#folder-remember").disabled`);}catch{return false;}},"viewer "+query);
+    // Enter the normal preview from the now full-width initial folder browser.
+    await waitFor(()=>evaluate('!document.querySelector("#preview-shortcut").hidden && document.querySelector("#preview-shortcut").getBoundingClientRect().width>0'),"visible return to preview");
+    await evaluate('document.querySelector("#preview-shortcut").click()');
+    await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="files" && !document.querySelector("#preview-panel").hidden'),"preview workspace");
   };
   await navigateShell("?shell=1");
   // Start from a clean preference state to check the defaults.
@@ -1745,6 +1755,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.body.classList.contains("library-collapsed")'),false,"Enter expands it again");
   // Pointer drag resizes, and a double-click restores the preset size.
   const splitterPoint=await evaluate('(()=>{const r=document.querySelector("#splitter-library").getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+60};})()');
+  assert.equal(await evaluate('(()=>{const e=document.querySelector("#splitter-library"),r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.left+r.width/2,r.top+60));})()'),true,"Pointer targets the visible library splitter");
   const dragBefore=await libraryWidth();
   await send("Input.dispatchMouseEvent",{type:"mousePressed",x:splitterPoint.x,y:splitterPoint.y,button:"left",clickCount:1});
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:splitterPoint.x+40,y:splitterPoint.y,button:"left"});
@@ -1803,12 +1814,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the folder view");
   await evaluate('document.querySelector("#catalog-tab").click();true');
   assert.equal(await evaluate('document.body.classList.contains("timeline-collapsed")'),true,"Timeline collapses in the catalog view");
-  await evaluate('document.querySelector("#files-tab").click();true');
+  await evaluate('document.querySelector("#preview-shortcut").click();true');
   // One folder management surface: the topbar has the pill, not a second picker.
   assert.equal(await evaluate('!!document.querySelector("#open-folder")'),false,"No duplicated picker in the topbar");
   await evaluate('document.querySelector("#topbar-folder-button").click();true');
   assert.equal(await evaluate('document.querySelector("#folder-panel").hidden'),false,"The pill opens the folder management surface");
-  await evaluate('document.querySelector("#files-tab").click();true');
+  await evaluate('document.querySelector("#preview-shortcut").click();true');
   // The timeline follows the asset kind and remembers each kind.
   await evaluate('document.querySelector("#files-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Wave pattern")).click()');
   await waitFor(()=>evaluate('document.body.classList.contains("timeline-collapsed")'),"timeline collapses for a texture");

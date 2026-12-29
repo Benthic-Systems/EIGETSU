@@ -111,6 +111,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     const box = await evaluate(`(() => {
       const el=document.querySelector(${JSON.stringify(selector)});
       if(!el)return {error:"missing"};
+      el.scrollIntoView?.({block:"center"});
       const r=el.getBoundingClientRect(), s=getComputedStyle(el);
       return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height,
         disabled:!!el.disabled,hidden:!!el.hidden,display:s.display,visibility:s.visibility,
@@ -130,6 +131,15 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     }
     return box;
   };
+  // Rail tabs (files/favorites/recent) are hidden in browse workspaces.
+  const ensurePreview = async () => {
+    const inBrowse = await evaluate('["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)');
+    if (inBrowse) {
+      await mouseClick("#preview-shortcut");
+      await waitFor(() => evaluate('!["catalog","folder"].includes(document.querySelector(".workspace").dataset.libraryView)'), "preview visible", 10000);
+    }
+  };
+  const clickRailTab = async (selector) => { await ensurePreview(); return mouseClick(selector); };
   const uiRows = () => evaluate('[...document.querySelectorAll("#library-list .asset-row:not([disabled]) .asset-name")].map(e=>e.textContent)');
   const uiUnavailable = () => evaluate('[...document.querySelectorAll("#library-list .asset-row:disabled")].map(e=>e.querySelector(".asset-name").textContent+" ("+e.querySelector(".asset-kind").textContent.toLowerCase()+")")');
   const uiToggles = () => evaluate('[...document.querySelectorAll("#library-list .fav-toggle")].map(e=>({name:e.closest(".asset-row-wrap")?.querySelector(".asset-name")?.textContent,pressed:e.getAttribute("aria-pressed"),label:e.getAttribute("aria-label"),favorite:e.dataset.favorite}))');
@@ -217,7 +227,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     toggles: await uiToggles()};
 
   // Step 3: open Favorites view via real CDP click.
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).includes(a1), "A1 in Favorites view", 10000);
   result.steps.step3 = {tabPressed: await evaluate('document.querySelector("#favorites-tab").getAttribute("aria-pressed")'),
     rows: await uiRows(), count: await evaluate('document.querySelector("#library-count").textContent'),
@@ -234,7 +244,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   await reload("after A1 cycles");
   await selectFolder("FolderA", A);
   const afterReloadFolderA = await uiToggles();
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).length === 0 && (await readStore("favorites")).length === 0,
     "persisted unfavorite state", 10000);
   result.steps.step5 = {idbCount: (await readStore("favorites")).length,
@@ -248,7 +258,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   await waitFor(async () => (await readStore("favorites")).length === 1, "dedup favorite IDB write", 10000);
   await new Promise(r => setTimeout(r, 150));
   const dedupIdb = await readStore("favorites");
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).length === 1, "dedup Favorites view", 10000);
   result.steps.step6Dedup = {control: dedupInfo, idbCount: dedupIdb.length,
     idbIdentities: dedupIdb.map(r => r.identity), uiRows: await uiRows(),
@@ -259,7 +269,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   await mouseClick("#folder-tab");
   await clickToggle(a3);
   await waitFor(async () => (await readStore("favorites")).length === 2, "A3 favorite", 10000);
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).length === 2, "A Favorites view", 10000);
   const favInA = {rows: await uiRows(), unavailable: await uiUnavailable(), toggles: await uiToggles()};
 
@@ -267,16 +277,16 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   const b1 = hex(B[0]) + ".g1t";
   const bFavInfo = await clickToggle(b1);
   await waitFor(async () => (await readStore("favorites")).length === 3, "B1 favorite", 10000);
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).includes(b1), "B1 in FolderB Favorites view", 10000);
   const favInB = {rows: await uiRows(), unavailable: await uiUnavailable(), toggles: await uiToggles()};
   await reload("FolderB scoping");
   await selectFolder("FolderB", B);
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).includes(b1), "B1 after reload", 10000);
   const favInBAfterReload = {rows: await uiRows(), unavailable: await uiUnavailable()};
   await selectFolder("FolderA", A);
-  await mouseClick("#favorites-tab");
+  await clickRailTab("#favorites-tab");
   await waitFor(async () => (await uiRows()).length === 2, "A Favorites view after B", 10000);
   const favInAAfterB = {rows: await uiRows(), unavailable: await uiUnavailable()};
   result.steps.step6Scope = {bFavoriteControl: bFavInfo, favInA, favInB, favInBAfterReload, favInAAfterB,
