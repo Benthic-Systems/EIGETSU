@@ -8092,23 +8092,26 @@ void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();}
 {
   const viewport = document.getElementById("viewport");
   const KEY = "eigetsu-viewport-background";
-  const defaults={dark:"#20242d",mid:"#303747",light:"#d8dce3"};
+  // Match the actual theme-independent studio surface, not a second palette.
+  const studio=getComputedStyle(document.documentElement);
+  const defaults=Object.fromEntries([["dark","--eigetsu-studio-canvas"],["mid","--eigetsu-studio-canvas-mid"],["light","--eigetsu-studio-canvas-light"]].map(([name,token])=>[name,studio.getPropertyValue(token).trim()]));
+  const isPreset=value=>Object.hasOwn(defaults,value);
   const color=$("viewport-custom-color"),hex=$("viewport-custom-hex");
   const rgb=["viewport-custom-r","viewport-custom-g","viewport-custom-b"].map(id=>$(id));
   const apply = value => {
     if(!viewport)return;
-    if(defaults[value]){viewport.dataset.background=value;viewport.style.removeProperty("--viewport-custom-background");}
+    if(isPreset(value)){viewport.dataset.background=value;viewport.style.removeProperty("--viewport-custom-background");}
     else if(/^#[0-9a-f]{6}$/i.test(value)){viewport.dataset.background="custom";viewport.style.setProperty("--viewport-custom-background",value);value=value.toUpperCase();}
     else return;
-    const parsed=defaults[value]?defaults[value]:value;
-    const custom=parsed.startsWith("#")?parsed:"#303747";
+    const parsed=isPreset(value)?defaults[value]:value;
+    const custom=/^#[0-9a-f]{6}$/i.test(parsed)?parsed:"#707070";
     color.value=custom;hex.value=custom.toUpperCase();hex.removeAttribute("aria-invalid");
     [1,3,5].forEach((offset,index)=>rgb[index].value=String(parseInt(custom.slice(offset,offset+2),16)));
-    try{localStorage.setItem(KEY,defaults[value]?value:custom.toUpperCase());}catch{}
+    try{localStorage.setItem(KEY,isPreset(value)?value:custom.toUpperCase());}catch{}
     document.querySelectorAll("[data-background-choice]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.backgroundChoice===value)));
   };
   let saved="mid";try{saved=localStorage.getItem(KEY)||saved;}catch{}
-  apply(defaults[saved]?saved:(/^#[0-9a-f]{6}$/i.test(saved)?saved:"mid"));
+  apply(isPreset(saved)?saved:(/^#[0-9a-f]{6}$/i.test(saved)?saved:"mid"));
   document.querySelectorAll("[data-background-choice]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.backgroundChoice)));
   const fromHex=value=>{if(!/^#[0-9a-f]{6}$/i.test(value))return false;apply(value);return true;};
   color.addEventListener("input",()=>fromHex(color.value));

@@ -65,6 +65,11 @@ test("preview lighting controls change/reset and fit narrow layout", {timeout:18
   assert.equal(keyboardAndPreset.dir, "-40"); assert.equal(keyboardAndPreset.bg, "dark"); assert.equal(keyboardAndPreset.preset, "true");
   await evaluate(`document.querySelector('[data-background-choice="light"]').click()`);
   assert.equal(await evaluate("document.querySelector('#viewport').dataset.background"), "light");
+  for(const mode of ["dark","mid","light"]){
+    const preset=await evaluate(`(()=>{const button=document.querySelector('[data-background-choice="${mode}"]');button.click();const bg=getComputedStyle(document.querySelector("#viewport")).backgroundColor, swatch=getComputedStyle(button.querySelector("span")).backgroundColor, hex=document.querySelector("#viewport-custom-hex").value;return {bg,swatch,hex};})()`);
+    assert.equal(preset.swatch,preset.bg,mode+" swatch matches viewport");
+    assert.equal(preset.hex,"#"+preset.bg.match(/\d+/g).slice(0,3).map(n=>Number(n).toString(16).padStart(2,"0")).join("").toUpperCase(),mode+" HEX matches viewport");
+  }
 
   await evaluate(`(() => { document.querySelector('#viewport-custom-hex').value='#123456'; document.querySelector('#viewport-custom-hex').dispatchEvent(new Event('change',{bubbles:true})); return true; })()`);
   const custom = await evaluate(`(() => ({bg:document.querySelector('#viewport').dataset.background,css:document.querySelector('#viewport').style.getPropertyValue('--viewport-custom-background'),rendered:getComputedStyle(document.querySelector('#viewport')).backgroundColor,hex:document.querySelector('#viewport-custom-hex').value,red:document.querySelector('#viewport-custom-r').value}))()`);
