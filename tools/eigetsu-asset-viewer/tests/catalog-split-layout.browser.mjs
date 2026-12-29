@@ -40,6 +40,15 @@ test("catalog keeps compact results left and selected details right, with mobile
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer controls initialized");
+  // Global nav breakpoint: current links inside a closed disclosure cannot
+  // receive focus. Return to the visible current dropdown trigger instead.
+  await send("Emulation.setDeviceMetricsOverride",{width:721,height:900,deviceScaleFactor:1,mobile:false});
+  await evaluate('document.querySelector("[aria-controls=eigetsu-nav-explore]").focus()');
+  await send("Emulation.setDeviceMetricsOverride",{width:720,height:900,deviceScaleFactor:1,mobile:false});
+  await waitFor(()=>evaluate('document.activeElement.hasAttribute("data-eigetsu-menu-toggle")'),"navigation focus transfers to mobile toggle");
+  await send("Emulation.setDeviceMetricsOverride",{width:721,height:900,deviceScaleFactor:1,mobile:false});
+  await waitFor(()=>evaluate('document.activeElement.getAttribute("aria-controls")==="eigetsu-nav-explore"&&document.activeElement.getClientRects().length>0'),"navigation focus returns to visible current disclosure trigger");
+  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   // Real pointer hover with focus outside the global header: Escape must close
   // even while the pointer remains over the group and hidden links must not focus.
   await evaluate('document.querySelector("main").focus({preventScroll:true})');

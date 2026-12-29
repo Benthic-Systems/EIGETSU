@@ -95,12 +95,16 @@
         setOpen(false);
         if (focused && nav.contains(focused)) toggle.focus();
       } else {
-        // The toggle is hidden on desktop. Keep focus in the visible navigation.
-        if (focused === toggle) {
-          var current = nav.querySelector('[aria-current="page"]') || nav.querySelector("a");
-          if (current) current.focus();
-        }
+        // The mobile toggle is hidden on desktop. If the current page is
+        // inside a collapsed dropdown, focus its visible trigger instead.
         setOpen(false);
+        if (focused === toggle) {
+          var current = nav.querySelector('[aria-current="page"]');
+          var currentGroup = current && dropdowns.find(function (item) { return item.panel.contains(current); });
+          var destination = currentGroup ? currentGroup.button :
+            current || (dropdowns.length ? dropdowns[0].button : nav.querySelector("a"));
+          if (destination) destination.focus();
+        }
       }
       wasMobile = media.matches;
     }
