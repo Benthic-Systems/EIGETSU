@@ -924,6 +924,12 @@ body.distraction-free .eigetsu-viewer-breadcrumbs { display: none; }
 .research-identity-label{font-weight:650;color:var(--paper)}
 .research-identity-item[hidden]{display:none}
 .research-identity code{font-size:11px;word-break:break-all}
+/* Concise clickable domain list (inspector research nav). */
+.research-domain-list{margin:0 0 10px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel-raised)}
+.research-domain-list .field-note{margin:0 0 4px}
+.research-domain-list-items{display:flex;flex-wrap:wrap;gap:4px 10px;list-style:none;margin:0;padding:0}
+.research-domain-list-items li{margin:0;padding:0}
+.research-domain-list-items .research-crosslink{font-size:12px;padding:2px 0}
 
 /* Related-family navigation inside a research hub row. */
 .research-related{display:flex;align-items:center;gap:6px;margin-top:6px}
@@ -1789,3 +1795,10 @@ dialog.help-dialog .dialog-body{overflow:auto;padding:16px 20px 20px;display:fle
   dialog.help-dialog .dialog-head-sticky{padding:14px 14px 12px}
   dialog.help-dialog .dialog-body{padding:14px}
 }
+
+.lighting-presets{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.lighting-presets button{padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+.lighting-presets button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.advanced-lighting{margin:8px 0}
+.advanced-lighting summary{cursor:pointer}
+.light-control{display:flex;align-items:center;gap:8px;margin:4px 0}
