@@ -14,7 +14,7 @@
 .eigetsu-site-header {
   background: var(--eigetsu-surface-chrome);
   color: var(--eigetsu-text-on-chrome);
-  border-bottom: 1px solid var(--eigetsu-accent-warm);
+  border-bottom: 1px solid var(--eigetsu-border-subtle);
 }
 .eigetsu-site-header__inner {
   display: flex;
@@ -138,18 +138,6 @@
   background: var(--eigetsu-surface-panel);
   color: var(--eigetsu-text-primary);
   font-weight: 700;
-}
-.eigetsu-nav-icon {
-  display: grid;
-  flex: 0 0 1.35rem;
-  width: 1.35rem;
-  height: 1.35rem;
-  place-items: center;
-  border: 1px solid var(--eigetsu-border-default);
-  border-radius: var(--eigetsu-radius-sm);
-  color: var(--eigetsu-accent);
-  font-size: 0.9rem;
-  line-height: 1;
 }
 .eigetsu-nav-link-label { min-width: 0; }
 .eigetsu-theme-slot {

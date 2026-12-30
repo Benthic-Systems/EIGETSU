@@ -56,10 +56,15 @@ test("Folder type rail, filtering, selection, open action and responsive inspect
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/index.html#mode=standard"});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-view-toggle")&&!document.querySelector("#folder-remember")?.disabled'),"Folder layout controls ready");
+  const start=await evaluate('({visible:!document.querySelector("#viewer-start").hidden,inventoryHidden:document.querySelector("#folder-browser-layout").hidden,advancedOpen:document.querySelector("#folder-management").open,actions:[...document.querySelectorAll(".viewer-start-actions button")].map(button=>button.textContent.trim())})');
+  assert.equal(start.visible,true);assert.equal(start.inventoryHidden,true);assert.equal(start.advancedOpen,false);assert.deepEqual(start.actions,["Choose game folder","Open individual files","Try sample model"]);
   await evaluate(`(()=>{const transfer=new DataTransfer();for(const [path,bytes] of ${JSON.stringify(filePayloads.map(([p,b])=>[p,b.toString("base64")]))}){const file=new File([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))],path.split("/").pop(),{lastModified:1700000000000});Object.defineProperty(file,"webkitRelativePath",{value:path});transfer.items.add(file)}const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));document.querySelector("#folder-tab").click();return true})()`);
   await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>=3'),"synthetic folder indexed",45000);
   const initial=await evaluate('({all:document.querySelector("#folder-category-all-count").textContent,models:document.querySelector("#folder-category-model-count").textContent,textures:document.querySelector("#folder-category-texture-count").textContent,route:location.href})');
   assert.equal(initial.all,"4");assert.equal(initial.models,"1");assert.equal(initial.textures,"2");assert.equal(await evaluate('document.querySelector("#folder-category-movie-count").textContent'),"1");
+  assert.equal(await evaluate('!document.querySelector("#viewer-start").hidden'),false,"connected browsing replaces onboarding");
+  assert.equal(await evaluate('!document.querySelector("#folder-browser-layout").hidden'),true,"connected browsing reveals the results browser");
+  assert.equal(await evaluate('(()=>{const row=document.querySelector("#library-list .asset-row");return !!row?.parentElement?.querySelector(".fav-toggle")&&row.parentElement.classList.contains("asset-row-wrap")})()'),true,"favorite action is inside the shared asset card");
   await evaluate('document.querySelector("[data-folder-category=model]").click();true');
   assert.equal(await evaluate('document.querySelectorAll("#library-list .asset-row").length'),1,"Models category filters the results");
   await evaluate('document.querySelector("[data-folder-category=texture]").click();true');

@@ -125,7 +125,7 @@ ${links}
             </ul>
           </div>
         </li>`;
-  const destination = (icon, label, path) => `<li><a href="${escapeHtml(href(base, path))}"${current(path) ? ' aria-current="page"' : ""}><span class="eigetsu-nav-icon" aria-hidden="true">${icon}</span><span class="eigetsu-nav-link-label">${label}</span></a></li>`;
+  const destination = (_icon, label, path) => `<li><a href="${escapeHtml(href(base, path))}"${current(path) ? ' aria-current="page"' : ""}><span class="eigetsu-nav-link-label">${label}</span></a></li>`;
   const exploreLinks = [
     destination("⌂", "Explore overview", ""),
     destination("◫", "Asset Viewer", "viewer/"),

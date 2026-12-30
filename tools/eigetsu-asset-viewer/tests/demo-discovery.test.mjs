@@ -16,17 +16,17 @@ test("opening folder panel offers a described sample action",()=>{
 
 test("sample action resets the preview and focuses its title without a picker",()=>{
   // Run the actual event registration with a minimal DOM stub.
-  const start=app.indexOf('$("try-sample").addEventListener("click",');
+  const start=app.indexOf("function openSampleModel(){");
   const end=app.indexOf('$("files-tab").addEventListener("click",',start);
   assert.ok(start>=0&&end>start,"Sample event registration exists");
-  let handler,focused=false;
+  const handlers=new Map();let focused=false;
   const calls=[];
   const context={
     library:[{id:"demo-model"},{id:"demo-texture"}],
     current:"demo-texture",textureIndex:4,surface:"other",surfaceIndex:2,
     $(id){
-      if(id==="try-sample")return {addEventListener:(event,fn)=>{
-        assert.equal(event,"click");handler=fn;
+      if(id==="try-sample"||id==="viewer-start-sample")return {addEventListener:(event,fn)=>{
+        assert.equal(event,"click");handlers.set(id,fn);
       }};
       if(id==="asset-title")return {focus:()=>{focused=true;}};
       throw Error("Unexpected DOM access: "+id);
@@ -35,8 +35,9 @@ test("sample action resets the preview and focuses its title without a picker",(
     setLibraryTab:tab=>calls.push(tab)
   };
   runInNewContext(app.slice(start,end),context);
-  assert.equal(typeof handler,"function");
-  handler();
+  assert.equal(typeof handlers.get("try-sample"),"function");
+  assert.equal(typeof handlers.get("viewer-start-sample"),"function");
+  handlers.get("viewer-start-sample")();
   assert.equal(context.current,"demo-model");
   assert.equal(context.textureIndex,0);
   assert.equal(context.surface,"");

@@ -9,6 +9,7 @@
   function init(header) {
     var toggle = header.querySelector("[data-eigetsu-menu-toggle]");
     var nav = header.querySelector("#eigetsu-primary-nav");
+    var workspaceTools = header.querySelector("#viewer-tools");
     if (!toggle || !nav) return;
 
     var open = false;
@@ -30,6 +31,7 @@
       setDropdown(item, false);
       item.button.addEventListener("click", function () {
         var next = !item.open;
+        if (workspaceTools) workspaceTools.open = false;
         closeDropdowns(item);
         setDropdown(item, next);
       });
@@ -37,6 +39,7 @@
       var group = item.button.parentNode;
       group.addEventListener("pointerenter", function (event) {
         if (event.pointerType !== "touch" && !window.matchMedia(MOBILE).matches) {
+          if (workspaceTools) workspaceTools.open = false;
           closeDropdowns(item);
           setDropdown(item, true);
         }
@@ -55,13 +58,28 @@
     header.setAttribute("data-menu", "ready");
     setOpen(false);
 
+    if (workspaceTools) workspaceTools.addEventListener("toggle", function () {
+      if (workspaceTools.open) {
+        setOpen(false);
+        closeDropdowns();
+      }
+    });
+
     toggle.addEventListener("click", function () {
       setOpen(!open);
     });
 
     function closeOnEscape(event) {
       if (event.key !== "Escape" ||
-          (event.target && event.target.closest && event.target.closest("dialog"))) return;
+          (event.target && event.target.closest && event.target.closest("dialog")) ||
+          document.querySelector("#diagnostics-popover:not([hidden])")) return;
+      if (workspaceTools && workspaceTools.open) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        workspaceTools.open = false;
+        workspaceTools.querySelector("summary").focus();
+        return;
+      }
       var activeDropdown = dropdowns.find(function (item) { return item.open; });
       if (activeDropdown) {
         var focusWasInside = activeDropdown.button.parentNode.contains(document.activeElement);
@@ -82,6 +100,7 @@
     // CSS can hide the focused element before the media change event fires.
     // Remember it until the transition so focus can move to a visible control.
     document.addEventListener("focusin", function (event) {
+      if (workspaceTools && workspaceTools.open && !workspaceTools.contains(event.target)) workspaceTools.open = false;
       if (event.target === document.body && media.matches !== wasMobile) return;
       lastMenuFocus = event.target === toggle || nav.contains(event.target) ? event.target : null;
     });
@@ -124,7 +143,11 @@
 
     document.addEventListener("click", function (event) {
       if (open && !header.contains(event.target)) setOpen(false);
-      if (!header.contains(event.target)) closeDropdowns();
+      if (workspaceTools && !workspaceTools.contains(event.target)) workspaceTools.open = false;
+      if (!header.contains(event.target)) {
+        closeDropdowns();
+        if (workspaceTools) workspaceTools.open = false;
+      }
     });
   }
 

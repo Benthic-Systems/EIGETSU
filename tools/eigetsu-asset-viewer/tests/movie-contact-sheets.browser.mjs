@@ -11,7 +11,7 @@ import {connectCDP,findChromium,launchChromium,waitFor} from "../tools/browser-h
 const website=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../../../website");
 const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".svg":"image/svg+xml",".ttf":"font/ttf",".woff2":"font/woff2",".txt":"text/plain; charset=utf-8",".zip":"application/zip"};
 
-test("movie contact sheet Open in viewer keeps same tab and sets folder search + movie type; identity fails closed", {timeout:120000}, async t => {
+test("movie contact sheet survives favorite rerender and opens the local movie in the same tab", {timeout:120000}, async t => {
   const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-mcs-open-"));
   const server=createServer(async(req,res)=>{
     const pathname=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname);
@@ -57,46 +57,61 @@ test("movie contact sheet Open in viewer keeps same tab and sets folder search +
       return new File(chunks,name,{type:"video/webm"});
     };
     const dt=new DataTransfer();
-    // Name matches the known cinematic label identity (A Wish / da4428a1) to exercise fail-closed identity.
-    dt.items.add(await make("da4428a1.bin"));
-    // A second unrelated movie entry (no known identity mapping).
+    // Synthetic local recordings warm up the browser recorder before the target fixture; no game media is used.
+    dt.items.add(await make("warmup.bin"));
     dt.items.add(await make("abcd9999.bin"));
     const input=document.querySelector("#folder-input");input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));
   })()`);
-  await waitFor(()=>evaluate('(document.querySelector("#folder-status")?.textContent||"").toLowerCase().includes("indexed") || (document.querySelectorAll("#library-list .asset-row").length>0 && document.querySelector(".workspace")?.dataset.libraryView==="folder")'),"folder indexed");
+  try{await waitFor(()=>evaluate('document.querySelector("#folder-panel")?.dataset.connected==="true"&&document.querySelectorAll("#library-list .asset-row-wrap").length>=1'),"synthetic movie indexed and listed");}catch(error){const state=await evaluate('JSON.stringify({panel:document.querySelector("#folder-panel")?.dataset.connected,status:document.querySelector("#folder-status")?.textContent,view:document.querySelector(".workspace")?.dataset.libraryView,rows:[...document.querySelectorAll("#library-list .asset-row-wrap")].map(x=>x.textContent.slice(0,120)),all:[...document.querySelectorAll("#library-list>*")].map(x=>x.className+":"+(x.textContent||"").slice(0,80)),movies:document.querySelector("#folder-category-movie-count")?.textContent})');throw Error(error.message+"; state="+state);}
 
-  // Ensure folder tab is active and movie contact sheets are available.
+  // Serialize Generate/Open while the exact-identity pool includes an unreadable same-name candidate.
+  const serialized = await evaluate(`(async()=>{
+    const {createMovieContactSheets}=await import("./movie-contact-sheets.js");
+    const root=document.createElement("div");document.body.append(root);
+    const entry={fileId:"0abc1234",name:"0abc1234.bin"};
+    const unreadable={fileId:"other",name:"0abc1234.bin",path:"nested/0abc1234.bin"};
+    const identity={fileId:entry.fileId,filename:entry.name,sha256:"a".repeat(64)};
+    let reads=0,active=0,maxActive=0;
+    const widget=createMovieContactSheets({root,entries:[entry],identityEntries:[entry,unreadable],identityFor:()=>identity,
+      read:async candidate=>{reads++;active++;maxActive=Math.max(maxActive,active);await new Promise(resolve=>setTimeout(resolve,35));active--;if(candidate===unreadable)throw Error("synthetic unreadable candidate");return new Uint8Array([1,2,3]);},
+      hash:async()=>identity.sha256,getFile:async()=>new File([new Uint8Array([1])],entry.name,{type:"video/webm"})});
+    const actions=root.querySelectorAll(".movie-contact-actions button"),generate=actions[0],open=actions[1];
+    generate.click();await new Promise(resolve=>setTimeout(resolve,0));const busyDuringGenerate={generate:generate.disabled,open:open.disabled};open.click();open.click();
+    await new Promise(resolve=>setTimeout(resolve,100));const afterGenerate={generate:generate.disabled,open:open.disabled,status:root.querySelector(".movie-contact-row-status").textContent};
+    open.click();await new Promise(resolve=>setTimeout(resolve,0));const busyDuringOpen={generate:generate.disabled,open:open.disabled};open.click();
+    await new Promise(resolve=>setTimeout(resolve,100));const afterOpen={generate:generate.disabled,open:open.disabled,status:root.querySelector(".movie-contact-row-status").textContent};
+    widget.destroy();root.remove();return {reads,maxActive,busyDuringGenerate,afterGenerate,busyDuringOpen,afterOpen};
+  })()`);
+  assert.equal(serialized.maxActive,1,"same-card identity reads never overlap");
+  assert.equal(serialized.reads,4,"second click during each active operation does not start a duplicate read");
+  assert.deepEqual(serialized.busyDuringGenerate,{generate:true,open:true});
+  assert.deepEqual(serialized.busyDuringOpen,{generate:true,open:true});
+  assert.equal(serialized.afterGenerate.generate,false);assert.equal(serialized.afterGenerate.open,false);
+  assert.equal(serialized.afterOpen.generate,false);assert.equal(serialized.afterOpen.open,false);
+  assert.match(serialized.afterGenerate.status,/Exact identity was not verified/);
+  assert.match(serialized.afterOpen.status,/Exact identity was not verified/);
+
+  // Ensure folder tab is active; movie previews start from a movie's own card.
   await evaluate('document.querySelector("#folder-tab").click();true');
   await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="folder"'),"folder tab active");
-  await evaluate('const d=document.querySelector("#movie-contact-disclosure"); d.open=true; document.querySelector("#movie-sheets-refresh").click(); true');
-  await waitFor(()=>evaluate('document.querySelectorAll("#movie-sheet-root .movie-contact-row").length>=1'),"movie contact rows listed");
+  assert.equal(await evaluate('document.querySelectorAll("#movie-contact-disclosure").length'),0,"movie inventory is not separate from the browser");
+  assert.equal(await evaluate('document.querySelectorAll("#library-list .movie-contact-row").length'),0,"movie frames are not generated eagerly");
+  await evaluate(`(()=>{const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")].find(x=>/abcd9999/i.test(x.querySelector(".asset-row")?.textContent||""));wrap?.querySelector(".movie-inline-show")?.click();return !!wrap;})()`);
+  await waitFor(()=>evaluate('document.querySelectorAll("#library-list .movie-contact-row").length>=1'),"inline movie card mounted");
 
-  const before = await evaluate(`(()=>({href:location.href,view:document.querySelector('.workspace').dataset.libraryView,search:document.querySelector('#search').value,type:document.querySelector('#type-filter').value,rows:[...document.querySelectorAll('#movie-sheet-root .movie-contact-row')].map(r=>r.textContent.replace(/\s+/g,' ').trim())}))()`);
-  assert.equal(before.view, "folder");
-
-  // Fail-closed identity (meaningful): known-label row has identity but synthetic bytes do not match
-  // the canonical hash, so Generate local frames must NOT auto-select; it must fail closed.
-  await evaluate(`(()=>{const rows=[...document.querySelectorAll('#movie-sheet-root .movie-contact-row')]; const row=rows.find(r=>/da4428a1/i.test(r.textContent)); if(!row) throw Error('known row missing: '+rows.map(r=>r.textContent).join(' | ')); const btn=[...row.querySelectorAll('button')].find(b=>b.textContent.trim()==='Generate local frames'); btn.click(); return true;})()`);
-  await waitFor(()=>evaluate(`(()=>{const s=document.querySelector('#movie-sheet-root .movie-contact-status')?.textContent||''; return /Exact identity was not verified|cancelled|failed|unavailable/i.test(s);})()`),"fail-closed identity message");
-  const failClosed = await evaluate(`(()=>{const root=document.querySelector('#movie-sheet-root'); const status=root.querySelector('.movie-contact-status')?.textContent||''; const manual=[...root.querySelectorAll('button')].find(b=>b.textContent.trim()==='Choose local file manually'); const sheet=root.querySelector('.movie-contact-sheet'); return {status, manualHidden: manual?manual.hidden:null, manualExists: !!manual, sheetHidden: sheet?sheet.hidden:null};})()`);
-  assert.match(failClosed.status, /Exact identity was not verified/);
-  assert.equal(failClosed.manualHidden, true, "manual chooser is not wired in app; fail-closed must not auto-open a picker");
-  assert.notEqual(failClosed.sheetHidden, false, "no preview sheet should be shown on identity mismatch");
-
-  // Click-through: Open in viewer (same browser tab) for the known row.
-  await evaluate(`(()=>{const rows=[...document.querySelectorAll('#movie-sheet-root .movie-contact-row')]; const row=rows.find(r=>/da4428a1/i.test(r.textContent)); const btn=[...row.querySelectorAll('button')].find(b=>b.textContent.trim()==='Open in viewer'); if(!btn) throw Error('Open in viewer button missing'); btn.click(); return true;})()`);
-
-  const after = await evaluate(`(()=>({href:location.href,view:document.querySelector('.workspace').dataset.libraryView,search:document.querySelector('#search').value,type:document.querySelector('#type-filter').value,visibleRows:[...document.querySelectorAll('#library-list .asset-row')].map(r=>r.textContent.replace(/\s+/g,' ').trim())}))()`);
-
-  // Same tab: URL unchanged and no extra page target created by the click.
-  assert.equal(after.href, before.href, "Open in viewer must not navigate to a different URL");
+  // A synthetic local movie can be sampled, survive a favorite rerender,
+  // and then open in the actual movie preview in this same tab.
+  await evaluate(`(()=>{const wrap=[...document.querySelectorAll("#library-list .asset-row-wrap")].find(x=>/abcd9999/i.test(x.querySelector(".asset-row")?.textContent||""));wrap?.querySelector(".movie-inline-show")?.click();return !!wrap;})()`);
+  await waitFor(()=>evaluate('([...document.querySelectorAll("#library-list .movie-contact-row")].some(r=>/abcd9999/i.test(r.textContent)&&/Local preview ready/.test(r.textContent)))'),"generic local movie frames ready");
+  const ready=await evaluate(`(()=>{const row=[...document.querySelectorAll('#library-list .movie-contact-row')].find(r=>/abcd9999/i.test(r.textContent));return {src:row.querySelector('.movie-contact-sheet')?.getAttribute('src'),hidden:row.querySelector('.movie-contact-sheet')?.hidden};})()`);
+  assert.ok(ready.src);assert.equal(ready.hidden,false);
+  await evaluate(`(()=>{document.querySelector('#library-list .asset-row-wrap[data-favorite-row] .fav-toggle').click();return true;})()`);
+  await waitFor(()=>evaluate('([...document.querySelectorAll("#library-list .movie-contact-row")].some(r=>/abcd9999/i.test(r.textContent)&&r.querySelector(".movie-contact-sheet")?.getAttribute("src")))'),"ready movie card survives favorite rerender");
+  const retained=await evaluate(`(()=>{const row=[...document.querySelectorAll('#library-list .movie-contact-row')].find(r=>/abcd9999/i.test(r.textContent));return {src:row.querySelector('.movie-contact-sheet')?.getAttribute('src'),hidden:row.querySelector('.movie-contact-sheet')?.hidden};})()`);
+  assert.deepEqual(retained,ready,"same-identity favorites rerender preserves the ready sheet URL and image");
+  await evaluate(`(()=>{const row=[...document.querySelectorAll('#library-list .movie-contact-row')].find(r=>/abcd9999/i.test(r.textContent));row.querySelectorAll('button')[1].click();return true;})()`);
+  await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="files"&&document.querySelector("#asset-title").textContent==="abcd9999.bin"'),"Open in viewer opens the local movie preview");
+  assert.equal(await evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")'),"true");
   const targetsAfter=(await cdp.call("Target.getTargets")).targetInfos.filter(i=>i.type==="page").length;
-  assert.equal(targetsAfter, targetsBefore + 1, "Open in viewer must not open a new browser tab");
-
-  // Correct folder search + movie type.
-  assert.equal(after.view, "folder");
-  assert.equal(after.type, "movie", "type filter must be set to movie");
-  assert.match(after.search.toLowerCase(), /da4428a1/, "search must be set to the selected movie identifier");
-  assert.ok(after.visibleRows.length >= 1, "filtered folder list should show the movie row");
-  assert.ok(after.visibleRows.some(r => /da4428a1/i.test(r)), "visible row should correspond to the selected movie: " + JSON.stringify(after.visibleRows));
+  assert.equal(targetsAfter, targetsBefore + 1, "Open in viewer must keep the same browser tab");
 });

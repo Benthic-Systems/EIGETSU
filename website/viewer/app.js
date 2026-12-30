@@ -108,7 +108,7 @@ const typeFilters={files:"all",folder:"all"};
 let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoadGeneration=0;
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false,category:""};
 const MAX_CATALOG_BYTES=256*1024*1024;
-let folderQuery="",sessionQuery="",folderLimit=100,folderGeneration=0,folderWorker=null,movieContactSheets=null;
+let folderQuery="",sessionQuery="",folderLimit=100,folderGeneration=0,folderWorker=null,movieContactSheets=null,movieContactCard=null,movieContactKey=null;
 let folder={name:"",files:[],archives:[],entries:[],databases:[],movieHeaderFailures:[],hiddenBins:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
@@ -340,7 +340,7 @@ function setLibraryTab(tab, opts={}){
   for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
   document.querySelector(".library").hidden = catalog||folderView;
   // Full-width browse workspaces expose Preview in the toolbar (and mobile needs it to reach the preview).
-  { const ps=$("preview-shortcut"); if(ps) ps.disabled=!(catalog||folderView||window.matchMedia("(max-width: 600px)").matches); }
+  { const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!catalog&&!folderView)); }
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
   for(const id of ["folder-panel","folder-inspector"])$(id).hidden=!folderView;
   $("search").value=folderView?folderQuery:(libraryViewSearch.get(tab)??(catalog||favoritesView||recentView?"":sessionQuery));
@@ -467,7 +467,7 @@ document.addEventListener("focusout",event=>{
 workspaceNarrowMedia.addEventListener("change",()=>{
   const narrow=workspaceNarrowMedia.matches,workspace=document.querySelector(".workspace");
   $("tablet-inspector-back").hidden=!(workspace.dataset.mobileInspector==="open"&&narrow);
-  const ps=$("preview-shortcut"); if(ps) ps.disabled=!(libraryTab==="catalog"||libraryTab==="folder"||narrow);
+  const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(libraryTab!=="catalog"&&libraryTab!=="folder"));
   if(libraryTab==="catalog"){
     const detail=document.querySelector(".catalog-browser-layout").dataset.catalogPanel==="detail";
     const back=$("catalog-back"),focused=document.activeElement===document.body?lastCatalogFocus:document.activeElement;
@@ -489,7 +489,6 @@ function openAppearance(){
   $("inspector-tab-model").scrollIntoView({block:"nearest"});
 }
 $("mobile-appearance").addEventListener("click",openAppearance);
-$("overview-appearance").addEventListener("click",openAppearance);
 $("preview-shortcut").addEventListener("click",()=>{if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}focusPreview();});
 $("preview-back").addEventListener("click",()=>{
   notice("");
@@ -581,7 +580,8 @@ function listCatalog(){
   // Sort identified entries by name; retain evidence order for research and unverified entries.
   const entries=filtered.map((e,i)=>({e,i})).sort((a,b)=>{
     const pa=catalogEntryPriority(a.e), pb=catalogEntryPriority(b.e);
-    return pa-pb || (pa===0?a.e.name.localeCompare(b.e.name,undefined,{sensitivity:"base"}):0) || a.i-b.i;
+    return pa-pb || (pa===0?(a.e.name.localeCompare(b.e.name,undefined,{sensitivity:"base"})||
+      String(a.e.variant??"").localeCompare(String(b.e.variant??""),undefined,{sensitivity:"base"})):0) || a.i-b.i;
   }).map(x=>x.e);
   root.replaceChildren();
   if(!entries.some(e=>e.id===catalogSelection))catalogSelection=entries[0]?.id??null;
@@ -599,8 +599,9 @@ function listCatalog(){
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.id===localCinematicLabel.id?"film":"cube"));
     const text=node("span",undefined,"asset-text");
     const categoryLabel=categoryNames[catalogEntryCategory(entry)]||"Asset";
-    const meta=[categoryLabel, entry.variant, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
+    const meta=[categoryLabel, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
     text.append(node("span",entry.name,"asset-name"),node("span",meta,"asset-kind"));
+    if(entry.variant&&entry.variant!==categoryLabel)text.append(node("span",entry.variant,"asset-variant"));
     b.append(ico,text);b.addEventListener("click",()=>{
       cancelWishOpen();
       wishManualFallback=false;
@@ -934,19 +935,27 @@ function folderWhyText(){
   lines.push("Saved locally: folder index and session settings only (names, paths, IDs, fingerprints, view state). Game file contents are not saved or uploaded.");
   return lines.join(" ");
 }
-let folderManagementConnected=false,folderRecentRequest=0,folderRecentGeneration=-1;
+let folderManagementConnected=false,folderManagementBusyOpen=false,folderRecentRequest=0,folderRecentGeneration=-1;
 let folderBrowserCategory="all",folderBrowserSelectionKey=null,folderBrowserLayout="grid";
 function updateFolderBrowser(){
   const connected=!!folder.connected;
   $("folder-panel").dataset.connected=String(connected);
   $("connected-browser").hidden=!connected;
+  $("folder-browser-layout").hidden=!connected;
   const start=$("viewer-start"); if(start) start.hidden=connected;
   const guide=$("folder-guide"); if(guide) guide.hidden=connected;
-  if(connected!==folderManagementConnected){
+  if(folder.indexing||folder.reconnecting){
+    $("folder-management").open=true;
+    folderManagementBusyOpen=true;
+  }else if(folderManagementBusyOpen){
+    $("folder-management").open=false;
+    folderManagementBusyOpen=false;
+  }else if(connected!==folderManagementConnected){
     $("folder-management").open=!connected;
     folderManagementConnected=connected;
     if(!connected){folderRecentGeneration=-1;folderRecentRequest++;}
   }
+  folderManagementConnected=connected;
   // A reconnect can finish indexing after the browser first becomes visible.
   // Resolve saved recents once the complete set of entries is available.
   if(connected&&folder.finished&&folderRecentGeneration!==folderGeneration){
@@ -972,7 +981,7 @@ async function refreshFolderRecent(){
     root.append(button);
     if(++count===5)break;
   }
-  if(!count)root.append(node("p","Opened assets from this folder will appear here.","field-note"));
+  $("folder-recent-section").hidden=!count;
 }
 for(const button of document.querySelectorAll("[data-folder-category]"))button.addEventListener("click",()=>{
   folderBrowserCategory=button.dataset.folderCategory;folderLimit=100;listFolder();
@@ -982,10 +991,6 @@ $("folder-view-toggle").addEventListener("click",event=>{
   folderBrowserLayout=button.dataset.folderLayout;
   for(const control of $("folder-view-toggle").querySelectorAll("[data-folder-layout]"))control.setAttribute("aria-pressed",String(control===button));
   $("library-list").dataset.folderLayout=folderBrowserLayout;
-});
-$("folder-search").addEventListener("click",()=>{
-  if(libraryTab!=="folder")setLibraryTab("folder");
-  $("search").focus();$("search").scrollIntoView({block:"nearest"});
 });
 function folderStatus(){
   updateFolderBrowser();
@@ -1073,21 +1078,48 @@ function rowWithFavorite(row,record,after){
   if(!record)return row;
   const wrap=node("div",undefined,"asset-row-wrap");
   wrap.dataset.favoriteRow=record.identity;
+  if(row.getAttribute("aria-current")==="true")wrap.classList.add("is-current");
   wrap.append(row,favoriteToggle(record,after));
   return wrap;
+}
+function addMovieFrameAction(entry,wrap){
+  if(movieContactSheets&&movieContactKey===entry.key&&movieContactCard){wrap.append(movieContactCard);return;}
+  const card=node("div",undefined,"movie-inline-card");
+  const show=node("button","Generate local frames","secondary movie-inline-show");
+  show.type="button";
+  const content=node("div",undefined,"movie-inline-content");content.hidden=true;
+  show.addEventListener("click",()=>{
+    if(!folder.connected||!folder.finished){content.hidden=false;content.textContent="Finish indexing the connected folder before generating local frames.";return;}
+    movieContactSheets?.destroy();movieContactSheets=null;movieContactCard=card;movieContactKey=entry.key;
+    content.hidden=false;
+    movieContactSheets=createMovieContactSheets({root:content,entries:[entry],knownLabels:{[localCinematicLabel.fileId]:localCinematicLabel.name,[localCinematicLabel.filename]:localCinematicLabel.name},
+      identityFor:item=>String(item.fileId??"").toLowerCase()===localCinematicLabel.fileId||String(item.name??"").toLowerCase()===localCinematicLabel.filename.toLowerCase()?localCinematicLabel:null,
+      identityEntries:[...folder.entries,...folder.movieHeaderFailures],read:readFolderEntryBytes,hash:sha256Bytes,
+      getFile:async item=>{if(item.file)return item.file;const bytes=await readFolderEntryBytes(item);return new File([bytes],item.name,{type:"video/mp4"});},
+      onOpen:async(item,file)=>{clearMovieContactSheets();await openFolderEntry({...item,file});}
+    });
+    content.querySelector(".movie-contact-actions button")?.click();
+  });
+  card.append(show,content);wrap.append(card);
+}
+function clearMovieContactSheets(){
+  movieContactSheets?.destroy();movieContactSheets=null;movieContactCard=null;movieContactKey=null;
 }
 function listFolder(restoreFocus){
   folderStatus();
   const root=$("library-list"),active=document.activeElement;
   const focusedFolderKey=active&&root.contains(active)&&active.matches(".asset-row")?active.dataset.folderKey:null;
-  const focus=captureFavoriteFocus(restoreFocus,root);root.replaceChildren();
+  const focus=captureFavoriteFocus(restoreFocus,root);
   const matches=filterFolderAssets(folder.entries,$("search").value,typeFilters.folder);
   syncFolderCategoryRail(matches);
   const visible=matches.filter(entry=>folderBrowserCategory==="all"||folderCategoryForEntry(entry)===folderBrowserCategory);
   if(folderBrowserSelectionKey&&!visible.some(entry=>entry.key===folderBrowserSelectionKey))folderBrowserSelectionKey=null;
   const count=Math.min(visible.length,folderLimit);
+  const listed=visible.slice(0,count);
+  if(movieContactSheets&&!listed.some(entry=>entry.key===movieContactKey))clearMovieContactSheets();
+  root.replaceChildren();
   const groups=new Map();
-  for(const entry of visible.slice(0,count)){
+  for(const entry of listed){
     const type=entry.movie?"Movies":entry.ext==="g1m"?"Models":entry.ext==="g1t"||entry.ext==="texinfo"?"Textures":"Other supported files";
     if(!groups.has(type))groups.set(type,[]);
     groups.get(type).push(entry);
@@ -1110,7 +1142,9 @@ function listFolder(restoreFocus){
       b.title=entry.path+" · "+entry.name;
       b.setAttribute("aria-current",String(folderBrowserSelectionKey===entry.key));b.append(ico,text);
       b.addEventListener("click",()=>selectFolderBrowserEntry(entry));
-      root.append(rowWithFavorite(b,favoriteRecordForEntry(entry),(state)=>{if(libraryTab==="folder")listFolder(state);}));
+      const wrap=rowWithFavorite(b,favoriteRecordForEntry(entry),(state)=>{if(libraryTab==="folder")listFolder(state);});
+      if(entry.movie)addMovieFrameAction(entry,wrap);
+      root.append(wrap);
     }
   }
   if(!visible.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives.":"No matching assets."):"Choose a game folder to begin.","empty-list"));
@@ -1265,7 +1299,7 @@ function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
 }
 function resetFolder(){
-  movieContactSheets?.cancel();movieContactSheets?.destroy();movieContactSheets=null;
+  clearMovieContactSheets();
   cancelCatalogOpen();
   meshGroupViews.get(previewModelItem)?.invalidateFolder?.();
   folderGeneration++;speculationContexts.bumpFolder();looseProgress=null;stopFolderWorker();
@@ -5800,7 +5834,6 @@ function show(){
   }
 
   $("mobile-appearance").hidden=!hasAppearance;
-  $("overview-appearance").hidden=!hasAppearance;
   // The timeline follows the asset kind (remembered per kind).
   applyTimelineForAsset(item.kind);
   $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
@@ -6101,19 +6134,9 @@ $("session-restore").addEventListener("change",()=>{
 });
 $("session-reset").addEventListener("click",()=>void resetSession());
 $("folder-tab").addEventListener("click",()=>{if(libraryTab!=="folder")setLibraryTab("folder");});
-$("movie-sheets-refresh").addEventListener("click",()=>{
-  movieContactSheets?.destroy();
-  const entries=[...folder.entries,...folder.movieHeaderFailures].filter(entry=>entry.ext==="bin"&&(entry.movie||entry.movieHeaderUnreadable));
-  if(!folder.connected||!folder.finished){$("movie-sheet-root").textContent="Connect and finish indexing a local folder first.";return;}
-  if(!entries.length){$("movie-sheet-root").textContent="No indexed movie files are available.";return;}
-  movieContactSheets=createMovieContactSheets({root:$("movie-sheet-root"),entries,knownLabels:{[localCinematicLabel.fileId]:localCinematicLabel.name,[localCinematicLabel.filename]:localCinematicLabel.name},
-    identityFor:entry=>String(entry.fileId??"").toLowerCase()===localCinematicLabel.fileId||String(entry.name??"").toLowerCase()===localCinematicLabel.filename.toLowerCase()?localCinematicLabel:null,
-    read:readFolderEntryBytes,hash:sha256Bytes,
-    getFile:async entry=>{if(entry.file)return entry.file;const bytes=await readFolderEntryBytes(entry);return new File([bytes],entry.name,{type:"video/mp4"});},
-    onOpen:entry=>{folderQuery=entry.fileId||entry.name;typeFilters.folder="movie";folderLimit=100;if(libraryTab!=="folder"){setLibraryTab("folder");}else{$("search").value=folderQuery;$("type-filter").value="movie";listFolder();}}
-  });
-});
-$("movie-sheets-cancel").addEventListener("click",()=>movieContactSheets?.cancel());
+$("viewer-start-choose").addEventListener("click",()=>void pickFolder());
+$("viewer-start-open").addEventListener("click",()=>$("open").click());
+$("viewer-start-sample").addEventListener("click",openSampleModel);
 $("folder-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await chooseFolder(files);});
 $("folder-cancel").addEventListener("click",()=>{
   const reconnecting=folder.reconnecting;
@@ -6305,12 +6328,14 @@ $("catalog-folder").addEventListener("click",()=>{
   folderQuery=entry.fileId||entry.name;libraryViewSearch.set("folder",folderQuery);typeFilters.folder="model";folderBrowserCategory="model";folderBrowserSelectionKey=null;folderLimit=100;setLibraryTab("folder");
   if(!folder.name)void pickFolder();
 });
-$("try-sample").addEventListener("click",()=>{
+function openSampleModel(){
   current=library.find(item=>item.id==="demo-model").id;
   textureIndex=0;surface="";surfaceIndex=-1;
   revealCurrent();setLibraryTab("files");
   $("asset-title").focus();
-});
+}
+$("try-sample").addEventListener("click",openSampleModel);
+$("viewer-start-sample").addEventListener("click",openSampleModel);
 $("files-tab").addEventListener("click",()=>{if(libraryTab!=="files")setLibraryTab("files",{restoreTimeline:true});});
 $("favorites-tab").addEventListener("click",()=>{if(libraryTab!=="favorites")setLibraryTab("favorites");});
 $("recent-tab").addEventListener("click",()=>{if(libraryTab!=="recent")setLibraryTab("recent");});
@@ -7786,7 +7811,7 @@ function applyWorkspaceLayout(){
   document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
   document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
   document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
-  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.disabled=!(libraryTab==="catalog"||libraryTab==="folder"||window.matchMedia("(max-width: 600px)").matches);
+  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.setAttribute("aria-pressed",String(libraryTab!=="catalog"&&libraryTab!=="folder"));
   document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
   document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
   $("layout-preset").value=layout.preset;
@@ -7953,8 +7978,10 @@ function setupDiagnostics(){
 }
 function setDistractionFree(on){
   document.body.classList.toggle("distraction-free",on);
-  $("fullscreen-toggle").setAttribute("aria-pressed",String(on));
-  $("fullscreen-toggle").setAttribute("aria-label",on?"Exit fullscreen workspace":"Fullscreen workspace");
+  const button=$("fullscreen-toggle");
+  button.setAttribute("aria-pressed",String(on));
+  button.setAttribute("aria-label",on?"Exit fullscreen workspace":"Enter fullscreen workspace");
+  button.textContent=on?"Exit fullscreen":"Enter fullscreen";
 }
 async function toggleFullscreen(){
   const on=!document.body.classList.contains("distraction-free");
@@ -8420,7 +8447,7 @@ function initWorkspaceShell(){
   if(topbarFolderButton) topbarFolderButton.addEventListener("click",()=>{
     // One management surface: the folder panel. The pill only navigates to it.
     setLibraryTab("folder");
-    (folder.connected?$("folder-search"):$("folder-choose")).focus({preventScroll:true});
+    (folder.connected?$("search"):$("folder-choose")).focus({preventScroll:true});
   });
   $("retry-autolink").addEventListener("click",()=>{
     const item=selected();

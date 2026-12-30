@@ -143,14 +143,15 @@ export async function sampleLocalMovie(file, {
 // Small reusable catalog-to-folder component. It renders 40 rows at a time,
 // samples only after an explicit request, and keeps only the selected sheet.
 export function createMovieContactSheets({
-  root, entries = [], knownLabels = {}, identityFor = () => null,
+  root, entries = [], identityEntries = entries, knownLabels = {}, identityFor = () => null,
   read, hash, getFile = entry => entry.file ?? entry.handle?.getFile?.(),
   chooseManual = null, onOpen = () => {}, documentRef = root?.ownerDocument ?? globalThis.document,
   URLRef = globalThis.URL, frameCount = DEFAULT_FRAME_COUNT, maxRowsPerPage = PAGE_SIZE
 } = {}) {
   if (!root || !documentRef) throw new Error("A browser root element is required.");
-  let shown = 0, generation = 0, abort = null, current = null, currentEntry = null, activeButton = null, activeRow = null;
+  let shown = 0, generation = 0, abort = null, current = null, currentEntry = null, activeButton = null, activeRow = null, operationToken = null;
   const rows = entries.map(entry => movieContactRow(entry, knownLabels));
+  const candidates = Array.isArray(identityEntries) ? identityEntries : entries;
   const list = documentRef.createElement("div"); list.className = "movie-contact-list";
   // Compatibility status node (tests/selectors); inline row status is authoritative UI.
   const compatStatus = documentRef.createElement("p"); compatStatus.className = "movie-contact-status"; compatStatus.setAttribute("role", "status"); compatStatus.hidden = true;
@@ -174,7 +175,8 @@ export function createMovieContactSheets({
   };
   const clearActive = (message = "") => {
     abort?.abort(); abort = null;
-    if (activeButton) activeButton.disabled = false;
+    if (operationToken) restoreOperationButtons(operationToken);
+    else if (activeButton) activeButton.disabled = false;
     activeButton = null;
     const row = activeRow;
     activeRow = null;
@@ -187,6 +189,25 @@ export function createMovieContactSheets({
       row.expansion.hidden = !message;
     } else {
       compatStatus.textContent = message || ""; compatStatus.hidden = !message;
+    }
+  };
+  const restoreOperationButtons = token => {
+    for (const [button, wasDisabled] of token.buttons) button.disabled = wasDisabled;
+  };
+  const beginOperation = (row, button) => {
+    if (operationToken) return null;
+    const buttons = [...root.querySelectorAll(".movie-contact-actions button, .movie-contact-inline-controls button:not(.secondary)")].map(control => [control, control.disabled]);
+    const token = {request: ++generation, controller: new AbortController(), row, button, buttons};
+    operationToken = token; abort = token.controller; activeButton = button; activeRow = row;
+    for (const [control] of buttons) control.disabled = true;
+    return token;
+  };
+  const finishOperation = token => {
+    restoreOperationButtons(token);
+    if (activeButton === token.button) activeButton = null;
+    if (operationToken === token) {
+      operationToken = null;
+      if (abort === token.controller) abort = null;
     }
   };
   const renderPage = () => {
@@ -214,28 +235,46 @@ export function createMovieContactSheets({
       sample.addEventListener("click", () => void select(row, sample, false));
       manual.addEventListener("click", () => void select(row, manual, true));
       cancel.addEventListener("click", () => { if (activeRow === row) clearActive("Preview cancelled."); });
-      open.addEventListener("click", () => onOpen(row.entry));
+      open.addEventListener("click", () => void openInViewer(row, open));
       section.append(heading, actions, expansion); list.append(section);
     }
     more.hidden = shown >= rows.length;
   };
+  async function openInViewer(row, button) {
+    const token = beginOperation(row, button);
+    if (!token) return;
+    const live = () => operationToken === token && token.request === generation && !token.controller.signal.aborted;
+    setRowStatus(row, "Checking the local movie identity.");
+    try {
+      const source = await resolveMovieContactFile(row.entry, {entries:candidates, identity:identityFor(row.entry), read, hash, isLive:live});
+      if (!live()) return;
+      if (source.status === "cancelled") { setRowStatus(row, "Movie selection cancelled."); return; }
+      if (source.manualRequired) { setRowStatus(row, "Exact identity was not verified. The movie was not opened."); return; }
+      const file = typeof source.entry?.slice === "function" ? source.entry : await getFile(source.entry);
+      if (!live()) return;
+      if (!file) throw new Error("The local movie is unavailable. Reconnect the game folder or choose it manually.");
+      await onOpen(source.entry, file, {exact:!!source.exact});
+    } catch (error) {
+      if (live()) setRowStatus(row, error.name === "AbortError" ? "Movie selection cancelled." : (error.message || "Could not open this local movie."));
+    } finally { finishOperation(token); }
+  }
   async function select(row, button, manualChoice = false) {
-    const request = ++generation;
-    // Cancel previous work without jumping scroll; keep other rows intact.
-    if (activeRow && activeRow !== row) { resetRow(activeRow); }
-    abort?.abort(); if(activeButton)activeButton.disabled=false;activeButton=button;activeRow=row;abort = new AbortController();
-    current?.release(); current = null; currentEntry = null; row.sheet.hidden = true; row.sheet.removeAttribute("src");
+    const previousRow = activeRow;
+    const token = beginOperation(row, button);
+    if (!token) return;
+    if (previousRow && previousRow !== row) resetRow(previousRow);
+    current?.release(); current = null; currentEntry = null;
+    row.sheet.hidden = true; row.sheet.removeAttribute("src");
     row.expansion.hidden = false; row.status.hidden = false; row.manualButton.hidden = true; row.cancel.hidden = false;
-    button.disabled = true; setRowStatus(row, "Checking the local movie…");
-    const live = () => request === generation && !abort.signal.aborted;
+    setRowStatus(row, "Checking the local movie.");
+    const live = () => operationToken === token && token.request === generation && !token.controller.signal.aborted;
     try {
       let source;
       if (manualChoice) {
-        // Start the chooser from its click handler so browser file-picker
-        // transient activation remains available after an exact-match failure.
-        const chosen = await chooseManual({movie: row.entry, exactStatus: row.exactStatus});
-        source = chosen ? {status: "manual", entry: chosen, exact: false} : {status: "cancelled"};
-      } else source = await resolveMovieContactFile(row.entry, {entries, identity: identityFor(row.entry), read, hash, isLive: live});
+        // Start the chooser from its click handler so browser file-picker transient activation remains available.
+        const chosen = await chooseManual({movie:row.entry, exactStatus:row.exactStatus});
+        source = chosen ? {status:"manual", entry:chosen, exact:false} : {status:"cancelled"};
+      } else source = await resolveMovieContactFile(row.entry, {entries:candidates, identity:identityFor(row.entry), read, hash, isLive:live});
       if (!live()) return;
       if (source.status === "cancelled") { setRowStatus(row, "Movie selection cancelled."); row.cancel.hidden = true; return; }
       if (source.manualRequired) {
@@ -250,8 +289,8 @@ export function createMovieContactSheets({
       const file = typeof source.entry?.slice === "function" ? source.entry : await getFile(source.entry);
       if (!live()) return;
       if (!file) throw new Error("The local movie is unavailable. Reconnect the game folder or choose it manually.");
-      setRowStatus(row, "Generating muted local frames…");
-      const sampled = await sampleLocalMovie(file, {documentRef, URLRef, frameCount, signal: abort.signal});
+      setRowStatus(row, "Generating muted local frames.");
+      const sampled = await sampleLocalMovie(file, {documentRef, URLRef, frameCount, signal:token.controller.signal});
       if (!live()) { sampled.release(); return; }
       current = sampled; currentEntry = row.entry; row.sheet.src = sampled.url; row.sheet.hidden = false;
       setRowStatus(row, "Local preview ready · " + sampled.frameTimes.length + " frames · audio not played.");
@@ -261,7 +300,7 @@ export function createMovieContactSheets({
         setRowStatus(row, error.name === "AbortError" ? "Preview cancelled." : (error.message || "Could not preview this local movie."));
         row.cancel.hidden = true;
       }
-    } finally { if (request === generation) {button.disabled = false; if(activeButton===button) activeButton=null;} }
+    } finally { finishOperation(token); }
   }
   more.addEventListener("click", renderPage);
   root.replaceChildren(list, more, compatStatus);
