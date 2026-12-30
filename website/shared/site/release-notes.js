@@ -58,29 +58,37 @@
     }
   ];
   releases.candidate = {
-    id: "2026-12-29.1",
-    title: "Viewer workspace, local movie, and website candidate",
+    id: "2026-12-30.1",
+    title: "Asset Viewer workspaces, browsing, and website candidate",
     highlights: [
-      "Browse Game Folder and Catalog in dedicated workspaces while keeping the Asset Library compact.",
-      "Generate movie contact sheet frames locally inside each movie card.",
-      "Use overlaid cinematic playback controls, with model lighting and background controls kept separate."
+      "Browse Game Folder and Catalog in dedicated full-width workspaces while keeping the Asset Library compact.",
+      "Generate and review local movie contact sheets inside each movie card.",
+      "Find assets with clearer categories, compact lists and more useful catalog actions.",
+      "See inferred default mesh visibility for Iori base/DLC and Saber DLC; visual parity still needs verification.",
+      "Read clearer asset and website updates, including What's New, Translation Hub, and accessible navigation."
     ],
     basedOn: { releaseId: "2026-12-28.3", deployedCommit: "05e5697d98b1357fc0a2cf47f827e021e1c12b22" },
     categories: [
       { name: "Asset Viewer", notes: [
         { title: "Full-width browsing", text: "Game Folder and Catalog have dedicated workspaces; the Asset Library stays compact." },
-        { title: "Movie contact sheets", text: "Generate local frames directly inside each movie's card." },
+        { title: "Movie contact sheets", text: "Generate local frames directly inside each movie's card. If a movie cannot be matched or read safely, the viewer offers a manual fallback." },
         { title: "Cinematic player", text: "Playback controls overlay the video and hide when idle. Model lighting and background controls stay separate." },
-        { title: "A Wish captions", text: "The verified connected-folder archive can automatically supply observed English timing; manual selection remains available. Dialogue audio, effects and music are not matched." },
-        { title: "Cleaner workspace", text: "Resizable Research panel, consistent collapse controls, full-row removal hover and Undo, and a more readable library." },
-        { title: "Character previews", text: "Improved eye-overlay blending, lighting and viewport appearance; real-model fidelity needs visual confirmation." }
+        { title: "A Wish captions", text: "A verified connected-folder archive can automatically supply observed English timing; manual selection remains available. Dialogue audio, effects, and music are not matched." },
+        { title: "Catalog browsing", text: "Browse identified models and variants, view exact file IDs and local file status, and open selected assets in Preview." },
+        { title: "Character previews", text: "Improved eye-overlay blending, background and lighting controls, and viewport appearance; real-model fidelity still needs visual confirmation." },
+        { title: "Inferred visibility", text: "Default visibility presets are available for Miyamoto Iori, Iori DLC and Saber DLC when the exact local model matches. These are inferred appearances, not verified in-game defaults." },
+        { title: "Favorites", text: "Favorite placement and focus are improved." },
+        { title: "Cleaner workspace", text: "A compact welcome screen, clearer indexing progress and Cancel control, denser file lists, resizable Research panel, and Undo for removing session files." },
+        { title: "Background controls", text: "Choose background presets or expand custom HEX/RGB colors; lighting stays separate." }
       ] },
       { name: "Image Archive", notes: [
         { title: "Clearer galleries", text: "Visible collection labels and responsive mobile collection controls." }
       ] },
       { name: "Website", notes: [
         { title: "Translation Hub", text: "Open it directly from Explore. Human translation is still pending." },
-        { title: "Readable What's New", text: "Major changes are highlighted. This preview is not a published release." }
+        { title: "Accessible navigation", text: "Shared navigation is accessible across pages." },
+        { title: "Publication journal", text: "Release history distinguishes confirmed publication dates from the build date." },
+        { title: "What's New", text: "Major changes are highlighted in the What's New panel." }
       ] }
     ]
   };
