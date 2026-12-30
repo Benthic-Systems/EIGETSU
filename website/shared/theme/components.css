@@ -43,7 +43,10 @@
   letter-spacing: 0.02em;
   cursor: pointer;
 }
-.eigetsu-theme-control button:hover { color: var(--eigetsu-text-primary); }
+.eigetsu-theme-control button:hover {
+  color: var(--eigetsu-text-primary);
+  background: color-mix(in srgb, var(--eigetsu-selected-fill) 22%, transparent);
+}
 .eigetsu-theme-control button[aria-pressed="true"] {
   background: var(--eigetsu-selected-fill);
   color: var(--eigetsu-selected-text);
@@ -53,6 +56,11 @@
   outline: 2px solid var(--eigetsu-focus);
   outline-offset: 2px;
 }
+.eigetsu-theme-select:hover { border-color: var(--eigetsu-border-strong); }
+.eigetsu-theme-control button:disabled,
+.eigetsu-theme-select:disabled,
+.eigetsu-release-close:disabled,
+.eigetsu-release-index button:disabled { opacity: 0.5; cursor: not-allowed; }
 .eigetsu-theme-select {
   display: none;
   min-height: 38px;
@@ -79,6 +87,10 @@
   border-color: var(--eigetsu-border-control);
 }
 .eigetsu-on-chrome .eigetsu-theme-control button { color: var(--eigetsu-chrome-muted); }
+.eigetsu-on-chrome .eigetsu-theme-control button:hover {
+  color: var(--eigetsu-text-on-chrome);
+  background: color-mix(in srgb, var(--eigetsu-chrome-action-fill) 24%, transparent);
+}
 .eigetsu-on-chrome .eigetsu-theme-control button[aria-pressed="true"] {
   background: var(--eigetsu-chrome-action-fill);
   color: var(--eigetsu-chrome-action-text);

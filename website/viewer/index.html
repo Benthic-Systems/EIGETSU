@@ -54,11 +54,11 @@
             <div class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
               <p class="eigetsu-nav-purpose">Browse local media, dialogue and translation tools.</p>
               <ul class="eigetsu-nav-links">
-                <li><a href="../"><span class="eigetsu-nav-icon" aria-hidden="true">⌂</span><span class="eigetsu-nav-link-label">Explore overview</span></a></li>
-                <li><a href="../viewer/" aria-current="page"><span class="eigetsu-nav-icon" aria-hidden="true">◫</span><span class="eigetsu-nav-link-label">Asset Viewer</span></a></li>
-                <li><a href="../dialogue/"><span class="eigetsu-nav-icon" aria-hidden="true">▤</span><span class="eigetsu-nav-link-label">Dialogue Viewer</span></a></li>
-                <li><a href="../archive/"><span class="eigetsu-nav-icon" aria-hidden="true">▧</span><span class="eigetsu-nav-link-label">Image Archive</span></a></li>
-                <li><a href="../research/tools/translation/"><span class="eigetsu-nav-icon" aria-hidden="true">⇄</span><span class="eigetsu-nav-link-label">Translation Hub</span></a></li>
+                <li><a href="../"><span class="eigetsu-nav-link-label">Explore overview</span></a></li>
+                <li><a href="../viewer/" aria-current="page"><span class="eigetsu-nav-link-label">Asset Viewer</span></a></li>
+                <li><a href="../dialogue/"><span class="eigetsu-nav-link-label">Dialogue Viewer</span></a></li>
+                <li><a href="../archive/"><span class="eigetsu-nav-link-label">Image Archive</span></a></li>
+                <li><a href="../research/tools/translation/"><span class="eigetsu-nav-link-label">Translation Hub</span></a></li>
               </ul>
             </div>
           </li>
@@ -67,14 +67,14 @@
             <div class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
               <p class="eigetsu-nav-purpose">Read methods, datasets, tools and publications.</p>
               <ul class="eigetsu-nav-links">
-                <li><a href="../research/"><span class="eigetsu-nav-icon" aria-hidden="true">⌕</span><span class="eigetsu-nav-link-label">Research overview</span></a></li>
-                <li><a href="../research/computer-graphics/"><span class="eigetsu-nav-icon" aria-hidden="true">◇</span><span class="eigetsu-nav-link-label">Computer Graphics</span></a></li>
-                <li><a href="../research/dialogue-narrative/"><span class="eigetsu-nav-icon" aria-hidden="true">▤</span><span class="eigetsu-nav-link-label">Dialogue and Narrative</span></a></li>
-                <li><a href="../research/game-data-formats/"><span class="eigetsu-nav-icon" aria-hidden="true">⌘</span><span class="eigetsu-nav-link-label">Game Data and Formats</span></a></li>
-                <li><a href="../research/community-modding/"><span class="eigetsu-nav-icon" aria-hidden="true">◎</span><span class="eigetsu-nav-link-label">Community and Modding</span></a></li>
-                <li><a href="../research/tools/"><span class="eigetsu-nav-icon" aria-hidden="true">⚒</span><span class="eigetsu-nav-link-label">Development Tools</span></a></li>
-                <li><a href="../research/tools/dialogue-workbench/"><span class="eigetsu-nav-icon" aria-hidden="true">▣</span><span class="eigetsu-nav-link-label">Dialogue Workbench</span></a></li>
-                <li><a href="../research/publications/"><span class="eigetsu-nav-icon" aria-hidden="true">▥</span><span class="eigetsu-nav-link-label">Searchable Publications</span></a></li>
+                <li><a href="../research/"><span class="eigetsu-nav-link-label">Research overview</span></a></li>
+                <li><a href="../research/computer-graphics/"><span class="eigetsu-nav-link-label">Computer Graphics</span></a></li>
+                <li><a href="../research/dialogue-narrative/"><span class="eigetsu-nav-link-label">Dialogue and Narrative</span></a></li>
+                <li><a href="../research/game-data-formats/"><span class="eigetsu-nav-link-label">Game Data and Formats</span></a></li>
+                <li><a href="../research/community-modding/"><span class="eigetsu-nav-link-label">Community and Modding</span></a></li>
+                <li><a href="../research/tools/"><span class="eigetsu-nav-link-label">Development Tools</span></a></li>
+                <li><a href="../research/tools/dialogue-workbench/"><span class="eigetsu-nav-link-label">Dialogue Workbench</span></a></li>
+                <li><a href="../research/publications/"><span class="eigetsu-nav-link-label">Searchable Publications</span></a></li>
               </ul>
             </div>
           </li>
@@ -101,7 +101,7 @@
         <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
         <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
         <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" aria-pressed="true">Preview</button>
-        <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
+        <button id="open" class="secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg> Open files</button>
         <details id="viewer-tools" class="viewer-tools">
           <summary>Workspace options</summary>
           <div class="viewer-tool-controls">
@@ -234,17 +234,22 @@
           <div class="popover-heading"><strong>Background</strong><button class="popover-close" type="button" aria-label="Close background controls">×</button></div>
           <p class="popover-note">Viewer display only. Model and texture colors are unchanged.</p>
           <div class="background-presets" role="group" aria-label="Neutral background presets">
-            <button type="button" class="background-preset" data-background-choice="dark" aria-label="Neutral dark background"><span class="preset-swatch swatch-dark"></span><span>Dark</span></button>
-            <button type="button" class="background-preset" data-background-choice="mid" aria-label="Neutral mid background"><span class="preset-swatch swatch-mid"></span><span>Mid</span></button>
-            <button type="button" class="background-preset" data-background-choice="light" aria-label="Neutral light background"><span class="preset-swatch swatch-light"></span><span>Light</span></button>
+            <button type="button" class="background-preset" data-background-choice="dark" aria-label="Neutral dark background" aria-pressed="false"><span class="preset-swatch swatch-dark"></span><span>Dark</span></button>
+            <button type="button" class="background-preset" data-background-choice="mid" aria-label="Neutral mid background" aria-pressed="true"><span class="preset-swatch swatch-mid"></span><span>Mid</span></button>
+            <button type="button" class="background-preset" data-background-choice="light" aria-label="Neutral light background" aria-pressed="false"><span class="preset-swatch swatch-light"></span><span>Light</span></button>
           </div>
-          <label class="custom-color-row">Custom color <input id="viewport-custom-color" type="color" value="#303747" aria-label="Custom viewport background color"></label>
-          <label class="custom-color-row">HEX <input id="viewport-custom-hex" type="text" value="#303747" maxlength="7" pattern="#[0-9a-fA-F]{6}" autocomplete="off" spellcheck="false"></label>
-          <div class="rgb-fields" role="group" aria-label="Custom color RGB values">
-            <label>R <input id="viewport-custom-r" type="number" min="0" max="255" step="1" value="48"></label>
-            <label>G <input id="viewport-custom-g" type="number" min="0" max="255" step="1" value="55"></label>
-            <label>B <input id="viewport-custom-b" type="number" min="0" max="255" step="1" value="71"></label>
-          </div>
+          <details class="custom-color-disclosure">
+            <summary>Custom color (HEX / RGB)</summary>
+            <div class="custom-color-body">
+              <label class="custom-color-row">Custom color <input id="viewport-custom-color" type="color" value="#303747" aria-label="Custom viewport background color"></label>
+              <label class="custom-color-row">HEX <input id="viewport-custom-hex" type="text" value="#303747" maxlength="7" pattern="#[0-9a-fA-F]{6}" autocomplete="off" spellcheck="false"></label>
+              <div class="rgb-fields" role="group" aria-label="Custom color RGB values">
+                <label>R <input id="viewport-custom-r" type="number" min="0" max="255" step="1" value="48"></label>
+                <label>G <input id="viewport-custom-g" type="number" min="0" max="255" step="1" value="55"></label>
+                <label>B <input id="viewport-custom-b" type="number" min="0" max="255" step="1" value="71"></label>
+              </div>
+            </div>
+          </details>
           <button id="viewport-background-reset" class="popover-reset" type="button">Reset neutral</button>
         </section>
         <section id="lighting-popover" class="viewport-popover lighting-popover" aria-label="Preview lighting" hidden>
@@ -253,9 +258,9 @@
           <div id="light-dial" class="light-dial" role="slider" tabindex="0" aria-label="Model-relative light direction" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="51" aria-valuetext="51 degrees">
             <span class="dial-model" aria-hidden="true">●</span><span class="dial-orbit" aria-hidden="true"></span><span class="dial-source" aria-hidden="true"></span>
           </div>
-          <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span>°</span></label>
+          <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span class="unit">°</span></label>
           <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
-          <div class="intensity-steps" role="group" aria-label="Quick light intensity"><button type="button" data-light-intensity="0.5">Soft</button><button type="button" data-light-intensity="1">Studio</button><button type="button" data-light-intensity="1.5">Bright</button></div>
+          <div class="intensity-steps" role="group" aria-label="Quick light intensity"><button type="button" data-light-intensity="0.5" aria-pressed="false">Soft</button><button type="button" data-light-intensity="1" aria-pressed="true">Studio</button><button type="button" data-light-intensity="1.5" aria-pressed="false">Bright</button></div>
           <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
         </section>
         <div id="camera-preview" class="camera-preview" hidden>
@@ -682,20 +687,30 @@
           <h1>Start a local preview</h1>
           <p class="subtitle">Choose your game folder to browse assets on this device.</p>
           <div class="folder-actions viewer-start-actions">
-            <button id="viewer-start-choose" class="primary" type="button">Choose game folder</button>
-            <button id="viewer-start-open" class="secondary" type="button">Open individual files</button>
-            <button id="viewer-start-sample" class="secondary" type="button">Try sample model</button>
+            <button id="viewer-start-choose" class="primary viewer-start-primary" type="button">Choose game folder</button>
+            <button id="viewer-start-open" class="tertiary" type="button">Open individual files</button>
+            <button id="viewer-start-sample" class="tertiary" type="button">Try sample model</button>
           </div>
-          <p class="field-note">Folder contents stay on this device. You can also open individual supported files.</p>
+          <p class="field-note viewer-start-local-note">Folder contents stay on this device. You can also open individual supported files.</p>
         </div>
-        <details id="folder-management">
+        <details id="folder-management" class="folder-management-compact">
         <summary>Folder settings and advanced options</summary>
-        <div class="catalog-card">
-          <h2>Choose a source</h2>
-          <p id="folder-status" role="status" aria-live="polite">Choose your game's installation folder to index supported files and archives.</p>
-          <div class="folder-actions">
+        <div class="catalog-card folder-management-card">
+          <h2 class="folder-management-title">Choose a source</h2>
+          <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
+          <div id="folder-progress" class="folder-progress" hidden aria-live="polite">
+            <div class="folder-progress-head">
+              <span id="folder-progress-label" class="folder-progress-label">Indexing</span>
+              <span id="folder-progress-text" class="folder-progress-text"></span>
+            </div>
+            <div class="folder-progress-track" role="progressbar" aria-label="Folder indexing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div id="folder-progress-bar" class="folder-progress-bar progress-fill" style="width:0%"></div>
+            </div>
+            <p id="folder-progress-note" class="field-note folder-progress-note">You can keep browsing assets that are already indexed.</p>
+          </div>
+          <div class="folder-actions folder-management-actions">
             <button id="folder-choose" class="primary" type="button">Choose game folder</button>
-            <button id="try-sample" class="secondary" type="button" aria-describedby="sample-note">Try sample model</button>
+            <button id="try-sample" class="tertiary" type="button" aria-describedby="sample-note">Try sample model</button>
             <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
             <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
             <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
@@ -728,7 +743,18 @@
             <button class="folder-category" type="button" data-folder-category="other" aria-pressed="false"><span>Other files</span><span id="folder-category-other-count" class="folder-category-count">0</span></button>
           </nav>
           <section class="folder-results-column" aria-label="Game folder results">
-            <div id="folder-browse-mount" class="browse-mount"><div id="folder-view-toggle" role="group" aria-label="Result layout"><button class="secondary" type="button" data-folder-layout="grid" aria-pressed="true">Grid</button><button class="secondary" type="button" data-folder-layout="list" aria-pressed="false">List</button></div></div>
+            <div class="folder-results-toolbar">
+              <div id="folder-results-meta" class="folder-results-meta" aria-live="polite">
+                <span id="folder-results-count" class="folder-results-count">0 results</span>
+                <span id="folder-results-browse-state" class="folder-results-browse-state"></span>
+              </div>
+              <div id="folder-view-toggle" role="group" aria-label="Result layout"><button class="secondary" type="button" data-folder-layout="grid" aria-pressed="true">Grid</button><button class="secondary" type="button" data-folder-layout="list" aria-pressed="false">List</button></div>
+            </div>
+            <div id="folder-list-header" class="folder-list-header" aria-hidden="true">
+              <span class="folder-list-header-name">Name</span>
+              <span class="folder-list-header-size">Size</span>
+            </div>
+            <div id="folder-browse-mount" class="browse-mount"></div>
           </section>
           <aside id="folder-selection-inspector" class="folder-selection-inspector" aria-label="Selected game folder asset" aria-live="polite">
             <p class="eyebrow">Selected asset</p>
@@ -806,6 +832,7 @@
         <div id="catalog-asset" hidden>
           <div class="catalog-card catalog-primary-action">
             <h2>Open the file locally</h2>
+            <p class="asset-qualifier"><span id="asset-status" class="catalog-status"></span><span id="asset-file-id" class="mono"></span></p>
             <p id="asset-instructions"></p>
             <p id="asset-preview-note" class="field-note" hidden></p>
             <div class="folder-actions">
@@ -817,7 +844,6 @@
           <details class="catalog-card catalog-evidence-details">
             <summary>Identity and technical details</summary>
             <div class="catalog-evidence-body">
-              <span id="asset-status" class="catalog-status"></span>
               <p id="asset-evidence"></p>
               <dl id="asset-info" class="info-list"></dl>
             </div>

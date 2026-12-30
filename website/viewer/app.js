@@ -109,7 +109,7 @@ let inventory=null,assetSelection=null,catalogLimit=CATALOG_PAGE_SIZE,catalogLoa
 const catalogFilters={ext:"",identity:"",duplicatesOnly:false,category:""};
 const MAX_CATALOG_BYTES=256*1024*1024;
 let folderQuery="",sessionQuery="",folderLimit=100,folderGeneration=0,folderWorker=null,movieContactSheets=null,movieContactCard=null,movieContactKey=null;
-let folder={name:"",files:[],archives:[],entries:[],databases:[],movieHeaderFailures:[],hiddenBins:[],indexing:false,status:"Choose your game’s installation folder to index supported files and archives."};
+let folder={name:"",files:[],archives:[],entries:[],databases:[],movieHeaderFailures:[],hiddenBins:[],indexing:false,indexDone:0,indexTotal:0,status:"Choose your game’s installation folder to index supported files and archives."};
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
@@ -234,6 +234,7 @@ const initialSessionState=initialFolderState.then(()=>folderStore.loadSession())
   initialSession=record;
   if(!sessionPreferenceStored&&record)sessionRestoreEnabled=record.restoreEnabled;
   $("session-restore").checked=sessionRestoreEnabled;
+  updateFolderProgress();
   return record;
 }).catch(()=>null);
 let storageQueue=initialFolderState.then(()=>{});
@@ -599,7 +600,8 @@ function listCatalog(){
     const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.id===localCinematicLabel.id?"film":"cube"));
     const text=node("span",undefined,"asset-text");
     const categoryLabel=categoryNames[catalogEntryCategory(entry)]||"Asset";
-    const meta=[categoryLabel, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
+    const showCategoryLabel=!catalogFilters.category && !(filtered.length && filtered.every(e=>catalogEntryCategory(e)===catalogEntryCategory(filtered[0])));
+    const meta=[showCategoryLabel?categoryLabel:null, unverified?"Unverified reference":null].filter(Boolean).join(" · ");
     text.append(node("span",entry.name,"asset-name"),node("span",meta,"asset-kind"));
     if(entry.variant&&entry.variant!==categoryLabel)text.append(node("span",entry.variant,"asset-variant"));
     b.append(ico,text);b.addEventListener("click",()=>{
@@ -639,7 +641,7 @@ function listInventory(){
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
     const ico=node("span",undefined,"asset-icon");ico.append(icon(asset.ext==="g1m"?"cube":asset.ext==="g1t"||asset.ext==="ktid"?"image":"folder"));
     const text=node("span",undefined,"asset-text");
-    text.append(node("span",name,"asset-name"),node("span",[asset.ext.toUpperCase(),
+    text.append(node("span",name,"asset-name"),node("span",["0x"+asset.fileId,asset.ext.toUpperCase(),
       Number.isFinite(asset.size)?size(asset.size):null].filter(Boolean).join(" · "),"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
     b.append(ico,text);b.addEventListener("click",()=>{
@@ -672,6 +674,8 @@ function renderAsset(){
   const identityConfidence=identity.entry?.confidence;
   const identitySummary=identityLabel(identity)+(identityConfidence?" · "+identityConfidence+" confidence":"");
   $("catalog-subtitle").textContent=$("catalog-subtitle").textContent+" · "+identitySummary;
+  $("catalog-subtitle").textContent=$("catalog-subtitle").textContent+" · 0x"+asset.fileId;
+  const __assetFileId=$("asset-file-id"); if(__assetFileId) __assetFileId.textContent="0x"+asset.fileId;
   $("catalog-back").hidden=!window.matchMedia("(max-width: 600px)").matches;
   const status=$("asset-status");status.textContent=identityLabel(identity);status.dataset.status=identity.kind;
   $("asset-evidence").textContent=identity.hint?
@@ -937,9 +941,66 @@ function folderWhyText(){
 }
 let folderManagementConnected=false,folderManagementBusyOpen=false,folderRecentRequest=0,folderRecentGeneration=-1;
 let folderBrowserCategory="all",folderBrowserSelectionKey=null,folderBrowserLayout="grid";
+function setFolderLayout(layout){
+  folderBrowserLayout=layout==="list"?"list":"grid";
+  const panel=$("folder-panel");
+  if(panel)panel.dataset.folderLayout=folderBrowserLayout;
+  const list=$("library-list");
+  if(list)list.dataset.folderLayout=folderBrowserLayout;
+  const toggle=$("folder-view-toggle");
+  if(toggle)for(const control of toggle.querySelectorAll("[data-folder-layout]"))control.setAttribute("aria-pressed",String(control.dataset.folderLayout===folderBrowserLayout));
+}
+function updateFolderProgress(){
+  const el=$("folder-progress");
+  if(!el)return;
+  const busy=!!(folder.indexing||folder.reconnecting);
+  el.hidden=!busy;
+  const total=Number(folder.indexTotal)||0;
+  const done=Number(folder.indexDone)||0;
+  const assets=(folder.entries&&folder.entries.length)||0;
+  const hasTotal=busy&&total>0;
+  const pct=hasTotal?Math.max(0,Math.min(100,Math.round((done/total)*100))):0;
+  const bar=$("folder-progress-bar");
+  if(bar){
+    if(hasTotal)bar.style.width=pct+"%";
+    else bar.style.width="";
+  }
+  const track=el.querySelector(".folder-progress-track");
+  if(track){
+    track.classList.toggle("indeterminate",busy&&!hasTotal);
+    if(hasTotal)track.setAttribute("aria-valuenow",String(pct));
+    else track.removeAttribute("aria-valuenow");
+    track.setAttribute("aria-valuetext",hasTotal?(fmt(done)+" of "+fmt(total)+" archives indexed"):(busy?"Indexing":"Idle"));
+  }
+  const label=$("folder-progress-label");
+  if(label)label.textContent=folder.reconnecting?"Reconnecting folder":"Indexing folder";
+  const text=$("folder-progress-text");
+  if(text){
+    if(hasTotal)text.textContent=fmt(done)+" / "+fmt(total)+" archives · "+fmt(assets)+" assets found";
+    else if(busy)text.textContent=fmt(assets)+" assets found so far";
+    else text.textContent="";
+  }
+  const note=$("folder-progress-note");
+  if(note)note.hidden=!busy;
+  const top=$("topbar-progress-text");
+  if(top)top.textContent=hasTotal?("Indexing "+fmt(done)+" / "+fmt(total)):(busy?"Indexing…":"");
+}
+function updateFolderResultsMeta(visibleCount){
+  const countEl=$("folder-results-count");
+  if(countEl)countEl.textContent=fmt(visibleCount)+" result"+(visibleCount===1?"":"s");
+  const stateEl=$("folder-results-browse-state");
+  if(stateEl){
+    if(folder.indexing||folder.reconnecting)stateEl.textContent="Indexing continues — you can browse results already found.";
+    else if(folder.connected&&folder.finished)stateEl.textContent="Local index ready.";
+    else if(folder.connected)stateEl.textContent="Browsing connected folder.";
+    else stateEl.textContent="";
+  }
+}
 function updateFolderBrowser(){
   const connected=!!folder.connected;
-  $("folder-panel").dataset.connected=String(connected);
+  const panel=$("folder-panel");
+  panel.dataset.connected=String(connected);
+  panel.dataset.folderLayout=folderBrowserLayout;
   $("connected-browser").hidden=!connected;
   $("folder-browser-layout").hidden=!connected;
   const start=$("viewer-start"); if(start) start.hidden=connected;
@@ -962,6 +1023,7 @@ function updateFolderBrowser(){
     folderRecentGeneration=folderGeneration;
     void refreshFolderRecent();
   }
+  updateFolderProgress();
 }
 async function refreshFolderRecent(){
   const request=++folderRecentRequest,root=$("folder-recent-list");
@@ -988,9 +1050,7 @@ for(const button of document.querySelectorAll("[data-folder-category]"))button.a
 });
 $("folder-view-toggle").addEventListener("click",event=>{
   const button=event.target.closest("[data-folder-layout]");if(!button)return;
-  folderBrowserLayout=button.dataset.folderLayout;
-  for(const control of $("folder-view-toggle").querySelectorAll("[data-folder-layout]"))control.setAttribute("aria-pressed",String(control===button));
-  $("library-list").dataset.folderLayout=folderBrowserLayout;
+  setFolderLayout(button.dataset.folderLayout);
 });
 function folderStatus(){
   updateFolderBrowser();
@@ -1147,11 +1207,13 @@ function listFolder(restoreFocus){
       root.append(wrap);
     }
   }
-  if(!visible.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives.":"No matching assets."):"Choose a game folder to begin.","empty-list"));
+  if(!visible.length)root.append(node("p",folder.name?(folder.indexing?"Indexing archives… assets already found will appear here.":"No matching assets."):"Choose a game folder to begin.","empty-list"));
   setLibraryCount(visible.length);
+  updateFolderResultsMeta(visible.length);
   $("folder-more").hidden=count>=visible.length;
   $("folder-more").textContent="Show more ("+fmt(visible.length-count)+" remaining)";
   updateFolderSelectionInspector();
+  setFolderLayout(folderBrowserLayout);
   restoreFavoriteFocus(focus,root);
   if(focusedFolderKey)requestAnimationFrame(()=>{
     if(document.activeElement!==document.body)return;
@@ -1309,7 +1371,7 @@ function resetFolder(){
   textureCache.clear();disposeBC7Context();cancelThumbnails();
   // Loaded and pending motion identities belong to the previous folder.
   clearMotions();
-  folder={name:"",archives:[],entries:[],databases:[],movieHeaderFailures:[],hiddenBins:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,status:"Choose your game’s installation folder to index supported files and archives."};
+  folder={name:"",archives:[],entries:[],databases:[],movieHeaderFailures:[],hiddenBins:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,indexDone:0,indexTotal:0,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
   autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
   linkedTextures=[];linkedBytes=0;g1tReads.clear();
@@ -1998,6 +2060,8 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
     folderStatus();return;
   }
   folder.indexing=true;
+  folder.indexTotal=(folder.workerArchives||folder.archives||[]).length||total;
+  folder.indexDone=0;
   folder.status=migrateDatabases?"The saved index has no texture database entries; indexing once to update it…":
     plan?"Reused "+fmt(plan.reusedArchives)+" archives; indexing "+fmt(plan.newArchives.length)+" changed archives…":
     "Indexing "+fmt(total)+" local archives…";
@@ -2020,10 +2084,14 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
         }
         scheduleFolderList();
       }else if(m.type==="progress"){
+        folder.indexDone=m.done;
+        folder.indexTotal=m.total;
         folder.status="Indexed "+fmt(m.done)+" of "+fmt(m.total)+(plan?" changed":"")+" archives · "+fmt(folder.entries.length)+" assets"+(m.errors?" · "+fmt(m.errors)+" unreadable archives":"")+".";
+        const __statusEl=$("folder-status"); if(__statusEl)__statusEl.textContent=folder.status;
         if(m.done%25===0||m.done===m.total)folderStatus();
+        else updateFolderProgress();
       }else if(m.type==="done"){
-        folder.indexing=false;stopFolderWorker();
+        folder.indexing=false;folder.indexDone=m.done;folder.indexTotal=m.total;stopFolderWorker();
         // Normalize the database order before anything reads or saves it.
         sortFolderDatabases();
         folder.status=plan?
@@ -2045,13 +2113,13 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
           if(folder.finished){scheduleObjectIndexWarm();void onFolderReady();}
         })();
       }else if(m.type==="error"){
-        folder.indexing=false;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
+        folder.indexing=false;folder.indexDone=0;folder.indexTotal=0;stopFolderWorker();folder.status="Indexing stopped: "+m.message;
         pendingFolderMessage(folder.name,"Indexing stopped.");folderStatus();scheduleFolderList();
       }
     };
     worker.onerror=()=>{
       if(generation!==folderGeneration)return;
-      folder.indexing=false;stopFolderWorker();folder.status="The archive indexer failed. Try a current browser or open individual files.";
+      folder.indexing=false;folder.indexDone=0;folder.indexTotal=0;stopFolderWorker();folder.status="The archive indexer failed. Try a current browser or open individual files.";
       pendingFolderMessage(folder.name,"Indexing failed.");folderStatus();scheduleFolderList();
     };
     worker.postMessage({type:"index",files:folder.workerArchives});
@@ -2182,6 +2250,7 @@ function syncPreviewLightingUI() {
   if (intensity) intensity.value = String(intensityPct);
   const intensityValue = $("light-intensity-value");
   if (intensityValue) intensityValue.textContent = intensityPct + "%";
+  document.querySelectorAll("[data-light-intensity]").forEach(button=>button.setAttribute("aria-pressed",String(Math.abs(Number(button.dataset.lightIntensity)-light.intensity)<0.005)));
   const dial=$("light-dial");
   if(dial){dial.style.setProperty("--dial-angle",yaw+"deg");dial.setAttribute("aria-valuenow",String(yaw));dial.setAttribute("aria-valuetext",yaw+" degrees");}
 }
@@ -6141,7 +6210,7 @@ $("folder-input").addEventListener("change",async e=>{const files=[...e.target.f
 $("folder-cancel").addEventListener("click",()=>{
   const reconnecting=folder.reconnecting;
   ++connectAttempt;folder.reconnecting=false;
-  stopFolderWorker();folder.indexing=false;
+  stopFolderWorker();folder.indexing=false;folder.indexDone=0;folder.indexTotal=0;
   if(reconnecting){
     folder.status="Folder reconnection canceled.";
     folderStatus();return;

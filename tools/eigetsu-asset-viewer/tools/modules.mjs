@@ -122,6 +122,7 @@ export const sharedTests = [
   "catalog-resolution.browser.mjs",
   "catalog-ui-source.test.mjs",
   "ux-168-173-source.test.mjs",
+  "ux-249-250-source.test.mjs",
   "ux-219-222-source.test.mjs",
   "catalog-inventory-limits.test.mjs",
   "sampler-policy-app.test.mjs",
