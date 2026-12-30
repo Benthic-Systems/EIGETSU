@@ -21,6 +21,16 @@ export const DEFAULT_PREVIEW_LIGHT = Object.freeze({
 });
 const DEFAULT_LIGHT_PITCH = Math.asin(0.82 / Math.hypot(0.45, 0.82, 0.55));
 
+// Viewer-only generic specular scale for matte preview (#274). 1 preserves the
+// exact previous highlight; 0 disables it. This does not read or infer any
+// native game roughness/specular material data.
+export const DEFAULT_PREVIEW_GLOSS = 1;
+export const MAX_PREVIEW_GLOSS = 2;
+export function normalizePreviewGloss(value) {
+  const n = value == null ? NaN : Number(value);
+  return Number.isFinite(n) ? clampLight(n, 0, MAX_PREVIEW_GLOSS) : DEFAULT_PREVIEW_GLOSS;
+}
+
 const PRESET_ALIASES = Object.freeze({
   "neutral": "neutral-studio",
   "neutral-studio": "neutral-studio",
@@ -254,7 +264,7 @@ const VERT = [
 const FRAG = [
   "#version 300 es","precision highp float;",
   "in vec3 vNormal; in vec2 vUV; in vec3 vPosition; uniform vec3 uEye; uniform vec4 uColor; uniform bool uFlat; uniform bool uTextured; uniform bool uDemo;",
-  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; uniform vec3 uLightDir; uniform float uLightIntensity; uniform float uFillIntensity; uniform float uRimIntensity; uniform float uAmbientIntensity; uniform vec3 uKeyColor; uniform vec3 uFillColor; uniform vec3 uRimColor; uniform vec3 uAmbientTint; uniform float uUnlit; out vec4 color;",
+  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; uniform vec3 uLightDir; uniform float uLightIntensity; uniform float uFillIntensity; uniform float uRimIntensity; uniform float uAmbientIntensity; uniform vec3 uKeyColor; uniform vec3 uFillColor; uniform vec3 uRimColor; uniform vec3 uAmbientTint; uniform float uUnlit; uniform float uGlossIntensity; out vec4 color;",
   "void main(){ if(uFlat){color=uColor;return;}",
   "vec4 base=uTextured?texture(uMap,vUV)*uColor:uColor;",
   "if(uTextured && base.a<0.1)discard;",
@@ -272,7 +282,9 @@ const FRAG = [
   "float rim=pow(1.0-max(dot(n,viewDir),0.0),3.0);",
   "vec3 ambient=mix(vec3(0.03,0.035,0.045),vec3(0.12,0.13,0.16),0.5+0.5*n.y)*uAmbientIntensity*uAmbientTint;",
   "vec3 light=ambient+(uKeyColor*key*1.25+uFillColor*fill*uFillIntensity+uRimColor*rim*uRimIntensity)*uLightIntensity;",
-  "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25*uLightIntensity;",
+  // Generic viewer-only specular approximation (not native game roughness).
+  // uGlossIntensity=1 is the exact previous default; 0 is matte.
+  "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25*uLightIntensity*uGlossIntensity;",
   // EXPERIMENTAL toon ramp: scale only the diffuse term by the sampled ramp
   // row using the key light response as the horizontal coordinate. Both the
   // row mapping and light response are unverified (see ramp.js). The specular
@@ -412,12 +424,12 @@ export class ModelViewport {
     // correction automatically; see provoking.js for the evidence.
     this.flatVaryings=glslUsesFlat(vs,fs);
     this.selected=-1;this.texture=null;this.textureRole=ROLES.UNKNOWN;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();this.samplerOverrides=new Map();this.samplerCache=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
-    this.previewLight={...DEFAULT_PREVIEW_LIGHT};
+    this.previewLight={...DEFAULT_PREVIEW_LIGHT};this.previewGloss=DEFAULT_PREVIEW_GLOSS;
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
     this.toon=false;this.rampTexture=null;this.rampHeight=0;this.rampIndices=null;
-    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV","uLightDir","uLightIntensity","uFillIntensity","uRimIntensity","uAmbientIntensity","uKeyColor","uFillColor","uRimColor","uAmbientTint","uUnlit"])
+    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV","uLightDir","uLightIntensity","uFillIntensity","uRimIntensity","uAmbientIntensity","uKeyColor","uFillColor","uRimColor","uAmbientTint","uUnlit","uGlossIntensity"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     // A translated DXBC pair exposes its own input signature through
     // translateShaderPair().attributes. When that metadata is supplied the
@@ -1033,6 +1045,17 @@ export class ModelViewport {
   getPreviewLight() {
     return {...this.previewLight};
   }
+  setPreviewGloss(value = DEFAULT_PREVIEW_GLOSS) {
+    this.previewGloss = normalizePreviewGloss(value);
+    this.request();
+    return this.previewGloss;
+  }
+  getPreviewGloss() {
+    return normalizePreviewGloss(this.previewGloss);
+  }
+  resetPreviewGloss() {
+    return this.setPreviewGloss(DEFAULT_PREVIEW_GLOSS);
+  }
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
@@ -1081,6 +1104,7 @@ export class ModelViewport {
     if(l.uRimColor)gl.uniform3f(l.uRimColor,resolvedLight.rimColor[0],resolvedLight.rimColor[1],resolvedLight.rimColor[2]);
     if(l.uAmbientTint)gl.uniform3f(l.uAmbientTint,resolvedLight.ambientTint[0],resolvedLight.ambientTint[1],resolvedLight.ambientTint[2]);
     if(l.uUnlit)gl.uniform1f(l.uUnlit,resolvedLight.unlit?1:0);
+    if(l.uGlossIntensity)gl.uniform1f(l.uGlossIntensity,normalizePreviewGloss(this.previewGloss));
     // Unit 2 keeps the ramp separate from the diffuse map (0) and bones (1).
     if(this.rampTexture){
       this.applySampler(2,ROLES.TOON_RAMP);
