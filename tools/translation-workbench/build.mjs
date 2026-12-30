@@ -34,7 +34,7 @@ function shell({ title, description, depth, path, crumbs, body }) {
   <meta property="og:url" content="${PRODUCTION_BASE}/${path}">
 </head>
 <body>
-${renderHeader({ section: "research", base })}
+${renderHeader({ section: "research", base, currentPath: path })}
 ${renderBreadcrumbs(crumbs, { base })}
 <main id="main" class="translation-main" tabindex="-1">
 ${body}
