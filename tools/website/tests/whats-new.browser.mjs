@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const [release] = require("../../../website/shared/site/release-notes.js");
+const candidateReleases = require("./fixtures/release-notes.candidate.js");
+const [release] = candidateReleases;
 const root = fileURLToPath(new URL("../../../website/", import.meta.url));
 const key = "eigetsu-website-release";
 const delay = ms => new Promise(ok => setTimeout(ok, ms));
@@ -72,7 +73,7 @@ async function connect(port) {
 test("website releases across pages, themes and storage modes", { timeout: 120000 }, async () => {
   const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
     ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf" };
-  let syntheticHistory = false, stampedBuild = false;
+  let syntheticHistory = false, stampedBuild = false, candidateState = true;
   const server = createServer(async (req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
@@ -93,10 +94,14 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
         bytes = bytes.toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, tag =>
           /\bsrc="[^"]*shared\/(?:theme|site)\//i.test(tag) ? tag : "");
       }
-      if (stampedBuild && relative === "shared/site/release-notes.js") {
-        res.end(bytes.toString() + "\nwindow.EIGETSU_RELEASE_BUILD={releaseId:window.EIGETSU_RELEASES.candidate.id,commit:\"" + "a".repeat(40) + "\",runId:\"1234\",attempt:\"1\",builtAt:\"2026-12-29T06:25:00.000Z\"};");
+      if (candidateState && relative === "shared/site/release-notes.js" && !stampedBuild && !syntheticHistory) {
+        res.end(await readFile(resolve(root, "../tools/website/tests/fixtures/release-notes.candidate.js")));
+      } else if (stampedBuild && relative === "shared/site/release-notes.js") {
+        const baseBytes = candidateState ? await readFile(resolve(root, "../tools/website/tests/fixtures/release-notes.candidate.js")) : bytes;
+        res.end(baseBytes.toString() + "\nwindow.EIGETSU_RELEASE_BUILD={releaseId:window.EIGETSU_RELEASES.candidate.id,commit:\"" + "a".repeat(40) + "\",runId:\"1234\",attempt:\"1\",builtAt:\"2026-12-29T06:25:00.000Z\"};");
       } else if (syntheticHistory && relative === "shared/site/release-notes.js") {
-        res.end(bytes.toString() + "\nwindow.EIGETSU_RELEASES.push({id:'test-old',title:'Test release',categories:[{name:'Website',notes:['Synthetic note']}]});");
+        const baseBytes = candidateState ? await readFile(resolve(root, "../tools/website/tests/fixtures/release-notes.candidate.js")) : bytes;
+        res.end(baseBytes.toString() + "\nwindow.EIGETSU_RELEASES.push({id:'test-old',title:'Test release',categories:[{name:'Website',notes:['Synthetic note']}]});");
       } else res.end(bytes);
     } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
   });

@@ -16,18 +16,35 @@ const candidateFor = (release, id = "2026-12-29.1") => ({
 });
 const withCandidate = (history, candidate) => Object.assign(history, { candidate });
 
-test("confirmed releases preserve exact deployment identity and have an ordered candidate", () => {
-  assert.deepEqual(validateReleaseNotes(releases), []);
-  assert.equal(releases[0].deployedAt, "2026-12-29T03:17:19.5800187Z");
-  assert.equal(releases[0].deployedCommit, "05e5697d98b1357fc0a2cf47f827e021e1c12b22");
-  assert.equal(releases[0].deployedAt, "2026-12-29T03:17:19.5800187Z");
-  assert.equal(releases[0].id, "2026-12-28.3");
-  assert.equal(releases.candidate.id, "2026-12-30.1");
+test("confirmed releases preserve exact deployment identity in confirmed-only receipt mode", () => {
+  assert.deepEqual(validateReleaseNotes(releases, { receiptOnly: true }), []);
+  assert.equal(releases[0].id, "2026-12-30.1");
+  assert.equal(releases[0].deployedAt, "2026-12-30T05:01:04Z");
+  assert.equal(releases[0].deployedCommit, "6a20533a7aebd039fb082b14ec0c57b0271bf94f");
+  assert.equal(releases[1].id, "2026-12-28.3");
+  assert.equal(releases.candidate, undefined);
   assert.ok(releases[0].highlights.length > 0);
-  assert.ok(releases.candidate.highlights.length > 0);
-  assert.equal(releases.candidate.basedOn.releaseId, releases[0].id);
-  assert.equal(releases.candidate.deployedAt, undefined);
   assert.deepEqual(releases[0].categories.map(category => category.name), ["Asset Viewer", "Image Archive", "Website"]);
+});
+
+test("confirmed-only receipt mode rejects a candidate", () => {
+  const history = [deployed("2026-12-28.3")];
+  const candidate = candidateFor(history[0], "2026-12-30.1");
+  assert.ok(validateReleaseNotes(withCandidate(history, candidate), { receiptOnly: true }).some(error => error.includes("cannot include a candidate")));
+});
+
+test("receipt mode cannot be bypassed with checkReceipt=false", () => {
+  const errors = validateReleaseNotes(releases, { receiptOnly: true, checkReceipt: false });
+  assert.deepEqual(errors, []);
+  // tampered receipt should still fail
+  const tampered = JSON.parse(JSON.stringify(releases));
+  tampered[0].deployedAt = "2020-01-01T00:00:00Z";
+  const tamperedErrors = validateReleaseNotes(tampered, { receiptOnly: true, checkReceipt: false });
+  assert.ok(tamperedErrors.some(error => error.includes("exact confirmed deployment timestamp")));
+});
+
+test("normal validation rejects missing candidate", () => {
+  assert.ok(validateReleaseNotes(releases).some(error => error.includes("release candidate is required")));
 });
 
 test("version ordering compares numeric sequence values", () => {

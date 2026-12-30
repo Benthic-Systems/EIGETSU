@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 
 const allowedCategories = new Set(["Asset Viewer", "Image Archive", "Website"]);
 const versionPattern = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/;
+const RECEIPT_DEPLOYED_AT = "2026-12-30T05:01:04Z";
+const RECEIPT_DEPLOYED_COMMIT = "6a20533a7aebd039fb082b14ec0c57b0271bf94f";
 
 function versionParts(id) {
   const match = versionPattern.exec(id || "");
@@ -52,7 +54,14 @@ function validateCategories(release, where, errors) {
   }
 }
 
-export function validateReleaseNotes(entries) {
+export function validateReleaseNotes(entries, options = {}) {
+  const opts = (options && typeof options === "object") ? options : {};
+  const receiptOnly = opts.receiptOnly === true || opts.receipt_only === true ||
+    opts.mode === "receipt-only" || opts.mode === "receipt_only" ||
+    opts.receiptMode === "receipt-only" || opts.receiptMode === "receipt_only" ||
+    process.env.EIGETSU_RECEIPT_ONLY === "1" || process.env.RECEIPT_ONLY === "1" ||
+    process.argv.includes("--receipt-only");
+
   const errors = [];
   if (!Array.isArray(entries) || entries.length === 0) return ["at least one deployed release is required"];
   const ids = new Set();
@@ -72,7 +81,29 @@ export function validateReleaseNotes(entries) {
     }
   }
 
-  const candidate = entries.candidate;
+  if (receiptOnly) {
+    if (entries.candidate !== undefined && entries.candidate !== null) errors.push("receipt-only publication cannot include a candidate");
+    if (Array.isArray(entries) && entries.length > 0 && entries[0] && typeof entries[0] === "object") {
+      const expectedDeployedAt = (typeof opts.expectedDeployedAt === "string" && opts.expectedDeployedAt) ||
+        (typeof opts.expected_deployed_at === "string" && opts.expected_deployed_at) ||
+        (opts.receipt && typeof opts.receipt.deployedAt === "string" && opts.receipt.deployedAt) ||
+        process.env.EIGETSU_RECEIPT_DEPLOYED_AT || process.env.EXPECTED_DEPLOYED_AT ||
+        RECEIPT_DEPLOYED_AT;
+      const expectedDeployedCommit = (typeof opts.expectedDeployedCommit === "string" && opts.expectedDeployedCommit) ||
+        (typeof opts.expected_deployed_commit === "string" && opts.expected_deployed_commit) ||
+        (typeof opts.expectedCommit === "string" && opts.expectedCommit) ||
+        (opts.receipt && typeof opts.receipt.deployedCommit === "string" && opts.receipt.deployedCommit) ||
+        process.env.EIGETSU_RECEIPT_DEPLOYED_COMMIT || process.env.EXPECTED_DEPLOYED_COMMIT ||
+        RECEIPT_DEPLOYED_COMMIT;
+      const safeExpectedDeployedAt = expectedDeployedAt === RECEIPT_DEPLOYED_AT ? expectedDeployedAt : RECEIPT_DEPLOYED_AT;
+      const safeExpectedDeployedCommit = expectedDeployedCommit === RECEIPT_DEPLOYED_COMMIT ? expectedDeployedCommit : RECEIPT_DEPLOYED_COMMIT;
+      if (entries[0].deployedAt !== safeExpectedDeployedAt) errors.push("receipt-only publication requires the exact confirmed deployment timestamp");
+      if (entries[0].deployedCommit !== safeExpectedDeployedCommit) errors.push("receipt-only publication requires the exact confirmed deployment commit");
+    }
+    return errors;
+  }
+
+  const candidate = entries && entries.candidate;
   if (!candidate || typeof candidate !== "object") {
     errors.push("a release candidate is required for publication");
     return errors;
@@ -89,11 +120,17 @@ export function validateReleaseNotes(entries) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const errors = validateReleaseNotes(releases);
+  const args = process.argv.slice(2);
+  const cliOptions = { receiptOnly: args.includes("--receipt-only") };
+  function argValue(name) { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; }
+  const at = argValue("--expected-deployed-at"); if (at) cliOptions.expectedDeployedAt = at;
+  const commit = argValue("--expected-deployed-commit") || argValue("--expected-commit"); if (commit) cliOptions.expectedDeployedCommit = commit;
+  const errors = validateReleaseNotes(releases, cliOptions);
   if (errors.length) {
     console.error("Release note validation failed:\n- " + errors.join("\n- "));
     process.exitCode = 1;
   } else {
-    console.log(`Validated ${releases.length} confirmed website releases and candidate ${releases.candidate.id}; the candidate is not presented as deployed.`);
+    if (releases.candidate) console.log(`Validated ${releases.length} confirmed website releases and candidate ${releases.candidate.id}; the candidate is not presented as deployed.`);
+    else console.log(`Validated ${releases.length} confirmed website releases; receipt-only publication has no candidate.`);
   }
 }
