@@ -2,7 +2,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateReleaseNotes } from "../validate-release-notes.mjs";
-import releases from "../../../website/shared/site/release-notes.js";
+import releaseManifest from "../../../website/shared/site/release-notes.js";
+const releases = [...releaseManifest];
+
+test("production manifest validates in its explicit release state", () => {
+  if (releaseManifest.candidate) {
+    assert.deepEqual(validateReleaseNotes(releaseManifest), []);
+    assert.ok(validateReleaseNotes(releaseManifest, { receiptOnly: true }).some(error => error.includes("cannot include a candidate")));
+  } else {
+    assert.deepEqual(validateReleaseNotes(releaseManifest, { receiptOnly: true }), []);
+    assert.ok(validateReleaseNotes(releaseManifest).some(error => error.includes("candidate is required")));
+  }
+});
 
 const deployed = (id, deployedAt = "2026-12-29T03:17:19.5800187Z") => ({
   id, title: "Confirmed release", deployedAt,

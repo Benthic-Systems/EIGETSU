@@ -78,11 +78,11 @@ test("release dialog separates confirmed release and candidate across keyboard, 
 
 test("confirmed-only receipt dialog renders published release without candidate",{timeout:60000},async t=>{
  const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-confirmed-"));let stamped=false,cdp,launched;
- const id=buildIdentity(realReleases,{GITHUB_SHA:"a".repeat(40),GITHUB_RUN_ID:"1234",GITHUB_RUN_ATTEMPT:"1"},new Date("2026-12-29T06:25:00Z"),{receiptOnly:true});
+ const id=buildIdentity([...realReleases],{GITHUB_SHA:"a".repeat(40),GITHUB_RUN_ID:"1234",GITHUB_RUN_ATTEMPT:"1"},new Date("2026-12-29T06:25:00Z"),{receiptOnly:true});
  const server=createServer(async(req,res)=>{try{
   const name=new URL(req.url,"http://127.0.0.1").pathname.slice(1)||"index.html";
   if(name!=="index.html"&&!/^shared\/(site|theme)\/[a-z0-9.-]+$/i.test(name)){res.writeHead(204).end();return;}
-  let bytes=await readFile(new URL(name,root),"utf8");
+  let bytes=name==="shared/site/release-notes.js" ? "globalThis.EIGETSU_RELEASES="+JSON.stringify([...realReleases])+";" : await readFile(new URL(name,root),"utf8");
   if(name==="index.html")bytes=bytes.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,tag=>/\bsrc="[^"]*shared\/(?:theme|site)\//i.test(tag)?tag:"");
   if(stamped&&name==="shared/site/release-notes.js")bytes+="\nwindow.EIGETSU_RELEASE_BUILD="+JSON.stringify(id)+";";
   res.writeHead(200,{"Content-Type":name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"text/html","Cache-Control":"no-store"}).end(bytes);

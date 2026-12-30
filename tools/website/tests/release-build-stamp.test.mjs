@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildIdentity, stampReleaseBuild } from "../stamp-release-build.mjs";
-import releases from "../../../website/shared/site/release-notes.js";
+import releaseManifest from "../../../website/shared/site/release-notes.js";
+const releases = [...releaseManifest];
 const env={GITHUB_SHA:"a".repeat(40),GITHUB_RUN_ID:"1234",GITHUB_RUN_ATTEMPT:"1"};
 const now=new Date("2026-12-29T06:25:00Z");
 test("stamp identifies receipt-only build but never claims confirmed deployment",()=>{
