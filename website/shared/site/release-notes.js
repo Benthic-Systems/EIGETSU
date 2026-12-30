@@ -4,6 +4,32 @@
   "use strict";
   var releases = [
     {
+      id: "2026-12-30.2",
+      title: "Asset Viewer browsing and artist controls",
+      deployedAt: "2026-12-30T15:30:18Z",
+      deployedCommit: "a67d91545f24dfd1071f4e246586e8c0f9e4c66e",
+      highlights: [
+        "Start from a redesigned welcome screen and browse local assets in a clearer game-folder workspace.",
+        "Open matched catalog items, choose a workspace layout, and inspect current-asset and session diagnostics.",
+        "Choose from five preview lighting presets and adjust fill, rim and ambient lighting.",
+        "Explore five organized Research domains while keeping the viewport accessible.",
+        "Read a clearer What's New journal and distinguish build information from confirmed publication."
+      ],
+      categories: [
+        { name: "Asset Viewer", notes: [
+          { title: "Local preview onboarding", text: "Choose a game folder, open individual files, or try the sample model from clear entry points; folder settings stay integrated." },
+          { title: "Game folder and Catalog", text: "A compact folder status, persistent asset search, identifiable items, and clearer matched-file actions improve browsing." },
+          { title: "Workspace layout", text: "Choose Balanced, Viewport or Technical arrangements, reset the layout, and access Help." },
+          { title: "Status and diagnostics", text: "Workspace-specific status, current-asset diagnostics and session history make the viewer easier to inspect. Diagnostic count semantics still need refinement." },
+          { title: "Preview lighting", text: "Choose Neutral Studio, Three-Point Studio, Warm, Cool or Unlit, or adjust fill, rim and ambient lights. The previous neutral/reset appearance remains intact in the tested scenes. These are preview lights, not verified in-game lighting." },
+          { title: "Research navigation", text: "Five domain entry points organize Shaders and effects, Groups and objects, Physics and collision files, Bindings and texture info, and Sound banks." }
+        ] },
+        { name: "Website", notes: [
+          { title: "Release history", text: "What's New distinguishes candidate, published and earlier releases, with readable release summaries and separate build and publication timestamps." }
+        ] }
+      ]
+    },
+    {
       id: "2026-12-30.1",
       title: "Asset Viewer workspaces, browsing, and website",
       deployedAt: "2026-12-30T05:01:04Z",
@@ -93,31 +119,6 @@
       ]
     }
   ];
-  releases.candidate = {
-    id: "2026-12-30.2",
-    title: "Asset Viewer browsing and artist controls",
-    basedOn: { releaseId: "2026-12-30.1", deployedCommit: "6a20533a7aebd039fb082b14ec0c57b0271bf94f" },
-    highlights: [
-      "Start from a redesigned welcome screen and browse local assets in a clearer game-folder workspace.",
-      "Open matched catalog items, choose a workspace layout, and inspect current-asset and session diagnostics.",
-      "Choose from five preview lighting presets and adjust fill, rim and ambient lighting.",
-      "Explore five organized Research domains while keeping the viewport accessible.",
-      "Read a clearer What's New journal and distinguish build information from confirmed publication."
-    ],
-    categories: [
-      { name: "Asset Viewer", notes: [
-        { title: "Local preview onboarding", text: "Choose a game folder, open individual files, or try the sample model from clear entry points; folder settings stay integrated." },
-        { title: "Game folder and Catalog", text: "A compact folder status, persistent asset search, identifiable items, and clearer matched-file actions improve browsing." },
-        { title: "Workspace layout", text: "Choose Balanced, Viewport or Technical arrangements, reset the layout, and access Help." },
-        { title: "Status and diagnostics", text: "Workspace-specific status, current-asset diagnostics and session history make the viewer easier to inspect. Diagnostic count semantics still need refinement." },
-        { title: "Preview lighting", text: "Choose Neutral Studio, Three-Point Studio, Warm, Cool or Unlit, or adjust fill, rim and ambient lights. The previous neutral/reset appearance remains intact in the tested scenes. These are preview lights, not verified in-game lighting." },
-        { title: "Research navigation", text: "Five domain entry points organize Shaders and effects, Groups and objects, Physics and collision files, Bindings and texture info, and Sound banks." }
-      ] },
-      { name: "Website", notes: [
-        { title: "Release history", text: "What's New distinguishes candidate, published and earlier releases, with readable release summaries and separate build and publication timestamps." }
-      ] }
-    ]
-  };
   if (typeof module === "object" && module.exports) module.exports = releases;
   else root.EIGETSU_RELEASES = releases;
 })(globalThis);
