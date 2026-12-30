@@ -293,13 +293,42 @@
         </section>
         <section id="lighting-popover" class="viewport-popover lighting-popover" aria-label="Preview lighting" hidden>
           <div class="popover-heading"><strong>Lighting</strong><button class="popover-close" type="button" aria-label="Close lighting controls">×</button></div>
-          <p class="popover-note">Changes the viewer light direction around the model.</p>
+          <p class="popover-note">Viewer lighting approximation. Changes preview light only; model and texture colors are unchanged.</p>
           <div id="light-dial" class="light-dial" role="slider" tabindex="0" aria-label="Model-relative light direction" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="51" aria-valuetext="51 degrees">
             <span class="dial-model" aria-hidden="true">●</span><span class="dial-orbit" aria-hidden="true"></span><span class="dial-source" aria-hidden="true"></span>
           </div>
           <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span class="unit">°</span></label>
           <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
           <div class="intensity-steps" role="group" aria-label="Quick light intensity"><button type="button" data-light-intensity="0.5" aria-pressed="false">Soft</button><button type="button" data-light-intensity="1" aria-pressed="true">Studio</button><button type="button" data-light-intensity="1.5" aria-pressed="false">Bright</button></div>
+          <label class="light-control" for="lighting-preset">Studio preset
+            <select id="lighting-preset" aria-label="Studio lighting preset">
+              <option value="neutral-studio">Neutral Studio</option>
+              <option value="three-point-studio">Three-Point Studio</option>
+              <option value="warm">Warm</option>
+              <option value="cool">Cool</option>
+              <option value="unlit">Unlit/Texture Inspection</option>
+            </select>
+          </label>
+          <div class="lighting-presets" role="group" aria-label="Studio lighting presets">
+            <button type="button" data-lighting-preset="neutral-studio" data-light-preset="neutral" data-preview-light-preset="neutral-studio" data-studio-lighting="neutral-studio" data-preset="neutral-studio" aria-pressed="true">Neutral Studio</button>
+            <button type="button" data-lighting-preset="three-point-studio" data-light-preset="three-point" data-preview-light-preset="three-point-studio" data-studio-lighting="three-point-studio" data-preset="three-point-studio" aria-pressed="false">Three-Point Studio</button>
+            <button type="button" data-lighting-preset="warm" data-light-preset="warm" data-preview-light-preset="warm" data-studio-lighting="warm" data-preset="warm" aria-pressed="false">Warm</button>
+            <button type="button" data-lighting-preset="cool" data-light-preset="cool" data-preview-light-preset="cool" data-studio-lighting="cool" data-preset="cool" aria-pressed="false">Cool</button>
+            <button type="button" data-lighting-preset="unlit" data-light-preset="unlit" data-preview-light-preset="unlit" data-studio-lighting="unlit" data-preset="unlit" aria-pressed="false">Unlit/Texture Inspection</button>
+          </div>
+          <div hidden id="lighting-preset-aliases" aria-hidden="true">
+            <button type="button" data-lighting-preset="neutral">Neutral Studio</button>
+            <button type="button" data-lighting-preset="three-point">Three-Point Studio</button>
+            <button type="button" data-lighting-preset="three-point-studio">Three-Point Studio</button>
+            <button type="button" data-lighting-preset="texture-inspection">Unlit/Texture Inspection</button>
+            <button type="button" data-lighting-preset="texture">Unlit/Texture Inspection</button>
+          </div>
+          <details class="advanced-lighting">
+            <summary>Advanced lights</summary>
+            <label class="light-control" for="light-fill">Fill <input id="light-fill" type="range" min="0" max="200" step="1" value="38"><output id="light-fill-value" class="light-value" for="light-fill">38%</output></label>
+            <label class="light-control" for="light-rim">Rim <input id="light-rim" type="range" min="0" max="200" step="1" value="25"><output id="light-rim-value" class="light-value" for="light-rim">25%</output></label>
+            <label class="light-control" for="light-ambient">Ambient <input id="light-ambient" type="range" min="0" max="200" step="1" value="100"><output id="light-ambient-value" class="light-value" for="light-ambient">100%</output></label>
+          </details>
           <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
         </section>
         <div id="camera-preview" class="camera-preview" hidden>
@@ -1112,6 +1141,16 @@
           <span class="research-identity-item"><span class="research-identity-label">Hash</span> <code id="research-catalog-hash"></code></span>
           <span class="research-identity-item"><span class="research-identity-label">Hash source</span> <span id="research-catalog-hash-source"></span></span>
         </div>
+        <div class="research-domain-list" aria-label="Research domains">
+          <p class="field-note">Domains</p>
+          <ul class="research-domain-list-items">
+            <li><button type="button" class="text-button research-crosslink" data-research-domain="research-shaders">Shaders &amp; effects</button></li>
+            <li><button type="button" class="text-button research-crosslink" data-research-domain="research-groups">Groups &amp; objects</button></li>
+            <li><button type="button" class="text-button research-crosslink" data-research-domain="research-physics">Physics &amp; collision files</button></li>
+            <li><button type="button" class="text-button research-crosslink" data-research-domain="research-bindings">Bindings &amp; texture info</button></li>
+            <li><button type="button" class="text-button research-crosslink" data-research-domain="research-sound">Sound banks</button></li>
+          </ul>
+        </div>
         <div class="research-domains">
           <details class="research-domain" id="research-shaders" data-research-migrated="shaders">
             <summary>Shaders &amp; effects <span class="chip" data-status="migrated">Migrated</span></summary>
@@ -1163,7 +1202,7 @@
           </details>
           <details class="research-domain" id="research-groups" data-research-migrated="groups">
             <summary>Groups &amp; objects <span class="chip" data-status="migrated">Migrated</span></summary>
-            <p class="field-note">Will hold group descriptors, object tables, kidsobjdb records and the stage scene tree.</p>
+            <p class="field-note">Holds group descriptors, object tables, kidsobjdb records and the stage scene tree.</p>
             <div class="research-hub-row" id="research-grp-head">
               <h4>GRP descriptors</h4>
               <label class="check-row"><span>Raw fields</span><input type="checkbox" class="raw-fields-toggle" id="raw-fields-grp" data-raw-table="grp"></label>

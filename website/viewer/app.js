@@ -7,7 +7,7 @@ import {BOSS_ROOM_DOCUMENTED,bossRoomEvidenceText,bossRoomSummary,loadBossRoom} 
 import {ExploreCamera,boxesFromShapes,boundsFromPositions,applyStageCameraControls} from "./explore-camera.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
-import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,normalizePreviewLight} from "./renderer.js";
+import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,normalizePreviewLight,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
@@ -2298,6 +2298,7 @@ function ensureViewport(){
 }
 function syncPreviewLightingUI() {
   const light = normalizePreviewLight(viewport?.getPreviewLight?.() ?? DEFAULT_PREVIEW_LIGHT);
+  const resolved = resolvePreviewLighting(light);
   const yaw = Math.round(light.yawDeg * 10) / 10;
   const intensityPct = Math.round(light.intensity * 100);
   const dir = $("light-direction-number");
@@ -2309,12 +2310,41 @@ function syncPreviewLightingUI() {
   document.querySelectorAll("[data-light-intensity]").forEach(button=>button.setAttribute("aria-pressed",String(Math.abs(Number(button.dataset.lightIntensity)-light.intensity)<0.005)));
   const dial=$("light-dial");
   if(dial){dial.style.setProperty("--dial-angle",yaw+"deg");dial.setAttribute("aria-valuenow",String(yaw));dial.setAttribute("aria-valuetext",yaw+" degrees");}
+  const presetSelect=$("lighting-preset");
+  if (presetSelect) presetSelect.value = light.preset;
+  document.querySelectorAll("[data-lighting-preset],[data-light-preset],[data-preview-light-preset],[data-studio-lighting],[data-preset]").forEach(button=>{
+    const value = button.dataset.lightingPreset || button.dataset.lightPreset || button.dataset.previewLightPreset || button.dataset.studioLighting || button.dataset.preset;
+    button.setAttribute("aria-pressed", String(value === light.preset));
+  });
+  const fill=$("light-fill"), rim=$("light-rim"), ambient=$("light-ambient");
+  if (fill) fill.value = String(Math.round(resolved.fillIntensity*100));
+  if (rim) rim.value = String(Math.round(resolved.rimIntensity*100));
+  if (ambient) ambient.value = String(Math.round(resolved.ambientIntensity*100));
+  const fillValue=$("light-fill-value"); if (fillValue) fillValue.textContent = Math.round(resolved.fillIntensity*100)+"%";
+  const rimValue=$("light-rim-value"); if (rimValue) rimValue.textContent = Math.round(resolved.rimIntensity*100)+"%";
+  const ambientValue=$("light-ambient-value"); if (ambientValue) ambientValue.textContent = Math.round(resolved.ambientIntensity*100)+"%";
 }
 function applyPreviewLighting(patch={}) {
   const vp = ensureViewport();
-  const yawDeg = patch.yawDeg??Number($("light-direction-number")?.value);
+  const current = vp.getPreviewLight();
+  const yawDeg = patch.yawDeg?? (patch.yawDeg===undefined ? Number($("light-direction-number")?.value) : patch.yawDeg);
   const intensity = patch.intensity??(Number($("light-intensity")?.value) / 100);
-  persistedPreviewLight=vp.setPreviewLight({ yawDeg, intensity });
+  const preset = patch.preset ?? patch.lightingPreset ?? patch.lightPreset ?? patch.studioPreset ?? patch.mode ?? patch.lightingMode ?? patch.presetId ?? (patch.preset===undefined && $("lighting-preset") ? $("lighting-preset").value : current.preset);
+  const hasPresetPatch = patch.preset != null || patch.lightingPreset != null || patch.lightPreset != null || patch.studioPreset != null || patch.mode != null || patch.lightingMode != null || patch.presetId != null;
+  const fillIntensity = (patch.fillIntensity != null || patch.fill != null)
+    ? (patch.fillIntensity ?? patch.fill)
+    : (hasPresetPatch ? undefined : ($("light-fill") ? Number($("light-fill").value)/100 : current.fillIntensity));
+  const rimIntensity = (patch.rimIntensity != null || patch.rim != null)
+    ? (patch.rimIntensity ?? patch.rim)
+    : (hasPresetPatch ? undefined : ($("light-rim") ? Number($("light-rim").value)/100 : current.rimIntensity));
+  const ambientIntensity = (patch.ambientIntensity != null || patch.ambient != null)
+    ? (patch.ambientIntensity ?? patch.ambient)
+    : (hasPresetPatch ? undefined : ($("light-ambient") ? Number($("light-ambient").value)/100 : current.ambientIntensity));
+  const payload = { yawDeg, intensity, preset };
+  if (fillIntensity !== undefined) payload.fillIntensity = fillIntensity;
+  if (rimIntensity !== undefined) payload.rimIntensity = rimIntensity;
+  if (ambientIntensity !== undefined) payload.ambientIntensity = ambientIntensity;
+  persistedPreviewLight=vp.setPreviewLight(payload);
   try{localStorage.setItem("eigetsu-preview-light",JSON.stringify(persistedPreviewLight));}catch{}
   syncPreviewLightingUI();
 }
@@ -7436,6 +7466,10 @@ $("light-dial").addEventListener("pointerdown",event=>{event.currentTarget.setPo
 $("light-dial").addEventListener("pointermove",event=>{if(event.buttons)setLightDialFromPointer(event);});
 $("light-dial").addEventListener("keydown",event=>{const step=event.shiftKey?15:5;let yaw=Number($("light-direction-number").value);if(event.key==="ArrowLeft"||event.key==="ArrowDown")yaw-=step;else if(event.key==="ArrowRight"||event.key==="ArrowUp")yaw+=step;else if(event.key==="Home")yaw=DEFAULT_PREVIEW_LIGHT.yawDeg;else if(event.key==="End")yaw=0;else return;event.preventDefault();yaw=Math.max(-180,Math.min(180,yaw));$("light-direction-number").value=String(yaw);applyPreviewLighting({yawDeg:yaw});});
 document.querySelectorAll("[data-light-intensity]").forEach(button=>button.addEventListener("click",()=>applyPreviewLighting({intensity:Number(button.dataset.lightIntensity)})));
+const lightingPresetSelect=$("lighting-preset");
+if (lightingPresetSelect) lightingPresetSelect.addEventListener("change",()=>applyPreviewLighting({preset:lightingPresetSelect.value}));
+document.querySelectorAll("[data-lighting-preset],[data-light-preset],[data-preview-light-preset],[data-studio-lighting],[data-preset]").forEach(button=>button.addEventListener("click",()=>applyPreviewLighting({preset:button.dataset.lightingPreset || button.dataset.lightPreset || button.dataset.previewLightPreset || button.dataset.studioLighting || button.dataset.preset})));
+["light-fill","light-rim","light-ambient"].forEach(id=>{const el=$(id); if(el) el.addEventListener("input",()=>applyPreviewLighting({}));});
 syncPreviewLightingUI();
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);textureSlice=0;viewError("");try{drawTexture(selected(),textureIndex,textureSliceOptions(selected()?.data.textures[textureIndex]).value);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture-slice").value);viewError("");try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);$("png-export").disabled=true;}});

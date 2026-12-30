@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import {ModelViewport, DEFAULT_PREVIEW_LIGHT, previewLightDirection, normalizePreviewLight} from "../src/renderer.js";
+import {ModelViewport, DEFAULT_PREVIEW_LIGHT, previewLightDirection, normalizePreviewLight, resolvePreviewLighting, isDefaultNeutralLighting, PREVIEW_LIGHT_PRESET_DEFAULTS} from "../src/renderer.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -27,8 +27,8 @@ test("preview light defaults match the original key direction", () => {
 
 test("normalizePreviewLight clamps and falls back without stale values", () => {
   assert.deepEqual(normalizePreviewLight(), { ...DEFAULT_PREVIEW_LIGHT });
-  assert.deepEqual(normalizePreviewLight({ yawDeg: -90, intensity: 1.5 }), { yawDeg: -90, intensity: 1.5 });
-  assert.deepEqual(normalizePreviewLight({ yawDeg: "20", intensity: "0.25" }), { yawDeg: 20, intensity: 0.25 });
+  assert.deepEqual(normalizePreviewLight({ yawDeg: -90, intensity: 1.5 }), { yawDeg: -90, intensity: 1.5, preset: "neutral-studio", lightingPreset: "neutral-studio", lightPreset: "neutral-studio", studioPreset: "neutral-studio", mode: "neutral-studio", lightingMode: "neutral-studio", presetId: "neutral-studio" });
+  assert.deepEqual(normalizePreviewLight({ yawDeg: "20", intensity: "0.25" }), { yawDeg: 20, intensity: 0.25, preset: "neutral-studio", lightingPreset: "neutral-studio", lightPreset: "neutral-studio", studioPreset: "neutral-studio", mode: "neutral-studio", lightingMode: "neutral-studio", presetId: "neutral-studio" });
   assert.deepEqual(normalizePreviewLight({ yawDeg: NaN, intensity: Infinity }).yawDeg, DEFAULT_PREVIEW_LIGHT.yawDeg);
   assert.equal(normalizePreviewLight({ intensity: 99 }).intensity, 2);
   assert.equal(normalizePreviewLight({ intensity: -1 }).intensity, 0);
@@ -47,13 +47,14 @@ test("ModelViewport preview light state changes and resets cleanly", () => {
   assert.deepEqual(vp.getPreviewLight(), { ...DEFAULT_PREVIEW_LIGHT });
 
   const changed = vp.setPreviewLight({ yawDeg: -45, intensity: 0.5 });
-  assert.deepEqual(changed, { yawDeg: -45, intensity: 0.5 });
-  assert.deepEqual(vp.getPreviewLight(), { yawDeg: -45, intensity: 0.5 });
+  const withPreset = { yawDeg: -45, intensity: 0.5, preset: "neutral-studio", lightingPreset: "neutral-studio", lightPreset: "neutral-studio", studioPreset: "neutral-studio", mode: "neutral-studio", lightingMode: "neutral-studio", presetId: "neutral-studio" };
+  assert.deepEqual(changed, withPreset);
+  assert.deepEqual(vp.getPreviewLight(), withPreset);
   assert.equal(requests, 1);
 
   // Partial update keeps the other field (no stale reset).
   const partial = vp.setPreviewLight({ intensity: 1.25 });
-  assert.deepEqual(partial, { yawDeg: -45, intensity: 1.25 });
+  assert.deepEqual(partial, { yawDeg: -45, intensity: 1.25, preset: "neutral-studio", lightingPreset: "neutral-studio", lightPreset: "neutral-studio", studioPreset: "neutral-studio", mode: "neutral-studio", lightingMode: "neutral-studio", presetId: "neutral-studio" });
   assert.equal(requests, 2);
 
   const reset = vp.resetPreviewLight();
@@ -68,7 +69,7 @@ test("ModelViewport preview light state changes and resets cleanly", () => {
   // Null input is treated as default/no-op, not numeric zero.
   vp.setPreviewLight({ yawDeg: 30, intensity: 0.5 });
   vp.setPreviewLight(null);
-  assert.deepEqual(vp.getPreviewLight(), { yawDeg: 30, intensity: 0.5 });
+  assert.deepEqual(vp.getPreviewLight(), { yawDeg: 30, intensity: 0.5, preset: "neutral-studio", lightingPreset: "neutral-studio", lightPreset: "neutral-studio", studioPreset: "neutral-studio", mode: "neutral-studio", lightingMode: "neutral-studio", presetId: "neutral-studio" });
   vp.resetPreviewLight();
 });
 
@@ -87,6 +88,61 @@ test("viewport appearance popovers are compact, labelled, and isolated from Insp
   const stageStart = html.indexOf('id="stage-placement"');
   assert.ok(stageStart > viewportStart);
   assert.ok(html.indexOf('id="light-dial"') > viewportStart && html.indexOf('id="light-dial"') < stageStart);
+});
+
+test("exact 66615f9 neutral default/reset lighting and shader parity", () => {
+  const renderer = read("src/renderer.js");
+  // Original fixed demo lighting branch restored verbatim for exact base default/reset parity.
+  assert.ok(renderer.includes('if(uDemo){float l=0.43+0.50*max(dot(n,normalize(vec3(0.5,0.85,0.6))),0.0)+0.22*max(dot(n,normalize(vec3(-0.8,0.3,-0.6))),0.0);color=vec4(base.rgb*l,base.a);return;}'));
+  assert.ok(renderer.includes('"if(uTextured && base.a<0.1)discard;"'), "cutout/alpha discard preserved");
+  assert.ok(!renderer.includes("uDemoTint"), "no demo tint shortcut");
+  assert.ok(renderer.includes('ambient=mix(vec3(0.03,0.035,0.045),vec3(0.12,0.13,0.16),0.5+0.5*n.y)*uAmbientIntensity*uAmbientTint;'));
+  assert.ok(renderer.includes('uKeyColor*key*1.25+uFillColor*fill*uFillIntensity+uRimColor*rim*uRimIntensity'));
+
+  const neutral = PREVIEW_LIGHT_PRESET_DEFAULTS["neutral-studio"];
+  assert.deepEqual([...neutral.keyColor], [1, 0.97, 0.92]);
+  assert.deepEqual([...neutral.fillColor], [0.55, 0.66, 0.85]);
+  assert.deepEqual([...neutral.rimColor], [0.55, 0.65, 0.8]);
+  assert.equal(neutral.fillIntensity, 0.38);
+  assert.equal(neutral.rimIntensity, 0.25);
+  assert.equal(neutral.ambientIntensity, 1);
+  assert.deepEqual([...neutral.ambientTint], [1, 1, 1]);
+  assert.equal(neutral.unlit, false);
+  assert.equal(resolvePreviewLighting(DEFAULT_PREVIEW_LIGHT).unlit, false);
+
+  assert.equal(isDefaultNeutralLighting(), true);
+  assert.equal(isDefaultNeutralLighting(DEFAULT_PREVIEW_LIGHT), true);
+  for (const patch of [
+    {preset: "three-point-studio"}, {preset: "warm"}, {preset: "cool"}, {preset: "unlit"},
+    {yawDeg: 10}, {intensity: 1.5}, {fillIntensity: 0.5}, {rimIntensity: 0.5},
+    {ambientIntensity: 0.5}, {keyColor: [1, 1, 1]}, {ambientTint: [1, 1, 0.9]},
+  ]) assert.equal(isDefaultNeutralLighting({...DEFAULT_PREVIEW_LIGHT, ...patch}), false, JSON.stringify(patch));
+});
+
+test("uDemo fixed lighting is only enabled for exact default/reset demo state", () => {
+  const view = Object.create(ModelViewport.prototype), demoUniforms = [];
+  const noop = () => {};
+  view.gl = {COLOR_BUFFER_BIT:1, DEPTH_BUFFER_BIT:2, DEPTH_TEST:3, CULL_FACE:4,
+    viewport:noop, clearColor:noop, clear:noop, enable:noop, disable:noop, useProgram:noop,
+    uniformMatrix4fv:noop, uniform1i:(loc, value) => { if (loc === "uDemo") demoUniforms.push(value); },
+    uniform3fv:noop, uniform1f:noop, uniform4fv:noop, uniform4f:noop, bindVertexArray:noop};
+  view.canvas = {clientWidth:100, clientHeight:100, width:100, height:100};
+  Object.assign(view, {grid:false, wire:false, selected:-1, meshes:[], loc:{uDemo:"uDemo"},
+    previewLight:{...DEFAULT_PREVIEW_LIGHT}, box:{center:[0,0,0], scale:1},
+    pan:[0,0,0], yaw:.65, pitch:.32, distance:4.25, request:() => {}});
+  const original = globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio = 1;
+    view.demoFrame = true; view.draw();                                   // exact default demo
+    view.setPreviewLight({preset: "warm"}); view.draw();                   // preset on demo
+    view.resetPreviewLight(); view.draw();                                // exact reset demo
+    view.setPreviewLight({yawDeg: 20}); view.draw();                      // adjusted demo
+    view.resetPreviewLight(); view.demoFrame = false; view.draw();         // ordinary model
+  } finally {
+    if (original === undefined) delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio = original;
+  }
+  assert.deepEqual(demoUniforms, [1, 0, 1, 0, 0]);
 });
 
 test("narrow-layout CSS keeps lighting controls from overflowing", () => {

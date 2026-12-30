@@ -11,8 +11,63 @@ export {computeWorlds} from "./skeleton.js";
 export const DEFAULT_PREVIEW_LIGHT = Object.freeze({
   yawDeg: Math.round(Math.atan2(0.55, 0.45) * 180 / Math.PI * 10) / 10,
   intensity: 1,
+  preset: "neutral-studio",
+  lightingPreset: "neutral-studio",
+  lightPreset: "neutral-studio",
+  studioPreset: "neutral-studio",
+  mode: "neutral-studio",
+  lightingMode: "neutral-studio",
+  presetId: "neutral-studio",
 });
 const DEFAULT_LIGHT_PITCH = Math.asin(0.82 / Math.hypot(0.45, 0.82, 0.55));
+
+const PRESET_ALIASES = Object.freeze({
+  "neutral": "neutral-studio",
+  "neutral-studio": "neutral-studio",
+  "neutral studio": "neutral-studio",
+  "studio": "neutral-studio",
+  "default": "neutral-studio",
+  "classic": "neutral-studio",
+  "original": "neutral-studio",
+  "three-point": "three-point-studio",
+  "three-point-studio": "three-point-studio",
+  "three point": "three-point-studio",
+  "three-point studio": "three-point-studio",
+  "three point studio": "three-point-studio",
+  "3-point": "three-point-studio",
+  "3 point": "three-point-studio",
+  "threepoint": "three-point-studio",
+  "warm": "warm",
+  "warm-studio": "warm",
+  "cool": "cool",
+  "cool-studio": "cool",
+  "unlit": "unlit",
+  "texture": "unlit",
+  "texture-inspection": "unlit",
+  "texture inspection": "unlit",
+  "unlit-texture": "unlit",
+  "unlit texture": "unlit",
+  "unlit/texture inspection": "unlit",
+});
+
+export const PREVIEW_LIGHT_PRESETS = Object.freeze([
+  { id: "neutral-studio", label: "Neutral Studio" },
+  { id: "three-point-studio", label: "Three-Point Studio" },
+  { id: "warm", label: "Warm" },
+  { id: "cool", label: "Cool" },
+  { id: "unlit", label: "Unlit/Texture Inspection" },
+]);
+
+export const PREVIEW_LIGHT_PRESET_IDS = Object.freeze(PREVIEW_LIGHT_PRESETS.map(p => p.id));
+
+export function normalizePreviewLightPreset(value) {
+  if (value == null) return null;
+  const key = String(value).trim().toLowerCase();
+  return PRESET_ALIASES[key] || (PREVIEW_LIGHT_PRESET_IDS.includes(key) ? key : null);
+}
+
+const clampLight = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 export function previewLightDirection(yawDeg = DEFAULT_PREVIEW_LIGHT.yawDeg) {
   const n = yawDeg == null ? NaN : Number(yawDeg);
   const yaw = (Number.isFinite(n) ? n : DEFAULT_PREVIEW_LIGHT.yawDeg) * Math.PI / 180;
@@ -22,13 +77,139 @@ export function previewLightDirection(yawDeg = DEFAULT_PREVIEW_LIGHT.yawDeg) {
     Math.cos(DEFAULT_LIGHT_PITCH) * Math.sin(yaw),
   ];
 }
+
 export function normalizePreviewLight(light = {}) {
-  const yawDeg = light?.yawDeg == null ? NaN : Number(light.yawDeg);
-  const intensity = light?.intensity == null ? NaN : Number(light.intensity);
-  return {
+  const src = light && typeof light === "object" ? light : {};
+  const yawDeg = src.yawDeg == null ? NaN : Number(src.yawDeg);
+  const intensity = src.intensity == null ? NaN : Number(src.intensity);
+  const result = {
     yawDeg: Number.isFinite(yawDeg) ? yawDeg : DEFAULT_PREVIEW_LIGHT.yawDeg,
-    intensity: Number.isFinite(intensity) ? Math.min(2, Math.max(0, intensity)) : DEFAULT_PREVIEW_LIGHT.intensity,
+    intensity: Number.isFinite(intensity) ? clampLight(intensity, 0, 2) : DEFAULT_PREVIEW_LIGHT.intensity,
   };
+  const preset = normalizePreviewLightPreset(
+    src.preset ?? src.lightingPreset ?? src.lightPreset ?? src.studioPreset ?? src.mode ?? src.lightingMode ?? src.presetId
+  ) || "neutral-studio";
+  result.preset = preset;
+  result.lightingPreset = preset;
+  result.lightPreset = preset;
+  result.studioPreset = preset;
+  result.mode = preset;
+  result.lightingMode = preset;
+  result.presetId = preset;
+
+  const readNum = (keys) => {
+    for (const k of keys) {
+      const v = src[k];
+      if (v != null && Number.isFinite(Number(v))) return Number(v);
+    }
+    return null;
+  };
+  const fill = readNum(["fillIntensity", "fill", "fillLight", "fillLevel"]);
+  if (fill != null) { const c = clampLight(fill, 0, 2); result.fillIntensity = c; result.fill = c; }
+  const rim = readNum(["rimIntensity", "rim", "rimLight", "rimLevel"]);
+  if (rim != null) { const c = clampLight(rim, 0, 2); result.rimIntensity = c; result.rim = c; }
+  const ambient = readNum(["ambientIntensity", "ambient", "ambientLight", "ambientLevel"]);
+  if (ambient != null) { const c = clampLight(ambient, 0, 2); result.ambientIntensity = c; result.ambient = c; }
+  if (typeof src.unlit === "boolean") result.unlit = src.unlit;
+  if (Array.isArray(src.keyColor) && src.keyColor.length === 3 && src.keyColor.every(Number.isFinite)) result.keyColor = src.keyColor.map(Number);
+  if (Array.isArray(src.ambientTint) && src.ambientTint.length === 3 && src.ambientTint.every(Number.isFinite)) result.ambientTint = src.ambientTint.map(Number);
+  if (Array.isArray(src.fillColor) && src.fillColor.length === 3 && src.fillColor.every(Number.isFinite)) result.fillColor = src.fillColor.map(Number);
+  if (Array.isArray(src.rimColor) && src.rimColor.length === 3 && src.rimColor.every(Number.isFinite)) result.rimColor = src.rimColor.map(Number);
+  return result;
+}
+
+export const PREVIEW_LIGHT_PRESET_DEFAULTS = Object.freeze({
+  "neutral-studio": Object.freeze({
+    keyColor: Object.freeze([1.0, 0.97, 0.92]),
+    fillColor: Object.freeze([0.55, 0.66, 0.85]),
+    rimColor: Object.freeze([0.55, 0.65, 0.8]),
+    fillIntensity: 0.38,
+    rimIntensity: 0.25,
+    ambientIntensity: 1.0,
+    ambientTint: Object.freeze([1.0, 1.0, 1.0]),
+    unlit: false,
+  }),
+  "three-point-studio": Object.freeze({
+    keyColor: Object.freeze([1.0, 0.97, 0.92]),
+    fillColor: Object.freeze([0.5, 0.6, 0.85]),
+    rimColor: Object.freeze([0.8, 0.85, 1.0]),
+    fillIntensity: 0.45,
+    rimIntensity: 0.4,
+    ambientIntensity: 0.8,
+    ambientTint: Object.freeze([1.0, 1.0, 1.0]),
+    unlit: false,
+  }),
+  "warm": Object.freeze({
+    keyColor: Object.freeze([1.08, 0.9, 0.72]),
+    fillColor: Object.freeze([0.95, 0.75, 0.55]),
+    rimColor: Object.freeze([1.0, 0.85, 0.7]),
+    fillIntensity: 0.3,
+    rimIntensity: 0.2,
+    ambientIntensity: 1.1,
+    ambientTint: Object.freeze([1.05, 0.95, 0.85]),
+    unlit: false,
+  }),
+  "cool": Object.freeze({
+    keyColor: Object.freeze([0.78, 0.86, 1.05]),
+    fillColor: Object.freeze([0.55, 0.7, 0.95]),
+    rimColor: Object.freeze([0.7, 0.85, 1.0]),
+    fillIntensity: 0.35,
+    rimIntensity: 0.3,
+    ambientIntensity: 0.9,
+    ambientTint: Object.freeze([0.85, 0.9, 1.05]),
+    unlit: false,
+  }),
+  "unlit": Object.freeze({
+    keyColor: Object.freeze([1.0, 0.97, 0.92]),
+    fillColor: Object.freeze([0.55, 0.66, 0.85]),
+    rimColor: Object.freeze([0.55, 0.65, 0.8]),
+    fillIntensity: 0.38,
+    rimIntensity: 0.25,
+    ambientIntensity: 1.0,
+    ambientTint: Object.freeze([1.0, 1.0, 1.0]),
+    unlit: true,
+  }),
+});
+
+export function resolvePreviewLighting(light = {}) {
+  const n = normalizePreviewLight(light);
+  const base = PREVIEW_LIGHT_PRESET_DEFAULTS[n.preset] || PREVIEW_LIGHT_PRESET_DEFAULTS["neutral-studio"];
+  const pick = (v, b) => (Number.isFinite(v) ? v : b);
+  return {
+    preset: n.preset,
+    yawDeg: n.yawDeg,
+    intensity: n.intensity,
+    keyColor: n.keyColor || base.keyColor,
+    fillColor: n.fillColor || base.fillColor,
+    rimColor: n.rimColor || base.rimColor,
+    fillIntensity: pick(n.fillIntensity, base.fillIntensity),
+    rimIntensity: pick(n.rimIntensity, base.rimIntensity),
+    ambientIntensity: pick(n.ambientIntensity, base.ambientIntensity),
+    ambientTint: n.ambientTint || base.ambientTint,
+    unlit: (typeof n.unlit === "boolean") ? n.unlit : base.unlit,
+  };
+}
+
+const vec3Equal = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+
+// Exact 66615f9 default/reset state: any preset, direction, intensity, advanced
+// light or custom color leaves the original fixed demo lighting path and uses
+// the common renderer illumination instead.
+export function isDefaultNeutralLighting(light = {}) {
+  const n = normalizePreviewLight(light);
+  const r = resolvePreviewLighting(n);
+  const base = PREVIEW_LIGHT_PRESET_DEFAULTS["neutral-studio"];
+  return r.preset === "neutral-studio"
+    && r.yawDeg === DEFAULT_PREVIEW_LIGHT.yawDeg
+    && r.intensity === DEFAULT_PREVIEW_LIGHT.intensity
+    && !r.unlit
+    && r.fillIntensity === base.fillIntensity
+    && r.rimIntensity === base.rimIntensity
+    && r.ambientIntensity === base.ambientIntensity
+    && vec3Equal(r.keyColor, base.keyColor)
+    && vec3Equal(r.fillColor, base.fillColor)
+    && vec3Equal(r.rimColor, base.rimColor)
+    && vec3Equal(r.ambientTint, base.ambientTint);
 }
 
 // Packed byte indices address palette slots 0, 3, ... 255.
@@ -73,11 +254,14 @@ const VERT = [
 const FRAG = [
   "#version 300 es","precision highp float;",
   "in vec3 vNormal; in vec2 vUV; in vec3 vPosition; uniform vec3 uEye; uniform vec4 uColor; uniform bool uFlat; uniform bool uTextured; uniform bool uDemo;",
-  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; uniform vec3 uLightDir; uniform float uLightIntensity; out vec4 color;",
+  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; uniform vec3 uLightDir; uniform float uLightIntensity; uniform float uFillIntensity; uniform float uRimIntensity; uniform float uAmbientIntensity; uniform vec3 uKeyColor; uniform vec3 uFillColor; uniform vec3 uRimColor; uniform vec3 uAmbientTint; uniform float uUnlit; out vec4 color;",
   "void main(){ if(uFlat){color=uColor;return;}",
   "vec4 base=uTextured?texture(uMap,vUV)*uColor:uColor;",
   "if(uTextured && base.a<0.1)discard;",
+  "if(uUnlit>0.5){color=base;return;}",
   "vec3 n=normalize(vNormal); if(!gl_FrontFacing)n=-n;",
+  // Exact 66615f9 neutral default/reset demo lighting (uDemo is only set in
+  // that state); presets and any light adjustment use the common path below.
   "if(uDemo){float l=0.43+0.50*max(dot(n,normalize(vec3(0.5,0.85,0.6))),0.0)+0.22*max(dot(n,normalize(vec3(-0.8,0.3,-0.6))),0.0);color=vec4(base.rgb*l,base.a);return;}",
   // Shade in linear space: the albedo is sRGB, the result is tonemapped back.
   "vec3 albedo=pow(base.rgb,vec3(2.2));",
@@ -86,8 +270,8 @@ const FRAG = [
   "float key=max(dot(n,keyDir),0.0);",
   "float fill=max(dot(n,fillDir),0.0);",
   "float rim=pow(1.0-max(dot(n,viewDir),0.0),3.0);",
-  "vec3 ambient=mix(vec3(0.03,0.035,0.045),vec3(0.12,0.13,0.16),0.5+0.5*n.y);",
-  "vec3 light=ambient+(vec3(1.0,0.97,0.92)*key*1.25+vec3(0.55,0.66,0.85)*fill*0.38+vec3(0.55,0.65,0.8)*rim*0.25)*uLightIntensity;",
+  "vec3 ambient=mix(vec3(0.03,0.035,0.045),vec3(0.12,0.13,0.16),0.5+0.5*n.y)*uAmbientIntensity*uAmbientTint;",
+  "vec3 light=ambient+(uKeyColor*key*1.25+uFillColor*fill*uFillIntensity+uRimColor*rim*uRimIntensity)*uLightIntensity;",
   "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25*uLightIntensity;",
   // EXPERIMENTAL toon ramp: scale only the diffuse term by the sampled ramp
   // row using the key light response as the horizontal coordinate. Both the
@@ -233,7 +417,7 @@ export class ModelViewport {
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
     this.toon=false;this.rampTexture=null;this.rampHeight=0;this.rampIndices=null;
-    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV","uLightDir","uLightIntensity"])
+    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV","uLightDir","uLightIntensity","uFillIntensity","uRimIntensity","uAmbientIntensity","uKeyColor","uFillColor","uRimColor","uAmbientTint","uUnlit"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     // A translated DXBC pair exposes its own input signature through
     // translateShaderPair().attributes. When that metadata is supplied the
@@ -832,7 +1016,12 @@ export class ModelViewport {
   }
   setPreviewLight(light={}) {
     const src = light && typeof light === "object" ? light : {};
-    this.previewLight=normalizePreviewLight({...this.previewLight,...src});
+    const hasPreset = src.preset != null || src.lightingPreset != null || src.lightPreset != null || src.studioPreset != null || src.mode != null || src.lightingMode != null || src.presetId != null;
+    let base = {...this.previewLight};
+    if (hasPreset) {
+      for (const k of ["fillIntensity","fill","rimIntensity","rim","ambientIntensity","ambient","keyColor","ambientTint","fillColor","rimColor","unlit"]) delete base[k];
+    }
+    this.previewLight=normalizePreviewLight({...base,...src});
     this.request();
     return {...this.previewLight};
   }
@@ -877,11 +1066,21 @@ export class ModelViewport {
     // the projection finite and its depth range usable.
     const far=Math.min(1e5,Math.max(100,Math.hypot(eye[0]-target[0],eye[1]-target[1],eye[2]-target[2])*2+10));
     const vp=multiply(perspective(w/h,fov,far),lookAt(eye,target,up)),l=this.loc;
-    gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform3fv(l.uEye,eye);gl.uniform1i(l.uDemo,this.demoFrame?1:0);
+    gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform3fv(l.uEye,eye);
     const previewLight=normalizePreviewLight(this.previewLight);
+    const resolvedLight=resolvePreviewLighting(previewLight);
+    gl.uniform1i(l.uDemo,this.demoFrame&&isDefaultNeutralLighting(previewLight)?1:0);
     const previewLightDir=previewLightDirection(previewLight.yawDeg);
     if(l.uLightDir)gl.uniform3f(l.uLightDir,previewLightDir[0],previewLightDir[1],previewLightDir[2]);
     if(l.uLightIntensity)gl.uniform1f(l.uLightIntensity,previewLight.intensity);
+    if(l.uFillIntensity)gl.uniform1f(l.uFillIntensity,resolvedLight.fillIntensity);
+    if(l.uRimIntensity)gl.uniform1f(l.uRimIntensity,resolvedLight.rimIntensity);
+    if(l.uAmbientIntensity)gl.uniform1f(l.uAmbientIntensity,resolvedLight.ambientIntensity);
+    if(l.uKeyColor)gl.uniform3f(l.uKeyColor,resolvedLight.keyColor[0],resolvedLight.keyColor[1],resolvedLight.keyColor[2]);
+    if(l.uFillColor)gl.uniform3f(l.uFillColor,resolvedLight.fillColor[0],resolvedLight.fillColor[1],resolvedLight.fillColor[2]);
+    if(l.uRimColor)gl.uniform3f(l.uRimColor,resolvedLight.rimColor[0],resolvedLight.rimColor[1],resolvedLight.rimColor[2]);
+    if(l.uAmbientTint)gl.uniform3f(l.uAmbientTint,resolvedLight.ambientTint[0],resolvedLight.ambientTint[1],resolvedLight.ambientTint[2]);
+    if(l.uUnlit)gl.uniform1f(l.uUnlit,resolvedLight.unlit?1:0);
     // Unit 2 keeps the ramp separate from the diffuse map (0) and bones (1).
     if(this.rampTexture){
       this.applySampler(2,ROLES.TOON_RAMP);
