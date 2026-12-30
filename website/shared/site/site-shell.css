@@ -351,7 +351,18 @@
   text-align: start;
 }
 .eigetsu-release-dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
-.eigetsu-release-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.eigetsu-release-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.1rem 0 0.75rem;
+  background: var(--eigetsu-surface-overlay);
+  border-bottom: 1px solid var(--eigetsu-border-default);
+}
 .eigetsu-release-heading h2 {
   margin: 0;
   color: var(--eigetsu-text-primary);

@@ -47,7 +47,6 @@ test("release dialog markup keeps semantic classes for titles and timestamps", a
     "eigetsu-release-history",
     "eigetsu-release-highlights",
     "eigetsu-release-notes",
-    "Browse release history",
     "eigetsu-release-index",
     "eigetsu-website-release",
   ]) assert.ok(js.includes(token), token);

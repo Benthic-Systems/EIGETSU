@@ -107,15 +107,54 @@
           <div class="viewer-tool-controls">
             <section class="viewer-tool-group" aria-labelledby="viewer-layout-heading">
               <h2 id="viewer-layout-heading">Layout</h2>
-              <label class="topbar-select" for="layout-preset">
-                <span class="sr-only">Layout preset</span>
-                <select id="layout-preset">
-                  <option value="balanced">Balanced</option>
-                  <option value="viewport">Viewport-focused</option>
-                  <option value="research">Technical</option>
-                </select>
-              </label>
-              <button id="layout-reset" class="tool-action" type="button" aria-label="Reset layout to Balanced" title="Reset layout">Reset layout</button>
+              <select id="layout-preset" hidden aria-hidden="true" tabindex="-1">
+                <option value="balanced">Balanced</option>
+                <option value="viewport">Viewport-focused</option>
+                <option value="research">Technical</option>
+              </select>
+              <div class="layout-preset-cards" role="radiogroup" aria-label="Layout preset">
+                <label class="preset-card" data-preset="balanced">
+                  <input class="preset-card-input" type="radio" name="layout-preset" value="balanced" checked>
+                  <span class="preset-card-visual" aria-hidden="true">
+                    <span class="preset-card-frame">
+                      <span class="preset-pane preset-pane-library"></span>
+                      <span class="preset-pane preset-pane-viewport"></span>
+                      <span class="preset-pane preset-pane-inspector"></span>
+                    </span>
+                  </span>
+                  <span class="preset-card-text">
+                    <span class="preset-card-name">Balanced</span>
+                    <span class="preset-card-desc">All panes</span>
+                  </span>
+                </label>
+                <label class="preset-card" data-preset="viewport">
+                  <input class="preset-card-input" type="radio" name="layout-preset" value="viewport">
+                  <span class="preset-card-visual" aria-hidden="true">
+                    <span class="preset-card-frame preset-card-frame-viewport">
+                      <span class="preset-pane preset-pane-viewport"></span>
+                    </span>
+                  </span>
+                  <span class="preset-card-text">
+                    <span class="preset-card-name">Viewport-focused</span>
+                    <span class="preset-card-desc">Maximize view</span>
+                  </span>
+                </label>
+                <label class="preset-card" data-preset="research">
+                  <input class="preset-card-input" type="radio" name="layout-preset" value="research">
+                  <span class="preset-card-visual" aria-hidden="true">
+                    <span class="preset-card-frame">
+                      <span class="preset-pane preset-pane-library"></span>
+                      <span class="preset-pane preset-pane-viewport"></span>
+                      <span class="preset-pane preset-pane-inspector preset-pane-wide"></span>
+                    </span>
+                  </span>
+                  <span class="preset-card-text">
+                    <span class="preset-card-name">Technical</span>
+                    <span class="preset-card-desc">Wider inspector</span>
+                  </span>
+                </label>
+              </div>
+              <button id="layout-reset" class="tool-action" type="button" aria-label="Reset layout to Balanced" title="Reset layout to Balanced">Reset layout</button>
             </section>
             <section class="viewer-tool-group" aria-labelledby="viewer-workspace-heading">
               <h2 id="viewer-workspace-heading">Workspace</h2>
@@ -682,18 +721,30 @@
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
-        <div id="viewer-start" class="viewer-start">
-          <p class="eyebrow">Asset Viewer · Standard workflow</p>
-          <h1>Start a local preview</h1>
-          <p class="subtitle">Choose your game folder to browse assets on this device.</p>
-          <div class="folder-actions viewer-start-actions">
-            <button id="viewer-start-choose" class="primary viewer-start-primary" type="button">Choose game folder</button>
-            <button id="viewer-start-open" class="tertiary" type="button">Open individual files</button>
-            <button id="viewer-start-sample" class="tertiary" type="button">Try sample model</button>
-          </div>
-          <p class="field-note viewer-start-local-note">Folder contents stay on this device. You can also open individual supported files.</p>
-          <details id="folder-management" class="folder-management-compact">
-          <summary>Folder settings and advanced options</summary>
+              <div id="viewer-start" class="viewer-start">
+        <p class="eyebrow">Asset Viewer · Standard workflow</p>
+        <h1>Start a local preview</h1>
+        <p class="subtitle">Choose a source to browse and preview assets on this device.</p>
+        <div class="viewer-start-tiles" aria-label="Choose a source">
+          <button id="viewer-start-choose" class="viewer-entry-tile viewer-entry-tile-primary" type="button">
+            <span class="viewer-entry-tile-kicker">Primary</span>
+            <span class="viewer-entry-tile-title">Game folder</span>
+            <span class="viewer-entry-tile-desc">Index your local game folder for browsing and preview.</span>
+          </button>
+          <button id="viewer-start-open" class="viewer-entry-tile" type="button">
+            <span class="viewer-entry-tile-kicker">Files</span>
+            <span class="viewer-entry-tile-title">Open files</span>
+            <span class="viewer-entry-tile-desc">Open individual supported files from your device.</span>
+          </button>
+          <button id="viewer-start-sample" class="viewer-entry-tile" type="button">
+            <span class="viewer-entry-tile-kicker">Sample</span>
+            <span class="viewer-entry-tile-title">Try sample</span>
+            <span class="viewer-entry-tile-desc">Explore the built-in procedural sample with no folder access.</span>
+          </button>
+        </div>
+        <p class="field-note viewer-start-local-note">Local only. Files stay on this device.</p>
+        <details id="folder-management" class="folder-management-compact">
+        <summary>Folder settings and advanced options</summary>
         <div class="catalog-card folder-management-card">
           <h2 class="folder-management-title">Choose a source</h2>
           <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
@@ -771,9 +822,14 @@
           </aside>
         </div>
         <div id="connected-browser" hidden>
-          <p class="eyebrow">Connected folder</p>
-          <h1>Browse assets</h1>
-          <p class="subtitle">Browse the indexed files below or use the search field to find a name, ID or archive.</p>
+          <div class="connected-browser-compact">
+            <div class="connected-browser-heading">
+              <p class="eyebrow">Connected folder</p>
+              <h1 id="folder-connected-title">Browse assets</h1>
+              <p id="folder-connected-identity" class="connected-folder-identity">Local folder connected.</p>
+            </div>
+            <p class="subtitle connected-browser-subtitle">Search by name or ID. Results update as indexing continues.</p>
+          </div>
           <section id="folder-recent-section" class="folder-recent-section" aria-label="Recent assets" hidden>
             <h2 class="folder-recent-heading">Recent assets</h2>
             <div id="folder-recent-list" class="library-list"></div>
@@ -811,7 +867,7 @@
             <p id="catalog-instructions"></p>
             <div class="folder-actions">
               <button id="catalog-open" class="primary" type="button">Open files</button>
-              <button id="catalog-folder" class="secondary" type="button">Find in game folder</button>
+              <button id="catalog-folder" class="secondary" type="button">Locate in game folder</button>
             </div>
             <div class="folder-actions">
               <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
@@ -837,7 +893,7 @@
             <p id="asset-preview-note" class="field-note" hidden></p>
             <div class="folder-actions">
               <button id="asset-open" class="primary" type="button">Open files</button>
-              <button id="asset-folder" class="secondary" type="button">Find in game folder</button>
+              <button id="asset-folder" class="secondary" type="button">Locate in game folder</button>
             </div>
             <p id="asset-message" class="field-note" role="status"></p>
           </div>
@@ -1535,9 +1591,18 @@
     <span class="status-item status-slot" id="status-loading-slot" aria-live="polite"></span>
     <button id="diagnostics-button-2" class="status-diagnostics" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">Diagnostics <span id="diagnostics-count-2" class="count" hidden>0</span></button>
   </footer>
-  <div id="diagnostics-popover" class="diagnostics-popover" role="dialog" aria-label="Diagnostics" hidden>
-    <div class="diagnostics-head"><h2>Diagnostics</h2><button id="diagnostics-clear" class="text-button" type="button">Clear</button><button id="diagnostics-close" class="icon-button" type="button" aria-label="Close diagnostics">×</button></div>
-    <p id="diagnostics-empty" class="field-note">No warnings or errors in this session.</p>
+  <div id="diagnostics-popover" class="diagnostics-popover" role="dialog" aria-label="Diagnostics" aria-modal="false" hidden>
+    <div class="diagnostics-head">
+      <h2 id="diagnostics-title">Diagnostics</h2>
+      <button id="diagnostics-clear" class="text-button" type="button">Clear</button>
+      <button id="diagnostics-close" class="icon-button" type="button" aria-label="Close diagnostics">×</button>
+    </div>
+    <p id="diagnostics-summary" class="field-note diagnostics-summary" aria-live="polite"></p>
+    <div class="diagnostics-scope" role="group" aria-label="Diagnostics scope">
+      <button id="diagnostics-scope-current" class="diagnostics-scope-button" type="button" aria-pressed="true">Current asset</button>
+      <button id="diagnostics-scope-session" class="diagnostics-scope-button" type="button" aria-pressed="false">Session history</button>
+    </div>
+    <p id="diagnostics-empty" class="field-note">No diagnostics for the current asset.</p>
     <ol id="diagnostics-list" class="diagnostics-list"></ol>
   </div>
   <input id="movie-link-reopen-input" type="file" accept=".webm,.mp4,.bin,video/webm,video/mp4" hidden>
@@ -1565,16 +1630,48 @@
       <button class="primary" type="submit">Save personal label</button>
     </form>
   </dialog>
-  <dialog id="help-dialog" aria-labelledby="help-title">
-    <div class="dialog-head"><div><p class="eyebrow">Quick guide</p><h2 id="help-title">Using the viewer</h2></div><button id="close-help" class="icon-button" type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button></div>
-    <ol><li>Select <b>Open game folder</b> and choose your Fate/Samurai Remnant installation folder.</li><li>Wait for the local index, then search the <b>Game folder</b> library by file ID, archive or catalog name.</li><li>Select a result to preview it. You can also use <b>Open files</b> for individual G1M or G1T files.</li><li>Drag to orbit. Scroll or pinch to zoom, and Shift-drag or use two fingers to pan. With the canvas focused, use arrow keys to orbit, + or − to zoom, and F to reset. Use the inspector to switch submeshes, label a model, or export a preview.</li></ol>
-    <p class="field-note">The viewer parses supported PC formats and shows metadata. Model/texture previews and local motion playback are separate from parse/metadata views. Cloth surface reconstruction is an approximate rest-pose reconstruction; cloth dynamics are a separate viewer-defined approximation, not native cloth simulation. Transparency uses approximate opaque, cutout or blended preview passes and may differ from the game. Load G1T files in the order expected by the model to resolve material stage indices. glTF, DAE and FBX exports capture a static pose; OBJ exports raw geometry. Catalog matches are exact only when decoded SHA-256 matches. Candidate-only connected-folder caption linking covers observed English timings; Settings &rarr; Timed caption archive is the manual fallback. Transcripts are untimed and user-selected audio files remain separate; no dialogue, effects or music matching is claimed. See <a href="https://github.com/Benthic-Systems/EIGETSU/issues/194">#194</a> and <a href="https://github.com/Benthic-Systems/EIGETSU/issues/202">#202</a> for the format/fidelity crosswalk and original-shader fidelity respectively; runtime acceptance under <a href="https://github.com/Benthic-Systems/EIGETSU/issues/213">#213</a> remains unverified.</p>
-    <p class="field-note">Files are processed locally in your browser. Game data is never uploaded to this site.</p>
-    <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty.</p>
-    <p class="field-note">EIGETSU is an independent community project and is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a></p>
-    <p class="field-note"><a href="./eigetsu-source.zip" download>Download complete source</a> · <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> · <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> · <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> · <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
+  <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-head dialog-head-sticky">
+      <div class="dialog-head-copy">
+        <p class="eyebrow">Quick guide</p>
+        <h2 id="help-title">Using the viewer</h2>
+        <p class="dialog-lead">Browse local assets, preview them safely, and keep game data on your device.</p>
+      </div>
+      <button id="close-help" class="icon-button dialog-close" type="button" aria-label="Close help"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <section class="help-section" aria-label="Get started">
+        <h3 class="help-section-title">Get started</h3>
+        <ol class="help-steps">
+          <li><span class="help-step-label">Open a source.</span> Select <b>Open game folder</b> for your Fate/Samurai Remnant installation, or use <b>Open files</b> for individual supported files.</li>
+          <li><span class="help-step-label">Find an asset.</span> Wait for the local index, then search the <b>Game folder</b> library by file ID, archive, or catalog name.</li>
+          <li><span class="help-step-label">Preview and inspect.</span> Select a result to preview it. Use the inspector to switch submeshes, label a model, or export a preview.</li>
+          <li><span class="help-step-label">Move the camera.</span> Drag to orbit, scroll or pinch to zoom, and Shift-drag or use two fingers to pan. With the canvas focused, use arrow keys to orbit, <kbd>+</kbd>/<kbd>−</kbd> to zoom, and <kbd>F</kbd> to reset.</li>
+        </ol>
+      </section>
 
-    <button id="done-help" class="primary" type="button">Got it</button>
+      <details class="help-disclosure">
+        <summary>Technical details and limits</summary>
+        <div class="help-disclosure-body">
+          <p class="field-note">The viewer parses supported PC formats and shows metadata. Model/texture previews and local motion playback are separate from parse/metadata views. Cloth surface reconstruction is an approximate rest-pose reconstruction; cloth dynamics are a separate viewer-defined approximation, not native cloth simulation.</p>
+          <p class="field-note">Transparency uses approximate opaque, cutout, or blended preview passes and may differ from the game. Load G1T files in the order expected by the model to resolve material stage indices. glTF, DAE, and FBX exports capture a static pose; OBJ exports raw geometry.</p>
+          <p class="field-note">Catalog matches are exact only when decoded SHA-256 matches. Candidate-only connected-folder caption linking covers observed English timings; Settings &rarr; Timed caption archive is the manual fallback. Transcripts are untimed and user-selected audio files remain separate; no dialogue, effects, or music matching is claimed. See <a href="https://github.com/Benthic-Systems/EIGETSU/issues/194">#194</a> and <a href="https://github.com/Benthic-Systems/EIGETSU/issues/202">#202</a> for format/fidelity crosswalk and original-shader fidelity; runtime acceptance under <a href="https://github.com/Benthic-Systems/EIGETSU/issues/213">#213</a> remains unverified.</p>
+        </div>
+      </details>
+
+      <details class="help-disclosure">
+        <summary>Privacy, license, and source</summary>
+        <div class="help-disclosure-body">
+          <p class="field-note">Files are processed locally in your browser. Game data is never uploaded to this site.</p>
+          <p class="field-note">EIGETSU is free software under GNU GPLv3. You may redistribute and modify it under that license. It comes without warranty. EIGETSU is an independent community project and is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a></p>
+          <p class="field-note help-links"><a href="./eigetsu-source.zip" download>Download complete source</a> <span aria-hidden="true">·</span> <a href="./LICENSE.txt" target="_blank" rel="noopener">GPLv3 license</a> <span aria-hidden="true">·</span> <a href="./third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a> <span aria-hidden="true">·</span> <a href="../fonts/OFL-Inter.txt" target="_blank" rel="noopener">Inter license</a> <span aria-hidden="true">·</span> <a href="../fonts/OFL-Cormorant-Garamond.txt" target="_blank" rel="noopener">Cormorant license</a></p>
+        </div>
+      </details>
+
+      <div class="dialog-actions">
+        <button id="done-help" class="primary" type="button">Got it</button>
+      </div>
+    </div>
   </dialog>
   <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file) and one-off FSR families (.2a7f3f74, .g1n, .1a6300fd, .sclshape, .6dbd6ea6)</span></div></div>
 <script type="module" src="../shared/theme/theme.js"></script>
