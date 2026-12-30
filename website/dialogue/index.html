@@ -40,23 +40,50 @@
   </svg>
 
 <header class="topbar eigetsu-site-header eigetsu-on-chrome">
-    <a class="eigetsu-skip" href="#main">Skip to content</a>
-    <div class="eigetsu-dialogue-bar">
-      <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
-        <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
-        <span class="eigetsu-wordmark">EIGETSU</span>
-      </a>
-      <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
-      <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
-        <ul>
-          <li><a href="../" aria-current="page">Explore</a></li>
-          <li><a href="../research/">Research</a></li>
-          <li><a href="../about/">About</a></li>
-          <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
-        </ul>
-      </nav>
-      <div class="eigetsu-theme-slot">
-        <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner eigetsu-dialogue-bar">
+    <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li class="eigetsu-nav-group is-current">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">Explore</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <div class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+            <p class="eigetsu-nav-purpose">Browse local media, dialogue and translation tools.</p>
+            <ul class="eigetsu-nav-links">
+              <li><a href="../"><span class="eigetsu-nav-icon" aria-hidden="true">⌂</span><span class="eigetsu-nav-link-label">Explore overview</span></a></li>
+              <li><a href="../viewer/"><span class="eigetsu-nav-icon" aria-hidden="true">◫</span><span class="eigetsu-nav-link-label">Asset Viewer</span></a></li>
+              <li><a href="../dialogue/" aria-current="page"><span class="eigetsu-nav-icon" aria-hidden="true">▤</span><span class="eigetsu-nav-link-label">Dialogue Viewer</span></a></li>
+              <li><a href="../archive/"><span class="eigetsu-nav-icon" aria-hidden="true">▧</span><span class="eigetsu-nav-link-label">Image Archive</span></a></li>
+              <li><a href="../research/tools/translation/"><span class="eigetsu-nav-icon" aria-hidden="true">⇄</span><span class="eigetsu-nav-link-label">Translation Hub</span></a></li>
+            </ul>
+          </div>
+        </li>
+        <li class="eigetsu-nav-group">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">Research</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <div class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+            <p class="eigetsu-nav-purpose">Read methods, datasets, tools and publications.</p>
+            <ul class="eigetsu-nav-links">
+              <li><a href="../research/"><span class="eigetsu-nav-icon" aria-hidden="true">⌕</span><span class="eigetsu-nav-link-label">Research overview</span></a></li>
+              <li><a href="../research/computer-graphics/"><span class="eigetsu-nav-icon" aria-hidden="true">◇</span><span class="eigetsu-nav-link-label">Computer Graphics</span></a></li>
+              <li><a href="../research/dialogue-narrative/"><span class="eigetsu-nav-icon" aria-hidden="true">▤</span><span class="eigetsu-nav-link-label">Dialogue and Narrative</span></a></li>
+              <li><a href="../research/game-data-formats/"><span class="eigetsu-nav-icon" aria-hidden="true">⌘</span><span class="eigetsu-nav-link-label">Game Data and Formats</span></a></li>
+              <li><a href="../research/community-modding/"><span class="eigetsu-nav-icon" aria-hidden="true">◎</span><span class="eigetsu-nav-link-label">Community and Modding</span></a></li>
+              <li><a href="../research/tools/"><span class="eigetsu-nav-icon" aria-hidden="true">⚒</span><span class="eigetsu-nav-link-label">Development Tools</span></a></li>
+              <li><a href="../research/tools/dialogue-workbench/"><span class="eigetsu-nav-icon" aria-hidden="true">▣</span><span class="eigetsu-nav-link-label">Dialogue Workbench</span></a></li>
+              <li><a href="../research/publications/"><span class="eigetsu-nav-icon" aria-hidden="true">▥</span><span class="eigetsu-nav-link-label">Searchable Publications</span></a></li>
+            </ul>
+          </div>
+        </li>
+        <li><a href="../about/">About</a></li>
+        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What's New</button></li>
+      </ul>
+    </nav>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
         <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
         <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
         <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
@@ -66,21 +93,21 @@
         <option value="dark">Last Light</option>
         <option value="system">System theme</option>
       </select>
-      </div>
-      <div class="top-actions">
-        <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
-        <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
-      </div>
     </div>
-    <div class="eigetsu-dialogue-breadcrumbs">
-      <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
-        <ol>
-          <li><a href="../">Explore</a></li>
-          <li aria-current="page">Dialogue Viewer</li>
-        </ol>
-      </nav>
+    <div class="top-actions">
+      <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
+      <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
     </div>
-  </header>
+  </div>
+  <div class="eigetsu-dialogue-breadcrumbs">
+    <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="../">Explore</a></li>
+        <li aria-current="page">Dialogue Viewer</li>
+      </ol>
+    </nav>
+  </div>
+</header>
 
   <nav class="modebar" aria-label="Viewer mode">
     <div class="mode-tabs" role="tablist" aria-label="Viewer mode">

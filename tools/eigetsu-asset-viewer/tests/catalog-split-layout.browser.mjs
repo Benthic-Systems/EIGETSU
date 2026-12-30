@@ -87,6 +87,13 @@ test("catalog keeps compact results left and selected details right, with mobile
       label.append(title,meta);row.append(thumb,label);root.append(row);
     }
   })()`);
+  await evaluate('document.querySelector("#catalog-grid-view").click()');
+  const grid=await evaluate('(()=>{const root=document.querySelector(".catalog-browser-layout"),row=document.querySelector("#library-list .asset-row");return {view:root.dataset.catalogView,pressed:document.querySelector("#catalog-grid-view").getAttribute("aria-pressed"),columns:getComputedStyle(document.querySelector("#library-list")).gridTemplateColumns,thumb:row.querySelector(".asset-icon").getBoundingClientRect().width}})()');
+  assert.equal(grid.view,"grid","Catalog grid toggle selects grid layout");
+  assert.equal(grid.pressed,"true","Grid selection is announced accessibly");
+  assert.ok(grid.columns.split(" ").length>=1&&grid.thumb>=100,"Grid cards use the available width: "+JSON.stringify(grid));
+  await evaluate('document.querySelector("#catalog-list-view").click()');
+  assert.equal(await evaluate('document.querySelector(".catalog-browser-layout").dataset.catalogView'),"list","Catalog can return to compact list");
   const layout=await evaluate(`(()=>{
     const results=document.querySelector(".catalog-results-pane").getBoundingClientRect();
     const detail=document.querySelector(".catalog-detail-pane").getBoundingClientRect();

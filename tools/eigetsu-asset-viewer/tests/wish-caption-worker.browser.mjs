@@ -176,6 +176,7 @@ test("A Wish caption worker resolves synthetic fixtures in browser", {timeout:18
   assert.equal(diag.cls?.playable, true, "synthetic movie header is playable");
   await waitFor(async()=>await evaluate('[...document.querySelectorAll("#library-list .asset-row")].some(e=>e.textContent.includes("11111111"))'),"movie row",10000).catch(async e=>{throw Error(e.message+" "+JSON.stringify(await evaluate(`({list:(document.querySelector("#library-list")?.textContent||"").slice(0,200),status:(document.querySelector("#folder-status")?.textContent||"").slice(0,200),count:document.querySelectorAll("#library-list .asset-row").length,fixture:!!window.__captionFixture,fxLen:window.__captionFixture?.movieBytes?.length})`)));});
   await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("11111111")).click();true');
+  await evaluate('document.querySelector("#folder-selection-open").click();true');
   await waitFor(async()=>await evaluate('!document.querySelector("#local-cinema-dock").hidden && document.querySelector("#movie-video").readyState>=1'),"cinematic dock");
 
   // Wrong-identity fail-closed: wrong archive hash (different bytes) must be rejected by real worker.

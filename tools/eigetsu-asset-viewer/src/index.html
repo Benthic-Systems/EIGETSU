@@ -50,27 +50,33 @@
       <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
         <ul>
           <li class="eigetsu-nav-group is-current">
-            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger>Explore<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
-            <ul class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
-              <li><a href="../">Explore overview</a></li>
-              <li><a href="../viewer/" aria-current="page">Asset Viewer</a></li>
-              <li><a href="../dialogue/">Dialogue Viewer</a></li>
-              <li><a href="../archive/">Image Archive</a></li>
-              <li><a href="../research/tools/translation/">Translation Hub</a></li>
-            </ul>
+            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">Explore</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+            <div class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+              <p class="eigetsu-nav-purpose">Browse local media, dialogue and translation tools.</p>
+              <ul class="eigetsu-nav-links">
+                <li><a href="../"><span class="eigetsu-nav-icon" aria-hidden="true">⌂</span><span class="eigetsu-nav-link-label">Explore overview</span></a></li>
+                <li><a href="../viewer/" aria-current="page"><span class="eigetsu-nav-icon" aria-hidden="true">◫</span><span class="eigetsu-nav-link-label">Asset Viewer</span></a></li>
+                <li><a href="../dialogue/"><span class="eigetsu-nav-icon" aria-hidden="true">▤</span><span class="eigetsu-nav-link-label">Dialogue Viewer</span></a></li>
+                <li><a href="../archive/"><span class="eigetsu-nav-icon" aria-hidden="true">▧</span><span class="eigetsu-nav-link-label">Image Archive</span></a></li>
+                <li><a href="../research/tools/translation/"><span class="eigetsu-nav-icon" aria-hidden="true">⇄</span><span class="eigetsu-nav-link-label">Translation Hub</span></a></li>
+              </ul>
+            </div>
           </li>
           <li class="eigetsu-nav-group">
-            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger>Research<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
-            <ul class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
-              <li><a href="../research/">Research overview</a></li>
-              <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
-              <li><a href="../research/dialogue-narrative/">Dialogue and Narrative</a></li>
-              <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
-              <li><a href="../research/community-modding/">Community and Modding</a></li>
-              <li><a href="../research/tools/">Development Tools</a></li>
-              <li><a href="../research/tools/dialogue-workbench/">Dialogue Workbench</a></li>
-              <li><a href="../research/publications/">Searchable Publications</a></li>
-            </ul>
+            <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">Research</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+            <div class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+              <p class="eigetsu-nav-purpose">Read methods, datasets, tools and publications.</p>
+              <ul class="eigetsu-nav-links">
+                <li><a href="../research/"><span class="eigetsu-nav-icon" aria-hidden="true">⌕</span><span class="eigetsu-nav-link-label">Research overview</span></a></li>
+                <li><a href="../research/computer-graphics/"><span class="eigetsu-nav-icon" aria-hidden="true">◇</span><span class="eigetsu-nav-link-label">Computer Graphics</span></a></li>
+                <li><a href="../research/dialogue-narrative/"><span class="eigetsu-nav-icon" aria-hidden="true">▤</span><span class="eigetsu-nav-link-label">Dialogue and Narrative</span></a></li>
+                <li><a href="../research/game-data-formats/"><span class="eigetsu-nav-icon" aria-hidden="true">⌘</span><span class="eigetsu-nav-link-label">Game Data and Formats</span></a></li>
+                <li><a href="../research/community-modding/"><span class="eigetsu-nav-icon" aria-hidden="true">◎</span><span class="eigetsu-nav-link-label">Community and Modding</span></a></li>
+                <li><a href="../research/tools/"><span class="eigetsu-nav-icon" aria-hidden="true">⚒</span><span class="eigetsu-nav-link-label">Development Tools</span></a></li>
+                <li><a href="../research/tools/dialogue-workbench/"><span class="eigetsu-nav-icon" aria-hidden="true">▣</span><span class="eigetsu-nav-link-label">Dialogue Workbench</span></a></li>
+                <li><a href="../research/publications/"><span class="eigetsu-nav-icon" aria-hidden="true">▥</span><span class="eigetsu-nav-link-label">Searchable Publications</span></a></li>
+              </ul>
+            </div>
           </li>
           <li><a href="../about/">About</a></li>
           <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
@@ -691,7 +697,32 @@
           <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
         </div>
         </details>
-        <div id="folder-browse-mount" class="browse-mount"></div>
+        <div id="folder-browser-layout" class="folder-browser-layout">
+          <nav id="folder-category-rail" class="folder-category-rail" aria-label="Asset types">
+            <p class="eyebrow">Browse by type</p>
+            <button class="folder-category" type="button" data-folder-category="all" aria-pressed="true"><span>All assets</span><span id="folder-category-all-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="model" aria-pressed="false"><span>Models</span><span id="folder-category-model-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="texture" aria-pressed="false"><span>Textures</span><span id="folder-category-texture-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="movie" aria-pressed="false"><span>Movies</span><span id="folder-category-movie-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="other" aria-pressed="false"><span>Other files</span><span id="folder-category-other-count" class="folder-category-count">0</span></button>
+          </nav>
+          <section class="folder-results-column" aria-label="Game folder results">
+            <div id="folder-browse-mount" class="browse-mount"><div id="folder-view-toggle" role="group" aria-label="Result layout"><button class="secondary" type="button" data-folder-layout="grid" aria-pressed="true">Grid</button><button class="secondary" type="button" data-folder-layout="list" aria-pressed="false">List</button></div></div>
+          </section>
+          <aside id="folder-selection-inspector" class="folder-selection-inspector" aria-label="Selected game folder asset" aria-live="polite">
+            <p class="eyebrow">Selected asset</p>
+            <h2 id="folder-selection-title">Choose an asset</h2>
+            <p id="folder-selection-summary" class="field-note">Select a result to see its local file details here.</p>
+            <dl class="folder-selection-facts">
+              <div><dt>Type</dt><dd id="folder-selection-type">—</dd></div>
+              <div><dt>Size</dt><dd id="folder-selection-size">—</dd></div>
+              <div><dt>Location</dt><dd id="folder-selection-path">—</dd></div>
+              <div id="folder-selection-evidence-row" hidden><dt>Evidence</dt><dd id="folder-selection-evidence">—</dd></div>
+            </dl>
+            <button id="folder-selection-open" class="primary" type="button" disabled>Open in Preview</button>
+            <p class="field-note">Files are read locally. Opening an asset keeps the current viewer route.</p>
+          </aside>
+        </div>
         <div id="connected-browser" hidden>
           <p class="eyebrow">Connected folder</p>
           <h1>Browse assets</h1>
@@ -725,6 +756,10 @@
             <p class="eyebrow">Catalog workspace</p>
             <h1>Catalog</h1>
             <p class="subtitle">Search and browse the catalog in a full workspace. Select an entry to inspect details.</p>
+          </div>
+          <div class="catalog-view-toggle" role="group" aria-label="Catalog layout">
+            <button id="catalog-list-view" type="button" aria-pressed="true">List</button>
+            <button id="catalog-grid-view" type="button" aria-pressed="false">Grid</button>
           </div>
         </div>
         <div class="catalog-browser-layout" data-catalog-panel="list">

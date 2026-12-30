@@ -35,7 +35,6 @@
 .eigetsu-dialogue-bar {
   display: flex; align-items: center; flex-wrap: wrap;
   gap: 0.35rem clamp(0.6rem, 1.6vw, 1.5rem);
-  min-height: 76px; padding: 0.35rem 38px;
 }
 .eigetsu-dialogue-bar .eigetsu-brand {
   color: var(--eigetsu-text-on-chrome); gap: 0.5rem;
@@ -46,7 +45,7 @@
 }
 .eigetsu-dialogue-bar .eigetsu-primary-nav { margin-inline-start: auto; }
 .eigetsu-dialogue-bar .eigetsu-theme-slot { margin-inline-start: 0; }
-.eigetsu-dialogue-bar .top-actions { gap: 20px; margin-inline-start: auto; }
+.eigetsu-dialogue-bar .top-actions { order: 5; gap: 20px; margin-inline-start: auto; }
 .eigetsu-dialogue-breadcrumbs {
   border-top: 1px solid var(--eigetsu-border-subtle);
 }
@@ -196,7 +195,6 @@ dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
 .topbar { height: auto; display: block; padding: 0; }
 .eigetsu-dialogue-bar .top-actions { flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 900px) {
-  .eigetsu-dialogue-bar { padding-inline: 16px; }
   .eigetsu-dialogue-breadcrumbs .eigetsu-breadcrumbs { padding-inline: 16px; }
 }
 @media (max-width: 720px) {
@@ -204,8 +202,8 @@ dialog::backdrop { background: var(--eigetsu-overlay-backdrop); }
   .eigetsu-dialogue-bar .eigetsu-brand { order: 1; }
   .eigetsu-dialogue-bar .eigetsu-theme-slot { order: 2; margin-inline-start: auto; }
   .eigetsu-dialogue-bar .eigetsu-menu-toggle { order: 3; }
-  .eigetsu-dialogue-bar .top-actions { order: 4; flex-basis: 100%; margin-inline-start: 0; justify-content: flex-start; }
-  .eigetsu-dialogue-bar .eigetsu-primary-nav { order: 5; flex-basis: 100%; margin-inline-start: 0; }
+  .eigetsu-dialogue-bar .eigetsu-primary-nav { order: 4; flex-basis: 100%; margin-inline-start: 0; }
+  .eigetsu-dialogue-bar .top-actions { order: 5; flex-basis: 100%; margin-inline-start: 0; justify-content: flex-start; }
   .eigetsu-dialogue-bar .eigetsu-primary-nav a { color: var(--eigetsu-chrome-muted); }
   .eigetsu-dialogue-bar .eigetsu-primary-nav a[aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
 }

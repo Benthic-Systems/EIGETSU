@@ -263,6 +263,7 @@ test("A session restore never races the automatic texture link", {timeout:900000
     await evaluate('document.querySelector("#folder-tab").click();true');
     await waitFor(()=>evaluate('document.querySelectorAll(".asset-row").length>0'),"folder rows");
     await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)}))?.click();true`);
+    await evaluate('document.querySelector("#folder-selection-open").click();true');
     await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name+" opened");
   };
   const capture=()=>evaluate(`({

@@ -81,6 +81,7 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
       catch(error){throw Error(width+" "+theme+" "+await evaluate('JSON.stringify({status:document.querySelector("#folder-status").textContent,list:document.querySelector("#library-list").textContent,view:document.querySelector(".workspace").dataset.libraryView})')+" "+error.message);}
       await shot(`${width}-${theme}-folder`);
       await evaluate('document.querySelector("#library-list .asset-row").click();true');
+      await evaluate('document.querySelector("#folder-selection-open").click();true');
       await until('document.querySelector("#asset-title").textContent==="11111111.g1m"',"model preview");
       await shot(`${width}-${theme}-library`);
       await click("#folder-tab");

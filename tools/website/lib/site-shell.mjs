@@ -116,32 +116,36 @@ export function renderHeader({ section = null, base = ".", currentPath = null } 
   assertSection(section);
   const current = (path) => currentPath !== null && String(currentPath).replace(/^\/+|\/+$/g, "") === String(path).replace(/^\/+|\/+$/g, "");
   const link = (label, path) => `<li><a href="${escapeHtml(href(base, path))}"${current(path) ? ' aria-current="page"' : ""}>${label}</a></li>`;
-  const dropdown = (id, label, links, current) => `        <li class="eigetsu-nav-group${current ? " is-current" : ""}">
-          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-${id}" data-eigetsu-nav-trigger>${label}<span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
-          <ul class="eigetsu-nav-panel" id="eigetsu-nav-${id}" data-eigetsu-nav-panel>
+  const dropdown = (id, label, purpose, links, current) => `        <li class="eigetsu-nav-group${current ? " is-current" : ""}">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-${id}" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">${label}</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <div class="eigetsu-nav-panel" id="eigetsu-nav-${id}" data-eigetsu-nav-panel>
+            <p class="eigetsu-nav-purpose">${purpose}</p>
+            <ul class="eigetsu-nav-links">
 ${links}
-          </ul>
+            </ul>
+          </div>
         </li>`;
+  const destination = (icon, label, path) => `<li><a href="${escapeHtml(href(base, path))}"${current(path) ? ' aria-current="page"' : ""}><span class="eigetsu-nav-icon" aria-hidden="true">${icon}</span><span class="eigetsu-nav-link-label">${label}</span></a></li>`;
   const exploreLinks = [
-    link("Explore overview", ""),
-    link("Asset Viewer", "viewer/"),
-    link("Dialogue Viewer", "dialogue/"),
-    link("Image Archive", "archive/"),
-    link("Translation Hub", "research/tools/translation/"),
-  ].map((item) => "            " + item).join("\n");
+    destination("⌂", "Explore overview", ""),
+    destination("◫", "Asset Viewer", "viewer/"),
+    destination("▤", "Dialogue Viewer", "dialogue/"),
+    destination("▧", "Image Archive", "archive/"),
+    destination("⇄", "Translation Hub", "research/tools/translation/"),
+  ].map((item) => "              " + item).join("\n");
   const researchLinks = [
-    link("Research overview", "research/"),
-    link("Computer Graphics", "research/computer-graphics/"),
-    link("Dialogue and Narrative", "research/dialogue-narrative/"),
-    link("Game Data and Formats", "research/game-data-formats/"),
-    link("Community and Modding", "research/community-modding/"),
-    link("Development Tools", "research/tools/"),
-    link("Dialogue Workbench", "research/tools/dialogue-workbench/"),
-    link("Searchable Publications", "research/publications/"),
-  ].map((item) => "            " + item).join("\n");
+    destination("⌕", "Research overview", "research/"),
+    destination("◇", "Computer Graphics", "research/computer-graphics/"),
+    destination("▤", "Dialogue and Narrative", "research/dialogue-narrative/"),
+    destination("⌘", "Game Data and Formats", "research/game-data-formats/"),
+    destination("◎", "Community and Modding", "research/community-modding/"),
+    destination("⚒", "Development Tools", "research/tools/"),
+    destination("▣", "Dialogue Workbench", "research/tools/dialogue-workbench/"),
+    destination("▥", "Searchable Publications", "research/publications/"),
+  ].map((item) => "              " + item).join("\n");
   const items = [
-    dropdown("explore", "Explore", exploreLinks, section === "explore"),
-    dropdown("research", "Research", researchLinks, section === "research"),
+    dropdown("explore", "Explore", "Browse local media, dialogue and translation tools.", exploreLinks, section === "explore"),
+    dropdown("research", "Research", "Read methods, datasets, tools and publications.", researchLinks, section === "research"),
     `        <li><a href="${escapeHtml(href(base, "about/"))}"${section === "about" ? ' aria-current="page"' : ""}>About</a></li>`,
     '        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What\'s New</button></li>',
   ].join("\n");

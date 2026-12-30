@@ -164,7 +164,8 @@ test("the Workbench uses the shared moon shell, breadcrumbs, one theme control a
   assert.match(html, /class="eigetsu-moon"[^>]*src="\.\.\/\.\.\/\.\.\/shared\/theme\/moon\.svg"/);
   assert.match(html, /<a class="eigetsu-skip" href="#main">Skip to content<\/a>/);
   assert.match(html, /<main class="main-content" id="main" tabindex="-1">/);
-  assert.match(html, /<li><a href="\.\.\/\.\.\/\.\.\/research\/" aria-current="page">Research<\/a><\/li>/);
+  assert.match(html, /class="eigetsu-nav-group is-current"[^>]*>\s*<button[^>]*aria-controls="eigetsu-nav-research"/);
+  assert.match(html, /href="\.\.\/\.\.\/\.\.\/research\/tools\/dialogue-workbench\/" aria-current="page"><span[^>]*>[^<]*<\/span><span[^>]*>Dialogue Workbench<\/span>/);
   assert.match(html, /<li><a href="\.\.\/\.\.\/\.\.\/research\/">Research<\/a><\/li>\s*<li><a href="\.\.\/\.\.\/\.\.\/research\/tools\/">Development Tools<\/a><\/li>\s*<li aria-current="page">Dialogue Workbench<\/li>/);
   assert.match(html, /<footer class="eigetsu-site-footer">/);
   assert.match(html, /Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);
@@ -224,7 +225,8 @@ test("Workbench functional capability surface and IndexedDB name are preserved",
 test("Dialogue Viewer stays separate, unchanged and synthetic", () => {
   const html = read("website", "dialogue", "index.html");
   assert.match(html, /<title>Dialogue Viewer · EIGETSU<\/title>/);
-  assert.match(html, /<li><a href="\.\.\/" aria-current="page">Explore<\/a><\/li>/);
+  assert.match(html, /class="eigetsu-nav-group is-current"[^>]*>\s*<button[^>]*aria-controls="eigetsu-nav-explore"/);
+  assert.match(html, /href="\.\.\/dialogue\/" aria-current="page"><span[^>]*>[^<]*<\/span><span[^>]*>Dialogue Viewer<\/span>/);
   assert.match(html, /id="mode-tab-story"/);
   assert.match(html, /id="mode-tab-reader"/);
   assert.match(html, /id="mode-tab-research"/);
@@ -233,5 +235,5 @@ test("Dialogue Viewer stays separate, unchanged and synthetic", () => {
   assert.match(html, /src="fatesr\.js"/);
   assert.doesNotMatch(html, /src="core\.js"/);
   assert.doesNotMatch(html, /src="app\.js"/);
-  assert.doesNotMatch(html, /Dialogue Workbench/);
+  assert.doesNotMatch(html, /id="open-import"/);
 });

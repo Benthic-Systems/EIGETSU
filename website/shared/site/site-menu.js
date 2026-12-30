@@ -168,17 +168,23 @@
     top.className = "eigetsu-release-heading";
     top.append(heading, close);
 
-    function appendRelease(parent, release, isCurrent) {
-      var section = document.createElement(isCurrent ? "section" : "article");
-      section.className = isCurrent ? "eigetsu-release-current" : "eigetsu-release-history-item";
-      if (!isCurrent) {
-        var label = document.createElement("p");
-        label.className = "eigetsu-release-label";
-        label.textContent = release.title + " · " + release.id;
-        section.appendChild(label);
+    function appendRelease(parent, release, kind, buildInfo) {
+      var section = document.createElement(kind === "confirmed" ? "section" : "article");
+      section.className = kind === "confirmed" ? "eigetsu-release-current" :
+        kind === "candidate" ? "eigetsu-release-candidate" : "eigetsu-release-history-item";
+      var label = document.createElement("p");
+      label.className = "eigetsu-release-label";
+      label.textContent = release.title + " · " + release.id;
+      section.appendChild(label);
+      if (kind === "candidate") {
+        var candidateStatus = document.createElement("p");
+        candidateStatus.className = "eigetsu-release-status";
+        candidateStatus.textContent = "Candidate · publication not confirmed";
+        section.appendChild(candidateStatus);
       }
-      if (release.deployedAt || (isCurrent && release.builtAt)) {
-        var currentTime = release.deployedAt || release.builtAt;
+      var builtAt = buildInfo && buildInfo.builtAt;
+      if (release.deployedAt || builtAt) {
+        var currentTime = release.deployedAt || builtAt;
         var deployed = new Date(currentTime);
         if (!Number.isNaN(deployed.getTime())) {
           var timing = document.createElement("p");
@@ -198,7 +204,7 @@
             if (minutes < 60) { amount = minutes; unit = "minute"; }
             else if (minutes < 1440) { amount = Math.floor(minutes / 60); unit = "hour"; }
             else { amount = Math.floor(minutes / 1440); unit = "day"; }
-            relative.textContent = (release.deployedAt ? "Updated " : "Built ") + amount + " " + unit + (amount === 1 ? "" : "s") + " ago";
+            relative.textContent = (release.deployedAt ? "Published " : "Built ") + amount + " " + unit + (amount === 1 ? "" : "s") + " ago";
           }
           updateRelative();
           timing.append(absolute, document.createTextNode(" · "), relative);
@@ -206,6 +212,21 @@
           section.updateRelative = updateRelative;
         }
       }
+      if (Array.isArray(release.highlights) && release.highlights.length) {
+        var highlights = document.createElement("ul");
+        highlights.className = "eigetsu-release-highlights";
+        release.highlights.forEach(function (highlight) {
+          var item = document.createElement("li");
+          item.textContent = highlight;
+          highlights.appendChild(item);
+        });
+        section.appendChild(highlights);
+      }
+      var notes = document.createElement("details");
+      notes.className = "eigetsu-release-notes";
+      var notesSummary = document.createElement("summary");
+      notesSummary.textContent = "Read full " + (kind === "candidate" ? "candidate" : "published") + " notes";
+      notes.appendChild(notesSummary);
       (release.categories || []).forEach(function (category) {
         var group = document.createElement("section");
         group.className = "eigetsu-release-category";
@@ -214,9 +235,8 @@
         var list = document.createElement("ul");
         (category.notes || []).forEach(function (note) {
           var item = document.createElement("li");
-          if (typeof note === "string") {
-            item.textContent = note;
-          } else if (note && typeof note.title === "string" && typeof note.text === "string") {
+          if (typeof note === "string") item.textContent = note;
+          else if (note && typeof note.title === "string" && typeof note.text === "string") {
             var lead = document.createElement("strong");
             lead.className = "eigetsu-release-note-title";
             lead.textContent = note.title + ". ";
@@ -225,30 +245,48 @@
           list.appendChild(item);
         });
         group.append(categoryHeading, list);
-        section.appendChild(group);
+        notes.appendChild(group);
       });
+      section.appendChild(notes);
       parent.appendChild(section);
       return section;
     }
 
     dialog.appendChild(top);
-    if (!builtCandidate && releases.candidate && Array.isArray(releases.candidate.categories)) {
-      var candidateSection = appendRelease(dialog, releases.candidate, false);
-      candidateSection.className = "eigetsu-release-candidate";
-      var candidateStatus = document.createElement("p");
-      candidateStatus.className = "eigetsu-release-status";
-      candidateStatus.textContent = "Candidate · publication not confirmed";
-      candidateSection.insertBefore(candidateStatus, candidateSection.firstChild);
+    var releaseIndex = document.createElement("nav");
+    releaseIndex.className = "eigetsu-release-index";
+    releaseIndex.setAttribute("aria-label", "Jump to release");
+    dialog.appendChild(releaseIndex);
+    function addReleaseJump(text, section, openHistory) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.addEventListener("click", function () {
+        if (openHistory) section.open = true;
+        var target = section.querySelector(openHistory ? "summary" : ".eigetsu-release-label") || section;
+        if (!openHistory) target.tabIndex = -1;
+        target.focus({preventScroll:true});
+        section.scrollIntoView({block:"start", behavior:"instant"});
+      });
+      releaseIndex.appendChild(button);
     }
-    var currentSection = appendRelease(dialog, current, true);
-    if (releases.length > 1 || builtCandidate) {
+    var candidateSection = null;
+    if (releases.candidate && Array.isArray(releases.candidate.categories)) {
+      candidateSection = appendRelease(dialog, releases.candidate, "candidate", builtCandidate ? build : null);
+    }
+    var currentSection = appendRelease(dialog, releases[0], "confirmed");
+    if (candidateSection) addReleaseJump("Candidate · " + releases.candidate.id, candidateSection, false);
+    addReleaseJump("Published · " + releases[0].id, currentSection, false);
+    if (releases.length > 1) {
       var history = document.createElement("details");
       history.className = "eigetsu-release-history";
+      history.id = "eigetsu-release-history";
       var summary = document.createElement("summary");
-      summary.textContent = "Earlier releases";
+      summary.textContent = "Browse release history · Earlier releases (" + (releases.length - 1) + ")";
       history.appendChild(summary);
-      releases.slice(builtCandidate ? 0 : 1).forEach(function (release) { appendRelease(history, release, false); });
+      releases.slice(1).forEach(function (release) { appendRelease(history, release, "history"); });
       dialog.appendChild(history);
+      addReleaseJump("Earlier releases", history, true);
     }
     // Keep the dialog inside the header so a mobile menu stays open for focus return.
     header.appendChild(dialog);
@@ -269,10 +307,12 @@
       invocation = { generation: ++generation, returnFocus: triggerTarget || document.activeElement,
         previousFocus: document.activeElement };
       dialog.showModal();
+      dialog.scrollTop = 0;
       close.focus();
-      if (currentSection.updateRelative) {
-        currentSection.updateRelative();
-        relativeTimer = setInterval(currentSection.updateRelative, 60000);
+      var activeSection = builtCandidate ? candidateSection : currentSection;
+      if (activeSection && activeSection.updateRelative) {
+        activeSection.updateRelative();
+        relativeTimer = setInterval(activeSection.updateRelative, 60000);
       }
     }
     function restoreFocus(owner) {

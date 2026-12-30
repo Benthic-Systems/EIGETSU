@@ -20,16 +20,16 @@ test("landing page links to the viewer and the viewer uses the shared shell", as
   assert.match(html, /<a class="eigetsu-brand" href="\.\.\/" aria-label="EIGETSU home">/);
   assert.match(html, /<nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">/);
   for (const label of ["Explore", "Research"]) {
-    assert.match(html, new RegExp('<button class="eigetsu-nav-trigger"[^>]*aria-expanded="false"[^>]*>' + label + '<span'));
+    assert.match(html, new RegExp('<button class="eigetsu-nav-trigger"[^>]*aria-expanded="false"[^>]*><span class="eigetsu-nav-trigger__label">' + label + '</span>'));
   }
   assert.match(html, /<li><a href="\.\.\/about\/">About<\/a><\/li>/);
   assert.match(html, /<a class="eigetsu-skip" href="#main">Skip to content<\/a>/);
   assert.match(html, /<main class="stage" id="main"/);
   // The shared shell keeps Explore current without repeating the viewer name
   // in a second breadcrumb row.
-  assert.match(html, /<li class="eigetsu-nav-group is-current">\s*<button[^>]*>Explore<span/);
-  assert.match(html, /<li><a href="\.\.\/viewer\/" aria-current="page">Asset Viewer<\/a><\/li>/);
-  assert.match(html, /<li><a href="\.\.\/archive\/">Image Archive<\/a><\/li>/);
+  assert.match(html, /<li class="eigetsu-nav-group is-current">\s*<button[^>]*><span class="eigetsu-nav-trigger__label">Explore<\/span>/);
+  assert.match(html, /<li><a href="\.\.\/viewer\/" aria-current="page"><span class="eigetsu-nav-icon" aria-hidden="true">[^<]+<\/span><span class="eigetsu-nav-link-label">Asset Viewer<\/span><\/a><\/li>/);
+  assert.match(html, /<li><a href="\.\.\/archive\/"><span class="eigetsu-nav-icon" aria-hidden="true">[^<]+<\/span><span class="eigetsu-nav-link-label">Image Archive<\/span><\/a><\/li>/);
   assert.doesNotMatch(html, /<li aria-current="page">Asset Viewer<\/li>/);
   assert.doesNotMatch(html, /id="dialogue-link"|id="archive-link"/);
   assert.match(html, /is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);

@@ -32,50 +32,29 @@ const sharedHead = `  <script src="../shared/theme/theme-boot.js"></script>
   <link rel="stylesheet" href="../shared/theme/themes.css">
   <link rel="stylesheet" href="../shared/theme/components.css">`;
 
-const themeControl = `<div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
-        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
-        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
-        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
-      </div>
-      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
-        <option value="light">First Light</option>
-        <option value="dark">Last Light</option>
-        <option value="system">System theme</option>
-      </select>`;
-
-const shellHeader = `<header class="topbar eigetsu-site-header eigetsu-on-chrome">
-    <a class="eigetsu-skip" href="#main">Skip to content</a>
-    <div class="eigetsu-dialogue-bar">
-      <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
-        <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
-        <span class="eigetsu-wordmark">EIGETSU</span>
-      </a>
-      <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
-      <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
-        <ul>
-          <li><a href="../" aria-current="page">Explore</a></li>
-          <li><a href="../research/">Research</a></li>
-          <li><a href="../about/">About</a></li>
-          <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
-        </ul>
-      </nav>
-      <div class="eigetsu-theme-slot">
-        ${themeControl}
-      </div>
-      <div class="top-actions">
-        <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
-        <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
-      </div>
+function dialogueHeader(shell) {
+  const header = shell.renderHeader({ section: "explore", base: "..", currentPath: "dialogue/" });
+  const mergedHeader = header
+    .replace('<header class="eigetsu-site-header eigetsu-on-chrome">', '<header class="topbar eigetsu-site-header eigetsu-on-chrome">')
+    .replace('class="eigetsu-site-header__inner"', 'class="eigetsu-site-header__inner eigetsu-dialogue-bar"')
+    .replace('    </div>\n  </div>\n</header>', `    </div>
+    <div class="top-actions">
+      <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
+      <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
     </div>
-    <div class="eigetsu-dialogue-breadcrumbs">
-      <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
-        <ol>
-          <li><a href="../">Explore</a></li>
-          <li aria-current="page">Dialogue Viewer</li>
-        </ol>
-      </nav>
-    </div>
-  </header>`;
+  </div>
+  <div class="eigetsu-dialogue-breadcrumbs">
+    <nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="../">Explore</a></li>
+        <li aria-current="page">Dialogue Viewer</li>
+      </ol>
+    </nav>
+  </div>
+</header>`);
+  if (!mergedHeader.includes('id="open-folder"')) throw new Error("dialogue header merge marker not found");
+  return mergedHeader;
+}
 
 function page(shell) {
   let html = read("fatesr.html");
@@ -99,7 +78,7 @@ function page(shell) {
   const headerFrom = html.indexOf('  <header class="topbar eigetsu-on-chrome">');
   const headerTo = html.indexOf('  <nav class="modebar"');
   if (headerFrom < 0 || headerTo < 0) throw new Error("fatesr.html header bounds not found");
-  html = html.slice(0, headerFrom) + shellHeader + "\n\n" + html.slice(headerTo);
+  html = html.slice(0, headerFrom) + dialogueHeader(shell) + "\n\n" + html.slice(headerTo);
   html = html.replace('<main class="main-content">', '<main class="main-content" id="main" tabindex="-1">');
   html = html.replace('  <dialog id="detail-dialog"', shell.renderFooter({ base: ".." }) + "\n  <dialog id=\"detail-dialog\"");
   html = html.replace(/<link rel="stylesheet" href="fatesr.css">/,
@@ -142,7 +121,7 @@ function workbenchPage(shell) {
     '<img class="eigetsu-moon" src="' + WORKBENCH_BASE + '/shared/theme/moon.svg" alt="" width="34" height="34">');
   // Merge the shared header, the existing workbench actions and breadcrumbs
   // into one header. renderHeader supplies the single theme control.
-  const header = shell.renderHeader({ section: "research", base: WORKBENCH_BASE });
+  const header = shell.renderHeader({ section: "research", base: WORKBENCH_BASE, currentPath: "research/tools/dialogue-workbench/" });
   const crumbs = shell.renderBreadcrumbs([
     { label: "Research", path: "research/" },
     { label: "Development Tools", path: "research/tools/" },
