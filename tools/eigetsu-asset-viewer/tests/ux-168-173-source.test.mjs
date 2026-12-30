@@ -15,9 +15,15 @@ test("#168 folder panel prioritizes connected browse/recent and keeps first-run 
   // Connected browsing is the main folder workspace. Folder settings stay first
   // so source controls remain available; the now-secondary first-run content
   // follows the connected browser, and the old standalone guide is removed.
-  assert.ok(management > -1 && connected > management && start > connected);
+  assert.ok(start > -1 && management > start && connected > management);
+  assert.equal(html.includes("id=\"viewer-start-choose\""), true);
+  assert.equal(html.includes("id=\"viewer-start-open\""), true);
+  assert.equal(html.includes("id=\"viewer-start-sample\""), true);
+  assert.match(html, /<details id="folder-management">/);
   assert.equal(guide, -1);
-  assert.match(html, /id="folder-search" class="primary"/);
+  assert.doesNotMatch(html, /id="folder-search"/, "connected folder does not repeat the search field as a redundant button");
+  assert.match(html, /id="folder-recent-section" class="folder-recent-section" aria-label="Recent assets" hidden/, "empty recent history stays collapsed");
+  assert.match(app, /\$\("folder-recent-section"\)\.hidden=!count/, "recent history expands only when saved entries exist");
   assert.match(app, /viewer-start[\s\S]*?hidden=connected/);
   assert.match(app, /folder-guide[\s\S]*?hidden=connected/);
   // saved disconnected index makes reconnect primary
@@ -89,6 +95,20 @@ test("#173 catalog list prioritizes identified entries and labels unverified ref
   // keeps search/filter wiring
   assert.match(app, /searchCatalog\(catalogEntries\(\),\$\("search"\)\.value\)/);
   assert.match(app, /catalogFilters\.category/);
+});
+
+test("#238 and #240 keep Catalog compact and Preview selection visible", () => {
+  assert.match(app, /const meta=\[categoryLabel, unverified\?"Unverified reference":null\]/);
+  assert.match(app, /setAttribute\("aria-pressed",String\(!catalog&&!folderView\)\)/);
+  assert.match(app, /String\(a\.e\.variant\?\?""\)\.localeCompare/);
+  assert.match(css, /\.catalog-results-pane,\.catalog-detail-pane\{min-height:0;max-height:calc\(100vh - 250px\);overflow:auto/);
+  assert.match(css, /content:"No local thumbnail"/);
+  assert.match(css, /\.asset-variant\{display:block/);
+  assert.match(css, /\.inspector-tabs \[role="tab"\]\[aria-selected="true"\]/);
+  assert.match(html, /id="background-popover-toggle"/);
+  assert.match(html, /id="lighting-popover-toggle"/);
+  assert.doesNotMatch(html, /id="overview-appearance"/);
+  assert.doesNotMatch(app, /overview-appearance/);
 });
 
 
@@ -260,7 +280,6 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   "folder-recent-list",
   "folder-reconnect",
   "folder-remember",
-  "folder-search",
   "folder-standard",
   "folder-status",
   "folder-storage-status",
@@ -510,7 +529,6 @@ test("regression: candidate preserves baseline IDs and has no duplicate IDs", ()
   "oneoff-unknown",
   "oneoff-wrap",
   "open",
-  "overview-appearance",
   "params-help",
   "params-list",
   "params-note",

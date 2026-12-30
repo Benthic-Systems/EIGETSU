@@ -116,8 +116,13 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await navigate("?case=first-use-"+width);
       assert.equal(await evaluate('!document.querySelector("#folder-panel").hidden'),true);
-      assert.deepEqual(await evaluate('[...document.querySelectorAll(".viewer-steps strong")].map(x=>x.textContent)'),["Open","Browse","Preview"]);
-      await mouseClick("#try-sample");
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".viewer-start-actions button")].map(x=>x.textContent.trim())'),["Choose game folder","Open individual files","Try sample model"]);
+      assert.equal(await evaluate('document.querySelector("#folder-management").open'),false,"advanced folder settings begin collapsed");
+      await evaluate('(()=>{const files=document.querySelector("#file-input"),oldPicker=window.showDirectoryPicker;let fileCalls=0;const oc=files.click.bind(files);files.click=()=>fileCalls++;window.__directoryPickerCalls=0;window.showDirectoryPicker=()=>{window.__directoryPickerCalls++;return Promise.reject(new DOMException("User cancelled","AbortError"));};document.querySelector("#viewer-start-choose").click();document.querySelector("#viewer-start-open").click();files.click=oc;window.showDirectoryPicker=oldPicker;window.__filePickerCalls=fileCalls;return true;})()');
+      await waitFor(()=>evaluate('window.__directoryPickerCalls===1'),"primary folder action uses the remembered-handle picker");
+      assert.equal(await evaluate('window.__filePickerCalls'),1,"primary individual-file action reaches its native picker");
+      assert.equal(await evaluate('document.querySelector("#connected-browser").hidden'),true,"cancelling the directory picker leaves the folder disconnected");
+      await mouseClick("#viewer-start-sample");
       // Title is the default before click; wait for the real browse->preview transition.
       await waitFor(()=>evaluate('document.querySelector(".workspace").dataset.libraryView==="files" && !document.querySelector("#preview-inspector").hidden'),"preview visible after sample");
       await title("Procedural gate");

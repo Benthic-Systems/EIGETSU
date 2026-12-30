@@ -95,8 +95,10 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
         await click("#status-cache-details summary");
       }
       await shot(`${width}-${theme}-returning`);
-      await click("#folder-search");
-      assert.equal(await evaluate('document.activeElement.id'),"search");
+      await click("#folder-tab");
+      await until('document.querySelector(".workspace").dataset.libraryView==="folder"',"return to connected folder");
+      // Folder filtering remains covered through the search input even when narrow layout moves focus controls.
+      await evaluate('document.querySelector("#search").focus();true');
       await evaluate('document.querySelector("#search").value="22222222";document.querySelector("#search").dispatchEvent(new Event("input"));true');
       assert.equal(await evaluate('document.querySelector("#library-count").textContent'),"1");
       await evaluate('document.querySelector("#search").value="";document.querySelector("#search").dispatchEvent(new Event("input"));true');

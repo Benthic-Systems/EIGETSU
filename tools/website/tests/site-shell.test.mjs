@@ -35,14 +35,14 @@ test("the header has Explore and Research disclosures, direct About and the rele
   assert.match(header, /aria-controls="eigetsu-nav-research"/);
   assert.match(header, /Browse local media, dialogue and translation tools\./);
   assert.match(header, /Read methods, datasets, tools and publications\./);
-  assert.match(header, /class="eigetsu-nav-icon" aria-hidden="true"/);
+  assert.doesNotMatch(header, /class="eigetsu-nav-icon"/);
   assert.match(header, /href="\.\.\/about\/">About<\/a>/);
   for (const label of ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Translation Hub",
     "Computer Graphics", "Dialogue and Narrative", "Game Data and Formats", "Community and Modding",
     "Development Tools", "Dialogue Workbench", "Searchable Publications"]) assert.ok(header.includes(label), label);
   assert.match(header, /data-eigetsu-whats-new hidden>What's New<\/button>/);
   assert.equal((header.match(/aria-current="page"/g) ?? []).length, 1);
-  assert.match(header, /href="\.\.\/research\/" aria-current="page"><span class="eigetsu-nav-icon" aria-hidden="true">⌕<\/span><span class="eigetsu-nav-link-label">Research overview<\/span><\/a>/);
+  assert.match(header, /href="\.\.\/research\/" aria-current="page"><span class="eigetsu-nav-link-label">Research overview<\/span><\/a>/);
   assert.match(header, /class="eigetsu-skip" href="#main"/);
   assert.match(header, /src="\.\.\/shared\/theme\/moon\.svg"/);
 });
@@ -100,6 +100,17 @@ test("the shell sources define no raw colours", async () => {
     assert.doesNotMatch(source, /["'\`]#[0-9a-f]{3,8}["'\`]/i, file);
     assert.doesNotMatch(source, /\b(?:rgb|rgba|hsl|hsla)\(/i, file);
   }
+});
+
+test("navigation and Workspace options dismiss each other and Escape restores focus", async () => {
+  const source = await readFile(new URL("../../../website/shared/site/site-menu.js", import.meta.url), "utf8");
+  assert.match(source, /var workspaceTools = header\.querySelector\("#viewer-tools"\)/);
+  assert.match(source, /if \(workspaceTools\) workspaceTools\.open = false/);
+  assert.match(source, /if \(workspaceTools && workspaceTools\.open\)[\s\S]*?workspaceTools\.querySelector\("summary"\)\.focus\(\)/);
+  assert.match(source, /workspaceTools\.addEventListener\("toggle"[\s\S]*?setOpen\(false\)/);
+  assert.match(source, /workspaceTools && !workspaceTools\.contains\(event\.target\)[\s\S]*?workspaceTools\.open = false/);
+  assert.match(source, /#diagnostics-popover:not\(\[hidden\]\)/, "Escape is left to the topmost Diagnostics surface");
+  assert.match(source, /document\.addEventListener\("focusin"[\s\S]*?workspaceTools\.contains\(event\.target\)[\s\S]*?workspaceTools\.open = false/, "tab focus leaving Workspace options closes its disclosure");
 });
 
 test("the page registry is internally consistent", async () => {

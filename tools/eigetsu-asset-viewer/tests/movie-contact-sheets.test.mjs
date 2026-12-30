@@ -73,6 +73,21 @@ test("exact identity wins; failures require an explicit manual fallback", async 
   assert.equal(manual.exact, false);
 });
 
+test("known identity verifies every same-identity candidate and fails closed on duplicates or unreadable bytes", async () => {
+  const entry = {fileId: "0abc1234", name: "0abc1234.bin"};
+  const duplicate = {fileId: "other", name: "0abc1234.bin"};
+  const identity = {fileId: entry.fileId, filename: entry.name, sha256: "a".repeat(64)};
+  const read = async () => new Uint8Array([1, 2, 3]);
+  const unique = await resolveMovieContactFile(entry, {entries: [entry, {fileId: "unrelated", name: "other.bin"}], identity, read, hash: async () => identity.sha256});
+  assert.equal(unique.status, "match");
+  const ambiguous = await resolveMovieContactFile(entry, {entries: [entry, duplicate], identity, read, hash: async () => identity.sha256});
+  assert.equal(ambiguous.status, "ambiguous");
+  assert.equal(ambiguous.manualRequired, true);
+  const unreadable = await resolveMovieContactFile(entry, {entries: [entry, duplicate], identity, read: async candidate => {if(candidate===duplicate)throw Error("synthetic unreadable candidate");return new Uint8Array([1,2,3]);}, hash: async () => identity.sha256});
+  assert.equal(unreadable.status, "unreadable");
+  assert.equal(unreadable.manualRequired, true);
+});
+
 test("fictional silent local fixture samples a capped set without playback and releases URLs", async () => {
   const browser = syntheticBrowser();
   const file = {name: "fictional-silent.bin", slice: () => new Blob(["generated fixture; no media"]) };

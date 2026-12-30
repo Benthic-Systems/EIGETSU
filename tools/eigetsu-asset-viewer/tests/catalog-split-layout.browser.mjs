@@ -2,21 +2,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
-import {mkdtemp,readFile,realpath,rm} from "node:fs/promises";
+import {mkdtemp,readFile,realpath,rm,writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {connectCDP,findChromium,launchChromium,waitFor} from "../tools/browser-harness.mjs";
 
 const website=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../../../website");
+const viewerSource=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../src");
 const mime={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".svg":"image/svg+xml",".ttf":"font/ttf",".woff2":"font/woff2"};
+let serveSource=true;
 
 test("catalog keeps compact results left and selected details right, with mobile Back",{timeout:120000},async t=>{
   const executable=await findChromium(),profile=await mkdtemp(path.join(os.tmpdir(),"catalog-split-"));
   const server=createServer(async(req,res)=>{
     const pathname=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname);
-    const file=path.resolve(website,"."+pathname);
-    if(!file.startsWith(website+path.sep)){res.writeHead(403).end();return;}
+    const file=serveSource&&pathname.startsWith("/viewer/")
+      ?path.resolve(viewerSource,"."+pathname.slice("/viewer".length))
+      :path.resolve(website,"."+pathname);
+    const allowed=serveSource&&pathname.startsWith("/viewer/")?viewerSource:website;
+    if(!file.startsWith(allowed+path.sep)){res.writeHead(403).end();return;}
     try{const data=await readFile(file);res.writeHead(200,{"Content-Type":mime[path.extname(file)]||"application/octet-stream","Cache-Control":"no-store"}).end(data);}
     catch{res.writeHead(404).end();}
   });
@@ -40,6 +45,49 @@ test("catalog keeps compact results left and selected details right, with mobile
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer controls initialized");
+  assert.equal(await evaluate('(()=>{const menu=document.querySelector("#viewer-tools");menu.open=true;document.querySelector("#folder-tab").focus();return menu.open;})()'),false,"Workspace options closes when keyboard focus leaves the disclosure");
+  await evaluate('document.querySelector("#viewer-tools").open=true;document.querySelector("#diagnostics-button").click();true');
+  assert.equal(await evaluate('document.querySelector("#viewer-tools").open'),true);
+  assert.equal(await evaluate('document.querySelector("#diagnostics-popover").hidden'),false);
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  assert.equal(await evaluate('document.querySelector("#diagnostics-popover").hidden'),true,"Escape closes the topmost Diagnostics surface");
+  assert.equal(await evaluate('document.querySelector("#viewer-tools").open'),true,"Escape leaves Workspace options open beneath Diagnostics");
+  await evaluate('document.querySelector("#viewer-tools").open=false');
+  if(process.env.EIGETSU_CAPTURE_EVIDENCE){
+    const evidenceDir=await mkdtemp(path.join(os.tmpdir(),"eigetsu-238-240-"));
+    const capture=async name=>{
+      const shot=await send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});
+      await writeFile(path.join(evidenceDir,name+".png"),Buffer.from(shot.data,"base64"));
+    };
+    const openGrid=async()=>{
+      await evaluate('document.querySelector("#catalog-tab").click()');
+      await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"catalog before/after capture populated");
+      await evaluate('document.querySelector("#catalog-grid-view").click()');
+      await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+    };
+    serveSource=false;
+    await send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+    await send("Emulation.setEmulatedMedia",{media:"",features:[{name:"prefers-color-scheme",value:"dark"}]});
+    await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
+    await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"baseline viewer loaded");
+    await openGrid();await capture("before-1920x1080-dark");
+    await send("Emulation.setEmulatedMedia",{media:"",features:[{name:"prefers-color-scheme",value:"light"}]});
+    await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');await capture("before-1920x1080-light");
+    await send("Emulation.setDeviceMetricsOverride",{width:1024,height:768,deviceScaleFactor:1,mobile:false});
+    await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');await capture("before-1024x768-light");
+    serveSource=true;
+    await send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+    await send("Emulation.setEmulatedMedia",{media:"",features:[{name:"prefers-color-scheme",value:"dark"}]});
+    await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
+    await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"source viewer loaded");
+    await openGrid();await capture("after-1920x1080-dark");
+    await send("Emulation.setEmulatedMedia",{media:"",features:[{name:"prefers-color-scheme",value:"light"}]});
+    await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');await capture("after-1920x1080-light");
+    await send("Emulation.setDeviceMetricsOverride",{width:1024,height:768,deviceScaleFactor:1,mobile:false});
+    await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');await capture("after-1024x768-light");
+    console.log("Private Catalog comparison screenshots: "+evidenceDir);
+  }
   // Global nav breakpoint: current links inside a closed disclosure cannot
   // receive focus. Return to the visible current dropdown trigger instead.
   await send("Emulation.setDeviceMetricsOverride",{width:721,height:900,deviceScaleFactor:1,mobile:false});
@@ -73,6 +121,8 @@ test("catalog keeps compact results left and selected details right, with mobile
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-controls")'),"eigetsu-nav-explore","Keyboard dismissal returns focus to trigger");
   await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:1,y:1});
   await evaluate('document.querySelector("#catalog-tab").click()');
+  assert.equal(await evaluate('document.querySelector("#preview-shortcut").disabled'),false,"Preview stays available in browse mode");
+  assert.equal(await evaluate('document.querySelector("#preview-shortcut").getAttribute("aria-pressed")'),"false","Preview announces it is not the active workspace");
   await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"catalog results listed");
   await evaluate(`(()=>{
     const root=document.querySelector("#library-list");root.replaceChildren();
@@ -84,14 +134,17 @@ test("catalog keeps compact results left and selected details right, with mobile
       const label=document.createElement("span");label.className="asset-text";
       const title=document.createElement("span");title.className="asset-name";title.textContent=name;
       const meta=document.createElement("span");meta.className="asset-kind";meta.textContent="Model";
-      label.append(title,meta);row.append(thumb,label);root.append(row);
+      const variant=document.createElement("span");variant.className="asset-variant";variant.textContent="Summer variant (synthetic)";
+      label.append(title,meta,variant);row.append(thumb,label);root.append(row);
     }
   })()`);
   await evaluate('document.querySelector("#catalog-grid-view").click()');
-  const grid=await evaluate('(()=>{const root=document.querySelector(".catalog-browser-layout"),row=document.querySelector("#library-list .asset-row");return {view:root.dataset.catalogView,pressed:document.querySelector("#catalog-grid-view").getAttribute("aria-pressed"),columns:getComputedStyle(document.querySelector("#library-list")).gridTemplateColumns,thumb:row.querySelector(".asset-icon").getBoundingClientRect().width}})()');
+  const grid=await evaluate('(()=>{const root=document.querySelector(".catalog-browser-layout"),row=document.querySelector("#library-list .asset-row"),icon=row.querySelector(".asset-icon");return {view:root.dataset.catalogView,pressed:document.querySelector("#catalog-grid-view").getAttribute("aria-pressed"),columns:getComputedStyle(document.querySelector("#library-list")).gridTemplateColumns,thumb:icon.getBoundingClientRect().width,placeholder:getComputedStyle(icon,"::after").content,variant:getComputedStyle(row.querySelector(".asset-variant")).display}})()');
   assert.equal(grid.view,"grid","Catalog grid toggle selects grid layout");
   assert.equal(grid.pressed,"true","Grid selection is announced accessibly");
-  assert.ok(grid.columns.split(" ").length>=1&&grid.thumb>=100,"Grid cards use the available width: "+JSON.stringify(grid));
+  assert.ok(grid.columns.split(" ").length>=2&&grid.thumb>=100,"Grid cards use multiple columns when the results pane has room: "+JSON.stringify(grid));
+  assert.equal(grid.placeholder,'"No local thumbnail"',"Synthetic and unmatched rows use an explicit local thumbnail placeholder");
+  assert.notEqual(grid.variant,"none","Grid cards show character variants");
   await evaluate('document.querySelector("#catalog-list-view").click()');
   assert.equal(await evaluate('document.querySelector(".catalog-browser-layout").dataset.catalogView'),"list","Catalog can return to compact list");
   const layout=await evaluate(`(()=>{
@@ -105,6 +158,9 @@ test("catalog keeps compact results left and selected details right, with mobile
   assert.ok(layout.right<=layout.detailLeft,"results and details occupy separate columns: "+JSON.stringify(layout));
   assert.ok(layout.detailRight>layout.detailLeft&&layout.thumbWidth>=40&&layout.thumbHeight>=40,"selected details and neutral thumbnail are visible: "+JSON.stringify(layout));
   assert.deepEqual(layout.rows,["Aster (synthetic)","Mica (synthetic)"],"synthetic placeholder rows remain compact and ordered");
+  await evaluate('document.querySelector("#preview-shortcut").click()');
+  assert.equal(await evaluate('document.querySelector("#preview-shortcut").getAttribute("aria-pressed")'),"true","Preview marks the current workspace selected");
+  assert.equal(await evaluate('document.querySelector("#preview-shortcut").disabled'),false,"Selected Preview is not disabled");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/viewer/index.html"});
   await waitFor(()=>evaluate('!!document.querySelector("#folder-remember")&&!document.querySelector("#folder-remember").disabled'),"viewer reloaded");
   await evaluate('document.querySelector("#catalog-tab").click()');

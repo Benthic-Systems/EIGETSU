@@ -100,23 +100,33 @@
       <div class="header-actions">
         <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
         <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
-        <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" disabled>Preview</button>
+        <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" aria-pressed="true">Preview</button>
         <button id="open" class="secondary" type="button"><svg class="icon"><use href="#i-open"/></svg> Open files</button>
         <details id="viewer-tools" class="viewer-tools">
           <summary>Workspace options</summary>
           <div class="viewer-tool-controls">
-        <label class="topbar-select" for="layout-preset">Layout
-          <select id="layout-preset">
-            <option value="balanced">Balanced</option>
-            <option value="viewport">Viewport-focused</option>
-            <option value="research">Technical</option>
-          </select>
-        </label>
-        <button id="layout-reset" class="icon-button" type="button" aria-label="Reset layout to Balanced" title="Reset layout">⟲</button>
-        <span id="mode-badge" class="mode-badge" hidden>Research</span>
-        <button id="fullscreen-toggle" class="icon-button" type="button" aria-pressed="false" aria-label="Fullscreen workspace" title="Fullscreen (Esc exits)">⛶</button>
-        <button id="diagnostics-button" class="icon-button diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">⚠<span id="diagnostics-count" class="count" hidden>0</span></button>
-        <button id="help" class="icon-button help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
+            <section class="viewer-tool-group" aria-labelledby="viewer-layout-heading">
+              <h2 id="viewer-layout-heading">Layout</h2>
+              <label class="topbar-select" for="layout-preset">
+                <span class="sr-only">Layout preset</span>
+                <select id="layout-preset">
+                  <option value="balanced">Balanced</option>
+                  <option value="viewport">Viewport-focused</option>
+                  <option value="research">Technical</option>
+                </select>
+              </label>
+              <button id="layout-reset" class="tool-action" type="button" aria-label="Reset layout to Balanced" title="Reset layout">Reset layout</button>
+            </section>
+            <section class="viewer-tool-group" aria-labelledby="viewer-workspace-heading">
+              <h2 id="viewer-workspace-heading">Workspace</h2>
+              <span id="mode-badge" class="mode-badge" hidden>Research</span>
+              <button id="fullscreen-toggle" class="tool-action" type="button" aria-pressed="false" aria-label="Enter fullscreen workspace" title="Fullscreen (Esc exits)">Enter fullscreen</button>
+              <button id="diagnostics-button" class="tool-action diagnostics-button" type="button" aria-expanded="false" aria-controls="diagnostics-popover" aria-label="Diagnostics">Diagnostics <span id="diagnostics-count" class="count" hidden>0</span></button>
+            </section>
+            <section class="viewer-tool-group" aria-labelledby="viewer-help-heading">
+              <h2 id="viewer-help-heading">Controls and help</h2>
+              <button id="help" class="tool-action help-button" type="button" aria-label="Help: how to use the viewer" title="How to use the viewer"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="help-text">Help</span></button>
+            </section>
           </div>
         </details>
         <input id="file-input" type="file" accept=".g1m,.g1t,.g1s,.g1e,.efpl,.g1mx,.g1p,.g1cox,.grp,.133d2c3b,.swg,.g1em,.rigbin,.kidsrender,.kidstask,.5b2970fc,.ktid,.kidsobjdb,.oid,.texinfo,.mtl,.g1co,.kts,.ktsr,.srsa,.sgcbin,.file,.kscl,.2a7f3f74,.g1n,.1a6300fd,.sclshape,.6dbd6ea6" multiple hidden>
@@ -667,8 +677,19 @@
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
-        <details id="folder-management" open>
-        <summary>Folder settings</summary>
+        <div id="viewer-start" class="viewer-start">
+          <p class="eyebrow">Asset Viewer · Standard workflow</p>
+          <h1>Start a local preview</h1>
+          <p class="subtitle">Choose your game folder to browse assets on this device.</p>
+          <div class="folder-actions viewer-start-actions">
+            <button id="viewer-start-choose" class="primary" type="button">Choose game folder</button>
+            <button id="viewer-start-open" class="secondary" type="button">Open individual files</button>
+            <button id="viewer-start-sample" class="secondary" type="button">Try sample model</button>
+          </div>
+          <p class="field-note">Folder contents stay on this device. You can also open individual supported files.</p>
+        </div>
+        <details id="folder-management">
+        <summary>Folder settings and advanced options</summary>
         <div class="catalog-card">
           <h2>Choose a source</h2>
           <p id="folder-status" role="status" aria-live="polite">Choose your game's installation folder to index supported files and archives.</p>
@@ -726,28 +747,11 @@
         <div id="connected-browser" hidden>
           <p class="eyebrow">Connected folder</p>
           <h1>Browse assets</h1>
-          <p class="subtitle">Search the connected folder by name, ID or archive. Recent assets are below.</p>
-          <div class="folder-actions">
-            <button id="folder-search" class="primary" type="button">Search library</button>
-          </div>
-          <h2 class="folder-recent-heading">Recent assets</h2>
-          <div id="folder-recent-list" class="library-list"></div>
-          <details id="movie-contact-disclosure" class="folder-guide-disclosure">
-            <summary>Movie contact sheets</summary>
-            <p class="field-note">Frames are generated only after you select a local movie. The viewer seeks muted video without playing audio and keeps the sheet in memory.</p>
-            <div class="folder-actions"><button id="movie-sheets-refresh" class="secondary" type="button">List indexed movies</button><button id="movie-sheets-cancel" class="secondary" type="button">Cancel frame generation</button></div>
-            <div id="movie-sheet-root"></div>
-          </details>
-        </div>
-        <div id="viewer-start" class="viewer-start">
-          <p class="eyebrow">Asset Viewer · Standard workflow</p>
-          <h1>Start a local preview</h1>
-          <p class="subtitle">Choose a folder to browse assets on this device, or open individual files from the top bar.</p>
-          <ol class="viewer-steps">
-            <li><strong>Open</strong><span>Choose your local folder or open files.</span></li>
-            <li><strong>Browse</strong><span>Search the library or use Catalog, then select a result.</span></li>
-            <li><strong>Preview</strong><span>Open Appearance to choose visible parts. Play an available motion from the timeline.</span></li>
-          </ol>
+          <p class="subtitle">Browse the indexed files below or use the search field to find a name, ID or archive.</p>
+          <section id="folder-recent-section" class="folder-recent-section" aria-label="Recent assets" hidden>
+            <h2 class="folder-recent-heading">Recent assets</h2>
+            <div id="folder-recent-list" class="library-list"></div>
+          </section>
         </div>
       </section>
       <section id="catalog-panel" class="catalog-panel" aria-label="Catalog workspace" hidden>
@@ -1252,7 +1256,6 @@
       <div class="inspector-overview" id="inspector-overview">
       <section class="summary">
         <div class="summary-title"><p class="eyebrow">Preview details</p><h2>Asset overview</h2></div>
-        <button id="overview-appearance" class="secondary" type="button" hidden>Edit appearance</button>
         <details class="research-disclosure"><summary>Geometry statistics</summary>
           <div class="summary-grid" id="summary-grid"></div>
         </details>

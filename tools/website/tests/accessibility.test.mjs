@@ -26,7 +26,13 @@ test('mobile disclosure restores focus on escape and breakpoint changes', async 
   const source = await read('website/shared/site/site-menu.js');
   const handlers = {};
   const attrs = {};
-  const doc = { activeElement: null, body: {}, addEventListener: (k, fn) => handlers['doc:' + k] = fn };
+  let diagnosticsOpen = false;
+  const doc = { activeElement: null, body: {}, addEventListener: (k, fn) => handlers['doc:' + k] = fn,
+    querySelector(selector) {
+      assert.equal(selector, '#diagnostics-popover:not([hidden])');
+      return diagnosticsOpen ? {} : null;
+    }
+  };
   const element = name => ({
     setAttribute: (k, v) => attrs[name + ':' + k] = v,
     addEventListener: (k, fn) => handlers[name + ':' + k] = fn,
@@ -37,7 +43,7 @@ test('mobile disclosure restores focus on escape and breakpoint changes', async 
   nav.contains = el => el === nav || el === link;
   nav.querySelector = () => link;
   header.contains = el => [header, toggle, nav, link].includes(el);
-  header.querySelector = selector => selector.includes('toggle') ? toggle : nav;
+  header.querySelector = selector => selector.includes('toggle') ? toggle : selector === '#viewer-tools' ? null : nav;
   const media = { matches: true, addEventListener: (k, fn) => handlers.change = fn };
   doc.querySelectorAll = () => [header];
   runInNewContext(source, { document: doc, window: { matchMedia: query => {
@@ -46,6 +52,11 @@ test('mobile disclosure restores focus on escape and breakpoint changes', async 
   handlers['toggle:click']();
   assert.equal(attrs['toggle:aria-expanded'], 'true');
   link.focus();
+  diagnosticsOpen = true;
+  handlers['doc:keydown']({ key: 'Escape' });
+  assert.equal(doc.activeElement, link);
+  assert.equal(attrs['toggle:aria-expanded'], 'true');
+  diagnosticsOpen = false;
   handlers['doc:keydown']({ key: 'Escape' });
   assert.equal(doc.activeElement, toggle);
   assert.equal(attrs['toggle:aria-expanded'], 'false');

@@ -52,8 +52,9 @@ test("#222 Preview control lives in toolbar, is accessible, and has no duplicate
 
   // Enabled in full-width browse workspaces, and on mobile for returning to
   // the current model/movie preview from the compact session library.
-  assert.match(app, /const ps=\$\("preview-shortcut"\); if\(ps\) ps\.disabled=!\(catalog\|\|folderView\|\|window\.matchMedia\("\(max-width: 600px\)"\)\.matches\);/);
-  assert.match(app, /const browseReturn=\$\("preview-shortcut"\);if\(browseReturn\)browseReturn\.disabled=!\(libraryTab==="catalog"\|\|libraryTab==="folder"\|\|window\.matchMedia\("\(max-width: 600px\)"\)\.matches\);/);
+  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(!catalog&&!folderView\)\)/);
+  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
+  assert.match(app, /browseReturn\.setAttribute\("aria-pressed",String\(libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
 
   // Click handler still returns to preview/files.
   assert.match(app, /\$\("preview-shortcut"\)\.addEventListener\("click",\(\)=>\{if\(libraryTab==="catalog"\|\|libraryTab==="folder"\)\{setLibraryTab\("files",\{restoreTimeline:true\}\);/);
@@ -72,4 +73,18 @@ test("#222 session rail tabs show full labels and subtitles wrap without midword
   // Subtitles/names wrap readably (no ellipsis truncation / horizontal scroll).
   assert.match(css, /\.asset-name,\.asset-kind\{[^}]*white-space:normal[^}]*overflow-wrap:break-word/);
   assert.doesNotMatch(css, /\.asset-name,\.asset-kind\{[^}]*text-overflow:ellipsis/);
+});
+
+test("Workspace options are grouped and actions have visible names", async () => {
+  const html = await read("index.html");
+  const css = await read("style.css");
+  const app = await read("app.js");
+  const tools = html.slice(html.indexOf('<details id="viewer-tools"'), html.indexOf('</details>', html.indexOf('<details id="viewer-tools"')));
+  for (const heading of ["Layout", "Workspace", "Controls and help"]) assert.ok(tools.includes(`>${heading}</h2>`), heading);
+  for (const text of ["Reset layout", "Enter fullscreen", "Diagnostics", "Help"]) assert.ok(tools.includes(`>${text}`), text);
+  assert.doesNotMatch(tools, /(?:Reset layout|fullscreen workspace|Diagnostics)[^>]*>\?\s*</i);
+  assert.match(css, /\.viewer-tool-controls\{grid-template-columns:1fr;align-items:stretch/);
+  assert.match(css, /\.viewer-tool-group\+\.viewer-tool-group\{border-inline-start:0;border-block-start:1px solid var\(--line\)\}/, "Workspace options groups stack with horizontal separators");
+  assert.match(css, /@media\(max-width:600px\)[\s\S]*?\.viewer-tool-controls\{grid-template-columns:1fr/);
+  assert.match(app, /button\.textContent=on\?"Exit fullscreen":"Enter fullscreen"/);
 });
