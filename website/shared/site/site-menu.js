@@ -298,14 +298,14 @@
       candidateSection = appendRelease(dialog, releases.candidate, "candidate", builtCandidate ? build : null);
     }
     var currentSection = appendRelease(dialog, releases[0], "confirmed");
-    if (candidateSection) addReleaseJump("Candidate · " + releases.candidate.id, candidateSection, false);
-    addReleaseJump("Published · " + releases[0].id, currentSection, false);
+    if (candidateSection) addReleaseJump("Candidate", candidateSection, false);
+    addReleaseJump("Published", currentSection, false);
     if (releases.length > 1) {
       var history = document.createElement("details");
       history.className = "eigetsu-release-history";
       history.id = "eigetsu-release-history";
       var summary = document.createElement("summary");
-      summary.textContent = "Browse release history · Earlier releases (" + (releases.length - 1) + ")";
+      summary.textContent = "Earlier releases (" + (releases.length - 1) + ")";
       history.appendChild(summary);
       releases.slice(1).forEach(function (release) { appendRelease(history, release, "history"); });
       dialog.appendChild(history);

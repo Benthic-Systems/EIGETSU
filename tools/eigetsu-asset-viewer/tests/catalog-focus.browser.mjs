@@ -273,7 +273,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#help .help-text").textContent'),"Help");
   await evaluate('document.querySelector("#help").click()');
   assert.equal(await evaluate('document.querySelector("#help-dialog").open'),true);
-  assert.match(await evaluate('document.querySelector("#help-dialog").textContent'),/arrow keys.*\+ or −.*F/s);
+  assert.match(await evaluate('document.querySelector("#help-dialog").textContent'),/arrow keys.*\+.*zoom.*F/s);
   await evaluate('document.querySelector("#close-help").click()');
 
   const fonts = await evaluate(`Promise.all([
@@ -2305,7 +2305,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"third asset opened");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"third asset saved");
   await evaluate('document.querySelector("#catalog-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("Catalog test")).click()');
-  await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="View open model"'),"catalog open ready");
+  await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="Open in Preview"'),"catalog open ready");
   await evaluate('document.querySelector("#catalog-open").click();true');
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog selection saved");
   // The catalog label is shown next to the filename with its evidence.

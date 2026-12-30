@@ -511,6 +511,8 @@ $("tablet-inspector-back").addEventListener("click",()=>{
   title.focus({preventScroll:true});
   title.closest(".stage-heading").scrollIntoView({block:"start",behavior:"auto"});
 });
+// Round V catalog: a verified matching local file makes "Open in Preview" primary,
+// with "Locate in game folder" and "Open manually" as secondary actions.
 function renderCatalog(){
   $("catalog-asset").hidden=true;
   $("catalog-back").hidden=!window.matchMedia("(max-width: 600px)").matches;
@@ -549,7 +551,7 @@ function renderCatalog(){
     $("catalog-message").textContent=bookmark.message;
     return;
   }
-  $("catalog-folder").textContent="Find in game folder";
+  $("catalog-folder").textContent="Locate in game folder";
   $("catalog-status").textContent=entry.status==="personal"?"Personal label":entry.status==="candidate"?"DLC candidate · unverified":"Scene reference · unverified";
   $("catalog-status").dataset.status=entry.status;
   $("catalog-evidence").textContent=entry.evidence;
@@ -559,8 +561,8 @@ function renderCatalog(){
   }
   const opened=library.find(x=>!x.demo&&x.kind==="model"&&matchCatalog([entry],x.sha256).length);
   $("catalog-instructions").textContent=opened?"A matching file is already open.":
-    "Use Find in game folder to search your installation by file ID, or open an individual G1M. Matching uses SHA-256.";
-  $("catalog-open").textContent=opened?"View open model":"Open files";
+    "Use Locate in game folder to search your installation by file ID, or open an individual G1M. Matching uses SHA-256.";
+  $("catalog-open").textContent=opened?"Open in Preview":"Open files";
   $("catalog-folder").hidden=!entry.fileId;
   $("catalog-remove").hidden=entry.status!=="personal"||!!entry.builtin;
   $("catalog-message").textContent="";
@@ -715,7 +717,7 @@ function renderAsset(){
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
   $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, EFPL, G1MX, G1P, G1COX, GRP, SWG, G1EM, RIGBIN, KIDSRENDER, KIDSTASK, KTF2, KTID, kidsobjdb, OID, TEXINFO, MTL, KTS, SID, KSCL or one-off FSR file to match it by SHA-256, or find it in your indexed game folder.";
-  $("asset-open").textContent=opened?"View open file":"Open files";
+  $("asset-open").textContent=opened?"Open in Preview":"Open files";
 }
 const MAX_FILE=256*1024*1024;
 // Session cap over up to MAX_FILES open files plus motions. The G1M cost
@@ -752,9 +754,9 @@ function noticeSeverity(message){
   return /unsupported|could not|failed|invalid|exceeds|truncated|error|limit|no selected file matched/i.test(String(message))?"error":"warning";
 }
 // severity may be given by the producer when it knows better than the text.
-function notice(message,severity=null){
+function notice(message,severity=null,context=undefined){
   const text=message||"",level=text?(severity??noticeSeverity(text)):"info";
-  if(text)recordDiagnostic(text,level);
+  if(text)recordDiagnostic(text,level,context);
   const inPreview=window.matchMedia("(max-width: 600px)").matches&&
     document.querySelector(".workspace").dataset.mobilePanel==="preview";
   for(const id of ["notice","preview-notice"]){
@@ -762,9 +764,9 @@ function notice(message,severity=null){
     $(id).textContent=show?text:"";$(id).hidden=!show;
   }
 }
-function viewError(message){
+function viewError(message,context=undefined){
   $("view-error").textContent=message||"";$("view-error").hidden=!message;
-  if(message)recordDiagnostic(message,"error");
+  if(message)recordDiagnostic(message,"error",context);
 }
 function list(){
   if(libraryTab==="catalog"){listCatalog();return;}
@@ -782,6 +784,7 @@ function list(){
     b.append(ico,text);b.addEventListener("click",()=>{
       sessionSelectionRevision++;
       current=item.id;textureIndex=0;surface="";show();
+      renderDiagnostics();
       // Switching assets persists the new selection; the zero delay also
       // replaces any debounced write still holding the previous asset.
       scheduleSessionSave(0);
@@ -1096,6 +1099,14 @@ $("folder-view-toggle").addEventListener("click",event=>{
 function folderStatus(){
   updateFolderBrowser();
   $("folder-status").textContent=folder.status;
+  const idEl=$("folder-connected-identity");
+  if(idEl){
+    if(folder.connected&&folder.name) idEl.textContent=folder.name + (folder.finished?" · Local index ready":" · Indexing locally");
+    else if(folder.name) idEl.textContent=folder.name;
+    else idEl.textContent="Local folder connected.";
+  }
+  const titleEl=$("folder-connected-title");
+  if(titleEl) titleEl.textContent=folder.connected?"Browse assets":"Browse assets";
   $("folder-cancel").hidden=!folder.indexing&&!folder.reconnecting;
   $("folder-clear").hidden=!folder.connected;
   $("folder-choose").textContent=folder.connected?"Choose another folder":"Choose game folder";
@@ -1220,10 +1231,14 @@ function listFolder(restoreFocus){
   if(movieContactSheets&&!listed.some(entry=>entry.key===movieContactKey))clearMovieContactSheets();
   root.replaceChildren();
   const groups=new Map();
+  const identityRank=entry=>(entry.catalogMatch||entry.reference)?0:1;
   for(const entry of listed){
     const type=entry.movie?"Movies":entry.ext==="g1m"?"Models":entry.ext==="g1t"||entry.ext==="texinfo"?"Textures":"Other supported files";
     if(!groups.has(type))groups.set(type,[]);
     groups.get(type).push(entry);
+  }
+  for(const [type,entries] of groups){
+    entries.sort((a,b)=>identityRank(a)-identityRank(b));
   }
   for(const [type,entries] of groups){
     const heading=node("h3",type,"folder-type-heading");
@@ -2539,10 +2554,10 @@ function autoAssignTextures(){
 // The object database is scanned once per opened folder and cached. Each
 // resolved G1T is loaded in slot order into linkedTextures; a missing slot is
 // omitted, so later stage indices shift and the status line says so.
-function autolinkStatus(message,state=""){
+function autolinkStatus(message,state="",context=undefined){
   const el=$("autolink-status");if(!el)return;
   el.textContent=message;el.dataset.state=state;
-  if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning");
+  if(message&&(state==="warn"||state==="error"))recordDiagnostic(message,state==="error"?"error":"warning",context);
 }
 function cancelThumbnails(){
   thumbnailObserver?.disconnect();
@@ -2913,28 +2928,37 @@ async function autoLinkModel(item){
   const token=++autoLinkToken;
   speculationContexts.bumpScope();
   speculationContexts.bumpObjectIndex();
-  // An early return below (no folder, no database, bad ID) must not leave the
-  // previous run's indicator behind.
-  hideTextureProgress();
-  if(!folder.connected){autolinkStatus("Open a game folder to link textures automatically.");return;}
-  if(folder.indexing){
-    autolinkStatus("Waiting for the folder index before linking textures.","busy");
-    return;
-  }
-  if(!folder.databases.some(entry=>entry.ext==="kidsobjdb")){
-    autolinkStatus("No kidsobjdb payloads are indexed in this folder. Re-open the folder to index them.");
-    return;
-  }
-  const g1m=item.fileId?parseInt(item.fileId,16):null;
-  if(!Number.isSafeInteger(g1m)){autolinkStatus("Automatic linking needs a G1M file ID in the file name.");return;}
-  const generation=folderGeneration,assets=folderAssetMap();
-  const run=++textureRun;
-  clearLinkedTextures();
-  autolinkStatus("Resolving textures from the game folder…","busy");
-  assignmentRecord("Resolving",{note:"Resolving the model's texture chain."});
-  // The panel is not opened for the chain walk yet: the object database phase
-  // reports first (with its own state), then the resolution below.
+  // Capture originating asset at async start so late diagnostics are attributed
+  // to this model even if the user selects a different asset before completion.
+  const origin = {
+    assetId: item?.id != null ? String(item.id) : "",
+    assetName: item?.name ? String(item.name) : "Unknown asset",
+    operation: "Link textures",
+    component: "Texture"
+  };
+  let run = textureRun;
   try{
+    // An early return below (no folder, no database, bad ID) must not leave the
+    // previous run's indicator behind.
+    hideTextureProgress();
+    if(!folder.connected){autolinkStatus("Open a game folder to link textures automatically.","",origin);return;}
+    if(folder.indexing){
+      autolinkStatus("Waiting for the folder index before linking textures.","busy",origin);
+      return;
+    }
+    if(!folder.databases.some(entry=>entry.ext==="kidsobjdb")){
+      autolinkStatus("No kidsobjdb payloads are indexed in this folder. Re-open the folder to index them.","",origin);
+      return;
+    }
+    const g1m=item.fileId?parseInt(item.fileId,16):null;
+    if(!Number.isSafeInteger(g1m)){autolinkStatus("Automatic linking needs a G1M file ID in the file name.","",origin);return;}
+    const generation=folderGeneration,assets=folderAssetMap();
+    run=++textureRun;
+    clearLinkedTextures();
+    autolinkStatus("Resolving textures from the game folder…","busy",origin);
+    assignmentRecord("Resolving",{note:"Resolving the model's texture chain."});
+    // The panel is not opened for the chain walk yet: the object database phase
+    // reports first (with its own state), then the resolution below.
     let objects=await objectIndex(token,progress=>{
       // Requirement 6: only the run that owns the token may update its status.
       if(token!==autoLinkToken||run!==textureRun)return;
@@ -2983,15 +3007,20 @@ async function autoLinkModel(item){
     let message="Linked "+fmt(linkedTextures.length)+" texture"+(linkedTextures.length===1?"":"s")+", "+fmt(missing)+" missing.";
     if(linkedStageIncomplete)message+=" Stage resolution is withheld until the chain is complete.";
     if(result.truncated&&result.reason)message+=" "+result.reason;
-    autolinkStatus(message,linkedStageIncomplete?"warn":"ok");
+    autolinkStatus(message,linkedStageIncomplete?"warn":"ok",origin);
     assignmentRecord(linkedStageIncomplete?"Missing":"Complete",{required,linked:applied,missing,
       note:linkedStageIncomplete?"The texture chain is incomplete; stage resolution is withheld.":"Every required texture was applied."});
     textureProgress(linkedStageIncomplete?"missing":"complete",{done:applied,total:required,missing,
       message:linkedStageIncomplete?message:undefined});
   }catch(error){
-    if(token!==autoLinkToken||run!==textureRun)return;
     const text="Automatic linking failed: "+String(error?.message||error);
-    autolinkStatus(text,"error");
+    if(token!==autoLinkToken||run!==textureRun){
+      // Stale run: do not touch current UI, but preserve failure evidence
+      // attributed to the originating asset (not the current selection).
+      recordDiagnostic(text,"error",{...origin, consequence:"The original asset's texture-linking operation did not complete; the current selection was not changed by it."});
+      return;
+    }
+    autolinkStatus(text,"error",origin);
     assignmentRecord("Failed",{note:text});
     textureProgress("error",{message:text});
   }
@@ -6258,6 +6287,7 @@ $("folder-cancel").addEventListener("click",()=>{
 });
 $("folder-clear").addEventListener("click",()=>{
   ++connectAttempt;++persistenceRevision;resetFolder();folderQuery="";$("search").value="";
+  try{localStorage.setItem("eigetsu-folder-query-v1","");}catch{}
   if(savedRecord)restoreCachedFolder(savedRecord);
   listFolder();
 });
@@ -6514,9 +6544,9 @@ $("type-filter").addEventListener("change",()=>{
   list();
 });
 $("search").addEventListener("input",()=>{
-  if(libraryTab==="folder"){folderQuery=$("search").value;folderLimit=100;}
-  else if(libraryTab==="files")sessionQuery=$("search").value;
-  else if(libraryTab==="catalog")catalogLimit=CATALOG_PAGE_SIZE;
+  if(libraryTab==="folder"){folderQuery=$("search").value;folderLimit=100;try{localStorage.setItem("eigetsu-folder-query-v1",folderQuery);}catch{}}
+  else if(libraryTab==="files"){sessionQuery=$("search").value;try{localStorage.setItem("eigetsu-session-query-v1",sessionQuery);}catch{}}
+  if(libraryTab==="catalog")catalogLimit=CATALOG_PAGE_SIZE;
   list();
 });
 $("clear").addEventListener("click",()=>{
@@ -7921,7 +7951,16 @@ function applyWorkspaceLayout(){
   const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.setAttribute("aria-pressed",String(libraryTab!=="catalog"&&libraryTab!=="folder"));
   document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
   document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
-  $("layout-preset").value=layout.preset;
+  const presetValue = layout.preset;
+  for (const input of document.querySelectorAll('input[name="layout-preset"]')) {
+    const active = input.value === presetValue;
+    input.checked = active;
+    input.closest('.preset-card')?.classList.toggle('is-active', active);
+    input.setAttribute('aria-checked', String(active));
+    input.setAttribute('tabindex', active ? '0' : '-1');
+  }
+  const legacyPreset = $("layout-preset");
+  if (legacyPreset && legacyPreset.tagName === 'SELECT') legacyPreset.value = presetValue;
   for(const [id,key] of [["splitter-library","library"],["splitter-inspector","inspector"],["splitter-timeline","timeline"]])
     $(id).setAttribute("aria-valuenow",String(layout[key]));
   $("timeline-collapse").setAttribute("aria-pressed",String(layout.timelineCollapsed));
@@ -7998,7 +8037,13 @@ function setupSplitters(){
       });
     }
   }
-  $("layout-preset").addEventListener("change",()=>applyPreset($("layout-preset").value));
+  const presetInputs = [...document.querySelectorAll('input[name="layout-preset"]')];
+  for (const input of presetInputs) {
+    input.addEventListener('change', () => { if (input.checked) applyPreset(input.value); });
+  }
+  // Native radio inputs handle arrow-key navigation within the group.
+  const legacyPresetSelect = $("layout-preset");
+  if (legacyPresetSelect && legacyPresetSelect.tagName === 'SELECT') legacyPresetSelect.addEventListener("change",()=>applyPreset(legacyPresetSelect.value));
   $("layout-reset").addEventListener("click",()=>applyPreset("balanced"));
 }
 function overlayPreference(name){
@@ -8022,45 +8067,187 @@ function setupOverlays(){
   $("grid-button").setAttribute("aria-pressed",String(overlayPreference("grid")));
   $("grid-button").addEventListener("click",()=>setOverlayPreference("grid",viewport?.grid===true));
 }
-function recordDiagnostic(message,severity="info"){
+let diagnosticsScope="current";
+let diagnosticSequence=0;
+function diagnosticAssetContext(context={}){
+  // When a caller explicitly provides asset identity (e.g. captured at async
+  // start), trust it even if the user changed selection later. Do not fall back
+  // to the then-current selection for explicit contexts, and do not invent an
+  // asset identity when the caller marks it unknown.
+  const hasExplicitAsset = context && typeof context === "object" && (
+    Object.prototype.hasOwnProperty.call(context, "asset") ||
+    Object.prototype.hasOwnProperty.call(context, "assetId") ||
+    Object.prototype.hasOwnProperty.call(context, "assetName")
+  );
+  const item = hasExplicitAsset
+    ? (context.asset && typeof context.asset === "object" ? context.asset : null)
+    : selected();
+  const assetId = hasExplicitAsset
+    ? (context.assetId != null && context.assetId !== "" ? String(context.assetId) : (item?.id ? String(item.id) : ""))
+    : (context.assetId ?? (item?.id ? String(item.id) : ""));
+  const assetName = hasExplicitAsset
+    ? (context.assetName != null && String(context.assetName) ? String(context.assetName) : (item?.name ? String(item.name) : (assetId ? "Unknown asset" : "Unknown asset")))
+    : (context.assetName ?? (item?.name ? String(item.name) : (assetId ? "Unknown asset" : "Workspace")));
+  return {assetId, assetName};
+}
+function diagnosticInfer(message,severity,context={}){
+  const text=String(message??"");
+  const lower=text.toLowerCase();
+  const component=context.component||(
+    /texture|ktx2|png|dds|thumbnail/.test(lower)?"Texture" :
+    /motion|g1a|animation|clip|pose/.test(lower)?"Motion" :
+    /collision|coll|g1co|kscl/.test(lower)?"Collision" :
+    /cloth|nuno|sim/.test(lower)?"Cloth" :
+    /catalog|inventory/.test(lower)?"Catalog" :
+    /folder|archive|index|fdata|permission/.test(lower)?"Folder/Archive" :
+    /export|download/.test(lower)?"Export" :
+    /movie|video|webm|mp4/.test(lower)?"Movie" :
+    /model|g1m|mesh|skeleton|bind/.test(lower)?"Model" :
+    "Workspace");
+  const operation=context.operation||(
+    /export|download/.test(lower)?"Export" :
+    /load|open|read|import|scan|index|decode|parse/.test(lower)?"Load/Parse" :
+    /save|remember|persist/.test(lower)?"Save" :
+    /clear|remove|discard/.test(lower)?"Clear/Remove" :
+    "Operation");
+  const consequence=context.consequence||(
+    severity==="error"?"This action did not complete; the affected result may be missing or unchanged." :
+    severity==="warning"?"The viewer continued, but the result may be partial or need review." :
+    "Informational notice; no blocking problem was detected.");
+  return {component,operation,consequence};
+}
+function recordDiagnostic(message,severity="info",context={}){
   const text=String(message??"").trim();
   if(!text)return;
-  // Deduplicate by identity but keep how often each message occurred. An error
-  // never downgrades to a warning for the same text.
-  const existing=diagnostics.find(entry=>entry.text===text);
+  const level=severity==="error"||severity==="warning"||severity==="info"?severity:"info";
+  const {assetId,assetName}=diagnosticAssetContext(context);
+  const inferred=diagnosticInfer(text,level,context);
+  const now=Date.now();
+  const operation=context.operation||inferred.operation;
+  const component=context.component||inferred.component;
+  const consequence=context.consequence||inferred.consequence;
+  // Group duplicates by the same technical issue for the same originating
+  // asset/operation/component. Keep underlying evidence for each occurrence.
+  const key=[level,component,operation,assetId,text].join("\u0000");
+  const existing=diagnostics.find(entry=>entry.key===key);
+  const occurrence={at:now,assetId,assetName,operation,component,severity:level,text};
   if(existing){
     existing.count=(existing.count??1)+1;
-    if(severity==="error")existing.severity="error";
+    existing.lastAt=now;
+    existing.severity=level==="error"?"error":existing.severity;
+    existing.consequence=consequence||existing.consequence;
+    existing.occurrences=Array.isArray(existing.occurrences)?existing.occurrences:[];
+    existing.occurrences.unshift(occurrence);
+    if(existing.occurrences.length>10)existing.occurrences.length=10;
     diagnostics.splice(diagnostics.indexOf(existing),1);
     diagnostics.unshift(existing);
   }else{
-    diagnostics.unshift({text,severity,count:1});
+    diagnostics.unshift({
+      id:"diag-"+(++diagnosticSequence),key,text,severity:level,count:1,
+      firstAt:now,lastAt:now,assetId,assetName,operation,component,consequence,
+      occurrences:[occurrence]
+    });
     if(diagnostics.length>MAX_DIAGNOSTICS)diagnostics.length=MAX_DIAGNOSTICS;
   }
   renderDiagnostics();
 }
+function diagnosticsForScope(scope=diagnosticsScope){
+  if(scope!=="current")return diagnostics.slice();
+  const currentId=selected()?.id?String(selected().id):"";
+  return diagnostics.filter(entry=>currentId?entry.assetId===currentId:!entry.assetId);
+}
+function diagnosticSummary(entries){
+  let errors=0,warnings=0,info=0,occurrences=0;
+  for(const entry of entries){
+    const n=Number(entry.count||1);
+    occurrences+=n;
+    if(entry.severity==="error")errors+=n;
+    else if(entry.severity==="warning")warnings+=n;
+    else info+=n;
+  }
+  return {errors,warnings,info,occurrences,entries:entries.length};
+}
+function formatDiagnosticTime(value){
+  try{return new Date(value).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"});}catch{return "";}
+}
 function renderDiagnostics(){
-  const count=diagnostics.filter(entry=>entry.severity==="error"||entry.severity==="warning").length;
+  const session=diagnosticSummary(diagnostics);
+  const issueCount=session.errors+session.warnings;
   for(const id of ["diagnostics-count","diagnostics-count-2"]){
     const element=$(id);if(!element)continue;
-    element.textContent=String(count);element.hidden=count===0;
+    element.textContent=String(issueCount);element.hidden=issueCount===0;
   }
-  // Compact indicator in the stage header instead of persistent banners.
   const chip=$("stage-warnings");
   if(chip){
     chip.hidden=true; // Diagnostics is available from the toolbar and status bar.
-    $("stage-warnings-count").textContent=String(count);
+    $("stage-warnings-count").textContent=String(issueCount);
   }
   const list=$("diagnostics-list");
   if(!list)return;
+  const scopeCurrent=$("diagnostics-scope-current");
+  const scopeSession=$("diagnostics-scope-session");
+  if(scopeCurrent)scopeCurrent.setAttribute("aria-pressed",String(diagnosticsScope==="current"));
+  if(scopeSession)scopeSession.setAttribute("aria-pressed",String(diagnosticsScope==="session"));
+  const entries=diagnosticsForScope(diagnosticsScope);
+  const summary=$("diagnostics-summary");
+  if(summary){
+    const scopeLabel=diagnosticsScope==="current"?"Current asset":"Session history";
+    const currentName=selected()?.name?String(selected().name):"No asset selected";
+    const scoped=diagnosticSummary(entries);
+    summary.textContent=scopeLabel+(diagnosticsScope==="current"?" ("+currentName+")":"")+": "
+      +scoped.errors+" error"+(scoped.errors===1?"":"s")+", "
+      +scoped.warnings+" warning"+(scoped.warnings===1?"":"s")+", "
+      +scoped.info+" info"
+      +" · "+scoped.entries+" grouped issue"+(scoped.entries===1?"":"s")
+      +" ("+scoped.occurrences+" occurrence"+(scoped.occurrences===1?"":"s")+")"
+      +". Session total: "+session.errors+" error"+(session.errors===1?"":"s")+", "+session.warnings+" warning"+(session.warnings===1?"":"s")+", "+session.info+" info.";
+  }
   list.replaceChildren();
-  for(const entry of diagnostics){
-    const row=node("li"),severity=node("span",entry.severity+(entry.count>1?" ×"+entry.count:""),"severity");
+  for(const entry of entries){
+    const row=node("li");
+    const head=node("div",undefined,"diagnostics-row-head");
+    const severity=node("span",entry.severity+(entry.count>1?" ×"+entry.count:""),"severity");
     severity.dataset.severity=entry.severity;
-    row.append(severity,node("span",entry.text));
+    severity.title=entry.count>1?entry.count+" occurrences":"1 occurrence";
+    head.append(severity,node("span",entry.text,"diagnostics-message"));
+    row.append(head);
+    const meta=node("div",undefined,"diagnostics-meta");
+    meta.append(
+      node("span","Originating asset: "+(entry.assetName||"Workspace")),
+      node("span","Operation: "+(entry.operation||"Operation")+" · Component: "+(entry.component||"Workspace")),
+      node("span","Practical consequence: "+(entry.consequence||"")),
+      node("span","Last seen: "+formatDiagnosticTime(entry.lastAt)+(entry.count>1?" · First seen: "+formatDiagnosticTime(entry.firstAt):""))
+    );
+    row.append(meta);
+    const occurrences=Array.isArray(entry.occurrences)?entry.occurrences:[];
+    if(occurrences.length>1){
+      const details=document.createElement("details");
+      details.className="diagnostics-evidence";
+      const summaryEl=document.createElement("summary");
+      summaryEl.textContent="Underlying technical evidence ("+occurrences.length+" retained)";
+      details.append(summaryEl);
+      const evidenceList=document.createElement("ul");
+      for(const occ of occurrences){
+        const li=document.createElement("li");
+        li.textContent=formatDiagnosticTime(occ.at)+" — ["+occ.severity+"] "+(occ.assetName||"Workspace")+" / "+(occ.operation||"Operation")+": "+occ.text;
+        evidenceList.append(li);
+      }
+      details.append(evidenceList);
+      row.append(details);
+    }
     list.append(row);
   }
-  $("diagnostics-empty").hidden=diagnostics.length>0;
+  const empty=$("diagnostics-empty");
+  if(empty){
+    if(entries.length>0){empty.hidden=true;empty.textContent="";}
+    else if(diagnosticsScope==="current"){
+      empty.hidden=false;
+      empty.textContent=diagnostics.length?"No diagnostics for the current asset.":"No diagnostics in this session.";
+    }else{
+      empty.hidden=false;
+      empty.textContent="No diagnostics in this session.";
+    }
+  }
 }
 function setupDiagnostics(){
   const popover=$("diagnostics-popover");
@@ -8068,6 +8255,7 @@ function setupDiagnostics(){
   const setOpen=open=>{
     popover.hidden=!open;
     for(const id of ["diagnostics-button","diagnostics-button-2","stage-warnings"])$(id).setAttribute("aria-expanded",String(open));
+    if(open)renderDiagnostics();
   };
   const closeAndRestore=()=>{setOpen(false);returnFocus?.focus({preventScroll:true});returnFocus=null;};
   for(const id of ["diagnostics-button","diagnostics-button-2","stage-warnings"])$(id).addEventListener("click",event=>{
@@ -8075,6 +8263,10 @@ function setupDiagnostics(){
   });
   $("diagnostics-close").addEventListener("click",closeAndRestore);
   $("diagnostics-clear").addEventListener("click",()=>{diagnostics.length=0;renderDiagnostics();});
+  const scopeCurrent=$("diagnostics-scope-current");
+  const scopeSession=$("diagnostics-scope-session");
+  if(scopeCurrent)scopeCurrent.addEventListener("click",()=>{diagnosticsScope="current";renderDiagnostics();});
+  if(scopeSession)scopeSession.addEventListener("click",()=>{diagnosticsScope="session";renderDiagnostics();});
   document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!popover.hidden){event.preventDefault();closeAndRestore();}});
   document.addEventListener("pointerdown",event=>{
     if(popover.hidden)return;
@@ -8611,7 +8803,9 @@ function initWorkspaceShell(){
 }
 initWorkspaceShell();
 void refreshFavoriteIdentities();
+try{const fq=localStorage.getItem("eigetsu-folder-query-v1");if(typeof fq==="string")folderQuery=fq;}catch{}
 setLibraryTab("folder");
+try{const sq=localStorage.getItem("eigetsu-session-query-v1");if(typeof sq==="string"){sessionQuery=sq;libraryViewSearch.set("files",sq);}}catch{}
 folderStatus();
 void initialFolderState.then(()=>folderStatus());
 void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();});
