@@ -167,9 +167,13 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     })()`);
     assert.ok(releaseView.width > 500, "desktop release dialog uses the wider layout");
     assert.equal(releaseView.timestamp, release.deployedAt, "UTC deployment timestamp remains machine readable");
-    assert.equal(releaseView.currentLabelCount, 0, "the current title and version are not repeated under the dialog heading");
+    assert.equal(releaseView.currentLabelCount, 1, "the confirmed release title and version stay visible");
     assert.equal(releaseView.emphasizedLeads, release.categories.reduce((count, category) => count + category.notes.filter(note => typeof note === "object").length, 0), "concise feature leads use semantic strong markup");
-    assert.match(releaseView.relative, /^Updated \d+ (?:minute|hour|day)s? ago$/);
+    assert.match(releaseView.relative, /^Published \d+ (?:minute|hour|day)s? ago$/);
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-current .eigetsu-release-notes').open"), false,
+      "complete published notes start collapsed behind a discoverable disclosure");
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-candidate .eigetsu-release-notes').open"), false,
+      "complete candidate notes start collapsed behind a discoverable disclosure");
     assert.deepEqual(releaseView.categories, ["Asset Viewer", "Image Archive", "Website"]);
     await screenshot("viewer-desktop");
     await keypress("Escape", "Escape", 27);
@@ -316,9 +320,9 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     await go("archive/");
     await click("[data-eigetsu-whats-new]");
     await until(opened, "history opens");
-    await click(".eigetsu-release-dialog summary");
-    assert.equal(await evaluate("document.querySelector('.eigetsu-release-dialog details').open"), true);
-    assert.equal(await evaluate("document.querySelector('.eigetsu-release-dialog details').textContent.includes('Synthetic note')"), true);
+    await click(".eigetsu-release-history > summary");
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-history').open"), true);
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-history').textContent.includes('Synthetic note')"), true);
     await click(".eigetsu-release-close");
     syntheticHistory = false;
 
@@ -349,11 +353,12 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     await size(1440, 900);
     await go("");
     await until(opened, "new stamped candidate build notice");
-    assert.match(await evaluate("document.querySelector('.eigetsu-release-current .eigetsu-release-timing').textContent"), /^Built /);
-    assert.equal(await evaluate("document.querySelector('.eigetsu-release-current time').dateTime"), "2026-12-29T06:25:00.000Z");
-    assert.match(await evaluate("document.querySelector('.eigetsu-release-current').textContent"), /Cleaner workspace/);
-    assert.equal(await evaluate("document.querySelector('.eigetsu-release-candidate')"), null);
-    assert.match(await evaluate("document.querySelector('.eigetsu-release-history').textContent"), /Published/);
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-candidate .eigetsu-release-timing').textContent"), /^Built /);
+    assert.equal(await evaluate("document.querySelector('.eigetsu-release-candidate time').dateTime"), "2026-12-29T06:25:00.000Z");
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-candidate').textContent"), /Cleaner workspace/);
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-current .eigetsu-release-time').textContent"), /^Published /);
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-candidate .eigetsu-release-status').textContent"), /publication not confirmed/);
+    assert.match(await evaluate("document.querySelector('.eigetsu-release-history').textContent"), /2026-12-28\.2[\s\S]*2026-12-28\.1/);
     await click(".eigetsu-release-close");
     await go("archive/");
     assert.equal(await opened(), false, "stamped build notice dismissed across pages");

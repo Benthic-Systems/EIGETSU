@@ -116,6 +116,7 @@ export const modules = [
 export const sharedTests = [
   "preview-light.test.mjs",
   "preview-lighting.browser.mjs",
+  "folder-layout-20261229.browser.mjs",
   "saved-catalog-regressions.browser.mjs",
   "category-filter.browser.mjs",
   "catalog-resolution.browser.mjs",

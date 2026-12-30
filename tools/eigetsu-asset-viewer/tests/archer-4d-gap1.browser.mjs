@@ -163,6 +163,7 @@ test("4D gap 1: Favorites + Recent real-browser reload persistence", {timeout:60
   const clickAsset = async name => {
     await evaluate('document.querySelector("#folder-tab").click();true');
     await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click();true`);
+    await evaluate('document.querySelector("#folder-selection-open").click();true');
     await waitFor(() => evaluate(`document.querySelector("#asset-title").textContent === ${JSON.stringify(name)} &&
       !document.querySelector("#folder-status").textContent.startsWith("Opening ")`),
       "open " + name, 15000);

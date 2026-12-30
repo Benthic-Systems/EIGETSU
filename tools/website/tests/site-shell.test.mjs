@@ -33,13 +33,16 @@ test("the header has Explore and Research disclosures, direct About and the rele
   assert.equal((header.match(/data-eigetsu-nav-trigger/g) ?? []).length, 2);
   assert.match(header, /aria-controls="eigetsu-nav-explore"/);
   assert.match(header, /aria-controls="eigetsu-nav-research"/);
+  assert.match(header, /Browse local media, dialogue and translation tools\./);
+  assert.match(header, /Read methods, datasets, tools and publications\./);
+  assert.match(header, /class="eigetsu-nav-icon" aria-hidden="true"/);
   assert.match(header, /href="\.\.\/about\/">About<\/a>/);
   for (const label of ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Translation Hub",
     "Computer Graphics", "Dialogue and Narrative", "Game Data and Formats", "Community and Modding",
     "Development Tools", "Dialogue Workbench", "Searchable Publications"]) assert.ok(header.includes(label), label);
   assert.match(header, /data-eigetsu-whats-new hidden>What's New<\/button>/);
   assert.equal((header.match(/aria-current="page"/g) ?? []).length, 1);
-  assert.match(header, /href="\.\.\/research\/" aria-current="page">Research overview<\/a>/);
+  assert.match(header, /href="\.\.\/research\/" aria-current="page"><span class="eigetsu-nav-icon" aria-hidden="true">⌕<\/span><span class="eigetsu-nav-link-label">Research overview<\/span><\/a>/);
   assert.match(header, /class="eigetsu-skip" href="#main"/);
   assert.match(header, /src="\.\.\/shared\/theme\/moon\.svg"/);
 });

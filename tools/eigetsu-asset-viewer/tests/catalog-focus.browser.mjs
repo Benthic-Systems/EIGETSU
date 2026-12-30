@@ -850,7 +850,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 10 loose")'),"new loose folder formats");
     const open=async(name,wrap)=>{
-      await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
+      await evaluate(`[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
+      await waitFor(()=>evaluate('!document.querySelector("#folder-selection-open").disabled'),"selected Folder asset");
+      await evaluate('document.querySelector("#folder-selection-open").click()');
       await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),name);
       assert.equal(await evaluate(`document.querySelector("#${wrap}-wrap").hidden`),false);
       for(const other of ["grp","swg","g1em","rigbin","kidsdb","ktf2","sid","kscl","efpl","oneoff"].filter(x=>x!==wrap))
@@ -1104,9 +1106,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // Opening an already-loaded folder asset should return to the preview too.
   await evaluate('(()=>{const transfer=new DataTransfer();transfer.items.add(new File([Uint8Array.from(atob('+JSON.stringify(model)+'),c=>c.charCodeAt(0))],"folder-model.g1m"));const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()');
   await waitFor(()=>evaluate('document.querySelector(".asset-row")?.textContent.includes("folder-model.g1m")'),"folder fixture");
-  await evaluate('document.querySelector(".asset-row").click()');
+  await evaluate('document.querySelector(".asset-row").click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.activeElement.id==="asset-title" && document.querySelector("#asset-title").textContent==="folder-model.g1m"'),"first folder preview");
-  await evaluate('document.querySelector("#folder-tab").click();document.querySelector(".asset-row").click()');
+  await evaluate('document.querySelector("#folder-tab").click();document.querySelector(".asset-row").click();document.querySelector("#folder-selection-open").click()');
   assert.equal(await evaluate('document.activeElement.id'),"asset-title");
   assert.equal(await evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")'),"true");
   await evaluate('document.querySelector("#folder-tab").click()');
@@ -1257,7 +1259,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>{try{return await evaluate('location.search==="?restore=1" && !document.querySelector("#folder-reconnect")?.hidden && /partial index/.test(document.querySelector("#folder-status").textContent)');}catch{return false;}},"saved index restoration");
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/partial index/);
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
-  await evaluate('document.querySelector(".asset-row").click()');
+  await evaluate('document.querySelector(".asset-row").click();document.querySelector("#folder-selection-open").click()');
   assert.equal(await evaluate('document.activeElement.id'),"folder-reconnect");
   // The saved record has no handle, so the action is re-selection, not reconnection.
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Re-select/);
@@ -1695,7 +1697,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       const input=document.querySelector("#folder-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("Found 1 loose")'),"label folder");
-    await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("folder-label.g1m")).click()');
+    await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("folder-label.g1m")).click();document.querySelector("#folder-selection-open").click()');
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="folder-label.g1m"'),"folder model");
     await evaluate('document.querySelector("#label-model").click();document.querySelector("#label-name").value="Local test name";document.querySelector("#label-aliases").value="Local test alias";document.querySelector("#label-evidence").value="Test note";document.querySelector("#label-form").requestSubmit()');
     await waitFor(()=>evaluate('document.querySelector("#catalog-title").textContent==="Local test name"'),"save personal label");
@@ -1713,9 +1715,9 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     const trigger=[...document.querySelectorAll('.eigetsu-primary-nav [data-eigetsu-nav-trigger]')].find(a=>(a.textContent||'').trim().startsWith('Explore'));
     const panelId=trigger?.getAttribute('aria-controls');
     const panel=panelId?document.getElementById(panelId):document.querySelector('#eigetsu-nav-explore');
-    const archive=[...(panel?.querySelectorAll('a')||[])].find(a=>(a.textContent||'').trim()==='Image Archive');
+    const archive=[...(panel?.querySelectorAll('a')||[])].find(a=>(a.querySelector('.eigetsu-nav-link-label')?.textContent||'').trim()==='Image Archive');
     const r=(trigger||archive)?.getBoundingClientRect();
-    return {trigger:!!trigger,triggerText:(trigger?.textContent||'').trim().replace(/\s+/g,' '),archiveText:(archive?.textContent||'').trim(),archivePathname:archive?.pathname,archiveHidden:!archive||archive.hidden,left:r?.left??0,right:r?.right??0};
+    return {trigger:!!trigger,triggerText:(trigger?.textContent||'').trim().replace(/\s+/g,' '),archiveText:(archive?.querySelector('.eigetsu-nav-link-label')?.textContent||'').trim(),archivePathname:archive?.pathname,archiveHidden:!archive||archive.hidden,left:r?.left??0,right:r?.right??0};
   })()`);
   assert.equal(exploreLink.trigger,true,"Global Explore menu entry is present");
   assert.equal(exploreLink.triggerText.startsWith("Explore"),true,"Explore trigger is labelled Explore");
@@ -1735,8 +1737,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>{try{return await evaluate('location.pathname==="/" && document.readyState==="complete" && !!document.querySelector(".eigetsu-primary-nav")');}catch{return false;}},"standalone viewer");
   const standaloneNav = await evaluate(`(()=>{
     const panel=document.querySelector('#eigetsu-nav-explore');
-    const archive=[...(panel?.querySelectorAll('a')||document.querySelectorAll('.eigetsu-primary-nav a'))].find(a=>(a.textContent||'').trim()==='Image Archive');
-    return {present:!!archive,pathname:archive?.pathname,hidden:!archive||archive.hidden,text:(archive?.textContent||'').trim()};
+    const archive=[...(panel?.querySelectorAll('a')||document.querySelectorAll('.eigetsu-primary-nav a'))].find(a=>(a.querySelector('.eigetsu-nav-link-label')?.textContent||'').trim()==='Image Archive');
+    return {present:!!archive,pathname:archive?.pathname,hidden:!archive||archive.hidden,text:(archive?.querySelector('.eigetsu-nav-link-label')?.textContent||'').trim()};
   })()`);
   assert.equal(standaloneNav.present,true,"Standalone preview keeps the global nav entry");
   assert.equal(standaloneNav.text,"Image Archive","Standalone Explore dropdown exposes Image Archive");
@@ -2269,10 +2271,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate(`(async()=>{
     const root=await navigator.storage.getDirectory();
     const dir=await root.getDirectoryHandle("Leak game",{create:true});
-    for(const name of ["other.g1m","other2.g1m"]){
+    for(const [name,bytes] of ${JSON.stringify([["other.g1m",g1m().toString("base64")],["other2.g1m",g1m({skeleton:1}).toString("base64")]])}){
       const file=await dir.getFileHandle(name,{create:true});
       const writer=await file.createWritable();
-      await writer.write(Uint8Array.from(atob(${JSON.stringify(g1m().toString("base64"))}),c=>c.charCodeAt(0)));
+      await writer.write(Uint8Array.from(atob(bytes),c=>c.charCodeAt(0)));
       await writer.close();
     }
     window.leakDir=dir;
@@ -2284,10 +2286,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>{try{return (await readSession())?.folderName==="Leak game";}catch{return false;}},"session saved for the second folder");
   assert.equal((await readSession()).motion,null,"A pending motion identity does not leak into another folder");
   // Switching between opened assets persists the latest selection.
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other.g1m")).click()');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other.g1m"'),"first asset opened");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"first asset saved");
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other2.g1m")).click()');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other2.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"second asset opened");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"second asset saved");
   // Switching back through the session list must save the change itself.
@@ -2296,15 +2298,15 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // A catalog selection saves the newly selected asset too. The session is
   // cleared first so exactly one opened model shares the catalog SHA-256.
   await evaluate('document.querySelector("#clear").click();true');
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other.g1m")).click()');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other.g1m"'),"catalog asset opened");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog asset saved");
   await evaluate('document.querySelector("#label-model").click();document.querySelector("#label-name").value="Catalog test";document.querySelector("#label-evidence").value="Catalog save test";document.querySelector("#label-form").requestSubmit();true');
   await waitFor(()=>evaluate('document.querySelector("#catalog-title").textContent==="Catalog test"'),"catalog label created");
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other2.g1m")).click()');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other2.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"third asset opened");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"third asset saved");
-  await evaluate('document.querySelector("#catalog-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("Catalog test")).click()');
+  await evaluate('document.querySelector("#catalog-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("Catalog test")).click()');
   await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="View open model"'),"catalog open ready");
   await evaluate('document.querySelector("#catalog-open").click();true');
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"catalog selection saved");
@@ -2331,7 +2333,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await waitFor(()=>evaluate('document.querySelector("#catalog-import-status").textContent.includes("Loaded")'),"inventory loaded");
   // Make a different asset current, then open the inventory entry.
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("other2.g1m")).click()');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other2.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other2.g1m"'),"inventory base asset");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other2.g1m";}catch{return false;}},"inventory base saved");
   await evaluate('document.querySelector("#catalog-tab").click();document.querySelector("#library-list .asset-row").click();true');
@@ -2388,7 +2390,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="surface.g1t"'),"texture asset restored");
   await waitFor(()=>evaluate('document.querySelector("#surface-entry").value==="1"'),"surface entry index restored");  // A session save rebases onto this tab's own folder save instead of being
   // refused as stale when the folder save advances the revision.
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("model.g1m")).click()');
+  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("model.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="model.g1m"'),"rebase model opened");
   await waitFor(async()=>{try{return Number.isFinite((await readSession())?.camera?.distance);}catch{return false;}},"rebase camera saved");
   const rebaseDistance=(await readSession()).camera.distance;
@@ -2507,7 +2509,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"switch folder indexed");
-  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("target.g1m")).click()');
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("target.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="target.g1m"'),"target asset opened");
   // Step 1: start opening A's asset and hold its read.
   await evaluate(`(async()=>{
@@ -2527,7 +2529,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     };
     window.holdAssetRead=true;
   }`);
-  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("held.g1m")).click()');
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("held.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(async()=>{try{return await evaluate('typeof window.releaseAssetRead==="function"');}catch{return false;}},"held asset open");
   // Step 2: switch back to B while the read is pending.
   await evaluate('window.showDirectoryPicker=async()=>window.switchDir;document.querySelector("#folder-choose").click();true');
@@ -2565,7 +2567,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     document.querySelector("#folder-choose").click();return true;
   })()`);
   await waitFor(()=>evaluate('document.querySelector("#folder-status").textContent.includes("loose asset")'),"motion folder A indexed");
-  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("model.g1m")).click()');
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("model.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="model.g1m"'),"motion model opened");
   const loadMotion=name=>evaluate(`(()=>{
     const transfer=new DataTransfer();
@@ -2691,7 +2693,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     new MutationObserver(()=>{const s=el.dataset.state;
       if(s&&window.__textureStates.at(-1)!==s)window.__textureStates.push(s);}).observe(el,{attributes:true,attributeFilter:["data-state"]});
   }`);
-  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();document.querySelector("#folder-selection-open").click()');
   const surfaceNames=()=>evaluate('[...document.querySelectorAll("#surface option")].map(o=>o.textContent).join(",")');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the full index");
   // The indicator follows real processing states and disappears after success.
@@ -2740,7 +2742,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   })()`);
   await navigateQuery("?databases=2");
   await waitFor(async()=>{try{return (await readSnapshot())?.version===3&&(await readSnapshot())?.databases?.length===3;}catch{return false;}},"migrated snapshot saved");
-  await evaluate('[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click()');
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#autolink-status").textContent.includes("Linked 1 texture")'),"automatic linking after the migration");
   // The object index is persisted, restored on reload, invalidated by the
   // archive fingerprints and removed with the folder data.
@@ -2991,7 +2993,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   // the memory-only cache.
   const cacheStats=()=>evaluate(`(async()=>{const {textureCache}=await import("./texture-cache.js");return textureCache.stats();})()`);
   const openTextureRow=async name=>{
-    await evaluate(`document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click()`);
+    await evaluate(`document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click();document.querySelector("#folder-selection-open").click()`);
     await waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),"texture "+name+" opened");
   };
   const cacheBefore=await cacheStats();

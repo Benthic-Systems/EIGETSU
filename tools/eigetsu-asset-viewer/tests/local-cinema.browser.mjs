@@ -68,7 +68,7 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
     window.fixtureCheck=(await import("./movie.js")).classifyMovieHeader(new Uint8Array(await dt.files[0].arrayBuffer())); const input=document.querySelector("#folder-input");input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));
   })()`);
   await waitFor(async()=>await evaluate('[...document.querySelectorAll("#library-list .asset-row")].some(e=>e.textContent.includes("11111111"))'),"movie row",5000).catch(async e=>{throw Error(e.message+" "+JSON.stringify(await evaluate(`({list:document.querySelector("#library-list").textContent,status:document.querySelector("#folder-status").textContent,search:document.querySelector("#search").value,check:window.fixtureCheck})`)));});
-  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("11111111")).click();true');
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("11111111")).click();document.querySelector("#folder-selection-open").click();true');
   await waitFor(async()=>await evaluate('!document.querySelector("#local-cinema-dock").hidden && document.querySelector("#movie-video").readyState>=1'),"cinematic dock");
   assert.equal(await evaluate('document.querySelector("#movie-video").controls'),false);
   assert.equal(await evaluate('document.querySelector("#background-popover-toggle").hidden&&document.querySelector("#lighting-popover-toggle").hidden'),true);
@@ -186,10 +186,13 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   await evaluate('document.querySelector("#search").value="A Wish";document.querySelector("#search").dispatchEvent(new Event("input"));true');
   assert.ok(await evaluate('document.querySelector("#library-list").textContent.includes("A Wish")'));
   await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish")).click();true');
-  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Open in viewer");
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Verify and open local movie");
   assert.equal(await evaluate('document.querySelector("#catalog-folder").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#catalog-folder").textContent'),"Browse folder movies");
   assert.ok(await evaluate('document.querySelector("#catalog-instructions").textContent.includes("SHA-256")'));
+  await evaluate('document.querySelector("#catalog-open").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#catalog-open").textContent==="Choose local file manually"'),"A Wish exact-hash miss offers a separate manual fallback");
+  assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),false,"failed exact verification does not silently open a different movie");
   await evaluate('document.querySelector("#catalog-open").click();true');
   assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),true);
   await evaluate('document.querySelector("#movie-link-close").click();true');

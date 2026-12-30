@@ -147,7 +147,7 @@ test("catalog resolution in the browser uses verified local payloads and respect
     const selector=`.asset-row[data-fixture="${name}"]`;
     const found=await evaluate(`(()=>{const e=[...document.querySelectorAll(".asset-row")].find(x=>x.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
       if(!e)return false;e.dataset.fixture=${JSON.stringify(name)};return true;})()`);
-    assert.ok(found,"catalog row "+name);await click(selector);
+    assert.ok(found,"catalog row "+name);await click(selector);await click("#catalog-open");
   };
   const title=()=>evaluate('document.querySelector("#asset-title").textContent');
   const message=()=>evaluate('document.querySelector("#catalog-message").textContent');
@@ -186,7 +186,7 @@ test("catalog resolution in the browser uses verified local payloads and respect
   await click("#folder-tab");
   await wait('!![...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("renamed.g1m"))',"renamed folder row");
   await evaluate(`(()=>{const row=[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("renamed.g1m"));row.dataset.fixture="renamed";})()`);
-  await click('.asset-row[data-fixture="renamed"]');
+  await click('.asset-row[data-fixture="renamed"]');await click("#folder-selection-open");
   await wait('document.querySelector("#asset-title").textContent==="renamed.g1m"',"explicit renamed open");
   await evaluate(`(()=>{window.__renamedReads=0;const read=File.prototype.arrayBuffer;
     File.prototype.arrayBuffer=function(){if(this.name==="renamed.g1m")window.__renamedReads++;return read.call(this);};})()`);
@@ -222,14 +222,26 @@ test("catalog resolution in the browser uses verified local payloads and respect
     await wait('!![...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish"))',"A Wish catalog row");
     await evaluate('(()=>{const row=[...document.querySelectorAll("#library-list .asset-row")].find(e=>e.textContent.includes("A Wish"));row.dataset.fixture="wish";return true;})()');
     await click('.asset-row[data-fixture="wish"]');
+    await click("#catalog-open");
   };
   await selectWish();
   await wait('document.querySelector("#catalog-message").textContent.includes("A candidate could not be read")',"unreadable duplicate fails closed");
   assert.equal(await title(),"renamed.g1m");
-  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Open in viewer","unreadable identity offers explicit fallback");
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Choose local file manually","unreadable identity offers explicit fallback");
   await click("#catalog-open");
   assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),true,"fallback opens the local file chooser");
-  await click("#movie-link-close");
+  await evaluate('window.showOpenFilePicker=undefined;window.__movieManualPicker=false;document.querySelector("#movie-link-input").click=()=>{window.__movieManualPicker=true;};true');
+  await click("#movie-link-choose");
+  await wait("window.__movieManualPicker===true","manual chooser requested despite saved bookmark");
+  await evaluate(`(()=>{
+    document.querySelector("#movie-link-name").value="Saved bookmark";
+    const transfer=new DataTransfer();transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(wishBytes.toString("base64"))}),c=>c.charCodeAt(0))],"bookmark.webm",{type:"video/webm",lastModified:1700000000000}));
+    const input=document.querySelector("#movie-link-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;
+  })()`);
+  await wait('!document.querySelector("#movie-link-save").disabled',"bookmark candidate verified");
+  await click("#movie-link-save");
+  await wait('!document.querySelector("#movie-link-dialog").open',"separate movie bookmark saved");
+  assert.equal(await evaluate('document.querySelector("#catalog-open").textContent'),"Choose local file manually","bookmark does not replace manual fallback action");
 
   // Hold the exact candidate hash while the real mobile Back control is used.
   await selectFolder("WishUnique",[["da4428a1.bin",wishBytes]]);
@@ -242,5 +254,63 @@ test("catalog resolution in the browser uses verified local payloads and respect
   await new Promise(r=>setTimeout(r,300));
   assert.equal(await evaluate('document.querySelector("#catalog-tab").getAttribute("aria-pressed")'),"true");
   assert.equal(await title(),"renamed.g1m","stale hash cannot override Back");
+  await evaluate('document.querySelector("#clear").click();true');
+  await selectFolder("WishSecondReadFailure",[["da4428a1.bin",wishBytes]]);
+  await evaluate('(()=>{const arrayBuffer=File.prototype.arrayBuffer;window.__wishExactReads=0;File.prototype.arrayBuffer=function(...args){if(this.name==="da4428a1.bin"&&++window.__wishExactReads===2)return Promise.reject(Error("synthetic second read failure"));return arrayBuffer.apply(this,args);};})()');
   await selectWish();
-  await wait('document.querySelector("#files-tab").getAttribute("aria-pressed")==="true" && document.querySelector("#asset-title").textContent==="A Wish"',"unique exact match opens A Wish");});
+  await wait('document.querySelector("#catalog-open").textContent==="Choose local file manually" && document.querySelector("#catalog-message").textContent.includes("could not be read again")',"second read failure offers manual fallback");
+  await click("#catalog-open");
+  assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),true,"manual fallback opens the chooser even when a bookmark exists");
+  assert.equal(await evaluate('document.querySelector("#movie-link-name").value'),"Saved bookmark","bookmark remains available separately");
+  await click("#movie-link-close");
+  await selectFolder("WishUnique",[["da4428a1.bin",wishBytes]]);
+  await selectWish();
+  await wait('document.querySelector("#files-tab").getAttribute("aria-pressed")==="true" && document.querySelector("#asset-title").textContent==="A Wish"',"unique exact match opens A Wish");
+  // Imported inventory models use the same explicit SHA-256 folder resolver.
+  await evaluate('document.querySelector("#clear").click();true');
+  await selectFolder("ImportedFolder",[["unique_11111111.g1m",good],["duplicateA_22222222.g1m",other],["duplicateB_22222222.g1m",other]]);
+  const importedArchive="ImportedFolder/data.fdata";
+  const importedEntries=[
+    {fileId:"11111111",typeId:"563bdef1",ext:"g1m",size:good.length,sha256:hash(good),archive:importedArchive,offset:16},
+    {fileId:"22222222",typeId:"563bdef1",ext:"g1m",size:other.length,sha256:hash(other),archive:importedArchive,offset:32},
+    {fileId:"33333333",typeId:"563bdef1",ext:"g1m",size:other.length,sha256:"f".repeat(64),archive:importedArchive,offset:48}
+  ];
+  const importedText=[
+    JSON.stringify({kind:"meta",schema:"eigetsu-catalog/2",generated:"2026-12-29T00:00:00.000Z",source:{entries:3,archives:1,extensions:1,bytes:good.length+other.length*2,duplicateGroups:0,duplicateRows:0},archives:{[importedArchive]:{bytes:1,sha256:"0".repeat(64)}}}),
+    ...importedEntries.map(entry=>JSON.stringify({kind:"asset",fileId:entry.fileId,typeId:entry.typeId,ext:entry.ext,size:entry.size,sha256:entry.sha256,archive:entry.archive,offset:entry.offset}))
+  ].join("\n");
+  await evaluate(`(()=>{const transfer=new DataTransfer();transfer.items.add(new File([${JSON.stringify(importedText)}],"imported-catalog.jsonl"));const input=document.querySelector("#catalog-input");input.files=transfer.files;input.dispatchEvent(new Event("change"));return true;})()`);
+  await wait('document.querySelector("#catalog-import-status").textContent.includes("Loaded")',"imported catalog loaded with fresh session");
+  await evaluate('document.querySelector("#catalog-tab").click();document.querySelector("#search").value="";document.querySelector("#search").dispatchEvent(new Event("input"));window.__manualPicker=false;document.querySelector("#file-input").click=()=>{window.__manualPicker=true;};true');
+  const beforeInventoryOpen=await title();
+  await evaluate('(()=>{const row=[...document.querySelectorAll("#library-list .asset-row")].find(row=>row.title.includes("11111111"));if(!row)throw Error("unique row missing");row.click();return true;})()');
+  assert.equal(await title(),beforeInventoryOpen,"selecting an imported inventory row does not open it");
+  await click("#asset-open");
+  await wait('document.querySelector("#asset-title").textContent==="unique_11111111.g1m" || !document.querySelector("#asset-message").textContent.startsWith("Checking")',"explicit imported Open completes resolution");
+  assert.equal(await title(),"unique_11111111.g1m",await evaluate('document.querySelector("#asset-message").textContent'));
+  assert.equal(await evaluate("window.__manualPicker"),false,"verified folder match does not fall through to the file picker");
+  await click("#catalog-tab");
+  await evaluate('(()=>{const row=[...document.querySelectorAll("#library-list .asset-row")].find(row=>row.title.includes("22222222"));if(!row)throw Error("duplicate row missing");row.click();return true;})()');
+  await click("#asset-open");
+  await wait('document.querySelector("#asset-message").textContent.includes("uniquely verified")',"imported duplicate candidates stay ambiguous");
+  assert.equal(await title(),"unique_11111111.g1m","ambiguous imported matches do not change the open model");
+  assert.equal(await evaluate("window.__manualPicker"),false,"ambiguous imported matches do not silently open another file");
+  await click("#catalog-tab");
+  await evaluate('(()=>{const rows=[...document.querySelectorAll("#library-list .asset-row")];const row=rows.find(row=>row.title.includes("33333333"));if(!row)throw Error(JSON.stringify(rows.map(row=>({title:row.title,text:row.textContent}))));row.click();return true;})()');
+  await click("#asset-open");
+  assert.equal(await evaluate("window.__manualPicker"),true,"hash mismatch is rejected before offering manual verification");
+  assert.equal(await title(),"unique_11111111.g1m","mismatched imported file is never opened");
+  await evaluate('document.querySelector("#file-input").dispatchEvent(new Event("cancel"));delete document.querySelector("#file-input").click;true');
+  await send("Page.reload");
+  await wait('document.readyState==="complete" && document.querySelector("#catalog-tab")',"reload restores the built-in catalog");
+  await selectFolder("WishSecondReadFailure",[["da4428a1.bin",wishBytes]]);
+  await evaluate('(()=>{const arrayBuffer=File.prototype.arrayBuffer;window.__wishExactReads=0;File.prototype.arrayBuffer=function(...args){if(this.name==="da4428a1.bin"&&++window.__wishExactReads===2)return Promise.reject(Error("synthetic second read failure"));return arrayBuffer.apply(this,args);};})()');
+  await selectWish();
+  await wait('document.querySelector("#catalog-open").textContent==="Choose local file manually" && document.querySelector("#catalog-message").textContent.includes("could not be read again")',"second read failure offers manual fallback");
+  await click("#catalog-open");
+  assert.equal(await evaluate('document.querySelector("#movie-link-dialog").open'),true,"manual fallback opens the chooser even when a bookmark exists");
+  assert.equal(await evaluate('document.querySelector("#movie-link-name").value'),"Saved bookmark","bookmark remains available separately");
+  await click("#movie-link-close");
+  await selectFolder("WishUnique",[["da4428a1.bin",wishBytes]]);
+  await selectWish();
+});

@@ -195,6 +195,7 @@ test("4D gap 2: natural thumbnail LRU eviction beyond 4 MiB", {timeout:600000}, 
   const openModel = async name => {
     await evaluate('document.querySelector("#folder-tab").click();true');
     await evaluate(`[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click();true`);
+    await evaluate('document.querySelector("#folder-selection-open").click();true');
     await waitFor(() => evaluate(`document.querySelector("#asset-title").textContent === ${JSON.stringify(name)} &&
       document.querySelector("#linked-textures-count").textContent !== "0" &&
       !document.querySelector("#folder-status").textContent.startsWith("Opening ")`), "model " + name, 60000);

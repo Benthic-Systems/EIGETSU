@@ -8,6 +8,11 @@
       title: "Asset Viewer and Image Archive updates",
       deployedAt: "2026-12-29T03:17:19.5800187Z",
       deployedCommit: "05e5697d98b1357fc0a2cf47f827e021e1c12b22",
+      highlights: [
+        "Find saved Favorites and Recent items, including entries that are no longer available.",
+        "Use clearer catalog actions, type filters, and keyboard focus.",
+        "Browse media collections with clearer source, verification, and local-only details."
+      ],
       categories: [
         { name: "Asset Viewer", notes: [
           { title: "Find saved items", text: "Search Favorites and Recent, including entries that are no longer available." },
@@ -55,6 +60,11 @@
   releases.candidate = {
     id: "2026-12-29.1",
     title: "Viewer workspace, local movie, and website candidate",
+    highlights: [
+      "Browse Game Folder and Catalog in dedicated workspaces while keeping the Asset Library compact.",
+      "Generate movie contact sheet frames locally inside each movie card.",
+      "Use overlaid cinematic playback controls, with model lighting and background controls kept separate."
+    ],
     basedOn: { releaseId: "2026-12-28.3", deployedCommit: "05e5697d98b1357fc0a2cf47f827e021e1c12b22" },
     categories: [
       { name: "Asset Viewer", notes: [

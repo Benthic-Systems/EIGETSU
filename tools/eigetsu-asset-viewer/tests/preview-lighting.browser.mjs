@@ -53,6 +53,15 @@ test("preview lighting controls change/reset and fit narrow layout", {timeout:18
   await evaluate("document.querySelector('#try-sample')?.click();true");
   await wait("document.querySelector('#asset-title')?.textContent === 'Procedural gate'", "sample model loaded");
 
+  const modelCounts = await evaluate("document.querySelector('#status-counts').textContent");
+  assert.match(modelCounts, /Vertices .*Triangles/);
+  await evaluate("document.querySelector('#library-list [data-session-id=\\\"demo-texture\\\"] .asset-row').click();true");
+  await wait("document.querySelector('#asset-title')?.textContent === 'Wave pattern'", "synthetic texture loaded");
+  assert.equal(await evaluate("document.querySelector('#status-counts').textContent"), "Texture preview");
+  assert.equal(await evaluate("document.querySelector('#view-hint').textContent"), "Local texture preview");
+  await evaluate("document.querySelector('#library-list [data-session-id=\\\"demo-model\\\"] .asset-row').click();true");
+  await wait("document.querySelector('#asset-title')?.textContent === 'Procedural gate'", "synthetic model restored");
+
   const popup = await evaluate(`(() => { document.querySelector('#background-popover-toggle').click(); document.querySelector('#lighting-popover-toggle').click(); return {backgroundClosed:document.querySelector('#background-popover').hidden,lightOpen:!document.querySelector('#lighting-popover').hidden,expanded:document.querySelector('#lighting-popover-toggle').getAttribute('aria-expanded'),controlsVisible:document.querySelector('#light-dial').getBoundingClientRect().width>0}; })()`);
   assert.equal(popup.backgroundClosed, true); assert.equal(popup.lightOpen, true); assert.equal(popup.expanded, "true"); assert.equal(popup.controlsVisible, true);
 
@@ -79,6 +88,38 @@ test("preview lighting controls change/reset and fit narrow layout", {timeout:18
   assert.equal(escape.closed, true); assert.equal(escape.focused, "lighting-popover-toggle");
 
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
-  const narrow = await evaluate(`(() => { const v=document.querySelector('#viewport').getBoundingClientRect(); const b=document.querySelector('#background-popover-toggle').getBoundingClientRect(); return {viewportWidth:document.documentElement.clientWidth,viewportRight:v.right,buttonRight:b.right,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}; })()`);
-  assert.equal(narrow.viewportWidth, 390); assert.equal(narrow.overflow, false, JSON.stringify(narrow)); assert.ok(narrow.buttonRight<=narrow.viewportRight+1,JSON.stringify(narrow));
+  await evaluate("document.querySelector('#library-list [data-session-id=\\\"demo-model\\\"] .asset-row').click();true");
+  const narrow = await evaluate(`(() => { const v=document.querySelector('#viewport').getBoundingClientRect(); const b=document.querySelector('#background-popover-toggle').getBoundingClientRect(); return {viewportWidth:document.documentElement.clientWidth,viewportRight:v.right,buttonRight:b.right,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,mobilePanel:document.querySelector('.workspace').dataset.mobilePanel,panelHidden:document.querySelector('#preview-panel').hidden,shortcutDisabled:document.querySelector('#preview-shortcut').disabled}; })()`);
+  assert.equal(narrow.viewportWidth, 390); assert.ok(narrow.viewportRight>200,JSON.stringify(narrow)); assert.equal(narrow.overflow, false, JSON.stringify(narrow)); assert.ok(narrow.buttonRight<=narrow.viewportRight+1,JSON.stringify(narrow));
+
+  for (const [theme, width, height, mobile] of [["light",900,800,false],["dark",720,800,false],["light",390,844,true],["dark",900,800,false],["light",720,800,false],["dark",390,844,true]]) {
+    await evaluate(`document.querySelector('[data-eigetsu-theme-value="${theme}"]').click();true`);
+    await wait(`document.documentElement.dataset.eigetsuTheme === '${theme === "light" ? "first-light" : "last-light"}'`, `${theme} theme applied`);
+    await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 1, mobile});
+    if(width===390)await evaluate("document.querySelector('#library-list [data-session-id=\\\"demo-model\\\"] .asset-row').click();true");
+    const frame = await evaluate(`(() => { const v=document.querySelector('#viewport').getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect(); return {width:document.documentElement.clientWidth,viewport:v.width,right:v.right,stageRight:s.right,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}; })()`);
+    assert.equal(frame.width,width,JSON.stringify(frame)); assert.ok(frame.viewport>200&&frame.right<=frame.stageRight+1&&!frame.overflow,JSON.stringify(frame));
+    await evaluate("document.querySelector('#lighting-popover-toggle').click();true");
+    const dial = await evaluate("(() => { const p=document.querySelector('#lighting-popover').getBoundingClientRect(),d=document.querySelector('#light-dial').getBoundingClientRect(); return {open:!document.querySelector('#lighting-popover').hidden,dial:d.width,left:d.left>=p.left,right:d.right<=p.right,top:d.top>=p.top,bottom:d.bottom<=p.bottom}; })()");
+    assert.equal(dial.open,true); assert.ok(dial.dial>=(width<=390?84:68)&&dial.left&&dial.right&&dial.top&&dial.bottom,JSON.stringify({theme,width,dial}));
+    await evaluate("document.querySelector('#lighting-popover .popover-close').click();true");
+    await evaluate("document.querySelector('#library-list [data-session-id=\\\"demo-texture\\\"] .asset-row').click();true");
+    await wait("document.querySelector('#asset-title')?.textContent === 'Wave pattern'", `texture at ${width}px`);
+    const textureFrame=await evaluate("(() => { const v=document.querySelector('#viewport').getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect(); return {kind:document.querySelector('#kind-label').textContent,status:document.querySelector('#status-counts').textContent,width:v.width,right:v.right,stageRight:s.right,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}; })()");
+    assert.ok(textureFrame.kind==="Texture"&&textureFrame.status==="Texture preview"&&textureFrame.width>200&&textureFrame.right<=textureFrame.stageRight+1&&!textureFrame.overflow,JSON.stringify({theme,width,textureFrame}));
+    await evaluate("document.querySelector('#library-list [data-session-id=\\\"demo-model\\\"] .asset-row').click();true");
+    await wait("document.querySelector('#asset-title')?.textContent === 'Procedural gate'", `model restored at ${width}px`);
+    if (width===720) {
+      const contrast = await evaluate("(() => { const e=document.querySelector('#view-hint'),s=getComputedStyle(e),rgb=x=>{const c=x.match(/[\\d.]+/g).slice(0,3).map(Number);return Math.max(...c)<=1?c.map(n=>n*255):c},l=c=>{const v=c.map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]},a=l(rgb(s.color)),b=l(rgb(s.backgroundColor));return {ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),color:s.color,background:s.backgroundColor}; })()");
+      assert.ok(contrast.ratio>=4.5,`hint contrast ${JSON.stringify(contrast)} at ${theme}`);
+      await evaluate("document.querySelector('#mode-research').click();true");
+      const research = await evaluate("(() => { const a=document.querySelector('#research-area'),c=document.querySelector('.inspector-content'),v=document.querySelector('#viewport').getBoundingClientRect(); return {open:!a.hidden,area:a.clientHeight,standard:c.clientHeight,canvas:v.width,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}; })()");
+      assert.ok(research.open&&research.area>100&&research.standard===0&&research.canvas>200&&!research.overflow,JSON.stringify(research));
+      await evaluate("document.querySelector('#mode-research').click();true");
+    }
+  }
+
+  await evaluate("document.querySelector('#diagnostics-button-2').focus();document.querySelector('#diagnostics-button-2').click();document.querySelector('#diagnostics-clear').focus();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true");
+  const diagnosticsEscape = await evaluate("({closed:document.querySelector('#diagnostics-popover').hidden,focused:document.activeElement.id})");
+  assert.equal(diagnosticsEscape.closed,true); assert.equal(diagnosticsEscape.focused,"diagnostics-button-2");
 });

@@ -116,6 +116,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
     })()`);
     assert.ok(ok, "folder row present: " + name);
     await mouseClick(selector);
+    await mouseClick("#folder-selection-open");
     await waitFor(() => evaluate(`document.querySelector("#asset-title").textContent === ${JSON.stringify(name)} &&
       !document.querySelector("#folder-status").textContent.startsWith("Opening ")`), "open " + name, 15000);
     await new Promise(r => setTimeout(r, 100));
@@ -316,10 +317,10 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   await trace("unrelated-after-valid");
   assert.equal(unrelatedAfter.notice, unrelatedBefore.notice, "unrelated notice untouched by valid deep link");
 
-  // ---- 5: 690 IDs preserved and mode preference/layout preserved on plain reload ----
+  // ---- 5: 784 IDs preserved and mode preference/layout preserved on plain reload ----
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(ids.length, 765, "integrated ID count after documented toolbar removal and nav dropdown additions");
+  assert.equal(ids.length, 784, "integrated ID count after the browse controls and nav dropdown additions");
   assert.equal(new Set(ids).size, ids.length);
   await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1", JSON.stringify({preset:"technical",timelineCollapsed:true}));true');
   await navigate();

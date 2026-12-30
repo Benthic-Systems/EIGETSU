@@ -438,6 +438,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
       "filter-category-label","filter-category","filter-ext-label","filter-identity-label","filter-duplicates-label","research-resize",
       "movie-contact-disclosure","movie-sheet-root","movie-sheets-cancel","movie-sheets-refresh",
       "catalog-guide-disclosure","catalog-browse-mount","folder-browse-mount","eigetsu-nav-explore","eigetsu-nav-research"];
+    viewerIds.push("catalog-grid-view","catalog-list-view","folder-browser-layout","folder-category-all-count","folder-category-model-count","folder-category-movie-count","folder-category-other-count","folder-category-rail","folder-category-texture-count","folder-selection-evidence","folder-selection-evidence-row","folder-selection-inspector","folder-selection-open","folder-selection-path","folder-selection-size","folder-selection-summary","folder-selection-title","folder-selection-type","folder-view-toggle");
     assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS,...viewerIds])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only documented additive ids are new");
   });
 
@@ -1090,14 +1091,14 @@ const spread=values=>[Math.min(...values),Math.max(...values)];
     })()`);
     await waitFor(()=>evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].some(x=>x.textContent.includes("0x11111111.g1m"))'),"synthetic folder indexed");
     // Warm the object index once so the three repeats measure the same path.
-    await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();true');
+    await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();document.querySelector("#folder-selection-open").click();true');
     await waitFor(()=>evaluate('document.querySelector("#linked-textures-count").textContent==="8"'),"warm model open");
     const openTimes=[];
     for(let i=0;i<3;i++){
       const ms=await evaluate(`(() => {
         const t0=performance.now();
         document.querySelector("#folder-tab").click();
-        [...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();
+        [...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();document.querySelector("#folder-selection-open").click();
         return new Promise(resolve=>{
           const check=()=>document.querySelector("#linked-textures-count").textContent==="8"
             ? resolve(Math.round((performance.now()-t0)*100)/100) : performance.now()-t0>3000 ? resolve(null) : setTimeout(check,10);
@@ -1177,7 +1178,7 @@ const spread=values=>[Math.min(...values),Math.max(...values)];
       const ms=await evaluate(`(() => {
         const t0=performance.now();
         document.querySelector("#folder-tab").click();
-        [...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();
+        [...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("0x11111111.g1m")).click();document.querySelector("#folder-selection-open").click();
         return new Promise(resolve=>{
           const check=()=>document.querySelector("#linked-textures-count").textContent==="8"
             ? resolve(Math.round((performance.now()-t0)*100)/100)
@@ -1212,7 +1213,7 @@ const spread=values=>[Math.min(...values),Math.max(...values)];
     assert.deepEqual(writes.filter(([,...rest])=>rest.some(x=>typeof x==="string"&&(x.includes("data:image/")||x.includes("|thumb64|")))),[],
       "no thumbnail pixels or thumbnail keys persisted");
     // Rapid model switching: switch to a second model while thumbnails load.
-    await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes("0x11111112.g1m")).click();true');
+    await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("0x11111112.g1m")).click();document.querySelector("#folder-selection-open").click();true');
     await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="0x11111112.g1m"&&window.__EIGETSU_THUMBNAILS__.stats().cache.entries===0'),"rapid switch cleared prior thumbnails");
     t.diagnostic("THUMBNAIL_PERF "+JSON.stringify({openEnabledMs:openTimes,
       openMedian:median(openTimes),openSpread:spread(openTimes),

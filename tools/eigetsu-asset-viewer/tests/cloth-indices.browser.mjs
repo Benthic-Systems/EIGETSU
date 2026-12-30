@@ -94,7 +94,7 @@ test("wide cloth opens from files and catalog and survives preset changes", {tim
     const selector=`.asset-row[data-fixture="${name}"]`;
     const found=await evaluate(`(()=>{const e=[...document.querySelectorAll(".asset-row")].find(x=>x.querySelector(".asset-name")?.textContent===${JSON.stringify(name)});
       if(!e)return false;e.dataset.fixture=${JSON.stringify(name)};return true;})()`);
-    assert.ok(found,"catalog row "+name);await click(selector);
+    assert.ok(found,"catalog row "+name);await click(selector);await click("#catalog-open");
   };
   await send("Page.enable");await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});

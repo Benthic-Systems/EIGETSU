@@ -192,6 +192,7 @@ test("4D gap 3: rendering contention with BC7 textures and model switching", {ti
     const t0=performance.now();
     document.querySelector("#folder-tab").click();
     [...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(name)})).click();
+    document.querySelector("#folder-selection-open").click();
     return new Promise(resolve=>{
       const check=()=>{
         const ready=document.querySelector("#asset-title").textContent===${JSON.stringify(name)} &&
@@ -277,6 +278,7 @@ test("4D gap 3: rendering contention with BC7 textures and model switching", {ti
     document.querySelectorAll(".texture-thumb-request").forEach(b=>b.click());
     document.querySelector("#folder-tab").click();
     [...document.querySelectorAll(".asset-row")].find(x=>x.textContent.includes(${JSON.stringify(hex(MODELS[0]) + ".g1m")})).click();
+    document.querySelector("#folder-selection-open").click();
     return new Promise(resolve=>{
       const check=()=>{
         const ready=document.querySelector("#asset-title").textContent===${JSON.stringify(hex(MODELS[0]) + ".g1m")} &&

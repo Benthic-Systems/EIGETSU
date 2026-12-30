@@ -20,6 +20,11 @@ test("confirmed releases preserve exact deployment identity and have an ordered 
   assert.deepEqual(validateReleaseNotes(releases), []);
   assert.equal(releases[0].deployedAt, "2026-12-29T03:17:19.5800187Z");
   assert.equal(releases[0].deployedCommit, "05e5697d98b1357fc0a2cf47f827e021e1c12b22");
+  assert.equal(releases[0].deployedAt, "2026-12-29T03:17:19.5800187Z");
+  assert.equal(releases[0].id, "2026-12-28.3");
+  assert.equal(releases.candidate.id, "2026-12-29.1");
+  assert.ok(releases[0].highlights.length > 0);
+  assert.ok(releases.candidate.highlights.length > 0);
   assert.equal(releases.candidate.basedOn.releaseId, releases[0].id);
   assert.equal(releases.candidate.deployedAt, undefined);
   assert.deepEqual(releases[0].categories.map(category => category.name), ["Asset Viewer", "Image Archive", "Website"]);

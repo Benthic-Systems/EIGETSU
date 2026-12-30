@@ -105,6 +105,8 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
     })()`);
     assert.ok(found,"row exists: "+name);
     await mouseClick('[data-test-row="target"]');
+    if(await evaluate('document.querySelector(".workspace").dataset.libraryView==="folder"'))
+      await mouseClick("#folder-selection-open");
     await evaluate('document.querySelectorAll("[data-test-row]").forEach(x=>delete x.dataset.testRow);true');
   };
   const title = name => waitFor(()=>evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(name)}`),"title "+name);

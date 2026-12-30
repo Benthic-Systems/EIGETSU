@@ -62,7 +62,9 @@ test("responsive regressions #205-#208: research splitter, popovers, library kin
   await evaluate("document.querySelector('#try-sample').click(); true");
   await wait("document.querySelector('#asset-title')?.textContent === 'Procedural gate'", "sample loaded");
   await evaluate("document.querySelector('#mode-research').click(); true");
-  await wait("!document.querySelector('#research-area').hidden && !document.querySelector('#research-resize').hidden", "research shown");
+  await wait("!document.querySelector('#research-area').hidden && document.querySelector('#research-resize').hidden", "compact research shown without splitter");
+  await setViewport(1440, 1024, false, false);
+  await wait("!document.querySelector('#research-area').hidden && !document.querySelector('#research-resize').hidden", "desktop research splitter shown");
   // Ensure layout has settled and bounds are synced.
   await evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
   await evaluate("window.dispatchEvent(new Event('resize')); true");
@@ -108,6 +110,7 @@ test("responsive regressions #205-#208: research splitter, popovers, library kin
   assert.ok(afterDrag.ariaNow > afterKey.ariaNow, "pointer drag resized research splitter: " + JSON.stringify({afterKey, afterDrag}));
 
   // #207 tablet library asset-kind clipping and 3D VIEW badge wrap.
+  await setViewport(768, 1024, true, true);
   const tabletUi = await evaluate(`(() => {
     const badge=document.querySelector('#view-badge');
     const br=badge.getBoundingClientRect();

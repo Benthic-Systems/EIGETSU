@@ -27,6 +27,8 @@ test("release dialog uses semantic token hierarchy (no raw colors)", async () =>
   // Date hierarchy: absolute timing secondary, relative tertiary.
   assert.match(css, /\.eigetsu-release-timing\s*\{[^}]*color:\s*var\(--eigetsu-text-secondary\)/s);
   assert.match(css, /\.eigetsu-release-relative\s*\{[^}]*color:\s*var\(--eigetsu-text-tertiary\)/s);
+  assert.match(css, /\.eigetsu-release-highlights\s*\{[^}]*padding-inline-start/s);
+  assert.match(css, /\.eigetsu-release-notes\s*> summary\s*\{[^}]*min-height:\s*44px/s);
 });
 
 test("release dialog markup keeps semantic classes for titles and timestamps", async () => {
@@ -40,9 +42,13 @@ test("release dialog markup keeps semantic classes for titles and timestamps", a
     "Candidate · publication not confirmed",
     "Published ",
     "Built ",
-    "Updated ",
+    "Published ",
     "Earlier releases",
     "eigetsu-release-history",
+    "eigetsu-release-highlights",
+    "eigetsu-release-notes",
+    "Browse release history",
+    "eigetsu-release-index",
     "eigetsu-website-release",
   ]) assert.ok(js.includes(token), token);
 });
