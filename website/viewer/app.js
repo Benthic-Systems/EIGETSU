@@ -376,6 +376,7 @@ function setLibraryTab(tab, opts={}){
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t, .g1s or .texinfo files.";
   if(catalog||folderView||favoritesView||recentView)list();else {show();focusPreview();}
+  syncStatusCounts();
   const restoreScroll=libraryViewScroll.get(tab)??0;
   requestAnimationFrame(()=>{const el=libraryScrollEl(tab,workspace); if(el) el.scrollTop=restoreScroll;});
 }
@@ -996,14 +997,54 @@ function updateFolderResultsMeta(visibleCount){
     else stateEl.textContent="";
   }
 }
+let lastFolderManagementConnected=null;
+function placeFolderManagement(connected){
+  const fm=$("folder-management");
+  if(!fm) return;
+  const start=$("viewer-start");
+  const panel=$("folder-panel");
+  if(!panel) return;
+  const scrollHost=document.querySelector(".workspace");
+  const savedScroll=scrollHost?scrollHost.scrollTop:0;
+  const wasConnected=lastFolderManagementConnected;
+  const isTransition=wasConnected!==connected;
+  lastFolderManagementConnected=connected;
+  const active=document.activeElement;
+  const focusInDisclosure=!!active && fm.contains(active);
+  const focusInWelcome=!!active && !!start && start.contains(active) && !fm.contains(active);
+  if(connected && focusInWelcome){
+    const summary=fm.querySelector("summary");
+    if(summary) setTimeout(()=>summary.focus({preventScroll:true}),0);
+  }
+  if(focusInDisclosure){
+    if(active && document.contains(active)) setTimeout(()=>active.focus({preventScroll:true}),0);
+  }
+  if(!connected && isTransition && active === $("folder-clear")){
+    const summary=fm.querySelector("summary");
+    if(summary) setTimeout(()=>summary.focus({preventScroll:true}),0);
+  }
+  if(connected){
+    if(fm.parentElement!==panel){
+      const anchor=$("connected-browser");
+      if(anchor && anchor.parentElement===panel) panel.insertBefore(fm,anchor);
+      else panel.appendChild(fm);
+    }
+  }else if(start && fm.parentElement!==start){
+    start.appendChild(fm);
+  }
+  if(scrollHost) scrollHost.scrollTop=savedScroll;
+
+}
 function updateFolderBrowser(){
   const connected=!!folder.connected;
   const panel=$("folder-panel");
   panel.dataset.connected=String(connected);
   panel.dataset.folderLayout=folderBrowserLayout;
+  placeFolderManagement(connected);
   $("connected-browser").hidden=!connected;
   $("folder-browser-layout").hidden=!connected;
   const start=$("viewer-start"); if(start) start.hidden=connected;
+
   const guide=$("folder-guide"); if(guide) guide.hidden=connected;
   if(folder.indexing||folder.reconnecting){
     $("folder-management").open=true;
@@ -3741,12 +3782,8 @@ function showModel(item,{keepCamera=false}={}){
   $("kind-label").textContent="Model";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" 3D VIEW"));
   $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
   $("grid-button").hidden=false;$("cull-button").hidden=false;$("fit").hidden=false;
-  {
-    // Consolidated counts for the workspace status bar.
-    const vertices=meshes.reduce((n,m)=>n+m.positions.length/3,0);
-    const triangles=meshes.reduce((n,m)=>n+m.indices.length/3,0);
-    $("status-counts").textContent="Vertices "+fmt(vertices)+" · Triangles "+fmt(triangles);
-  }
+  // Consolidated counts for the workspace status bar (context-aware).
+  syncStatusCounts();
   $("view-hint").replaceChildren();
   for(const [label,cls] of [["Drag to orbit",""],["Scroll to zoom","desktop-hint"],
       ["Shift + drag to pan","desktop-hint"],["Pinch to zoom · Two fingers to pan","touch-hint"],
@@ -3830,9 +3867,8 @@ function textureSliceOptions(texture){
 }
 function showTexture(item){
   $("viewport").classList.remove("demo-preview");
-  // The workspace footer describes model geometry. Clear it when the current
-  // selection changes to a texture so model counts cannot survive the switch.
-  $("status-counts").textContent="Texture preview";
+  // The workspace footer is context-aware; texture preview has no geometry.
+  syncStatusCounts();
   const ts=item.data.textures;
   $("kind-label").textContent="Texture";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" TEXTURE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=false;$("model-controls").hidden=true;$("texture-controls").hidden=false;
@@ -5006,6 +5042,7 @@ function showG1MXEntry(item,index){
     $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" G1MX MODEL PACK"));
     details([["Format","G1MX model pack"],["Model",index+" of "+item.data.models.length],["Decode error",error],
       ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
+    syncStatusCounts();
     return;
   }
   // Each pack entry is a fresh model view: reset the cloth toggles to their
@@ -5892,7 +5929,7 @@ function showMovie(item){
 }
 function show(){
   wasmHost.cancel();
-  const item=selected();if(!item)return;
+  const item=selected();if(!item){syncStatusCounts();return;}
   const hasAppearance=item.kind==="model"||item.kind==="model-pack";
   const isMovie=item.kind==="movie";
   $("viewport").dataset.assetKind=item.kind;
@@ -5981,6 +6018,7 @@ function show(){
   syncMotionControls();
   // Source identifiers follow every selection, not only family assets.
   updateResearchFieldCounts();
+  syncStatusCounts();
 }
 async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=null){
   if(loading){if(direct)return "busy";notice("Wait for the current selection to finish, or clear the session.");return;}
@@ -8085,6 +8123,47 @@ function savedBrowsableCount(snapshot){
     savedCountCache.set(snapshot,count);
   }
   return savedCountCache.get(snapshot);
+}
+function syncStatusCounts(){
+  const el=$("status-counts"); if(!el) return;
+  // Geometry belongs only to a visible, applicable model preview.
+  if(libraryTab==="catalog"||libraryTab==="folder"){
+    el.textContent="Preview not active";
+    el.removeAttribute("title");
+    return;
+  }
+  const item=selected();
+  if(!item){
+    el.textContent="Vertices – · Triangles –";
+    el.removeAttribute("title");
+    return;
+  }
+  if(item.kind==="texture"){
+    el.textContent="Texture preview";
+    el.removeAttribute("title");
+    return;
+  }
+  if(item.kind==="movie"){
+    el.textContent="Movie preview";
+    el.removeAttribute("title");
+    return;
+  }
+  if(item.kind==="model"||item.kind==="model-pack"){
+    const view=item.kind==="model-pack"?((previewModelItem&&previewModelItem.kind==="model")?previewModelItem:null):item;
+    const meshes=view?.data?.submeshes;
+    if(meshes){
+      const vertices=meshes.reduce((n,m)=>n+m.positions.length/3,0);
+      const triangles=meshes.reduce((n,m)=>n+m.indices.length/3,0);
+      el.textContent="Vertices "+fmt(vertices)+" · Triangles "+fmt(triangles);
+      el.removeAttribute("title");
+      return;
+    }
+    el.textContent="Vertices – · Triangles –";
+    el.removeAttribute("title");
+    return;
+  }
+  el.textContent="No geometry";
+  el.removeAttribute("title");
 }
 function updateWorkspaceStatus(){
   const saved=savedRecord?.snapshot??null,name=folder.name||saved?.name||"No folder";

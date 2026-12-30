@@ -116,7 +116,9 @@ export const modules = [
 export const sharedTests = [
   "preview-light.test.mjs",
   "preview-lighting.browser.mjs",
+  "status-bar-259.browser.mjs",
   "folder-layout-20261229.browser.mjs",
+  "folder-disclosure-focus.browser.mjs",
   "saved-catalog-regressions.browser.mjs",
   "category-filter.browser.mjs",
   "catalog-resolution.browser.mjs",
@@ -124,6 +126,7 @@ export const sharedTests = [
   "ux-168-173-source.test.mjs",
   "ux-249-250-source.test.mjs",
   "ux-219-222-source.test.mjs",
+  "ux-259-status-bar-source.test.mjs",
   "catalog-inventory-limits.test.mjs",
   "sampler-policy-app.test.mjs",
   "breakables-app.test.mjs",

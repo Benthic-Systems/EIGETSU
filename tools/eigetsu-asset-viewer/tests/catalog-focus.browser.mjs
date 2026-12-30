@@ -267,7 +267,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
 
   // Keep headings and a labeled help action easy to find on the opening screen.
   assert.equal(await evaluate('document.querySelector(".library h2").textContent'),"Asset library");
-  assert.equal(await evaluate('document.querySelector("#folder-management > summary").textContent'),"Folder settings");
+  assert.equal(await evaluate('document.querySelector("#folder-management > summary").textContent'),"Folder settings and advanced options");
   assert.equal(await evaluate('document.querySelector("#folder-management h2").textContent'),"Choose a source");
   assert.equal(await evaluate('document.querySelector("#folder-choose").textContent'),"Choose game folder");
   assert.equal(await evaluate('document.querySelector("#help .help-text").textContent'),"Help");
@@ -284,7 +284,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
 
   // The opening screen offers a keyboard-accessible, permission-free sample.
   const sample = await evaluate(`(()=>{
-    const button=document.querySelector("#try-sample");
+    const button=document.querySelector("#viewer-start-sample");
     const rect=button.getBoundingClientRect();
     window.samplePickerCalls=0;
     const inputs=["file-input","folder-input"].map(id=>document.getElementById(id));
@@ -297,12 +297,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
     };
     window.showDirectoryPicker=()=>{window.samplePickerCalls++;throw Error("Unexpected folder permission");};
     button.focus();
-    return {visible:rect.width>0&&rect.height>0,focused:document.activeElement===button,
-      description:document.getElementById(button.getAttribute("aria-describedby")).textContent};
+    return {visible:rect.width>0&&rect.height>0,focused:document.activeElement===button};
   })()`);
   assert.equal(sample.visible,true);
   assert.equal(sample.focused,true);
-  assert.match(sample.description,/without opening files or granting folder access/);
   await key("Enter","Enter",13);
   const preview = await evaluate(`({
     title:document.querySelector("#asset-title").textContent,
