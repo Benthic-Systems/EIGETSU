@@ -19,7 +19,7 @@ test("#168 folder panel prioritizes connected browse/recent and keeps first-run 
   assert.equal(html.includes("id=\"viewer-start-choose\""), true);
   assert.equal(html.includes("id=\"viewer-start-open\""), true);
   assert.equal(html.includes("id=\"viewer-start-sample\""), true);
-  assert.match(html, /<details id="folder-management">/);
+  assert.match(html, /<details id="folder-management" class="folder-management-compact">/);
   assert.equal(guide, -1);
   assert.doesNotMatch(html, /id="folder-search"/, "connected folder does not repeat the search field as a redundant button");
   assert.match(html, /id="folder-recent-section" class="folder-recent-section" aria-label="Recent assets" hidden/, "empty recent history stays collapsed");
@@ -98,7 +98,8 @@ test("#173 catalog list prioritizes identified entries and labels unverified ref
 });
 
 test("#238 and #240 keep Catalog compact and Preview selection visible", () => {
-  assert.match(app, /const meta=\[categoryLabel, unverified\?"Unverified reference":null\]/);
+  assert.match(app, /const showCategoryLabel=!catalogFilters\.category/);
+  assert.match(app, /const meta=\[showCategoryLabel\?categoryLabel:null, unverified\?"Unverified reference":null\]\.filter\(Boolean\)/);
   assert.match(app, /setAttribute\("aria-pressed",String\(!catalog&&!folderView\)\)/);
   assert.match(app, /String\(a\.e\.variant\?\?""\)\.localeCompare/);
   assert.match(css, /\.catalog-results-pane,\.catalog-detail-pane\{min-height:0;max-height:calc\(100vh - 250px\);overflow:auto/);
