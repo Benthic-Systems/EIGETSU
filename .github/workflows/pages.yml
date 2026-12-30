@@ -2,6 +2,12 @@ name: Deploy EIGETSU website to Pages
 
 on:
   workflow_dispatch:
+    inputs:
+      receipt_only:
+        description: "Publish an already-verified receipt without a newer candidate"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -18,17 +24,112 @@ jobs:
     permissions:
       contents: read
       pages: read
+      deployments: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Configure Pages
         uses: actions/configure-pages@v5
+      - name: Verify receipt-only diff scope
+        if: inputs.receipt_only
+        run: |
+          set -euo pipefail
+          allowed="website/shared/site/release-notes.js tools/website/validate-release-notes.mjs tools/website/stamp-release-build.mjs .github/workflows/pages.yml tools/website/tests/release-notes.test.mjs tools/website/tests/release-build-stamp.test.mjs tools/website/tests/whats-new.browser.mjs tools/website/tests/release-build.browser.mjs tools/website/tests/fixtures/release-notes.candidate.js website/viewer/eigetsu-source.zip"
+          changed="$(git diff --name-only 6a20533a7aebd039fb082b14ec0c57b0271bf94f HEAD)"
+          for file in $changed; do
+            case " $allowed " in
+              *" $file "*) ;;
+              *) echo "receipt-only publication cannot change $file" >&2; exit 1 ;;
+            esac
+          done
+      - name: Verify original receipt from GitHub deployment API
+        if: inputs.receipt_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EXPECTED_DEPLOYMENT_ID: "8950399781"
+          EXPECTED_ENVIRONMENT: "github-pages"
+          EXPECTED_SHA: "6a20533a7aebd039fb082b14ec0c57b0271bf94f"
+          EXPECTED_STATUS_AT: "2026-12-30T05:01:04Z"
+          EXPECTED_LIVE_URL: "https://benthic-systems.github.io/EIGETSU/"
+        run: |
+          node --input-type=module <<'NODE'
+          const token = process.env.GH_TOKEN;
+          if (!token) {
+            console.error("GH_TOKEN is required for receipt verification");
+            process.exit(1);
+          }
+          const repo = process.env.GITHUB_REPOSITORY;
+          const deploymentId = process.env.EXPECTED_DEPLOYMENT_ID;
+          const expectedEnvironment = process.env.EXPECTED_ENVIRONMENT;
+          const expectedSha = process.env.EXPECTED_SHA;
+          const expectedStatusAt = process.env.EXPECTED_STATUS_AT;
+          const expectedLiveUrl = process.env.EXPECTED_LIVE_URL;
+          const headers = {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          };
+          const deploymentResponse = await fetch(`https://api.github.com/repos/${repo}/deployments/${deploymentId}`, { headers });
+          if (!deploymentResponse.ok) {
+            console.error(`Deployment lookup failed: ${deploymentResponse.status}`);
+            process.exit(1);
+          }
+          const deployment = await deploymentResponse.json();
+          if (String(deployment.id) !== String(deploymentId)) {
+            console.error("Deployment id mismatch");
+            process.exit(1);
+          }
+          if (deployment.environment !== expectedEnvironment) {
+            console.error("Deployment environment mismatch");
+            process.exit(1);
+          }
+          if (deployment.sha !== expectedSha) {
+            console.error("Deployment SHA mismatch");
+            process.exit(1);
+          }
+          const statusesResponse = await fetch(deployment.statuses_url, { headers });
+          if (!statusesResponse.ok) {
+            console.error(`Deployment status lookup failed: ${statusesResponse.status}`);
+            process.exit(1);
+          }
+          const statuses = await statusesResponse.json();
+          const success = Array.isArray(statuses)
+            ? statuses.find(status => status.state === "success" && status.environment === expectedEnvironment)
+            : undefined;
+          if (!success || success.created_at !== expectedStatusAt) {
+            console.error("Verified successful deployment status not found");
+            process.exit(1);
+          }
+          if (success.environment_url !== expectedLiveUrl) {
+            console.error("Successful deployment URL mismatch");
+            process.exit(1);
+          }
+          console.log(`Verified original receipt deployment ${deploymentId}`);
+          NODE
       - name: Validate confirmed history and publication candidate
+        if: ${{ !inputs.receipt_only }}
         run: node tools/website/validate-release-notes.mjs
+      - name: Validate receipt-only publication
+        if: ${{ inputs.receipt_only }}
+        env:
+          EIGETSU_RECEIPT_ONLY: "1"
+        run: node tools/website/validate-release-notes.mjs --receipt-only --expected-deployed-at "2026-12-30T05:01:04Z" --expected-deployed-commit "6a20533a7aebd039fb082b14ec0c57b0271bf94f"
+      - name: Verify baseline confirmed deployed commit
+        if: ${{ inputs.receipt_only }}
+        run: |
+          node -e "const r=require('./website/shared/site/release-notes.js'); if (!Array.isArray(r) || !r[0] || r[0].deployedCommit !== '6a20533a7aebd039fb082b14ec0c57b0271bf94f') { console.error('baseline confirmed deployed commit mismatch'); process.exit(1); }"
       - name: Stamp the artifact with its build identity
+        if: ${{ !inputs.receipt_only }}
         run: node tools/website/stamp-release-build.mjs
+      - name: Stamp the artifact with its build identity (receipt-only)
+        if: ${{ inputs.receipt_only }}
+        env:
+          EIGETSU_RECEIPT_ONLY: "1"
+        run: node tools/website/stamp-release-build.mjs --receipt-only
       - name: Upload website
         uses: actions/upload-pages-artifact@v4
         with:
