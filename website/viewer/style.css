@@ -1151,7 +1151,7 @@ body.distraction-free .eigetsu-viewer-breadcrumbs { display: none; }
 .asset-filename{display:block;overflow-wrap:anywhere}
 .mesh-group-tree{margin-inline-start:25px}
 .mesh-group-tree>summary,.inspector-disclosure>summary{font-size:13px;color:var(--muted)}
-#folder-panel[data-connected="true"] .viewer-start{display:none}
+#folder-panel[data-connected="true"] #viewer-start > :not(#folder-management){display:none !important}
 #connected-browser{margin-bottom:20px}
 #connected-browser h2{margin:20px 0 8px;font-size:20px}
 #connected-browser .secondary{width:auto;margin-top:10px}
@@ -1330,7 +1330,7 @@ body.distraction-free .workspace>.stage{grid-column:1;grid-row:1}
 .folder-recent-heading{margin:18px 0 8px;font-size:18px}
 #folder-recent-section{margin-top:10px}
 #folder-recent-section[hidden]{display:none!important}
-#folder-panel[data-connected="true"] #viewer-start{display:none !important}
+#folder-panel[data-connected="true"] #viewer-start > :not(#folder-management){display:none !important}
 #folder-panel[data-connected="false"] #connected-browser{display:none !important}
 .catalog-primary-action .folder-actions{margin-top:10px}
 .catalog-primary-action .folder-actions .primary,
