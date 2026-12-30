@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import {ModelViewport, DEFAULT_PREVIEW_LIGHT, previewLightDirection, normalizePreviewLight, resolvePreviewLighting, isDefaultNeutralLighting, PREVIEW_LIGHT_PRESET_DEFAULTS} from "../src/renderer.js";
+import {ModelViewport, DEFAULT_PREVIEW_LIGHT, DEFAULT_PREVIEW_GLOSS, previewLightDirection, normalizePreviewLight, normalizePreviewGloss, resolvePreviewLighting, isDefaultNeutralLighting, PREVIEW_LIGHT_PRESET_DEFAULTS} from "../src/renderer.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -143,6 +143,79 @@ test("uDemo fixed lighting is only enabled for exact default/reset demo state", 
     else globalThis.devicePixelRatio = original;
   }
   assert.deepEqual(demoUniforms, [1, 0, 1, 0, 0]);
+});
+
+test("matte preview gloss state is optional, clamped and reversible", () => {
+  assert.equal(DEFAULT_PREVIEW_GLOSS, 1);
+  assert.equal(normalizePreviewGloss(), 1);
+  assert.equal(normalizePreviewGloss(null), 1);
+  assert.equal(normalizePreviewGloss("nope"), 1);
+  assert.equal(normalizePreviewGloss(0), 0);
+  assert.equal(normalizePreviewGloss(0.35), 0.35);
+  assert.equal(normalizePreviewGloss(-1), 0);
+  assert.equal(normalizePreviewGloss(99), 2);
+
+  const vp = Object.create(ModelViewport.prototype);
+  vp.previewLight = { ...DEFAULT_PREVIEW_LIGHT };
+  vp.previewGloss = DEFAULT_PREVIEW_GLOSS;
+  let requests = 0;
+  vp.request = () => { requests++; };
+  assert.equal(vp.getPreviewGloss(), 1);
+  vp.setPreviewGloss(0);
+  assert.equal(vp.getPreviewGloss(), 0);
+  assert.deepEqual(vp.getPreviewLight(), { ...DEFAULT_PREVIEW_LIGHT }, "matte does not alter light state");
+  vp.setPreviewGloss(0.5);
+  assert.equal(vp.getPreviewGloss(), 0.5);
+  assert.equal(vp.resetPreviewGloss(), 1);
+  assert.equal(vp.getPreviewGloss(), 1);
+  assert.deepEqual(vp.getPreviewLight(), { ...DEFAULT_PREVIEW_LIGHT });
+  assert.equal(requests, 3);
+});
+
+test("generic specular uniform preserves exact default and reaches zero for matte", () => {
+  const renderer = read("src/renderer.js");
+  assert.ok(renderer.includes('*0.25*uLightIntensity*uGlossIntensity;'), "generic specular scales by gloss");
+  assert.ok(renderer.includes('"if(uTextured && base.a<0.1)discard;"'), "cutout alpha preserved");
+  assert.ok(!renderer.includes("uRoughnessMap"), "no native material inference");
+
+  const view = Object.create(ModelViewport.prototype), glossUniforms = [];
+  const noop = () => {};
+  view.gl = {COLOR_BUFFER_BIT:1, DEPTH_BUFFER_BIT:2, DEPTH_TEST:3, CULL_FACE:4,
+    viewport:noop, clearColor:noop, clear:noop, enable:noop, disable:noop, useProgram:noop,
+    uniformMatrix4fv:noop, uniform1i:noop, uniform3fv:noop,
+    uniform1f:(loc, value) => { if (loc === "uGlossIntensity") glossUniforms.push(value); },
+    uniform4fv:noop, uniform4f:noop, bindVertexArray:noop};
+  view.canvas = {clientWidth:100, clientHeight:100, width:100, height:100};
+  Object.assign(view, {grid:false, wire:false, selected:-1, meshes:[],
+    loc:{uGlossIntensity:"uGlossIntensity"},
+    previewLight:{...DEFAULT_PREVIEW_LIGHT}, previewGloss:DEFAULT_PREVIEW_GLOSS,
+    box:{center:[0,0,0], scale:1}, pan:[0,0,0], yaw:.65, pitch:.32, distance:4.25, request:() => {}});
+  const original = globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio = 1;
+    view.draw();
+    view.setPreviewGloss(0); view.draw();
+    view.setPreviewGloss(0.25); view.draw();
+    view.resetPreviewGloss(); view.draw();
+  } finally {
+    if (original === undefined) delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio = original;
+  }
+  assert.deepEqual(glossUniforms, [1, 0, 0.25, 1]);
+});
+
+test("lighting hierarchy consolidates duplicate preset selector without collapsing distinct controls", () => {
+  const html = read("src/index.html"), app = read("src/app.js");
+  assert.ok(!html.includes('id="lighting-preset"'), "duplicate studio preset select removed");
+  assert.ok(html.includes('id="quick-intensity-label"') && html.includes('data-light-intensity="1.5"'), "quick key intensity kept");
+  assert.ok(html.includes('id="studio-preset-label"') && html.includes('data-lighting-preset="warm"'), "studio preset buttons kept");
+  assert.ok(html.includes('id="light-dial"') && html.includes('id="light-ambient"'), "dial and advanced lights kept");
+  assert.ok(html.includes('id="matte-preview"') && html.includes('id="gloss-intensity"'), "matte controls present");
+  assert.ok(app.includes('"#lighting-popover [data-lighting-preset]'), "lighting preset handlers scoped to popover");
+  assert.ok(!app.includes('$("lighting-preset")'), "no duplicate select wiring");
+  // Layout preset cards use data-preset for workspace state; they must not be
+  // treated as lighting presets.
+  assert.match(html, /<label class="preset-card" data-preset="balanced">/);
 });
 
 test("narrow-layout CSS keeps lighting controls from overflowing", () => {

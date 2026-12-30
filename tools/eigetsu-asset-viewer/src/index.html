@@ -299,17 +299,10 @@
           </div>
           <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span class="unit">°</span></label>
           <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
-          <div class="intensity-steps" role="group" aria-label="Quick light intensity"><button type="button" data-light-intensity="0.5" aria-pressed="false">Soft</button><button type="button" data-light-intensity="1" aria-pressed="true">Studio</button><button type="button" data-light-intensity="1.5" aria-pressed="false">Bright</button></div>
-          <label class="light-control" for="lighting-preset">Studio preset
-            <select id="lighting-preset" aria-label="Studio lighting preset">
-              <option value="neutral-studio">Neutral Studio</option>
-              <option value="three-point-studio">Three-Point Studio</option>
-              <option value="warm">Warm</option>
-              <option value="cool">Cool</option>
-              <option value="unlit">Unlit/Texture Inspection</option>
-            </select>
-          </label>
-          <div class="lighting-presets" role="group" aria-label="Studio lighting presets">
+          <p class="popover-label" id="quick-intensity-label">Quick key intensity (0.5× / 1× / 1.5×)</p>
+          <div class="intensity-steps" role="group" aria-labelledby="quick-intensity-label"><button type="button" data-light-intensity="0.5" aria-pressed="false">Soft</button><button type="button" data-light-intensity="1" aria-pressed="true">Studio</button><button type="button" data-light-intensity="1.5" aria-pressed="false">Bright</button></div>
+          <p class="popover-label" id="studio-preset-label">Studio preset (light balance, separate from intensity)</p>
+          <div class="lighting-presets" role="group" aria-labelledby="studio-preset-label">
             <button type="button" data-lighting-preset="neutral-studio" data-light-preset="neutral" data-preview-light-preset="neutral-studio" data-studio-lighting="neutral-studio" data-preset="neutral-studio" aria-pressed="true">Neutral Studio</button>
             <button type="button" data-lighting-preset="three-point-studio" data-light-preset="three-point" data-preview-light-preset="three-point-studio" data-studio-lighting="three-point-studio" data-preset="three-point-studio" aria-pressed="false">Three-Point Studio</button>
             <button type="button" data-lighting-preset="warm" data-light-preset="warm" data-preview-light-preset="warm" data-studio-lighting="warm" data-preset="warm" aria-pressed="false">Warm</button>
@@ -329,7 +322,13 @@
             <label class="light-control" for="light-rim">Rim <input id="light-rim" type="range" min="0" max="200" step="1" value="25"><output id="light-rim-value" class="light-value" for="light-rim">25%</output></label>
             <label class="light-control" for="light-ambient">Ambient <input id="light-ambient" type="range" min="0" max="200" step="1" value="100"><output id="light-ambient-value" class="light-value" for="light-ambient">100%</output></label>
           </details>
-          <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting to default">Reset lighting</button>
+          <p class="popover-label" id="matte-preview-label">Material finish (viewer only)</p>
+          <label class="light-control" for="gloss-intensity">Gloss <input id="gloss-intensity" type="range" min="0" max="200" step="1" value="100" aria-label="Generic specular gloss intensity"><output id="gloss-intensity-value" class="light-value" for="gloss-intensity">100%</output></label>
+          <div class="matte-controls" role="group" aria-labelledby="matte-preview-label">
+            <button id="matte-preview" type="button" aria-pressed="false">Matte preview</button>
+            <span class="matte-note">0% removes the generic highlight; textures and native materials stay unchanged.</span>
+          </div>
+          <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting and material finish to default">Reset lighting</button>
         </section>
         <div id="camera-preview" class="camera-preview" hidden>
           <canvas id="camera-preview-canvas" aria-label="Camera motion preview grid"></canvas>
@@ -771,11 +770,15 @@
             <span class="viewer-entry-tile-desc">Explore the built-in procedural sample with no folder access.</span>
           </button>
         </div>
-        <p class="field-note viewer-start-local-note">Local only. Files stay on this device.</p>
+        <div id="viewer-start-saved" class="viewer-start-saved" hidden>
+          <p id="viewer-start-saved-status" class="viewer-start-saved-status" role="status" aria-live="polite"></p>
+          <button id="viewer-start-reconnect" class="secondary" type="button" hidden></button>
+        </div>
         <details id="folder-management" class="folder-management-compact">
         <summary>Folder settings and advanced options</summary>
         <div class="catalog-card folder-management-card">
           <h2 class="folder-management-title">Choose a source</h2>
+          <p class="field-note viewer-start-local-note">Local only. Files stay on this device. Selected files are read on this device; game data is not uploaded and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p>
           <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
           <div id="folder-progress" class="folder-progress" hidden aria-live="polite">
             <div class="folder-progress-head">
@@ -1012,6 +1015,16 @@
             </details>
             <button id="retry-autolink" class="secondary" type="button" disabled>Retry automatic assignment</button>
           </div>
+        <div class="stage-panel" id="stage-assignment-panel" hidden>
+          <div class="stage-panel-head">
+            <h4>Material stages</h4>
+            <button id="auto-assign" class="secondary" type="button" disabled>Auto-assign textures</button>
+          </div>
+          <p id="stage-note" class="field-note" role="status">Texture stages are matched to loaded G1T entries in load order.</p>
+          <label class="check-row"><span>Auto-link textures from game folder</span><input id="auto-link" type="checkbox" checked></label>
+          <p id="autolink-status" class="field-note" role="status" aria-live="polite"></p>
+          <ol id="stage-list" class="stage-list" aria-label="Material texture stages"></ol>
+        </div>
           <div class="inspector-section" id="standard-bindings">
             <h3>Bindings &amp; texture info</h3>
             <p class="field-note">The complete tables are the stage data view of a binding or texture-info asset. Each row links to the Research domain and remembers whether its raw fields are shown.</p>
@@ -1042,6 +1055,15 @@
           </div>
         </section>
         <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
+        <div class="inspector-section" id="export-controls">
+          <h3>Exports &amp; labels</h3>
+        <p class="field-note">Exports include all supported geometry regardless of preview visibility. glTF, DAE and FBX capture a static pose. OBJ uses raw geometry. Cloth simulation and game shader effects are excluded.</p>
+        <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
+        <button id="gltf-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export glTF</button>
+        <button id="dae-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export DAE</button>
+        <button id="fbx-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export FBX</button>
+        <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
+        </div>
         <div class="inspector-section" id="standard-shaders">
           <h3>Shaders &amp; effects</h3>
           <p class="field-note">The complete tables are the stage data view of a shader, effect or metadata asset. Each row links to the Research domain and remembers whether its raw fields are shown.</p>
@@ -1236,7 +1258,7 @@
                 <span class="research-identity-item"><span class="research-identity-label">Hash source</span> <span id="research-objdb-hash-source" hidden></span></span>
               </div>
             </div>
-            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+            <button type="button" class="secondary research-backlink" data-standard-tab="more" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
           <details class="research-domain" id="research-physics" data-research-migrated="physics">
             <summary>Physics &amp; collision files <span class="chip" data-status="migrated">Migrated</span></summary>
@@ -1295,7 +1317,7 @@
                 <span class="research-identity-item"><span class="research-identity-label">Hash source</span> <span id="research-coll-hash-source" hidden></span></span>
               </div>
             </div>
-            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+            <button type="button" class="secondary research-backlink" data-standard-tab="more" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
           <details class="research-domain" id="research-bindings" data-research-migrated="bindings">
             <summary>Bindings &amp; texture info <span class="chip" data-status="migrated">Migrated</span></summary>
@@ -1370,7 +1392,7 @@
                 <span class="research-identity-item"><span class="research-identity-label">Hash source</span> <span id="research-ktsr-hash-source" hidden></span></span>
               </div>
             </div>
-            <button type="button" class="secondary research-backlink" data-standard-tab="overview" data-standard-target="research-disclosure">Show in Standard</button>
+            <button type="button" class="secondary research-backlink" data-standard-tab="more" data-standard-target="research-disclosure">Show in Standard</button>
           </details>
         </div>
       </section>
@@ -1380,7 +1402,13 @@
         <details class="research-disclosure"><summary>Geometry statistics</summary>
           <div class="summary-grid" id="summary-grid"></div>
         </details>
-        <details class="research-disclosure" id="research-disclosure">
+        <details class="research-disclosure" id="overview-capabilities">
+          <summary>Capabilities and limitations</summary>
+          <p class="field-note">Local read-only preview. Geometry and supported motion/animation playback can be previewed; original game shaders and original cloth/game simulation are not reproduced. The viewer includes approximate cloth reconstruction and dynamics where supported, labeled as approximations. Exports include supported geometry as static pose data (glTF/DAE/FBX) or raw geometry (OBJ). Raw collision, cloth, joint, and material-parameter tables are available in the More tab under Research tables and evidence.</p>
+        </details>
+      </section>
+      </div>
+      <details class="research-disclosure" id="research-disclosure">
           <summary>Research tables and evidence</summary>
         <div id="g1co-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
@@ -1433,8 +1461,7 @@
           <div id="params-list" class="params-list" tabindex="0" role="region" aria-label="Material parameters"></div>
           <p id="params-note" class="field-note" role="status"></p>
         </details>
-        </details>
-      </section>
+      </details>
       <div class="inspector-section" id="file-info-section"><h3>File information</h3><dl id="file-info" class="info-list"></dl></div>
       <div class="inspector-section" id="model-controls">
         <h3>Appearance</h3>
@@ -1459,16 +1486,7 @@
         <label class="check-row"><span>Toon ramp (experimental)</span><input type="checkbox" id="toon-toggle" aria-describedby="toon-note"></label>
         <p id="toon-note" class="field-note">Unverified: the row mapping from <b>rampIndex</b> follows research for another game. The horizontal coordinate uses the key light response.</p>
         <p id="toon-status" class="field-note" role="status">No ramp texture designated. Preview a G1T texture and choose Use as toon ramp.</p>
-        <div class="stage-panel">
-          <div class="stage-panel-head">
-            <h4>Material stages</h4>
-            <button id="auto-assign" class="secondary" type="button" disabled>Auto-assign textures</button>
-          </div>
-          <p id="stage-note" class="field-note" role="status">Texture stages are matched to loaded G1T entries in load order.</p>
-          <label class="check-row"><span>Auto-link textures from game folder</span><input id="auto-link" type="checkbox" checked></label>
-          <p id="autolink-status" class="field-note" role="status" aria-live="polite"></p>
-          <ol id="stage-list" class="stage-list" aria-label="Material texture stages"></ol>
-        </div>
+
         <div class="stage-panel" id="sampler-panel" hidden>
           <div class="stage-panel-head">
             <h4>Sampler policy</h4>
@@ -1501,12 +1519,7 @@
         <button id="motion-discover" class="secondary" type="button" disabled>Discover motions in opened folder</button>
         <p id="motion-discovery-status" class="field-note" role="status"></p>
         <ol id="motion-discovery-list" class="motion-discovery-list"></ol>
-        <p class="field-note">Exports include all supported geometry regardless of preview visibility. glTF, DAE and FBX capture a static pose. OBJ uses raw geometry. Cloth simulation and game shader effects are excluded.</p>
-        <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
-        <button id="gltf-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export glTF</button>
-        <button id="dae-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export DAE</button>
-        <button id="fbx-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export FBX</button>
-        <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
+
       </div>
       <div class="inspector-section" id="collision-controls" hidden>
         <h3>Collision display</h3>
@@ -1603,7 +1616,6 @@
         <p class="field-note">Reuses this G1T entry as the toon ramp for the 3D preview. The row mapping is unverified.</p>
       </div>
 
-      </div>
       </div>
       <div id="catalog-inspector" hidden>
         <div class="section-heading"><div><p class="eyebrow">Reference guide</p><h2>Catalog notes</h2></div></div>

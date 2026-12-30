@@ -7,7 +7,7 @@ import {BOSS_ROOM_DOCUMENTED,bossRoomEvidenceText,bossRoomSummary,loadBossRoom} 
 import {ExploreCamera,boxesFromShapes,boundsFromPositions,applyStageCameraControls} from "./explore-camera.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
-import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,normalizePreviewLight,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
+import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,DEFAULT_PREVIEW_GLOSS,normalizePreviewLight,normalizePreviewLightPreset,normalizePreviewGloss,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
@@ -87,6 +87,8 @@ const library=[
 let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 let persistedPreviewLight={...DEFAULT_PREVIEW_LIGHT};
 try{const saved=JSON.parse(localStorage.getItem("eigetsu-preview-light")||"null");if(saved)persistedPreviewLight=normalizePreviewLight(saved);}catch{}
+let persistedPreviewGloss=DEFAULT_PREVIEW_GLOSS,lastNonZeroGloss=DEFAULT_PREVIEW_GLOSS;
+try{const saved=localStorage.getItem("eigetsu-preview-gloss");if(saved!=null){persistedPreviewGloss=normalizePreviewGloss(saved);if(persistedPreviewGloss>0)lastNonZeroGloss=persistedPreviewGloss;}}catch{}
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1, rampSlice=0;
@@ -343,7 +345,10 @@ function setLibraryTab(tab, opts={}){
   // Full-width browse workspaces expose Preview in the toolbar (and mobile needs it to reach the preview).
   { const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!catalog&&!folderView)); }
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
-  for(const id of ["folder-panel","folder-inspector"])$(id).hidden=!folderView;
+  for(const id of ["folder-panel"])$(id).hidden=!folderView;
+  // Local/read-only reassurance lives in the welcome disclosure; keep the
+  // inspector notes block from appearing as a separate full-width panel.
+  $("folder-inspector").hidden=true;
   $("search").value=folderView?folderQuery:(libraryViewSearch.get(tab)??(catalog||favoritesView||recentView?"":sessionQuery));
   $("search").placeholder=catalog?(inventory?"Search ID, name, archive, extension or SHA-256":"Search names or IDs"):folderView?"Search names or IDs":favoritesView?"Search favorites":recentView?"Search recent assets":"Search files";
   $("search").setAttribute("aria-label",catalog?(inventory?"Search inventory catalog":"Search catalog"):folderView?"Search game folder":"Filter assets");
@@ -1118,6 +1123,18 @@ function folderStatus(){
   $("folder-reconnect").textContent=reconnectLabel();
   // A saved disconnected index should make reconnect the primary action.
   $("folder-reconnect").className=showReconnect?"primary":"secondary";
+  // Returning users see the same saved-folder/permission state and the same
+  // reconnect/reselect handler above the welcome tiles, without opening settings.
+  const savedLine=$("viewer-start-saved");
+  if(savedLine){
+    savedLine.hidden=!showReconnect;
+    if(showReconnect){
+      $("viewer-start-saved-status").textContent=savedRecord.snapshot.name+" · "+(storageMessage||folder.status);
+      const action=$("viewer-start-reconnect");
+      action.hidden=false;
+      action.textContent=reconnectLabel();
+    }
+  }
   $("folder-choose").className=(showReconnect&&!folder.connected)?"secondary":"primary";
   $("folder-forget").hidden=!savedRecord&&!(rememberEnabled&&folder.connected)&&!forgetFailed;
   $("folder-forget").disabled=(!storageReady&&!storageRecovery)||preferencePending;
@@ -2289,6 +2306,8 @@ function ensureViewport(){
   if(!viewport){
     viewport=new ModelViewport($("model-canvas"));
     viewport.setPreviewLight(persistedPreviewLight);
+    viewport.setPreviewGloss(persistedPreviewGloss);
+    syncPreviewLightingUI();
     // Technical overlays follow the remembered preference (off by default).
     viewport.grid=overlayPreference("grid");
     viewport.wire=false;
@@ -2310,12 +2329,16 @@ function syncPreviewLightingUI() {
   document.querySelectorAll("[data-light-intensity]").forEach(button=>button.setAttribute("aria-pressed",String(Math.abs(Number(button.dataset.lightIntensity)-light.intensity)<0.005)));
   const dial=$("light-dial");
   if(dial){dial.style.setProperty("--dial-angle",yaw+"deg");dial.setAttribute("aria-valuenow",String(yaw));dial.setAttribute("aria-valuetext",yaw+" degrees");}
-  const presetSelect=$("lighting-preset");
-  if (presetSelect) presetSelect.value = light.preset;
-  document.querySelectorAll("[data-lighting-preset],[data-light-preset],[data-preview-light-preset],[data-studio-lighting],[data-preset]").forEach(button=>{
+  document.querySelectorAll("#lighting-popover [data-lighting-preset],#lighting-popover [data-light-preset],#lighting-popover [data-preview-light-preset],#lighting-popover [data-studio-lighting],#lighting-popover [data-preset]").forEach(button=>{
     const value = button.dataset.lightingPreset || button.dataset.lightPreset || button.dataset.previewLightPreset || button.dataset.studioLighting || button.dataset.preset;
-    button.setAttribute("aria-pressed", String(value === light.preset));
+    button.setAttribute("aria-pressed", String(normalizePreviewLightPreset(value) === light.preset));
   });
+  const gloss = normalizePreviewGloss(viewport?.getPreviewGloss?.() ?? persistedPreviewGloss);
+  const glossInput = $("gloss-intensity"), glossValue = $("gloss-intensity-value"), matte = $("matte-preview");
+  const glossPct = Math.round(gloss * 100);
+  if (glossInput) glossInput.value = String(glossPct);
+  if (glossValue) glossValue.textContent = glossPct + "%";
+  if (matte) matte.setAttribute("aria-pressed", String(gloss === 0));
   const fill=$("light-fill"), rim=$("light-rim"), ambient=$("light-ambient");
   if (fill) fill.value = String(Math.round(resolved.fillIntensity*100));
   if (rim) rim.value = String(Math.round(resolved.rimIntensity*100));
@@ -2329,7 +2352,7 @@ function applyPreviewLighting(patch={}) {
   const current = vp.getPreviewLight();
   const yawDeg = patch.yawDeg?? (patch.yawDeg===undefined ? Number($("light-direction-number")?.value) : patch.yawDeg);
   const intensity = patch.intensity??(Number($("light-intensity")?.value) / 100);
-  const preset = patch.preset ?? patch.lightingPreset ?? patch.lightPreset ?? patch.studioPreset ?? patch.mode ?? patch.lightingMode ?? patch.presetId ?? (patch.preset===undefined && $("lighting-preset") ? $("lighting-preset").value : current.preset);
+  const preset = patch.preset ?? patch.lightingPreset ?? patch.lightPreset ?? patch.studioPreset ?? patch.mode ?? patch.lightingMode ?? patch.presetId ?? current.preset;
   const hasPresetPatch = patch.preset != null || patch.lightingPreset != null || patch.lightPreset != null || patch.studioPreset != null || patch.mode != null || patch.lightingMode != null || patch.presetId != null;
   const fillIntensity = (patch.fillIntensity != null || patch.fill != null)
     ? (patch.fillIntensity ?? patch.fill)
@@ -2348,10 +2371,20 @@ function applyPreviewLighting(patch={}) {
   try{localStorage.setItem("eigetsu-preview-light",JSON.stringify(persistedPreviewLight));}catch{}
   syncPreviewLightingUI();
 }
+function applyPreviewGloss(value) {
+  const vp = ensureViewport();
+  persistedPreviewGloss=vp.setPreviewGloss(value);
+  if(persistedPreviewGloss>0)lastNonZeroGloss=persistedPreviewGloss;
+  try{localStorage.setItem("eigetsu-preview-gloss",String(persistedPreviewGloss));}catch{}
+  syncPreviewLightingUI();
+}
 function resetPreviewLighting() {
   const vp = ensureViewport();
   persistedPreviewLight=vp.resetPreviewLight();
+  persistedPreviewGloss=vp.resetPreviewGloss();
+  lastNonZeroGloss=DEFAULT_PREVIEW_GLOSS;
   try{localStorage.removeItem("eigetsu-preview-light");}catch{}
+  try{localStorage.removeItem("eigetsu-preview-gloss");}catch{}
   syncPreviewLightingUI();
 }
 function setLightDialFromPointer(event){
@@ -3840,6 +3873,7 @@ function showModel(item,{keepCamera=false}={}){
   $("label-model").title=item.sha256?"":"SHA-256 requires a secure browser context.";
   $("kind-label").textContent="Model";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" 3D VIEW"));
   $("model-canvas").hidden=false;$("texture-wrap").hidden=true;$("model-controls").hidden=false;$("texture-controls").hidden=true;
+  const stageAssignmentPanel=$("stage-assignment-panel"); if(stageAssignmentPanel)stageAssignmentPanel.hidden=false;
   $("grid-button").hidden=false;$("cull-button").hidden=false;$("fit").hidden=false;
   // Consolidated counts for the workspace status bar (context-aware).
   syncStatusCounts();
@@ -3931,6 +3965,7 @@ function showTexture(item){
   const ts=item.data.textures;
   $("kind-label").textContent="Texture";$("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" TEXTURE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=false;$("model-controls").hidden=true;$("texture-controls").hidden=false;
+  const stageAssignmentPanel=$("stage-assignment-panel"); if(stageAssignmentPanel)stageAssignmentPanel.hidden=true;
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;$("view-hint").replaceChildren(node("span","Local texture preview"));
   const sel=$("texture-entry");sel.replaceChildren();
   ts.forEach((t,i)=>sel.append(option(i,"Texture "+i+" · "+t.width+" × "+t.height+" · "+t.formatName,!t.supported)));
@@ -3946,7 +3981,7 @@ function showKTID(item){
   $("kind-label").textContent="Bind table";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" BIND TABLE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
   const slots=new Set(),objects=new Set();
@@ -4178,7 +4213,7 @@ function showKidsobjdb(item){
   $("kind-label").textContent="Object database";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT INSPECTOR"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record list; select a record for its typed properties"));
   details([["Format","kidsobjdb object database"],
@@ -4608,7 +4643,7 @@ function showOID(item){
   $("kind-label").textContent="Object table";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" OBJECT TABLE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the entry table"));
   const objects=new Set();
@@ -4659,7 +4694,7 @@ function showG1S(item){
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SHADER INSPECTOR"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;
   $("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1s-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the shader inspector"));
   const stageCount=stage=>blobs.filter(blob=>blob.stage===stage).length;
@@ -4836,7 +4871,7 @@ function showG1E(item){
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" EFFECT LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("g1e-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the effect listing"));
   const groups=data.groups??1;
@@ -4901,7 +4936,7 @@ function showTexinfo(item){
   $("kind-label").textContent="Texture info";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" TEXINFO"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("texinfo-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
   const names=new Set(records.map(r=>r.name));
@@ -4950,7 +4985,7 @@ function showMTL(item){
   $("kind-label").textContent="Material bindings";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" MATERIAL LIST"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the material list"));
   details([["Format","MTL material binding list"],["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
@@ -4993,7 +5028,7 @@ function showG1CO(item){
   $("kind-label").textContent="Collision";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(shapes.length?" COLLISION VIEW":" COLLISION SHAPES"));
   $("texture-wrap").hidden=true;$("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   details([["Format","G1CO collision"],["Variant",data.variant+(data.subtype!==null?" · subtype "+data.subtype:"")],
     ["Source",item.demo?"Synthetic":"Local file"],(item.demo && item.size===undefined) ? null : ["Size", item.size===undefined ? "Unknown" : size(item.size)]]);
@@ -5122,7 +5157,7 @@ function showG1P(item){
   $("kind-label").textContent="Physics parameters";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" G1P LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("g1p-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the parameter tables"));
@@ -5177,7 +5212,7 @@ function showG1COX(item){
   $("kind-label").textContent="Compound collision";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(shapes.length?" COLLISION VIEW":" COLLISION LISTING"));
   $("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("g1cox-wrap").hidden=false;
   details([["Format","G1COX compound collision"],["Flags word",fmt(data.flags)+" (Unknown)"],
@@ -5222,7 +5257,7 @@ function showKSCL(item){
   $("kind-label").textContent="Node tree";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KSCL NODE TREE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("kscl-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the node tree"));
@@ -5364,7 +5399,7 @@ function showKTSR(item){
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(ogg?" OGG BANK":"NODE BANK"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("ktsr-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span",ogg?"Choose an entry to play or save its Ogg stream":"Arrow keys scroll the entry table"));
   details([["Format","KTSR sound bank"],["Wrapper",bank.wrapper?bank.wrapper+" (SRS)":"None (bare KTSR)"],
@@ -5440,7 +5475,7 @@ function showKTS(item){
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
   $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;
   $("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("kts-wrap").hidden=false;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the slot table"));
   details([["Format","GSTK texture-slot table (KTS)"],["Source",item.demo?"Synthetic":"Local file"],["Size",size(item.size)]]);
@@ -5521,7 +5556,7 @@ function showGRP(item){
   $("kind-label").textContent="Group descriptors";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" GRP LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("grp-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the descriptor table"));
@@ -5550,7 +5585,7 @@ function showSID(item){
   $("kind-label").textContent="Shader bind table";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SID LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("sid-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the bind table"));
@@ -5577,7 +5612,7 @@ function showSWG(item){
   $("kind-label").textContent="Shader parameters";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" SWG LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("swg-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the parameter table"));
@@ -5606,7 +5641,7 @@ function showEFPL(item){
   $("kind-label").textContent="EFPL payload";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" EFPL INSPECTOR"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("efpl-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the classification listing"));
@@ -5652,7 +5687,7 @@ function showG1EM(item){
   $("kind-label").textContent="Effect metadata";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" G1EM METADATA"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("g1em-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the entry table"));
@@ -5691,7 +5726,7 @@ function showRigbin(item){
   $("kind-label").textContent="Rig metadata";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" RIGBIN TABLE"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("rigbin-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
@@ -5719,7 +5754,7 @@ function showKidsdb(item){
   $("kind-label").textContent="KIDS object database";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KIDS RECORDS"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("kidsdb-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the record table"));
@@ -5750,7 +5785,7 @@ function showKtf2(item){
   $("kind-label").textContent="KTF2 container";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" KTF2 SUMMARY"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("ktf2-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the field table"));
@@ -5793,7 +5828,7 @@ function showOneoff(item){
   $("kind-label").textContent="One-off family";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(" "+data.format+" LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("oneoff-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span","Arrow keys scroll the listing"));
@@ -5939,7 +5974,7 @@ function showMovie(item){
   $("kind-label").textContent="Movie";
   $("view-badge").replaceChildren(node("span",undefined,"view-dot"),document.createTextNode(movie.playable?" VIDEO PLAYER":" VIDEO LISTING"));
   $("model-canvas").hidden=true;$("texture-wrap").hidden=true;
-  $("model-controls").hidden=true;$("texture-controls").hidden=true;
+  $("model-controls").hidden=true;$("texture-controls").hidden=true;{const _sap=$("stage-assignment-panel");if(_sap)_sap.hidden=true;}
   $("grid-button").hidden=true;$("cull-button").hidden=true;$("fit").hidden=true;
   $("movie-wrap").hidden=false;
   $("view-hint").replaceChildren(node("span",movie.playable?"Use the player controls to watch this movie":"This movie cannot be played in the browser"));
@@ -6285,6 +6320,7 @@ async function restoreRememberedFolder(){
 $("folder-choose").addEventListener("click",()=>void pickFolder());
 $("folder-standard").addEventListener("click",()=>{++connectAttempt;standardFolderPicker();});
 $("folder-reconnect").addEventListener("click",()=>void reconnectFolder());
+$("viewer-start-reconnect").addEventListener("click",()=>void reconnectFolder());
 $("folder-forget").addEventListener("click",()=>{++connectAttempt;void forgetFolder();});
 $("folder-remember").addEventListener("change",()=>{
   if(!$("folder-remember").checked){++connectAttempt;void forgetFolder();return;}
@@ -7466,10 +7502,10 @@ $("light-dial").addEventListener("pointerdown",event=>{event.currentTarget.setPo
 $("light-dial").addEventListener("pointermove",event=>{if(event.buttons)setLightDialFromPointer(event);});
 $("light-dial").addEventListener("keydown",event=>{const step=event.shiftKey?15:5;let yaw=Number($("light-direction-number").value);if(event.key==="ArrowLeft"||event.key==="ArrowDown")yaw-=step;else if(event.key==="ArrowRight"||event.key==="ArrowUp")yaw+=step;else if(event.key==="Home")yaw=DEFAULT_PREVIEW_LIGHT.yawDeg;else if(event.key==="End")yaw=0;else return;event.preventDefault();yaw=Math.max(-180,Math.min(180,yaw));$("light-direction-number").value=String(yaw);applyPreviewLighting({yawDeg:yaw});});
 document.querySelectorAll("[data-light-intensity]").forEach(button=>button.addEventListener("click",()=>applyPreviewLighting({intensity:Number(button.dataset.lightIntensity)})));
-const lightingPresetSelect=$("lighting-preset");
-if (lightingPresetSelect) lightingPresetSelect.addEventListener("change",()=>applyPreviewLighting({preset:lightingPresetSelect.value}));
-document.querySelectorAll("[data-lighting-preset],[data-light-preset],[data-preview-light-preset],[data-studio-lighting],[data-preset]").forEach(button=>button.addEventListener("click",()=>applyPreviewLighting({preset:button.dataset.lightingPreset || button.dataset.lightPreset || button.dataset.previewLightPreset || button.dataset.studioLighting || button.dataset.preset})));
+document.querySelectorAll("#lighting-popover [data-lighting-preset],#lighting-popover [data-light-preset],#lighting-popover [data-preview-light-preset],#lighting-popover [data-studio-lighting],#lighting-popover [data-preset]").forEach(button=>button.addEventListener("click",()=>applyPreviewLighting({preset:button.dataset.lightingPreset || button.dataset.lightPreset || button.dataset.previewLightPreset || button.dataset.studioLighting || button.dataset.preset})));
 ["light-fill","light-rim","light-ambient"].forEach(id=>{const el=$(id); if(el) el.addEventListener("input",()=>applyPreviewLighting({}));});
+$("gloss-intensity").addEventListener("input",()=>applyPreviewGloss(Number($("gloss-intensity").value)/100));
+$("matte-preview").addEventListener("click",()=>applyPreviewGloss(normalizePreviewGloss(viewport?.getPreviewGloss?.() ?? persistedPreviewGloss)>0?0:lastNonZeroGloss));
 syncPreviewLightingUI();
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);textureSlice=0;viewError("");try{drawTexture(selected(),textureIndex,textureSliceOptions(selected()?.data.textures[textureIndex]).value);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture-slice").value);viewError("");try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
@@ -8195,9 +8231,11 @@ function diagnosticSummary(entries){
   for(const entry of entries){
     const n=Number(entry.count||1);
     occurrences+=n;
-    if(entry.severity==="error")errors+=n;
-    else if(entry.severity==="warning")warnings+=n;
-    else info+=n;
+    // Count grouped issues by severity (not occurrences) so summaries distinguish
+    // "issues" from "occurrences". Occurrences are reported separately.
+    if(entry.severity==="error")errors+=1;
+    else if(entry.severity==="warning")warnings+=1;
+    else info+=1;
   }
   return {errors,warnings,info,occurrences,entries:entries.length};
 }
@@ -8206,10 +8244,23 @@ function formatDiagnosticTime(value){
 }
 function renderDiagnostics(){
   const session=diagnosticSummary(diagnostics);
-  const issueCount=session.errors+session.warnings;
+  const entries=diagnosticsForScope(diagnosticsScope);
+  const scoped=diagnosticSummary(entries);
+  // Badge counts grouped warning/error issues in the active scope (not session-wide
+  // occurrences) so it matches the visible list and distinguishes issues from repeats.
+  const issueCount=entries.filter(entry=>entry.severity==="error"||entry.severity==="warning").length;
+  const scopeLabel=diagnosticsScope==="current"?"current asset":"session history";
   for(const id of ["diagnostics-count","diagnostics-count-2"]){
     const element=$(id);if(!element)continue;
-    element.textContent=String(issueCount);element.hidden=issueCount===0;
+    element.textContent=String(issueCount);
+    element.hidden=issueCount===0;
+    element.title=issueCount?issueCount+" warning/error issue"+(issueCount===1?"":"s")+" in "+scopeLabel:"";
+  }
+  for(const id of ["diagnostics-button","diagnostics-button-2"]){
+    const button=$(id);if(!button)continue;
+    button.title=issueCount
+      ? "Diagnostics: "+issueCount+" warning/error issue"+(issueCount===1?"":"s")+" in "+scopeLabel+". Open for details."
+      : "Diagnostics: no warning/error issues in "+scopeLabel+".";
   }
   const chip=$("stage-warnings");
   if(chip){
@@ -8222,19 +8273,18 @@ function renderDiagnostics(){
   const scopeSession=$("diagnostics-scope-session");
   if(scopeCurrent)scopeCurrent.setAttribute("aria-pressed",String(diagnosticsScope==="current"));
   if(scopeSession)scopeSession.setAttribute("aria-pressed",String(diagnosticsScope==="session"));
-  const entries=diagnosticsForScope(diagnosticsScope);
   const summary=$("diagnostics-summary");
   if(summary){
-    const scopeLabel=diagnosticsScope==="current"?"Current asset":"Session history";
+    const scopeHeading=diagnosticsScope==="current"?"Current asset":"Session history";
     const currentName=selected()?.name?String(selected().name):"No asset selected";
-    const scoped=diagnosticSummary(entries);
-    summary.textContent=scopeLabel+(diagnosticsScope==="current"?" ("+currentName+")":"")+": "
+    summary.textContent=scopeHeading+(diagnosticsScope==="current"?" ("+currentName+")":"")+": "
       +scoped.errors+" error"+(scoped.errors===1?"":"s")+", "
       +scoped.warnings+" warning"+(scoped.warnings===1?"":"s")+", "
       +scoped.info+" info"
       +" · "+scoped.entries+" grouped issue"+(scoped.entries===1?"":"s")
       +" ("+scoped.occurrences+" occurrence"+(scoped.occurrences===1?"":"s")+")"
-      +". Session total: "+session.errors+" error"+(session.errors===1?"":"s")+", "+session.warnings+" warning"+(session.warnings===1?"":"s")+", "+session.info+" info.";
+      +". Session total: "+session.errors+" error"+(session.errors===1?"":"s")+", "+session.warnings+" warning"+(session.warnings===1?"":"s")+", "+session.info+" info"
+      +" ("+session.entries+" grouped, "+session.occurrences+" occurrence"+(session.occurrences===1?"":"s")+").";
   }
   list.replaceChildren();
   for(const entry of entries){
@@ -8428,8 +8478,7 @@ function organizeModelControls(){
   for(const id of ["g1mx-entry-label","g1mx-entry-note","submesh","submesh-note","mesh-groups","wire"])groupOfId[id]="meshes";
   for(const id of ["surface","surface-entry-label","surface-warning","toon-toggle","toon-note","toon-status","sampler-panel"])groupOfId[id]="materials";
   for(const id of ["motion-load","motion-clear","motion-input","motion-camera-panel","motion-unknown","motion-discover","motion-discovery-status","motion-discovery-list"])groupOfId[id]="animation";
-  for(const id of ["obj-export","gltf-export","dae-export","fbx-export","label-model"])groupOfId[id]="export";
-  const groups={meshes:"Meshes",materials:"Materials & stages",animation:"Animation & discovery",export:"Exports & labels"};
+  const groups={meshes:"Meshes & visibility",materials:"Material preview & sampler",animation:"Animation & discovery"};
   const runs=new Map(Object.keys(groups).map(key=>[key,[]]));
   let current=null;
   for(const child of [...controls.children]){
@@ -8458,7 +8507,7 @@ function setupInspectorTabs(){
   // primary controls, so a cross-link always scrolls inside the visible panel.
   for(const [name,ids] of Object.entries({overview:["file-info-section","inspector-overview"],
     model:["model-controls"],textures:["texture-controls","standard-bindings"],
-    more:["collision-controls","cloth-coll-controls","standard-shaders","standard-physics","standard-sound"]}))
+    more:["collision-controls","cloth-coll-controls","research-disclosure","export-controls","standard-shaders","standard-physics","standard-sound"]}))
     for(const id of ids){
       const element=$(id),panel=$("inspector-panel-"+name);
       if(element&&panel)panel.append(element);

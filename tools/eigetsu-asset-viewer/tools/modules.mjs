@@ -116,6 +116,11 @@ export const modules = [
 export const sharedTests = [
   "preview-light.test.mjs",
   "preview-lighting.browser.mjs",
+  "matte-preview.browser.mjs",
+  "diagnostics-history.browser.mjs",
+  "state-integrity-r6.browser.mjs",
+  "welcome-hierarchy.browser.mjs",
+  "inspector-layout-round6.browser.mjs",
   "status-bar-259.browser.mjs",
   "folder-layout-20261229.browser.mjs",
   "folder-disclosure-focus.browser.mjs",
