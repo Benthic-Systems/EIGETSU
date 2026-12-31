@@ -3,7 +3,7 @@ import releases from "../../website/shared/site/release-notes.js";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
-const allowedCategories = new Set(["Asset Viewer", "Image Archive", "Website"]);
+const allowedCategories = new Set(["Asset Viewer", "Dialogue Viewer", "Image Archive", "Website"]);
 const versionPattern = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/;
 const RECEIPT_DEPLOYED_AT = "2026-12-30T15:30:18Z";
 const RECEIPT_DEPLOYED_COMMIT = "a67d91545f24dfd1071f4e246586e8c0f9e4c66e";
