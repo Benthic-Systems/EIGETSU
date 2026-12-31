@@ -200,6 +200,8 @@ export const sharedTests = [
   "explore-camera.browser.mjs",
   "explore-camera-defects.test.mjs",
   "dxbc-fixtures.mjs",
+  "binding-audit.test.mjs",
+  "binding-audit-fixtures.mjs",
   "fixtures.mjs",
   "archer-4d-gap1.browser.mjs",
   "archer-4d-gap2.browser.mjs",
@@ -224,7 +226,9 @@ export const sharedTests = [
 // Source files deliberately kept out of the viewer registry, with the reason.
 // Every src/ entry must be registered above or listed here; the registry test
 // fails otherwise so a forgotten module is a test failure, not a runtime 404.
-export const excluded = [];
+export const excluded = [
+  {file: "binding-audit.js", reason: "Offline DXBC binding diagnostic; no viewer module imports it"}
+];
 
 // Shared website theme files linked by the viewer page. They live outside
 // src/ but are part of the viewer's complete source, so the GPL archive
@@ -286,6 +290,7 @@ export const viewerTests = [...new Set([
 ])];
 // Corpus-dependent tests stay in the repository. The public source download
 // contains only tests that can run without local game files or private paths.
+// The binding-audit tests stay too because the excluded module is not shipped.
 const repositoryOnlyTests = new Set([
   "kidsobjdb.test.mjs", "stage-tree.test.mjs", "stage-placement.test.mjs",
   "stage-bossroom.test.mjs", "model-state.test.mjs", "coherent-preset.test.mjs",
@@ -293,7 +298,8 @@ const repositoryOnlyTests = new Set([
   "skin-1w2j.test.mjs", "g1mm-bind.test.mjs", "input-layout.browser.mjs",
   "dxbc-glsl.browser.mjs", "coherent-iori-46.browser.mjs", "stage-bossroom.browser.mjs",
   "explore-camera-defects.test.mjs", "wasm-translated-render.browser.mjs",
-  "modules.test.mjs", "website.integration.mjs", "explore-nav-ux.browser.mjs"
+  "modules.test.mjs", "website.integration.mjs", "explore-nav-ux.browser.mjs",
+  "binding-audit.test.mjs", "binding-audit-fixtures.mjs"
 ]);
 export const sourceArchiveTests = viewerTests.filter(name => !repositoryOnlyTests.has(name));
 const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};
