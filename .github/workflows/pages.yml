@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           allowed="website/shared/site/release-notes.js tools/website/validate-release-notes.mjs tools/website/stamp-release-build.mjs .github/workflows/pages.yml tools/website/tests/release-notes.test.mjs tools/website/tests/release-build-stamp.test.mjs tools/website/tests/whats-new.browser.mjs tools/website/tests/release-build.browser.mjs tools/website/tests/fixtures/release-notes.candidate.js website/viewer/eigetsu-source.zip"
-          changed="$(git diff --name-only a67d91545f24dfd1071f4e246586e8c0f9e4c66e HEAD)"
+          changed="$(git diff --name-only 375332e97fa9c239a5c50fa45a6a6308161c63a6 HEAD)"
           for file in $changed; do
             case " $allowed " in
               *" $file "*) ;;
@@ -50,10 +50,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          EXPECTED_DEPLOYMENT_ID: "8962455792"
+          EXPECTED_DEPLOYMENT_ID: "8978579108"
           EXPECTED_ENVIRONMENT: "github-pages"
-          EXPECTED_SHA: "a67d91545f24dfd1071f4e246586e8c0f9e4c66e"
-          EXPECTED_STATUS_AT: "2026-12-30T15:30:18Z"
+          EXPECTED_SHA: "375332e97fa9c239a5c50fa45a6a6308161c63a6"
+          EXPECTED_STATUS_AT: "2026-12-31T06:28:53Z"
           EXPECTED_LIVE_URL: "https://benthic-systems.github.io/EIGETSU/"
         run: |
           node --input-type=module <<'NODE'
@@ -117,11 +117,11 @@ jobs:
         if: ${{ inputs.receipt_only }}
         env:
           EIGETSU_RECEIPT_ONLY: "1"
-        run: node tools/website/validate-release-notes.mjs --receipt-only --expected-deployed-at "2026-12-30T15:30:18Z" --expected-deployed-commit "a67d91545f24dfd1071f4e246586e8c0f9e4c66e"
+        run: node tools/website/validate-release-notes.mjs --receipt-only --expected-deployed-at "2026-12-31T06:28:53Z" --expected-deployed-commit "375332e97fa9c239a5c50fa45a6a6308161c63a6"
       - name: Verify baseline confirmed deployed commit
         if: ${{ inputs.receipt_only }}
         run: |
-          node -e "const r=require('./website/shared/site/release-notes.js'); if (!Array.isArray(r) || !r[0] || r[0].deployedCommit !== 'a67d91545f24dfd1071f4e246586e8c0f9e4c66e') { console.error('baseline confirmed deployed commit mismatch'); process.exit(1); }"
+          node -e "const r=require('./website/shared/site/release-notes.js'); if (!Array.isArray(r) || !r[0] || r[0].deployedCommit !== '375332e97fa9c239a5c50fa45a6a6308161c63a6') { console.error('baseline confirmed deployed commit mismatch'); process.exit(1); }"
       - name: Stamp the artifact with its build identity
         if: ${{ !inputs.receipt_only }}
         run: node tools/website/stamp-release-build.mjs
