@@ -3,6 +3,36 @@
 
 export const MAX_RECENT_ENTRIES = 20;
 export const MAX_FAVORITES = 2000;
+
+export function createLatestReadGuard(){
+  let latest=0;
+  return {
+    begin(){return ++latest;},
+    isCurrent(request){return request===latest;},
+    commit(request,apply){
+      if(request!==latest)return false;
+      apply();
+      return true;
+    },
+  };
+}
+
+// Both the list and toggle refresh replace the same identity set.
+export function createFavoriteIdentityReader(store, identities){
+  const reads=createLatestReadGuard();
+  return {
+    async loadFavorites(){
+      const request=reads.begin();
+      const rows=await store.loadFavorites();
+      reads.commit(request,()=>{
+        identities.clear();
+        for(const row of rows)identities.add(row.identity);
+      });
+      return rows;
+    },
+  };
+}
+
 const extensions = new Set(["g1m","g1t","ktid","kidsobjdb","g1a","g2a","g1s","g1e","efpl","g1mx","g1p","g1cox","grp","133d2c3b","swg","g1em","rigbin","kidsrender","kidstask","5b2970fc","texinfo","mtl","g1co","kts","ktsr","srsa","sgcbin","file","kscl","bin","2a7f3f74","g1n","1a6300fd","sclshape","6dbd6ea6"]);
 const boundedText = (value, limit) => typeof value === "string" && value.length > 0 && value.length <= limit;
 const boundedCount = (value, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= 0 && value <= max;

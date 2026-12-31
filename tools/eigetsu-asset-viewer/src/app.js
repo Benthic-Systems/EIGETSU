@@ -188,7 +188,7 @@ function discardLinkedMovie(){
 const favoritesRecentStore=favoritesRecent.createFavoritesRecentStore();
 const favoriteIdentities=new Set();
 const savedListRead=favoritesRecent.createLatestReadGuard();
-const favoriteIdentityRead=favoritesRecent.createLatestReadGuard();
+const favoriteIdentityRead=favoritesRecent.createFavoriteIdentityReader(favoritesRecentStore,favoriteIdentities);
 let folderPaths=new WeakMap(),currentHandle=null,savedRecord=null,rememberEnabled=true;
 let persistenceRevision=0,connectAttempt=0,storageVersion=null,storageAuthority=0,forgetFailed=false,storageReady=false,storageRecovery=false,preferencePending=false,forgetConflict=false;
 let storageMessage="Save the folder and its index in this browser.";
@@ -1226,11 +1226,7 @@ function scheduleFolderList(){
 }
 // Metadata-only favorite toggles bound to the existing favorites store.
 async function refreshFavoriteIdentities(){
-  const request=favoriteIdentityRead.begin();
-  try{
-    const rows=await favoritesRecentStore.loadFavorites();
-    favoriteIdentityRead.commit(request,()=>{favoriteIdentities.clear();for(const rec of rows)favoriteIdentities.add(rec.identity);});
-  }
+  try{await favoriteIdentityRead.loadFavorites();}
   catch{}
 }
 function favoriteRecordForEntry(entry){
@@ -1451,9 +1447,8 @@ function listFavorites(restoreFocus){
   if(!restoreFocus){root.replaceChildren();setLibraryCount(0);}
   const query=$("search").value;
   // Resolve stored favorites against the current folder/catalog/demo state.
-  favoritesRecentStore.loadFavorites().then(records=>{
+  favoriteIdentityRead.loadFavorites().then(records=>{
     if(!savedListRead.isCurrent(request)||libraryTab!=="favorites")return;
-    favoriteIdentities.clear();for(const rec of records)favoriteIdentities.add(rec.identity);
     const matches=filterSavedRecords(records,query);
     const focus=captureFavoriteFocus(restoreFocus,root);
     root.replaceChildren();
@@ -1484,7 +1479,7 @@ function listFavorites(restoreFocus){
     setLibraryCount(count);
     restoreFavoriteFocus(focus,root);
   }).catch(()=>{
-    if(libraryTab!=="favorites")return;
+    if(!savedListRead.isCurrent(request)||libraryTab!=="favorites")return;
     if(restoreFocus&&!root.contains(restoreFocus.button))return;
     if(!restoreFocus&&root.childElementCount)return;
     const focused=restoreFocus&&document.activeElement===restoreFocus.button;
@@ -1515,7 +1510,7 @@ function listRecent(){
     }
     if(!matches.length) root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:query.trim()&&available.length?"No matching recent items.":"No recent items."}));
     setLibraryCount(count);
-  }).catch(()=>{ if(libraryTab!=="recent"||root.childElementCount)return; root.replaceChildren(); root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"Could not load recent items."})); setLibraryCount(0); });
+  }).catch(()=>{ if(!savedListRead.isCurrent(request)||libraryTab!=="recent"||root.childElementCount)return; root.replaceChildren(); root.append(Object.assign(document.createElement("p"),{className:"empty-list",textContent:"Could not load recent items."})); setLibraryCount(0); });
 }
 function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}

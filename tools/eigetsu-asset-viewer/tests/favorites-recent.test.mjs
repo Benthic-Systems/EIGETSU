@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFavorite, readRecent, addFavorite, removeFavorite, isFavorite,
-  recordRecent, validateFolderIdentity, createFavoritesRecentStore, createLatestReadGuard, MAX_RECENT_ENTRIES} from "../src/favorites-recent.js";
+  recordRecent, validateFolderIdentity, createFavoritesRecentStore, createLatestReadGuard, createFavoriteIdentityReader, MAX_RECENT_ENTRIES} from "../src/favorites-recent.js";
 
 const base = {identity:"folder:Game|a", kind:"folder", name:"a.g1m", folderName:"Game", path:"Game/a.g1m", ext:"g1m", size:10, lastModified:5};
 
@@ -110,4 +110,22 @@ test("an older favorite identity refresh cannot overwrite a newer refresh", asyn
   resolveOlder([{identity:"old favorite"}]);
   await olderRefresh;
   assert.deepEqual([...identities], ["new favorite"]);
+});
+
+test("list and refresh share identity ordering in either start and completion order", async () => {
+  for(const first of ["list","refresh"])for(const newestFirst of [true,false]){
+    const pending=[], identities=new Set(["initial"]);
+    const reader=createFavoriteIdentityReader({
+      loadFavorites(){return new Promise((resolve,reject)=>pending.push({resolve,reject}));}
+    },identities);
+    const paths=[first,first==="list"?"refresh":"list"];
+    const reads=paths.map(()=>reader.loadFavorites());
+    const finish=async index=>{
+      pending[index].resolve([{identity:paths[index]}]);
+      await reads[index];
+    };
+    if(newestFirst){await finish(1);await finish(0);}
+    else {await finish(0);assert.deepEqual([...identities],["initial"]);await finish(1);}
+    assert.deepEqual([...identities],[paths[1]],first+" first, newestFirst="+newestFirst);
+  }
 });

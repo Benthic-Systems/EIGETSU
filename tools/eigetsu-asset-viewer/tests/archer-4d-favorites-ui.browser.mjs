@@ -29,11 +29,17 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "archer-4d-fav-ui-"));
   const server = createServer(async (req, res) => {
-    const name = new URL(req.url, "http://127.0.0.1").pathname.slice(1) || "index.html";
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    const website = process.env.EIGETSU_TEST_WEBSITE === "1";
+    const name = website ? (pathname.startsWith("/viewer/") ? pathname.slice(8) || "index.html" : pathname.slice(1)) :
+      pathname.slice(1) || "index.html";
     if (req.method !== "GET" || !assets.has(name)) { res.writeHead(404).end(); return; }
     try {
       let bytes;
-      if (name.startsWith("fonts/")) {
+      if (website) {
+        const siteName=name.startsWith("fonts/")||name.startsWith("shared/") ? name : "viewer/"+name;
+        bytes=await readFile(new URL("../../../website/"+siteName,import.meta.url));
+      } else if (name.startsWith("fonts/")) {
         try { bytes = await readFile(new URL("../" + name, import.meta.url)); }
         catch (error) { if (error.code !== "ENOENT") throw error; bytes = await readFile(new URL("../../../website/" + name, import.meta.url)); }
       } else bytes = await readFile(new URL("../src/" + name, import.meta.url));
@@ -84,7 +90,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", {width:1440,height:900,deviceScaleFactor:1,mobile:false});
   const navigate = async query => {
-    await send("Page.navigate", {url: origin + "/" + query});
+    await send("Page.navigate", {url: origin + (process.env.EIGETSU_TEST_WEBSITE === "1" ? "/viewer/" : "/") + query});
     await waitFor(async () => {
       try { return await evaluate('!!document.querySelector("#folder-remember") && !document.querySelector("#folder-remember").disabled && !!document.querySelector("#favorites-tab")'); }
       catch { return false; }
@@ -334,54 +340,133 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     idbCount: (await readStore("favorites")).length,
     idbRecords: (await readStore("favorites")).map(r => [r.folderName, r.name])};
 
-  // Step 7: delayed Favorites and Recent reads cannot overwrite a newer
-  // result after switching away and re-entering the corresponding tab.
+  // Hold actual readonly transaction completions until the test releases them.
+  // A task boundary after release lets the store and rendering promise chains run.
   await evaluate(`(()=>{
     const descriptor=Object.getOwnPropertyDescriptor(IDBTransaction.prototype,"oncomplete");
     if(!descriptor?.set)throw new Error("IDB transaction completion hook unavailable");
-    window.__savedListReadDelays={};window.__savedListReadQueued=[];
+    const holds=new Map(),queued=new Map(),completed=[];let next=0;
+    const barrier=()=>new Promise(resolve=>{
+      const channel=new MessageChannel();
+      channel.port1.onmessage=()=>{channel.port1.close();channel.port2.close();resolve();};
+      channel.port2.postMessage(null);
+    });
+    window.__savedReads={
+      hold(store){const id=++next;holds.set(id,store);return id;},
+      queued(id){return queued.has(id);},
+      async release(id,fail=false){
+        const item=queued.get(id);if(!item)throw new Error("No held read: "+id);
+        const store=item.store;queued.delete(id);
+        if(fail)item.tx.onerror(new Event("error"));
+        else item.handler.call(item.tx,new Event("complete"));
+        await barrier();completed.push(store);return completed.filter(x=>x===store).length;
+      },
+      restore(){if(holds.size||queued.size)throw new Error("Unreleased reads");Object.defineProperty(IDBTransaction.prototype,"oncomplete",descriptor);}
+    };
     Object.defineProperty(IDBTransaction.prototype,"oncomplete",{
       configurable:true,enumerable:descriptor.enumerable,
-      get(){return descriptor.get.call(this)},
+      get(){return descriptor.get.call(this);},
       set(handler){
-        const store=this.objectStoreNames.item(0),delay=window.__savedListReadDelays[store];
-        if(handler&&delay){delete window.__savedListReadDelays[store];descriptor.set.call(this,event=>{
-          window.__savedListReadQueued.push(store);setTimeout(()=>handler.call(this,event),delay);
-        });}
-        else descriptor.set.call(this,handler);
-      },
+        const store=this.objectStoreNames.item(0);
+        const held=[...holds].find(([,name])=>name===store);
+        if(handler&&this.mode==="readonly"&&held){
+          const [id]=held;holds.delete(id);
+          descriptor.set.call(this,()=>queued.set(id,{tx:this,handler,store}));
+        }else descriptor.set.call(this,handler);
+      }
     });
   })()`);
-  const raceFavorite = name => ({identity:"race:"+name,kind:"catalog",name,folderName:null,createdAt:Date.now()});
-  const raceRecent = name => ({identity:"race:"+name,kind:"catalog",name,folderName:null,openedAt:Date.now()});
-  await writeStore("favorites", [raceFavorite("Old favorite")]);
-  await writeStore("recent", [raceRecent("Current recent")]);
-  await mouseClick("#recent-tab");
-  await waitFor(async () => (await uiRows()).includes("Current recent"), "initial recent list", 10000);
-  await evaluate('window.__savedListReadDelays.favorites=500;window.__savedListReadQueued=[]');
-  await mouseClick("#favorites-tab");
-  await waitFor(async () => (await evaluate('window.__savedListReadQueued.includes("favorites")')), "delayed older Favorites read", 10000);
-  await writeStore("favorites", [raceFavorite("Current favorite")]);
-  await mouseClick("#recent-tab");
-  await waitFor(async () => (await uiRows()).includes("Current recent"), "switch away from older Favorites read", 10000);
-  await mouseClick("#favorites-tab");
-  await waitFor(async () => (await uiRows()).join() === "Current favorite", "re-entered Favorites list", 10000);
-  await evaluate('new Promise(resolve=>setTimeout(resolve,600))');
-  const favoritesAfterRace = await uiRows();
-  assert.deepEqual(favoritesAfterRace, ["Current favorite"], "late Favorites read cannot replace the re-entered list");
+  const hold=store=>evaluate("window.__savedReads.hold("+JSON.stringify(store)+")");
+  const waitHeld=id=>waitFor(()=>evaluate("window.__savedReads.queued("+id+")"),"held read "+id,10000);
+  const release=(id,fail=false)=>evaluate("window.__savedReads.release("+id+","+fail+")");
+  const folderToggle=async(name,pressed)=>waitFor(async()=>(await uiToggles()).some(x=>x.name===name&&x.pressed===pressed),"folder toggle "+name+" "+pressed,10000);
 
-  await evaluate('window.__savedListReadDelays.recent=500;window.__savedListReadQueued=[]');
-  await mouseClick("#recent-tab");
-  await waitFor(async () => (await evaluate('window.__savedListReadQueued.includes("recent")')), "delayed older Recent read", 10000);
-  await writeStore("recent", [raceRecent("Current recent after re-entry")]);
-  await mouseClick("#favorites-tab");
-  await waitFor(async () => (await uiRows()).join() === "Current favorite", "switch away from older Recent read", 10000);
-  await mouseClick("#recent-tab");
-  await waitFor(async () => (await uiRows()).join() === "Current recent after re-entry", "re-entered Recent list", 10000);
-  await evaluate('new Promise(resolve=>setTimeout(resolve,600))');
-  const recentAfterRace = await uiRows();
-  assert.deepEqual(recentAfterRace, ["Current recent after re-entry"], "late Recent read cannot replace the re-entered list");
-  result.steps.step7ReadRace = {favorites:favoritesAfterRace, recent:recentAfterRace};
+  // Older refresh completes after a newer list read.
+  await mouseClick("#folder-tab");
+  await folderToggle(a1,"false");
+  const originalFavorites=await readStore("favorites");
+  const oldRefresh=await hold("favorites");
+  await clickToggle(a1);
+  await waitHeld(oldRefresh);
+  await writeStore("favorites",originalFavorites);
+  await clickRailTab("#favorites-tab");
+  await waitFor(async()=>(await uiRows()).includes(a2),"newer favorites list",10000);
+  assert.equal(await release(oldRefresh),1,"older refresh continuation ran");
+  await mouseClick("#folder-tab");
+  await folderToggle(a1,"false");await folderToggle(a2,"true");
+
+  // Older list completes after a newer refresh from an existing toggle.
+  await evaluate(`window.__savedToggle=[...document.querySelectorAll("#library-list .asset-row-wrap")]
+    .find(w=>w.querySelector(".asset-name")?.textContent===${JSON.stringify(a1)}).querySelector(".fav-toggle");true`);
+  const oldList=await hold("favorites");
+  await clickRailTab("#favorites-tab");
+  await waitHeld(oldList);
+  const newRefresh=await hold("favorites");
+  await evaluate("window.__savedToggle.click();true");
+  await waitHeld(newRefresh);
+  assert.equal(await release(newRefresh),2,"newer refresh continuation ran");
+  assert.equal(await release(oldList),3,"older list continuation ran");
+  await waitFor(async()=>(await uiRows()).includes(a2),"older list rendered",10000);
+  await mouseClick("#folder-tab");
+  await folderToggle(a1,"true");await folderToggle(a2,"true");
+
+  // Exercise both real list renderers through tab re-entry, including stale
+  // failures and the count while a Recent read is pending.
+  const raceFavorite=name=>({identity:"race:"+name,kind:"catalog",name,folderName:null,createdAt:Date.now()});
+  const raceRecent=name=>({identity:"race:"+name,kind:"catalog",name,folderName:null,openedAt:Date.now()});
+  const count=()=>evaluate('document.querySelector("#library-count").textContent');
+  await writeStore("recent",[raceRecent("Initial recent")]);
+  const races=[];
+  for(const [store,tab,other,make] of [
+    ["favorites","#favorites-tab","#recent-tab",raceFavorite],
+    ["recent","#recent-tab","#favorites-tab",raceRecent]
+  ]){
+    for(const fail of [false,true]){
+      await clickRailTab(other);
+      await waitFor(async()=>(await uiRows()).length>0,"initial other list",10000);
+      await writeStore(store,[make("Old "+store)]);
+      const old=await hold(store);
+      await clickRailTab(tab);
+      await waitHeld(old);
+      if(store==="recent")assert.equal(await count(),"0","pending Recent resets count");
+      await writeStore(store,[make("Current "+store)]);
+      await mouseClick(other);
+      await waitFor(async()=>(await uiRows()).length>0,"other list rendered",10000);
+      await mouseClick(tab);
+      await waitFor(async()=>(await uiRows()).join()==="Current "+store,"re-entered "+store,10000);
+      const before={rows:await uiRows(),toggles:await uiToggles(),count:await count()};
+      const completed=await release(old,fail);
+      assert.ok(completed>0,"held "+store+" completion ran");
+      const after={rows:await uiRows(),toggles:await uiToggles(),count:await count()};
+      assert.deepEqual(after,before,"stale "+store+(fail?" rejection":" success")+" cannot change rendered state");
+      if(store==="favorites")assert.equal(after.toggles[0]?.pressed,"true","favorite indicator remains pressed");
+      races.push({store,fail,rows:after.rows});
+    }
+  }
+  // A stale failure must also leave a newer, still-pending list untouched.
+  for(const [store,tab,other,make] of [
+    ["favorites","#favorites-tab","#recent-tab",raceFavorite],
+    ["recent","#recent-tab","#favorites-tab",raceRecent]
+  ]){
+    await clickRailTab(other);
+    await waitFor(async()=>(await uiRows()).length>0,"initial other list",10000);
+    await writeStore(store,[make("Pending "+store)]);
+    const old=await hold(store);
+    await clickRailTab(tab);await waitHeld(old);
+    await mouseClick(other);
+    const newer=await hold(store);
+    await mouseClick(tab);await waitHeld(newer);
+    assert.equal(await count(),"0","pending "+store+" count");
+    await release(old,true);
+    assert.deepEqual(await uiRows(),[],"stale rejection leaves pending rows empty");
+    assert.equal(await evaluate('document.querySelector("#library-list .empty-list")?.textContent??null'),null,
+      "stale rejection cannot display an error");
+    assert.equal(await count(),"0","stale rejection cannot change pending count");
+    await release(newer);
+    await waitFor(async()=>(await uiRows()).join()==="Pending "+store,"newer "+store+" rendered",10000);
+  }
+  await evaluate("window.__savedReads.restore();true");
+  result.steps.step7ReadRace=races;
 
   t.diagnostic("FAV_UI_RESULT " + JSON.stringify(result));
 
