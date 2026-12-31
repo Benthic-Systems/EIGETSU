@@ -460,16 +460,30 @@ button.stage-row[aria-current="true"]{background:var(--selected);border-color:va
 .joints-head .field-note{margin:0}
 .joints-list{list-style:none;margin:9px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel-raised);max-height:300px;overflow:auto}
 .joints-list:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.joint-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 10px;padding:5px 10px 5px calc(10px + var(--depth,0) * 11px);border-bottom:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
+.joint-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 10px;padding:5px 10px 5px calc(10px + min(var(--depth,0) * 11px,30%));border-bottom:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
 .joint-row:last-child{border-bottom:0}
 .joint-row:hover{background:var(--selected)}
 .joint-row[aria-current="true"]{background:var(--selected);box-shadow:inset 3px 0 var(--accent)}
 .joint-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .joint-index{min-width:4ch;color:var(--paper);font-weight:700;font-variant-numeric:tabular-nums}
 .joint-global{min-width:5ch;color:var(--accent);font-variant-numeric:tabular-nums}
+.joint-parent{font-variant-numeric:tabular-nums}
 .joint-trs{font-family:ui-monospace,Consolas,monospace;color:var(--dim);overflow-wrap:anywhere}
 .joints-detail{min-height:1.5em;margin:8px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
-@media(max-width:600px){.joints-head h3{font-size:19px}.joint-row{padding-left:calc(8px + var(--depth,0) * 7px)}}
+@media(max-width:600px){.joints-head h3{font-size:19px}.joint-row{padding-left:calc(8px + min(var(--depth,0) * 7px,30%))}}
+.joints-search{width:100%;min-width:0;box-sizing:border-box;padding:8px 9px;background:var(--viewer-sunken);color:var(--text);border:1px solid var(--line);border-radius:8px}
+.joints-match{margin:0}
+/* Cloth and collision tables scroll inside their own focusable region: wide
+   columns stay in the table and the sticky header stays with its rows. A region
+   is never taller than the inspector pane around it (--pane-height, app.js). */
+.tech-scroll{flex:none;max-height:clamp(110px,min(var(--pane-height,372px) - 12px,55vh),360px);margin-top:8px}
+.tech-scroll .bind-table th,.tech-scroll .bind-table td{padding:5px 8px;vertical-align:top}
+.tech-scroll .bind-table thead th{letter-spacing:.04em}
+#coll-rows td:not(.bind-more),#cloth-mesh-rows td:nth-child(-n+3):not(.bind-more),
+#dynamics-record-rows td:not(.bind-more),#dynamics-distance-rows td:not(.bind-more),
+#dynamics-raw-rows td:nth-child(-n+4):not(.bind-more){white-space:nowrap}
+#cloth-mesh-rows td:nth-child(4){min-width:18ch}
+#dynamics-raw-rows td:nth-child(5){min-width:18ch}
 /* G1M material parameter table: read-only groups ordered by material index. */
 .params-panel{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 .params-panel>summary{cursor:pointer;display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;color:var(--paper)}
@@ -583,7 +597,8 @@ body.library-collapsed .library .rail-expand{display:grid}
 body.inspector-collapsed .inspector>*:not(.rail-expand){display:none}
 body.inspector-collapsed .inspector .rail-expand{display:grid}
 #timeline{height:var(--timeline-height,auto)}
-.timeline{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-top:1px solid var(--line);overflow:hidden}
+body.timeline-collapsed #timeline{height:auto;min-height:44px}
+.timeline{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-top:1px solid var(--line);overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}
 .timeline-head{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;min-height:40px}
 .timeline-title{margin:0 6px 0 0}
 .timeline-spacer{flex:1}
@@ -693,17 +708,18 @@ body>.statusbar{grid-row:4}
 .stage-warnings{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--viewer-status-warn-border);color:var(--viewer-status-warn-text);background:var(--viewer-status-warn-surface);border-radius:999px;padding:2px 9px;font-size:11px}
 #notice{margin:6px 12px;padding:7px 11px;font-size:12.5px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #preview-notice{margin:0 0 8px}
-/* 6: one-row timeline. */
-.timeline-row{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:40px;overflow:hidden}
-.timeline-row .field.inline{display:flex;flex-direction:row;align-items:center;gap:5px;margin:0;white-space:nowrap;font-size:11.5px}
+/* 6: responsive animation timeline. */
+.timeline-row{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:40px;flex:none;flex-wrap:wrap;overflow:visible}
+.timeline-row .field.inline{display:flex;flex-direction:row;align-items:center;gap:5px;margin:0;white-space:nowrap;font-size:11.5px;flex:none}
 .timeline-row .field.inline select{width:auto;max-width:200px;padding:4px 6px}
-.timeline-row .check-row.inline{font-size:11.5px;gap:5px;padding:0}
+.timeline-row .check-row.inline{font-size:11.5px;gap:5px;padding:0;white-space:nowrap;flex:none}
 .timeline-row .timeline-scrub{flex:1 1 180px;min-width:120px}
 .timeline-row .timeline-scrub input{width:100%}
+.timeline-row #motion-frame-readout{flex:none;white-space:nowrap}
 .timeline-row #motion-status{flex:0 1 220px;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.timeline-row .timeline-title{margin:0 2px 0 0}
-.timeline-row #motion-play{width:auto;min-width:52px;padding:3px 8px}
-body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(#motion-select):not(#motion-play):not(#timeline-collapse):not(#motion-frame-readout){display:none}
+.timeline-row .timeline-title{margin:0 2px 0 0;flex:none}
+.timeline-row #motion-play{width:auto;min-width:52px;padding:3px 8px;flex:none}
+body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(:has(>#motion-select)):not(#motion-play):not(#timeline-collapse):not(#motion-frame-readout){display:none}
 /* Topbar pill is the folder management entry. */
 .folder-pill{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--muted);cursor:pointer}
 .folder-pill:hover{border-color:var(--accent)}
@@ -1860,3 +1876,33 @@ dialog.help-dialog .dialog-body{overflow:auto;padding:16px 20px 20px;display:fle
 .advanced-lighting{margin:8px 0}
 .advanced-lighting summary{cursor:pointer}
 .light-control{display:flex;align-items:center;gap:8px;margin:4px 0}
+
+/* Optional static two-model comparison (#269). */
+.viewport.comparing{height:auto;min-height:390px;overflow:visible}
+.viewport.comparing>#model-canvas,.viewport.comparing>.texture-wrap,.viewport.comparing>.bind-wrap,.viewport.comparing>.view-error,.viewport.comparing>.view-bottom{display:none}
+.compare-panel{padding:62px 15px 15px;display:grid;gap:12px;color:var(--text)}
+.compare-panel[hidden]{display:none}
+.compare-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.compare-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.compare-note{font-size:12px;color:var(--muted)}
+.compare-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.compare-sync{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--text)}
+.compare-sync input{width:16px;height:16px;accent-color:var(--accent)}
+.compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.compare-pane{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 35%,transparent);overflow:hidden}
+.compare-pane-head,.compare-pane-foot{display:flex;align-items:center;gap:8px;padding:8px 10px;min-width:0;flex-wrap:wrap}
+.compare-pane-head{background:var(--viewer-overlay-panel-solid);border-bottom:1px solid var(--line)}
+.compare-pane-foot{border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.compare-slot-badge{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:11px;font-weight:750;background:var(--selected);color:var(--paper);flex:none}
+.compare-select-label{font-size:11px;font-weight:750;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.compare-pane-head select,.compare-mesh select{max-width:100%;min-width:0;padding:6px 8px;border-radius:8px;border:1px solid var(--control-line);background:var(--panel-raised);color:var(--text);font-size:13px}
+.compare-select-label+select{flex:1}
+.compare-canvas-wrap{position:relative;min-height:260px;height:clamp(260px,36vh,440px)}
+.compare-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.compare-canvas:active{cursor:grabbing}
+.compare-state{position:absolute;inset:0;display:grid;place-items:center;padding:18px;text-align:center;font-size:13px;color:var(--muted);overflow-wrap:anywhere;pointer-events:none}
+.compare-pane-name{font-weight:650;color:var(--text);overflow-wrap:anywhere;flex:1 1 140px}
+.compare-identity{color:var(--muted);font-size:11px;overflow-wrap:anywhere;flex:1 1 140px}
+.compare-mesh{display:inline-flex;align-items:center;gap:5px;flex:none}
+@media(max-width:850px){.compare-grid{grid-template-columns:1fr}.compare-canvas-wrap{height:clamp(200px,30vh,320px)}}
+@media(max-width:600px){.compare-panel{padding:96px 9px 10px}.compare-actions{width:100%}.compare-actions .view-button{min-height:44px}.compare-pane-head select{flex:1 1 100%}.compare-pane-foot{gap:6px}.compare-mesh{flex:1 1 100%;justify-content:flex-end}}

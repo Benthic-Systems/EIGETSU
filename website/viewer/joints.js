@@ -28,6 +28,24 @@ function vector(value, length) {
   return out;
 }
 
+// Exact lookup over the decoded IDs a row already carries; joints have no
+// decoded names, so there is no text matching. A bare number matches the local
+// or the global ID. Returns null for an empty query and undefined for a query
+// that is not one of these forms.
+export function jointMatcher(query) {
+  const text = String(query ?? "").trim().toLowerCase();
+  if (!text) return null;
+  if (text === "root") return row => row.parent === null;
+  if (text === "unmapped") return row => row.globalId === null;
+  const match = /^(#|g|parent\s*#?)?\s*(\d+)$/.exec(text);
+  if (!match) return undefined;
+  const id = Number(match[2]);
+  if (!match[1]) return row => row.index === id || row.globalId === id;
+  if (match[1] === "#") return row => row.index === id;
+  if (match[1] === "g") return row => row.globalId === id;
+  return row => row.parent === id;
+}
+
 // Parent-first joint rows with hierarchy depth and bind TRS. Parents that are
 // negative, out of range, non-integer or the joint itself become roots, and a
 // parent cycle is walked once from its lowest index, so malformed skeletons

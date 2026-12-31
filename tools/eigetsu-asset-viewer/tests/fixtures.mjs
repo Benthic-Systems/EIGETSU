@@ -57,7 +57,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   }
   return chunk;
 }
-export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
+export function g1m({start=0,indices=[0,1,2,0,2,3],positions=null,primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
   skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,clothIndexTypes=[5,5,5,5],clothIndexValues=null,clothDeform=false,tangentOffset=null,uv1Offset=null,g1mm=null}={}) {
   if(clothStreams){
     positionType=3;
@@ -69,8 +69,9 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   if(blend && extraWeightOffset+16>stride)stride=extraWeightOffset+16;
   if(tangentOffset!==null && stride<tangentOffset+16)stride=tangentOffset+16;
   if(uv1Offset!==null && stride<uv1Offset+8)stride=uv1Offset+8;
-  const pts=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
-  let vertex=b((start+4)*stride);
+  const pts=positions??[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
+  const pointCount=pts.length;
+  let vertex=b((start+pointCount)*stride);
   pts.forEach((p,i)=>{const at=(i+start)*stride;
     p.forEach((v,j)=>{if(positionType===11)vertex.writeUInt16LE(v?0x3c00:0,at+2*j);else vertex.writeFloatLE(v,at+4*j);});
     if(clothStreams){
@@ -106,19 +107,19 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   });
   if(mixedUV){
     const duplicate=Buffer.from(vertex);
-    for(let i=0;i<4;i++)duplicate.writeFloatLE(NaN,(start+i)*stride+uvOffset);
+    for(let i=0;i<pointCount;i++)duplicate.writeFloatLE(NaN,(start+i)*stride+uvOffset);
     vertex=cat(vertex,duplicate);
   }
-  const vertexCount=(start+4)*(mixedUV?2:1);
+  const vertexCount=(start+pointCount)*(mixedUV?2:1);
   const jointStride=extraJointOnly?8:4;
-  const jointData=blend?Buffer.from(Array.from({length:(start+4)*jointStride},(_,i)=>{
+  const jointData=blend?Buffer.from(Array.from({length:(start+pointCount)*jointStride},(_,i)=>{
     const slot=i%jointStride;
     if(slot===0)return jointValue;
     if(extraJointOnly && slot===4)return jointOnlyValue;
     return 0;
   })):null;
   const vbRecord=blend
-    ?cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex,u32(0),u32(jointStride),u32(start+4),u32(0),jointData)
+    ?cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex,u32(0),u32(jointStride),u32(start+pointCount),u32(0),jointData)
     :cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex);
   const vb=section(0x10004,cat(u32(blend?2:1),vbRecord));
   const attr=(offset,type,semantic,layer=0,ref=0)=>{const x=b(8);x.writeUInt16LE(ref,0);x.writeUInt16LE(offset,2);x.writeUInt16LE(type,4);x[6]=semantic;x[7]=layer;return x;};
@@ -166,7 +167,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],primitive=3,positionType=2,st
   indices.forEach((v,i)=>indexBits===8?idx.writeUInt8(v,i):indexBits===16?idx.writeUInt16LE(v,i*2):idx.writeUInt32LE(v,i*4));
   const padded=cat(idx,b((4-idx.length%4)%4));
   const ib=section(0x10007,cat(u32(1),u32(indices.length),u32(indexBits),u32(0),padded));
-  const subRecords=submeshes??[{paletteIndex,materialIndex,primitives:[{primitive,vertexStart:start,vertexCount:4,indexStart:0,indexCount:indices.length}]}];
+  const subRecords=submeshes??[{paletteIndex,materialIndex,primitives:[{primitive,vertexStart:start,vertexCount:pointCount,indexStart:0,indexCount:indices.length}]}];
   const subs=section(0x10008,cat(u32(subRecords.length),subRecords.map(s=>cat(
     u32(s.flags??submeshFlags),u32(0),u32(s.paletteIndex??paletteIndex),u32(0),u32(0),u32(s.groupIndex??groupIndex),u32(s.materialIndex??materialIndex),u32(0),u32(s.primitives.length),
     s.primitives.map(p=>cat(u32(p.primitive??3),u32(p.vertexStart??start),u32(p.vertexCount??4),u32(p.indexStart??0),u32(p.indexCount??indices.length)))

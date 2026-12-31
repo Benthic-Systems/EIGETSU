@@ -8,6 +8,7 @@ import {ExploreCamera,boxesFromShapes,boundsFromPositions,applyStageCameraContro
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,DEFAULT_PREVIEW_GLOSS,DEFAULT_PREVIEW_POINT_LIGHT,normalizePreviewLight,normalizePreviewLightPreset,normalizePreviewGloss,normalizePreviewPointLight,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
+import {ComparisonController,COMPARE_SLOTS,compareIdentity} from "./compare.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
@@ -57,7 +58,7 @@ import {createMovieLinkUI} from "./movie-link-ui.js";
 import {manifest as WISH_CAPTION_MANIFEST} from "./wish-caption-manifest.js";
 import {resolveExactLocalMovie} from "./catalog-movie-match.js";
 import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
-import {jointRows} from "./joints.js";
+import {jointRows,jointMatcher} from "./joints.js";
 import {bindPoseMap,computeWorlds} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {SAMPLER_POLICY_VERSION,ROLES,UNKNOWN_ENGINE_STATE,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel} from "./sampler-policy.js";
@@ -85,6 +86,7 @@ const library=[
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
 let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
+let comparison=null;
 let persistedPreviewLight={...DEFAULT_PREVIEW_LIGHT};
 try{const saved=JSON.parse(localStorage.getItem("eigetsu-preview-light")||"null");if(saved)persistedPreviewLight=normalizePreviewLight(saved);}catch{}
 let persistedPreviewGloss=DEFAULT_PREVIEW_GLOSS,lastNonZeroGloss=DEFAULT_PREVIEW_GLOSS;
@@ -903,6 +905,7 @@ function removeSessionItem(id){
   removal.timer=setTimeout(()=>{const at=pendingSessionRemovals.findIndex(entry=>entry.id===removal.id);if(at>=0){pendingSessionRemovals.splice(at,1);ensureSessionOrder();renderSessionRemovals();}},8000);
   if(item.kind==="texture"){cancelThumbnails();textureCache.clear();}
   if(wasActive){releaseMovieUrl();current=next?.id??"";textureIndex=0;textureSlice=0;surface="";surfaceIndex=-1;}
+  comparison?.refreshModels();
   if(current)show();else list();
   const rows=[...$("library-list").querySelectorAll(".asset-row-wrap")];
   (rows[Math.min(Math.max(0,focusIndex),rows.length-1)]?.querySelector(".session-remove")??$("files-tab")).focus({preventScroll:true});
@@ -924,6 +927,7 @@ function undoSessionRemoval(id){
   library.splice(insertAt<0?library.length:insertAt,0,removal.item);
   if(removal.wasActive&&current===removal.fallbackId&&sessionSelectionRevision===removal.selectionRevision){current=removal.item.id;textureIndex=0;textureSlice=0;surface="";surfaceIndex=-1;}
   renderSessionRemovals();
+  comparison?.refreshModels();
   if(removal.item.kind==="texture"){cancelThumbnails();textureCache.clear();}
   list();if(current)show();
   $("library-list").querySelector(`[data-session-id="${CSS.escape(removal.item.id)}"] .session-remove`)?.focus({preventScroll:true});
@@ -2496,6 +2500,7 @@ function applyPreviewLighting(patch={}) {
   persistedPreviewLight=vp.setPreviewLight(payload);
   try{localStorage.setItem("eigetsu-preview-light",JSON.stringify(persistedPreviewLight));}catch{}
   syncPreviewLightingUI();
+  refreshCompareAppearance();
 }
 function applyPreviewGloss(value) {
   const vp = ensureViewport();
@@ -2503,6 +2508,7 @@ function applyPreviewGloss(value) {
   if(persistedPreviewGloss>0)lastNonZeroGloss=persistedPreviewGloss;
   try{localStorage.setItem("eigetsu-preview-gloss",String(persistedPreviewGloss));}catch{}
   syncPreviewLightingUI();
+  refreshCompareAppearance();
 }
 function readPointLightPositionInputs() {
   return ["x", "y", "z"].map(axis => {
@@ -2525,6 +2531,7 @@ function applyPreviewPointLight(patch={}) {
   persistedPreviewPointLight = vp.setPreviewPointLight(next);
   try{localStorage.setItem("eigetsu-preview-point-light",JSON.stringify(persistedPreviewPointLight));}catch{}
   syncPreviewLightingUI();
+  refreshCompareAppearance();
 }
 function resetPreviewLighting() {
   const vp = ensureViewport();
@@ -2536,6 +2543,7 @@ function resetPreviewLighting() {
   try{localStorage.removeItem("eigetsu-preview-gloss");}catch{}
   try{localStorage.removeItem("eigetsu-preview-point-light");}catch{}
   syncPreviewLightingUI();
+  refreshCompareAppearance();
 }
 function setLightDialFromPointer(event){
   const dial=$("light-dial"),r=dial.getBoundingClientRect();
@@ -3243,7 +3251,7 @@ async function autoLinkModel(item){
 // line mirrors the focused joint's full TRS.
 const jointNumber=(value,digits)=>Number.isFinite(value)?value.toFixed(digits):String(value);
 const jointVector=(values,digits=3)=>values.map(value=>jointNumber(value,digits)).join(", ");
-let jointRowsData=[],jointRowElements=[];
+let jointRowsData=[],jointRowElements=[],jointRowsSkeleton=null,jointRowsTotal=0;
 function jointDetail(row){
   return "Joint "+row.index+" · "+(row.globalId===null?"global unmapped":"global "+row.globalId)+
     " · "+(row.parent===null?"root":"parent "+row.parent)+" · depth "+row.depth+
@@ -3258,9 +3266,11 @@ function setJointActive(position){
 function renderJoints(skeleton){
   const panel=$("joints-panel"),list=$("joints-list");
   jointRowsData=[];jointRowElements=[];list.replaceChildren();$("joints-detail").textContent="";
+  // The lookup belongs to one skeleton: re-rendering it keeps the query.
+  if(skeleton!==jointRowsSkeleton){jointRowsSkeleton=skeleton;$("joints-search").value="";}
   if(!skeleton?.joints?.length){panel.hidden=true;return;}
   const result=jointRows(skeleton);
-  jointRowsData=result.rows;panel.hidden=false;
+  jointRowsData=result.rows;jointRowsTotal=result.total;panel.hidden=false;
   $("joints-summary").textContent=fmt(result.total)+" joint"+(result.total===1?"":"s")+
     (result.truncated?" · showing the first "+fmt(result.rows.length):"")+
     " · parent-first order · arrow keys move through the rows";
@@ -3271,22 +3281,46 @@ function renderJoints(skeleton){
     item.title=jointDetail(row);
     item.append(node("span","#"+row.index,"joint-index"),
       node("span",row.globalId===null?"-":"G"+row.globalId,"joint-global"),
+      node("span",row.parent===null?"root":"parent "+row.parent,"joint-parent"),
       node("span","T "+jointVector(row.translation)+" · R "+jointVector(row.rotation),"joint-trs"));
     item.addEventListener("focus",()=>setJointActive(position));
     item.addEventListener("click",()=>item.focus());
     list.append(item);jointRowElements.push(item);
   }
+  filterJoints();
+}
+// Hides non-matching rows; the rows, their order and their values are unchanged.
+function filterJoints(){
+  const matches=jointMatcher($("joints-search").value),status=$("joints-match");
+  let shown=0;
+  for(const [position,item] of jointRowElements.entries()){
+    item.hidden=!!matches&&!matches(jointRowsData[position]);
+    if(!item.hidden)shown++;
+  }
+  status.hidden=matches===null;
+  const scope=jointRowsTotal>jointRowsData.length?"the first "+fmt(jointRowsData.length)+" listed joints":fmt(jointRowsData.length)+" joint"+(jointRowsData.length===1?"":"s");
+  status.textContent=matches===null?"":
+    matches===undefined?"Not a joint ID search. Try 12, #12, G40, parent 3, root or unmapped.":
+    fmt(shown)+" match"+(shown===1?"":"es")+" in "+scope+".";
 }
 function moveJointFocus(event){
-  if(!jointRowElements.length)return;
-  const current=jointRowElements.indexOf(document.activeElement);
+  const rows=jointRowElements.filter(row=>!row.hidden);
+  if(!rows.length)return;
+  const current=rows.indexOf(document.activeElement);
   let position;
-  if(event.key==="ArrowDown")position=current<0?0:Math.min(current+1,jointRowElements.length-1);
-  else if(event.key==="ArrowUp")position=current<0?jointRowElements.length-1:Math.max(current-1,0);
+  if(event.key==="ArrowDown")position=current<0?0:Math.min(current+1,rows.length-1);
+  else if(event.key==="ArrowUp")position=current<0?rows.length-1:Math.max(current-1,0);
   else if(event.key==="Home")position=0;
-  else if(event.key==="End")position=jointRowElements.length-1;
+  else if(event.key==="End")position=rows.length-1;
   else return;
-  event.preventDefault();jointRowElements[position].focus();
+  event.preventDefault();rows[position].focus();
+}
+function jointSearchKey(event){
+  if(event.key==="Escape"&&event.target.value){
+    event.preventDefault();event.stopPropagation();event.target.value="";filterJoints();
+  }else if(event.key==="ArrowDown"||event.key==="Enter"){
+    event.preventDefault();jointRowElements.find(row=>!row.hidden)?.focus();
+  }
 }
 // Material parameter table: read-only groups from the 0x10003 section. The
 // submesh binding pairs groups with materials when present; without it the
@@ -4014,8 +4048,17 @@ function updateModelMeshes(item,vp,keepCamera){
       "Cloth and material effects are not applied."+labels,"warning");
   }
 }
+// A different asset starts its research tables at the first row and column.
+// A browser restores a hidden region's old offset when it is shown again, so
+// each region is replaced by a fresh copy holding the same table.
+function resetTechScroll(){
+  for(const region of document.querySelectorAll(".tech-scroll")){
+    const fresh=region.cloneNode();fresh.append(...region.childNodes);region.replaceWith(fresh);
+  }
+}
 function showModel(item,{keepCamera=false}={}){
   previewModelItem=item;
+  if(!keepCamera)resetTechScroll();
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
   const model=item.data,meshes=model.submeshes;
   // Raw cloth streams are never exportable, including while previewed.
@@ -6257,7 +6300,7 @@ function show(){
   else if(item.kind==="physics")showG1P(item);
   else if(item.kind==="g1cox")showG1COX(item);
   else if(item.kind==="kscl")showKSCL(item);
-  else if(item.kind==="g1co")showG1CO(item);
+  else if(item.kind==="g1co"){if(changed)resetTechScroll();showG1CO(item);}
   else if(item.kind==="ktsr")showKTSR(item);
   else if(item.kind==="texture-slots")showKTS(item);
   else if(item.kind==="movie")showMovie(item);
@@ -6312,6 +6355,7 @@ async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=
   if(generation===loadGeneration&&folderLive()){
     if(direct&&!openedItem)return "failed";
     if(openedItem){current=openedItem.id;textureIndex=0;surface="";}
+    if(opened)comparison?.refreshModels();
     const target=requestedTarget;if(!direct&&!navigation&&!folderKey)requestedCatalogHash=null;
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);
     if(match){current=match.id;textureIndex=0;surface="";}
@@ -6789,6 +6833,7 @@ $("clear").addEventListener("click",()=>{
   autoLinkToken++;linkedTextures=[];linkedBytes=0;linkedStageIncomplete=false;cancelThumbnails();
   rampItemId="";rampTextureIndex=-1;rampSlice=0;
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
+  comparison?.refreshModels();
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
   current=library[0].id;surface="";textureIndex=0;textureCache.clear();show();
@@ -7540,7 +7585,7 @@ $("ktsr-entry").addEventListener("change",()=>{stopKtsrAudio();ktsrCache=null;
     entry?"Entry "+ktsrEntryIndex()+" has no identification header.":"",id?"":"warn");});
 $("ktsr-play").addEventListener("click",()=>void playKtsrEntry());
 $("ktsr-save").addEventListener("click",()=>saveKtsrEntry());
-$("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}});
+$("wire").addEventListener("change",()=>{if(viewport){viewport.wire=$("wire").checked;viewport.request();}refreshCompareAppearance();});
 $("collision-overlay").addEventListener("change",()=>{viewport?.setCollisionVisible($("collision-overlay").checked);});
 $("coll-overlay").addEventListener("change",()=>{viewport?.setClothVisible($("coll-overlay").checked);});
 $("nuno-overlay").addEventListener("change",()=>{viewport?.setNunoVisible($("nuno-overlay").checked);});
@@ -7657,8 +7702,14 @@ $("auto-link").addEventListener("change",()=>{
   }
 });
 $("joints-list").addEventListener("keydown",moveJointFocus);
-$("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}});
-$("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}});
+$("joints-search").addEventListener("input",()=>{$("joints-list").scrollTop=0;filterJoints();});
+$("joints-search").addEventListener("keydown",jointSearchKey);
+// Research table regions size themselves to the visible inspector pane, which
+// is much shorter than the window in the tablet and split layouts.
+const inspectorPane=document.querySelector("#preview-inspector>.inspector-content");
+new ResizeObserver(()=>inspectorPane.style.setProperty("--pane-height",inspectorPane.clientHeight+"px")).observe(inspectorPane);
+$("grid-button").addEventListener("click",()=>{if(viewport){viewport.grid=!viewport.grid;$("grid-button").setAttribute("aria-pressed",String(viewport.grid));viewport.request();}refreshCompareAppearance();});
+$("cull-button").addEventListener("click",()=>{if(viewport){viewport.cull=!viewport.cull;$("cull-button").setAttribute("aria-pressed",String(viewport.cull));viewport.request();}refreshCompareAppearance();});
 $("fit").addEventListener("click",()=>viewport?.reset());
 $("light-direction-number").addEventListener("input",()=>applyPreviewLighting({yawDeg:Number($("light-direction-number").value)}));
 $("light-intensity").addEventListener("input", applyPreviewLighting);
@@ -9206,6 +9257,128 @@ void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();}
   document.addEventListener("keydown",event=>{if(event.key!=="Escape")return;for(const [b,p] of pairs)if(!$(p).hidden){close($(b),$(p),true);event.stopPropagation();break;}});
   document.addEventListener("pointerdown",event=>{for(const [b,p] of pairs){const button=$(b),panel=$(p);if(!panel.hidden&&!panel.contains(event.target)&&!button.contains(event.target))close(button,panel);}});
 }
+
+// ---- Optional static two-model comparison (#269) ----
+// Only already-admitted local models from this session are offered, so no new
+// decoded geometry or texture bytes enter the JS heap (MAX_SESSION still caps
+// them). Each pane owns one small WebGL2 context that uploads static geometry
+// only: no animation, physics, translated shaders or material texture uploads.
+// Exiting disposes both contexts and leaves the single preview untouched.
+const compareDom={
+  toggle:$("compare-toggle"), panel:$("compare-panel"), sync:$("compare-sync"),
+  reset:$("compare-reset"), exit:$("compare-exit"),
+  slots:Object.fromEntries(COMPARE_SLOTS.map(slot=>{
+    const id=slot.toLowerCase();
+    return [slot,{
+      select:$("compare-model-"+id), mesh:$("compare-mesh-"+id),
+      name:$("compare-name-"+id), identity:$("compare-identity-"+id),
+      state:$("compare-state-"+id), wrap:$("compare-canvas-wrap-"+id),
+      modelKey:"", meshKey:""
+    }];
+  }))
+};
+const compareLocalModels=()=>library.filter(item=>!item.demo&&item.kind==="model");
+const compareModelById=id=>library.find(item=>String(item.id)===String(id)&&!item.demo&&item.kind==="model")??null;
+function refreshCompareAppearance(){comparison?.refreshAppearance();}
+function applyCompareAppearance(vp){
+  vp.setPreviewLight(viewport?.getPreviewLight?.()??persistedPreviewLight);
+  vp.setPreviewGloss(viewport?.getPreviewGloss?.()??persistedPreviewGloss);
+  vp.setPreviewPointLight(viewport?.getPreviewPointLight?.()??persistedPreviewPointLight);
+  vp.grid=viewport?.grid??overlayPreference("grid");
+  vp.cull=viewport?.cull??false;
+  vp.wire=viewport?.wire??$("wire")?.checked??false;
+  vp.request();
+}
+function createCompareViewport(slot){
+  const wrap=compareDom.slots[slot].wrap;
+  const canvas=document.createElement("canvas");
+  canvas.id="compare-canvas-"+slot.toLowerCase();
+  canvas.className="compare-canvas";
+  canvas.tabIndex=0;
+  canvas.setAttribute("aria-label","Model "+slot+" interactive 3D preview. Drag to orbit. Scroll to zoom. F resets this view.");
+  wrap.append(canvas);
+  return new ModelViewport(canvas, null, {preserveFitOnResize: true});
+}
+function disposeCompareViewport(slot,vp){
+  vp.dispose?.();
+  compareDom.slots[slot].wrap.querySelector("canvas")?.remove();
+}
+function renderCompareState(state){
+  const active=state.active;
+  compareDom.toggle.setAttribute("aria-pressed",String(active));
+  compareDom.panel.hidden=!active;
+  $("viewport").classList.toggle("comparing",active);
+  compareDom.sync.checked=state.sync;
+  const modelKey=state.models.map(m=>encodeURIComponent(m.id)+"|"+encodeURIComponent(m.name)).join(",");
+  for(const slot of COMPARE_SLOTS){
+    const ui=compareDom.slots[slot],s=state.slots[slot];
+    if(ui.modelKey!==modelKey){
+      ui.select.replaceChildren(option("","No model"));
+      for(const m of state.models)ui.select.append(option(m.id,m.name));
+      ui.modelKey=modelKey;
+    }
+    // Controller state is authoritative: never preserve a stale DOM value.
+    ui.select.value=state.models.some(m=>m.id===s.modelId)?s.modelId:"";
+    ui.state.textContent=s.message||"";
+    ui.state.hidden=!s.message;
+    ui.name.textContent=s.status==="ready"?s.name:"No local model selected";
+    const identity=s.identity;
+    ui.identity.hidden=!identity;
+    if(identity){ui.identity.textContent=identity.text;ui.identity.title=identity.detail;}
+    const meshKey=s.meshes.map(m=>encodeURIComponent(m.index)+"|"+encodeURIComponent(m.label)).join(",");
+    if(ui.meshKey!==meshKey){
+      ui.mesh.replaceChildren(option("","All meshes"));
+      for(const m of s.meshes)ui.mesh.append(option(String(m.index),m.label));
+      ui.meshKey=meshKey;
+    }
+    ui.mesh.value=s.visibleMesh||"";
+    ui.mesh.disabled=s.meshes.length===0;
+  }
+}
+comparison=new ComparisonController({
+  createViewport:createCompareViewport,
+  disposeViewport:disposeCompareViewport,
+  getModel:compareModelById,
+  listModels:compareLocalModels,
+  applyAppearance:applyCompareAppearance,
+  describeIdentity:item=>compareIdentity(item,{matches:item.sha256?matchCatalog(catalogEntries(),item.sha256):[]}),
+  onAdmissionRejected:({reason,rejectedWire,stale})=>{
+    if(stale)return;
+    if(rejectedWire){
+      $("wire").checked=false;
+      if(viewport){viewport.wire=false;viewport.request();}
+    }
+    notice(reason,"warning");
+  },
+  onChange:renderCompareState,
+  yieldTurn:()=>new Promise(resolve=>requestAnimationFrame(resolve))
+});
+function closeCompare(){
+  if(!comparison.active)return false;
+  const closed=comparison.close();
+  viewport?.request();
+  compareDom.toggle.focus({preventScroll:true});
+  return closed;
+}
+compareDom.toggle.addEventListener("click",()=>{
+  if(comparison.active)closeCompare();
+  else void comparison.open();
+});
+compareDom.sync.addEventListener("change",()=>comparison.setSync(compareDom.sync.checked));
+compareDom.reset.addEventListener("click",()=>comparison.reset());
+compareDom.exit.addEventListener("click",()=>closeCompare());
+compareDom.panel.addEventListener("keydown",event=>{
+  if(event.key==="Escape"){event.preventDefault();event.stopPropagation();closeCompare();}
+});
+for(const slot of COMPARE_SLOTS){
+  compareDom.slots[slot].select.addEventListener("change",event=>{void comparison.select(slot,event.currentTarget.value);});
+  compareDom.slots[slot].mesh.addEventListener("change",event=>comparison.setMeshVisibility(slot,event.currentTarget.value));
+}
+// Diagnostic budget override lets deterministic synthetic browser tests
+// exercise the 128 MiB comparison cap without multi-hundred-megabyte fixtures.
+window.__EIGETSU_COMPARE__={state:()=>comparison.state(),cameras:()=>comparison.debugCameraStates(),
+  active:()=>comparison.active,budget:()=>comparison.geometryBudget,
+  setBudget:bytes=>{comparison.geometryBudget=bytes;return comparison.geometryBudget;}};
 
 // ---- Deep links (Phase 4E, local-only fragment state) ----
 // Hash fragments keep deep-link state on this device: unlike a query string,

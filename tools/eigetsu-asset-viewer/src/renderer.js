@@ -492,10 +492,22 @@ export function collisionOverlayGeometry(shapes, maxSegments = Infinity) {
 }
 
 export class ModelViewport {
-  constructor(canvas, shaders = null) {
+  // preserveFitOnResize is opt-in for comparison panes only: single-view
+  // canvases keep their original request-only resize behavior.
+  constructor(canvas, shaders = null, {preserveFitOnResize = false} = {}) {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
     const gl=this.gl;
+    // Lifecycle bookkeeping: disposal cancels queued frames, removes input
+    // listeners/resize observation and releases this viewport's GL objects.
+    this.disposed=false;this.cameraChangeListener=null;
+    this.abortController=typeof AbortController!=="undefined"?new AbortController():null;
+    this.resizeObserver=null;
+    this.preserveFitOnResize=!!preserveFitOnResize;
+    // Explicit denominator of the normalized orbit zoom, updated only by
+    // camera/layout writes (reset, reframing, model swap, shared snapshot,
+    // input and real viewport resize), never by read-only fitDistance().
+    this.fitDenominator=0;
     // A caller that draws translated game shaders can pass its own program
     // pair; the preview pair stays the default.
     const vs=shaders?.vs??VERT, fs=shaders?.fs??FRAG;
@@ -564,7 +576,17 @@ export class ModelViewport {
     this.cloth=null;this.clothVisible=true;this.nuno=null;this.nunoVisible=true;
     this.topology=null;this.topologyVisible=true;this.stageInstance=null;this.stageInstanceVisible=true;
     this.reset();this.bind();
-    new ResizeObserver(()=>this.request()).observe(canvas);
+    if(typeof ResizeObserver!=="undefined"){
+      // Comparison panes opt in to normalized full-fit-preserving resize:
+      // canvas aspect changes alter fitDistance(), the denominator of the
+      // shared zoom, so distance is rescaled by the new fit (preserving the
+      // manual zoom ratio) instead of drifting into clipping or too far away.
+      this.resizeObserver=new ResizeObserver(()=>{
+        if(this.preserveFitOnResize)this.rescaleForResize();
+        this.request();
+      });
+      this.resizeObserver.observe(canvas);
+    }
   }
   buffer(target,data) {
     const gl=this.gl,b=gl.createBuffer();
@@ -777,7 +799,7 @@ export class ModelViewport {
     if(!overlay)return;
     gl.deleteVertexArray(overlay.vao);
     gl.deleteBuffer(overlay.position);
-    gl.deleteBuffer(overlay.index);
+    if(overlay.index)gl.deleteBuffer(overlay.index);
     this[key]=null;
   }
   // Frame a standalone line overlay: fit the line geometry to the viewport
@@ -877,7 +899,10 @@ export class ModelViewport {
       this.box=this.meshBounds.get(index);
     }
     // Keep the orbit angle while framing the selected geometry.
-    this.selected=index;this.distance=this.demoFrame&&index===-1?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];this.request();
+    const fit=this.fitDistance();
+    this.selected=index;this.distance=this.demoFrame&&index===-1?fit/1.2:fit;this.pan=[0,0,0];
+    if(this.preserveFitOnResize)this.fitDenominator=fit;
+    this.request();
     return true;
   }
   setTexture(image, role = ROLES.UNKNOWN) {
@@ -1015,12 +1040,33 @@ export class ModelViewport {
   setRampIndices(indices) {this.rampIndices=Array.isArray(indices)?indices:null;this.request();}
   // Frame the model by fitting its bounding sphere with a small margin for the
   // actual canvas aspect. Reset view and double-click use the same rule.
+  // Pure read: diagnostics and camera normalization may call this between a
+  // layout change and the ResizeObserver without erasing the old denominator.
   fitDistance(radius = (this.box?.radius ?? 1) * (this.box?.scale ?? 1)) {
     const aspect = this.canvas?.clientWidth && this.canvas?.clientHeight
       ? this.canvas.clientWidth / this.canvas.clientHeight : 1;
     return fitFocusDistance(radius, aspect);
   }
-  reset() {this.yaw=.65;this.pitch=.32;this.distance=this.demoFrame?this.fitDistance()/1.2:this.fitDistance();this.pan=[0,0,0];
+  // Real viewport resize: rescale the orbit distance by the ratio of the new
+  // fit to the recorded denominator so a full fit stays a full fit and a manual
+  // zoom keeps its normalized ratio. Never guesses a constraining axis.
+  rescaleForResize() {
+    if(this.disposed||!this.preserveFitOnResize)return;
+    const c=this.canvas;
+    if(!c?.clientWidth||!c?.clientHeight)return;
+    const previous=this.fitDenominator,next=this.fitDistance();
+    if(!Number.isFinite(next)||next<=0)return;
+    if(Number.isFinite(previous)&&previous>0&&Math.abs(next-previous)>1e-9){
+      if(Number.isFinite(this.distance)&&this.distance>0
+        &&!this.cameraOverride&&(!this.fly||this.cameraMode===CAMERA_MODES.ORBIT))
+        this.distance=Math.max(.35,Math.min(35,next*(this.distance/previous)));
+      if(this.cameraSaved&&Number.isFinite(this.cameraSaved.distance)&&this.cameraSaved.distance>0)
+        this.cameraSaved.distance=Math.max(.35,Math.min(35,next*(this.cameraSaved.distance/previous)));
+    }
+    this.fitDenominator=next;
+  }
+  reset() {this.yaw=.65;this.pitch=.32;const fit=this.fitDistance();this.distance=this.demoFrame?fit/1.2:fit;this.pan=[0,0,0];
+    if(this.preserveFitOnResize)this.fitDenominator=fit;
     if(this.fly)this.resetFlyFromOrbit();
     this.request();}
   // Drive the viewport from an authored camera track (G1A opcode 102) instead
@@ -1156,8 +1202,9 @@ export class ModelViewport {
     this.request();
     return this.getPreviewPointLight();
   }
-  request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
+  request() {if(this.disposed)return;if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;if(!this.disposed)this.draw();});}
   draw() {
+    if(this.disposed)return;
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
     const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
@@ -1318,8 +1365,41 @@ export class ModelViewport {
     }
     gl.bindVertexArray(null);
   }
+  setCameraChangeListener(listener) {this.cameraChangeListener=typeof listener==="function"?listener:null;}
+  // User input is a camera write: if it arrives after a layout change but
+  // before the ResizeObserver, settle the pending refit first so the observer
+  // cannot rescale the same distance a second time.
+  notifyCameraChange() {if(!this.disposed){this.rescaleForResize();this.cameraChangeListener?.();}}
+  // A comparison or another secondary preview can be torn down independently
+  // without touching the primary preview viewport.
+  dispose() {
+    if(this.disposed)return;
+    this.disposed=true;
+    if(this.frame){if(typeof cancelAnimationFrame==="function")cancelAnimationFrame(this.frame);this.frame=0;}
+    this.resizeObserver?.disconnect();this.resizeObserver=null;
+    this.abortController?.abort();this.abortController=null;
+    this.cameraChangeListener=null;
+    const gl=this.gl;
+    try{
+      this.clearMeshes();
+      for(const key of ["collision","cloth","nuno","topology","stageInstance","dynamics","clothPins"])this.clearLineOverlay(key);
+      if(this.gridMesh){gl.deleteVertexArray(this.gridMesh.vao);for(const b of this.gridMesh.bufs)gl.deleteBuffer(b);this.gridMesh=null;}
+      if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}
+      for(const texture of this.materialTextures?.values()??[])gl.deleteTexture(texture);
+      this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();
+      for(const sampler of this.samplerCache?.values()??[])gl.deleteSampler?.(sampler);
+      this.samplerOverrides=new Map();this.samplerCache=new Map();
+      this.skinMatrixCache?.clear();this.meshBounds?.clear();
+      if(this.rampTexture){gl.deleteTexture(this.rampTexture);this.rampTexture=null;}
+      if(this.boneTexture){gl.deleteTexture(this.boneTexture);this.boneTexture=null;}
+      if(this.prog){gl.deleteProgram(this.prog);this.prog=null;}
+      gl.getExtension?.("WEBGL_lose_context")?.loseContext?.();
+    }catch{}
+    this.meshes=[];this.modelMeshes=null;
+  }
   bind() {
     const c=this.canvas,pointers=new Map();
+    const on=(type,handler,options)=>{c.addEventListener(type,handler,{...(options||{}),...(this.abortController?{signal:this.abortController.signal}:{})});};
     const panBy=(dx,dy)=>{
       const right=[Math.cos(this.yaw),0,-Math.sin(this.yaw)],scale=this.distance*.0015;
       for(let i=0;i<3;i++)this.pan[i]-=right[i]*dx*scale;
@@ -1329,15 +1409,16 @@ export class ModelViewport {
       const [a,b]=pointers.values();
       return {distance:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
     };
-    c.addEventListener("contextmenu",e=>e.preventDefault());
-    c.addEventListener("pointerdown",e=>{
+    on("contextmenu",e=>e.preventDefault());
+    on("pointerdown",e=>{
       const type=e.pointerType||"mouse";
       if(pointers.size&&(type!=="touch"||pointers.size>=2||[...pointers.values()].some(p=>p.type!=="touch")))return;
       pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,type,pan:e.button===2||e.shiftKey});
       c.setPointerCapture(e.pointerId);
     });
-    c.addEventListener("pointermove",e=>{
+    on("pointermove",e=>{
       const p=pointers.get(e.pointerId);if(!p)return;
+      this.rescaleForResize();
       const exploring=this.cameraMode!==CAMERA_MODES.ORBIT&&!!this.fly;
       if(pointers.size===2&&p.type==="touch"){
         const before=touchPair();p.x=e.clientX;p.y=e.clientY;
@@ -1357,26 +1438,28 @@ export class ModelViewport {
         }else if(p.pan||e.shiftKey)panBy(dx,dy);
         else{this.yaw-=dx*.009;this.pitch=Math.max(-1.5,Math.min(1.5,this.pitch+dy*.009));}
       }
-      this.request();
+      this.request();this.notifyCameraChange();
     });
     for(const name of ["pointerup","pointercancel","lostpointercapture"])
-      c.addEventListener(name,e=>{pointers.delete(e.pointerId);});
-    c.addEventListener("wheel",e=>{e.preventDefault();
+      on(name,e=>{pointers.delete(e.pointerId);});
+    on("wheel",e=>{e.preventDefault();
       // In exploration the wheel adjusts the movement speed (explore-camera.js).
       if(this.fly&&this.cameraMode!==CAMERA_MODES.ORBIT)return;
-      this.distance=Math.max(.35,Math.min(35,this.distance*Math.exp(e.deltaY*.001)));this.request();},{passive:false});
-    c.addEventListener("dblclick",()=>this.reset());
-    c.addEventListener("keydown",e=>{
+      this.rescaleForResize();
+      this.distance=Math.max(.35,Math.min(35,this.distance*Math.exp(e.deltaY*.001)));this.request();this.notifyCameraChange();},{passive:false});
+    on("dblclick",()=>{this.reset();this.notifyCameraChange();});
+    on("keydown",e=>{
       // The free camera owns the keyboard while it is active.
       if(this.fly&&this.cameraMode!==CAMERA_MODES.ORBIT)return;
       if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","-","f","F"].includes(e.key))e.preventDefault();else return;
+      this.rescaleForResize();
       if(e.key==="f"||e.key==="F")this.reset();
       else if(e.key==="+")this.distance=Math.max(.35,this.distance*.9);
       else if(e.key==="-")this.distance=Math.min(35,this.distance*1.1);
       else if(e.key==="ArrowLeft")this.yaw-=.1;
       else if(e.key==="ArrowRight")this.yaw+=.1;
       else this.pitch=Math.max(-1.5,Math.min(1.5,this.pitch+(e.key==="ArrowUp"?.1:-.1)));
-      this.request();
+      this.request();this.notifyCameraChange();
     });
   }
 }
