@@ -85,6 +85,8 @@ export const modules = [
   {file: "input-layout.js", mime: JS, browser: true, test: "input-layout.test.mjs"},
   {file: "renderer.js", mime: JS, browser: true, test: "renderer.test.mjs"},
   {file: "compare.js", mime: JS, browser: true, test: "compare.test.mjs"},
+  {file: "compare-texture-slots.js", mime: JS, browser: true, test: "compare-texture-slots.test.mjs"},
+  {file: "compare-visibility.js", mime: JS, browser: true, test: "compare-visibility.test.mjs"},
   {file: "explore-camera.js", mime: JS, browser: true, test: "explore-camera.test.mjs"},
   {file: "skeleton.js", mime: JS, browser: true, test: "skeleton.test.mjs"},
   {file: "demo.js", mime: JS, browser: true, test: "demo-discovery.test.mjs"},
@@ -117,6 +119,8 @@ export const modules = [
 export const sharedTests = [
   "preview-light.test.mjs",
   "compare.browser.mjs",
+  "compare-texture-binding.browser.mjs",
+  "compare-visibility-controller.test.mjs",
   "preview-lighting.browser.mjs",
   "matte-preview.browser.mjs",
   "point-light.browser.mjs",

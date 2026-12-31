@@ -9,6 +9,7 @@ import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
 import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,DEFAULT_PREVIEW_GLOSS,DEFAULT_PREVIEW_POINT_LIGHT,normalizePreviewLight,normalizePreviewLightPreset,normalizePreviewGloss,normalizePreviewPointLight,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
 import {ComparisonController,COMPARE_SLOTS,compareIdentity} from "./compare.js";
+import {CompareTextureSlots} from "./compare-texture-slots.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
@@ -905,7 +906,7 @@ function removeSessionItem(id){
   removal.timer=setTimeout(()=>{const at=pendingSessionRemovals.findIndex(entry=>entry.id===removal.id);if(at>=0){pendingSessionRemovals.splice(at,1);ensureSessionOrder();renderSessionRemovals();}},8000);
   if(item.kind==="texture"){cancelThumbnails();textureCache.clear();}
   if(wasActive){releaseMovieUrl();current=next?.id??"";textureIndex=0;textureSlice=0;surface="";surfaceIndex=-1;}
-  comparison?.refreshModels();
+  refreshCompareSources();
   if(current)show();else list();
   const rows=[...$("library-list").querySelectorAll(".asset-row-wrap")];
   (rows[Math.min(Math.max(0,focusIndex),rows.length-1)]?.querySelector(".session-remove")??$("files-tab")).focus({preventScroll:true});
@@ -927,7 +928,7 @@ function undoSessionRemoval(id){
   library.splice(insertAt<0?library.length:insertAt,0,removal.item);
   if(removal.wasActive&&current===removal.fallbackId&&sessionSelectionRevision===removal.selectionRevision){current=removal.item.id;textureIndex=0;textureSlice=0;surface="";surfaceIndex=-1;}
   renderSessionRemovals();
-  comparison?.refreshModels();
+  refreshCompareSources();
   if(removal.item.kind==="texture"){cancelThumbnails();textureCache.clear();}
   list();if(current)show();
   $("library-list").querySelector(`[data-session-id="${CSS.escape(removal.item.id)}"] .session-remove`)?.focus({preventScroll:true});
@@ -3122,7 +3123,7 @@ function renderTextureAssignment(){
   $("retry-autolink").disabled=!(selected()?.kind==="model"&&folder.connected);
 }
 function assignmentRecord(state,{required=null,linked=0,missing=0,note=""}={}){
-  textureAssignment={state,required,linked,missing,note,
+  textureAssignment={state,required,linked,missing,note,modelId:selected()?.id??null,
     textures:linkedTextures.map(entry=>{
       const folderEntry=entry.folderKey?folderEntryForKey(entry.folderKey):null;
       const key=textureCacheKey({folderName:folder.name,entry:folderEntry,item:entry,index:0,slice:0});
@@ -3223,6 +3224,7 @@ async function autoLinkModel(item){
     linkedStageIncomplete=failed>0||result.missing.length>0||result.truncated;
     textureProgress("applying",{done:applied,total:required,missing:failed});
     surfaceOptions();refreshStagePanel();
+    if(comparison?.active)renderCompareState(comparison.state());
     if(stageRows.length&&!linkedStageIncomplete)autoAssignTextures();
     const missing=result.missing.length+failed;
     let message="Linked "+fmt(linkedTextures.length)+" texture"+(linkedTextures.length===1?"":"s")+", "+fmt(missing)+" missing.";
@@ -3231,6 +3233,7 @@ async function autoLinkModel(item){
     autolinkStatus(message,linkedStageIncomplete?"warn":"ok",origin);
     assignmentRecord(linkedStageIncomplete?"Missing":"Complete",{required,linked:applied,missing,
       note:linkedStageIncomplete?"The texture chain is incomplete; stage resolution is withheld.":"Every required texture was applied."});
+    if(comparison?.active)renderCompareState(comparison.state());
     textureProgress(linkedStageIncomplete?"missing":"complete",{done:applied,total:required,missing,
       message:linkedStageIncomplete?message:undefined});
   }catch(error){
@@ -6367,7 +6370,7 @@ async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=
   if(generation===loadGeneration&&folderLive()){
     if(direct&&!openedItem)return "failed";
     if(openedItem){current=openedItem.id;textureIndex=0;surface="";}
-    if(opened)comparison?.refreshModels();
+    if(opened)refreshCompareSources();
     const target=requestedTarget;if(!direct&&!navigation&&!folderKey)requestedCatalogHash=null;
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);
     if(match){current=match.id;textureIndex=0;surface="";}
@@ -6845,7 +6848,7 @@ $("clear").addEventListener("click",()=>{
   autoLinkToken++;linkedTextures=[];linkedBytes=0;linkedStageIncomplete=false;cancelThumbnails();
   rampItemId="";rampTextureIndex=-1;rampSlice=0;
   collisionShapes=null;collisionItemId=null;viewport?.setCollisionShapes(null);$("collision-controls").hidden=true;
-  comparison?.refreshModels();
+  refreshCompareSources();
   if(viewport){viewport.setRampTexture(null);viewport.toon=false;viewport.setMaterialTextures(new Map());}
   $("toon-toggle").checked=false;refreshToonStatus();
   current=library[0].id;surface="";textureIndex=0;textureCache.clear();show();
@@ -9274,7 +9277,8 @@ void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();}
 // Only already-admitted local models from this session are offered, so no new
 // decoded geometry or texture bytes enter the JS heap (MAX_SESSION still caps
 // them). Each pane owns one small WebGL2 context that uploads static geometry
-// only: no animation, physics, translated shaders or material texture uploads.
+// only: no animation, physics or translated shaders. Each pane may upload its
+// own selected local material textures from already-decoded G1T entries.
 // Exiting disposes both contexts and leaves the single preview untouched.
 const compareDom={
   toggle:$("compare-toggle"), panel:$("compare-panel"), sync:$("compare-sync"),
@@ -9286,7 +9290,9 @@ const compareDom={
       select:$("compare-model-"+id), mesh:$("compare-mesh-"+id),
       name:$("compare-name-"+id), identity:$("compare-identity-"+id),
       state:$("compare-state-"+id), wrap:$("compare-canvas-wrap-"+id),
-      modelKey:"", meshKey:""
+      visibilityCount:$("compare-visibility-count-"+id), visibilityMode:$("compare-visibility-mode-"+id), groupList:$("compare-group-list-"+id),
+      textureSource:$("compare-texture-source-"+id), textureStatus:$("compare-texture-status-"+id),
+      groupKey:"", modelKey:"", meshKey:""
     }];
   }))
 };
@@ -9316,6 +9322,12 @@ function disposeCompareViewport(slot,vp){
   vp.dispose?.();
   compareDom.slots[slot].wrap.querySelector("canvas")?.remove();
 }
+// Session file additions/removals and texture auto-link completion can change
+// the pane texture options without changing the compare model list.
+function refreshCompareSources(){
+  comparison?.refreshModels();
+  if(comparison?.active)renderCompareState(comparison.state());
+}
 function renderCompareState(state){
   const active=state.active;
   compareDom.toggle.setAttribute("aria-pressed",String(active));
@@ -9331,6 +9343,12 @@ function renderCompareState(state){
   const modelKey=state.models.map(m=>encodeURIComponent(m.id)+"|"+encodeURIComponent(m.name)).join(",");
   for(const slot of COMPARE_SLOTS){
     const ui=compareDom.slots[slot],s=state.slots[slot];
+    const textureSelection=compareTextureSelections[slot];
+    if(textureSelection.modelId&&textureSelection.modelId!==s.modelId){
+      compareTextureSlots.clear(slot,"Model changed; pane texture cleared.");
+      textureSelection.itemId="";textureSelection.index=-1;textureSelection.modelId=s.modelId;textureSelection.lease=null;textureSelection.committed=null;textureSelection.sourceKey="";
+    }
+    syncCompareTextureSources(slot,s);
     if(ui.modelKey!==modelKey){
       ui.select.replaceChildren(option("","No model"));
       for(const m of state.models)ui.select.append(option(m.id,m.name));
@@ -9352,7 +9370,221 @@ function renderCompareState(state){
     }
     ui.mesh.value=s.visibleMesh||"";
     ui.mesh.disabled=s.meshes.length===0;
+    renderCompareTextureSource(slot,s);
+    const groups=s.groups??[],visibleCount=groups.filter(group=>group.visible).length;
+    ui.visibilityCount.textContent=groups.length?`${visibleCount}/${groups.length} groups`:"No groups";
+    ui.visibilityMode.textContent=s.visibility?.kind==="custom"?"Custom":s.visibility?.kind==="verified"?"Verified":s.visibility?"Default":"Default";
+    // Rebuild only when group identity/count changes; visibility updates keep
+    // the existing checkbox nodes so keyboard focus survives a Space toggle.
+    const groupKey=groups.map(group=>encodeURIComponent(group.key)+"|"+encodeURIComponent(group.label)+"|"+group.count).join(",");
+    if(ui.groupKey!==groupKey){
+      ui.groupList.replaceChildren();
+      for(const group of groups){
+        const label=document.createElement("label");label.className="compare-group-toggle";
+        const input=document.createElement("input");input.type="checkbox";input.checked=group.visible;input.dataset.groupKey=group.key;input.setAttribute("aria-label",`${group.label} group visibility`);
+        input.addEventListener("change",()=>comparison.setGroupVisibility(slot,group.key,input.checked));
+        const text=document.createElement("span");text.textContent=group.label;
+        const count=document.createElement("small");count.textContent=String(group.count);
+        label.append(input,text,count);ui.groupList.append(label);
+      }
+      if(!groups.length)ui.groupList.append(node("span","No decoded mesh groups","compare-visibility-count"));
+      ui.groupKey=groupKey;
+    }else for(const input of ui.groupList.querySelectorAll("input[data-group-key]")){
+      const group=groups.find(group=>group.key===input.dataset.groupKey);
+      if(group&&input.checked!==group.visible)input.checked=group.visible;
+    }
   }
+}
+const compareTextureBudget=64*1024*1024;
+const compareTextureSelections=Object.fromEntries(COMPARE_SLOTS.map(slot=>[slot,{itemId:"",index:-1,modelId:"",generation:0,lease:null,committed:null,sourceKey:""}]));
+const compareTextureCleanupFailures=[];
+let compareTextureDecodeCount=0;
+function compareTextureIdentity(slot){
+  const s=comparison.slots[slot],selection=compareTextureSelections[slot];
+  return JSON.stringify([folderGeneration,slot,s?.modelId??"",selection.itemId,selection.index,selection.generation]);
+}
+function compareTextureItems(modelId){
+  const local=library.filter(item=>item?.kind==="texture"&&!item.demo);
+  // Linked G1T entries follow session load order, matching the single preview's
+  // Auto-assign list; this is not provenance-verified stage order.
+  const modelLinked=textureAssignment?.modelId===modelId&&textureAssignment.state==="Complete"&&!linkedStageIncomplete?linkedTextures:[];
+  return [...modelLinked,...local];
+}
+function compareTextureSourceOptions(slot){
+  const s=comparison.slots[slot],model=compareModelById(s?.modelId);
+  const items=model?compareTextureItems(model.id):library.filter(item=>item?.kind==="texture"&&!item.demo);
+  const rows=model?stageAssignments({textureStages:model.data?.textureStages,materialCount:model.data?.materialCount,textureItems:items}):[];
+  const targets=assignableTargets(rows);
+  const key=(targets.length?"@model:"+targets.length+";":"")+items.map(item=>item.id+"|"+item.name+"|"+item.data.textures.length).join(";");
+  return {items,targets,key};
+}
+// Byte admission uses parsed G1T dimensions only: no BC7 decompression or GL
+// allocation happens until CompareTextureSlots accepts the descriptor. Manual
+// selections charge two copies (source decode + GPU upload); model stages
+// charge the sum over every resolved material, covering both copies.
+function compareTexturePlan(slot,identity){
+  if(compareTextureIdentity(slot)!==identity)return null;
+  const selected=compareTextureSelections[slot],model=compareModelById(selected.modelId);
+  if(!model)return null;
+  if(selected.itemId==="@model"){
+    const rows=stageAssignments({textureStages:model.data?.textureStages,materialCount:model.data?.materialCount,textureItems:compareTextureItems(model.id)});
+    const roles=new Map(),planned=[];let transientBytes=0,bytes=0;
+    for(const target of assignableTargets(rows)){
+      const meta=textureItem(target.itemId)?.data?.textures?.[target.index];
+      if(!meta?.supported||!Number.isSafeInteger(meta.width)||!Number.isSafeInteger(meta.height)||
+        meta.width<1||meta.height<1||!Number.isSafeInteger(meta.width*meta.height*4))return null;
+      const itemBytes=meta.width*meta.height*4;
+      const row=stageAssignmentIndex(rows).get(target.material+":"+target.itemId+":"+target.index);
+      const role=classifyTextureRole({usage:row?.stage?.type}).role;
+      if(role!==ROLES.UNKNOWN)roles.set(target.material,role);
+      planned.push({material:target.material,itemId:target.itemId,index:target.index,bytes:itemBytes});
+      transientBytes+=itemBytes;bytes+=itemBytes*2;
+      if(!Number.isSafeInteger(transientBytes)||!Number.isSafeInteger(bytes))return null;
+    }
+    if(!planned.length||bytes<=0)return null;
+    return Object.freeze({identity,bytes,evidence:"complete",detail:"Linked session-order G1T stages · "+planned.length+" material texture(s)",
+      payload:Object.freeze({planned,roles,transientBytes})});
+  }
+  const item=textureItem(selected.itemId),meta=item?.data?.textures?.[selected.index];
+  if(!item||!Number.isSafeInteger(selected.index)||selected.index<0||!meta?.supported||
+    !Number.isSafeInteger(meta.width)||!Number.isSafeInteger(meta.height)||meta.width<1||meta.height<1||
+    !Number.isSafeInteger(meta.width*meta.height*4))return null;
+  const itemBytes=meta.width*meta.height*4,bytes=itemBytes*2;
+  if(!Number.isSafeInteger(bytes)||bytes<=0)return null;
+  const rows=stageAssignments({textureStages:model.data?.textureStages,materialCount:model.data?.materialCount,textureItems:compareTextureItems(model.id)});
+  const role=roleForTextureSelection({usage:null,rows,itemId:item.id,index:selected.index}).role;
+  return Object.freeze({identity,bytes,evidence:"complete",detail:item.name+" · Texture "+selected.index+" · local decoded source",
+    payload:Object.freeze({itemId:item.id,index:selected.index,bytes:itemBytes,role,itemName:item.name})});
+}
+function compareTextureDecode(item,index){
+  compareTextureDecodeCount++;
+  return getTexture(item,index);
+}
+function compareTextureImages(payload){
+  if(payload.planned){
+    const images=new Map();
+    for(const target of payload.planned){
+      const image=compareTextureDecode(textureItem(target.itemId),target.index);
+      if(!image?.rgba||image.rgba.byteLength!==target.bytes)return null;
+      images.set(target.material,image);
+    }
+    return {images,roles:payload.roles,transientBytes:payload.transientBytes};
+  }
+  const image=compareTextureDecode(textureItem(payload.itemId),payload.index);
+  if(!image?.rgba||image.rgba.byteLength!==payload.bytes||!Number.isSafeInteger(image.width)||
+    !Number.isSafeInteger(image.height)||image.width<1||image.height<1||
+    image.rgba.byteLength!==image.width*image.height*4)return null;
+  return {image,role:payload.role,itemName:payload.itemName,index:payload.index};
+}
+function compareTextureStatusText(slot,state,selection){
+  const cleanup=compareTextureCleanupFailures.filter(entry=>entry.slot===slot).length;
+  const suffix=cleanup?" · "+cleanup+" cleanup failure(s) quarantined":"";
+  return (state.status==="complete"?state.detail:
+    state.status==="retained"?"Previous texture remains: "+state.detail:
+    state.pendingStatus==="uploading"?"Uploading local texture…":
+    state.status==="unresolved"?(selection.itemId?"No assignment. "+state.detail:"No texture assigned. Choose a loaded local G1T entry."):state.detail)+suffix;
+}
+function syncCompareTextureSources(slot,s){
+  const selection=compareTextureSelections[slot],{items,targets,key}=compareTextureSourceOptions(slot);
+  const available=selection.itemId==="@model"?targets.length>0:
+    selection.itemId?items.some(item=>item.id===selection.itemId&&item.data?.textures?.[selection.index]?.supported):true;
+  if(selection.itemId&&!available){
+    // Removing the selected G1T (or clearing auto-linked stages) releases that
+    // pane's texture and resets its selector; no stale source can be restored.
+    compareTextureSlots.clear(slot,"Selected texture source removed; pane texture cleared.");
+    selection.itemId="";selection.index=-1;selection.committed=null;selection.lease=null;selection.sourceKey="";selection.modelId=s.modelId;
+  }else if(selection.itemId==="@model"&&selection.sourceKey&&selection.sourceKey!==key){
+    // Linked G1T order changed while @model was active: re-resolve staged
+    // material textures for the same pane selection.
+    selection.generation++;
+    selection.sourceKey=key;
+    void compareTextureSlots.select(slot,compareTextureIdentity(slot));
+  }
+}
+function renderCompareTextureSource(slot,s){
+  const ui=compareDom.slots[slot],selection=compareTextureSelections[slot];
+  const {items,targets,key}=compareTextureSourceOptions(slot);
+  if(ui.textureSource.dataset.itemsKey!==key){
+    const keep=ui.textureSource.value;ui.textureSource.replaceChildren(option("","No texture"));
+    if(targets.length)ui.textureSource.append(option("@model","Linked session-order G1T stages · "+targets.length+" materials"));
+    for(const item of items)for(let index=0;index<(item.data?.textures?.length??0);index++){
+      const image=item.data.textures[index];if(!image?.supported)continue;
+      ui.textureSource.append(option(item.id+"|"+index,item.name+" · "+index+" · "+image.width+" × "+image.height));
+    }
+    ui.textureSource.dataset.itemsKey=key;
+    if([...ui.textureSource.options].some(x=>x.value===keep))ui.textureSource.value=keep;
+  }
+  const value=selection.itemId==="@model"?"@model":selection.itemId&&selection.index>=0?selection.itemId+"|"+selection.index:"";
+  if(ui.textureSource.value!==value)ui.textureSource.value=value;
+  ui.textureSource.disabled=s.status!=="ready"||(items.length===0&&targets.length===0);
+  ui.textureStatus.textContent=compareTextureStatusText(slot,compareTextureSlots.state(slot),selection);
+}
+const compareTextureSlots=new CompareTextureSlots({
+  budgetBytes:compareTextureBudget,
+  resolve:({slot,identity})=>compareTexturePlan(slot,identity),
+  assign:({slot,identity,descriptor,signal})=>{
+    const s=comparison.slots[slot],vp=s.viewport,payload=descriptor.payload;
+    if(signal.aborted||!vp||vp.disposed||s.status!=="ready")throw Error("Pane is no longer ready.");
+    const built=compareTextureImages(payload);
+    if(!built)throw Error("Decoded texture size did not match the admitted plan.");
+    const selection=compareTextureSelections[slot],lease={};
+    const stage=vp.stageMaterialResources({images:built.images,roles:built.roles,
+      ...(built.image?{fallbackImage:built.image,fallbackRole:built.role}:{}),
+      preflight:plan=>plan.bytes+(built.transientBytes??built.image.rgba.byteLength)===descriptor.bytes?{ok:true}:{ok:false,reason:"Texture size changed after preflight."},
+      onCleanupFailure:failure=>{
+        selection.cleanupFailed=true;
+        if(compareTextureCleanupFailures.length<64)compareTextureCleanupFailures.push({
+          slot,texture:String(failure?.texture?.id??failure?.texture),message:String(failure?.error?.message??failure?.error)});
+      }});
+    if(signal.aborted||!comparison.active||s.modelId!==selection.modelId||compareTextureIdentity(slot)!==identity){
+      vp.rollbackMaterialResources(stage);throw Object.assign(Error("Texture selection became stale."),{stale:true});
+    }
+    if(!vp.commitMaterialResources(stage,{isCurrent:()=>!signal.aborted&&comparison.active&&s.status==="ready"&&s.modelId===selection.modelId})){
+      throw Error("Renderer rejected the staged texture.");
+    }
+    selection.lease=lease;
+    selection.committed={itemId:selection.itemId,index:selection.index};
+    selection.sourceKey=compareTextureSourceOptions(slot).key;
+    return {dispose(){
+      if(selection.lease!==lease)return;
+      selection.lease=null;
+      if(vp.disposed)return;
+      try{vp.setMaterialTextures(new Map());vp.setTexture(null);}
+      catch(error){
+        selection.cleanupFailed=true;
+        if(compareTextureCleanupFailures.length<64)compareTextureCleanupFailures.push({
+          slot,texture:"pane textures",message:String(error?.message??error)});
+        throw error;
+      }
+    }};
+  },
+  onChange:state=>{
+    const ui=compareDom.slots[state.slot];if(!ui)return;
+    ui.textureStatus.textContent=compareTextureStatusText(state.slot,state,compareTextureSelections[state.slot]);
+  }
+});
+function selectCompareTexture(slot,value){
+  const selection=compareTextureSelections[slot],s=comparison.slots[slot];
+  const [itemId,indexText]=String(value||"").split("|");
+  selection.itemId=itemId||"";selection.index=itemId?Number(indexText):-1;selection.modelId=s.modelId;selection.generation++;
+  if(!itemId){
+    compareTextureSlots.clear(slot,"Pane texture cleared.");
+    // Clearing must discard the committed identity so a later failed selection
+    // cannot resurrect the cleared option in the dropdown.
+    selection.committed=null;selection.lease=null;selection.sourceKey="";
+    renderCompareState(comparison.state());return;
+  }
+  const identity=compareTextureIdentity(slot);
+  void compareTextureSlots.select(slot,identity).then(result=>{
+    // A rejected selection keeps the previous GPU assignment; roll the DOM and
+    // selection state back to that committed assignment while preserving the
+    // visible rejection notice.
+    if(result?.status&&result.status!=="complete"&&result.status!=="stale"){
+      const committed=selection.committed;
+      selection.itemId=committed?.itemId??"";selection.index=committed?.index??-1;
+      if(comparison.active&&comparison.slots[slot].modelId===selection.modelId)renderCompareState(comparison.state());
+    }
+  });
 }
 comparison=new ComparisonController({
   createViewport:createCompareViewport,
@@ -9374,6 +9606,10 @@ comparison=new ComparisonController({
 });
 function closeCompare(){
   if(!comparison.active)return false;
+  for(const slot of COMPARE_SLOTS){
+    compareTextureSlots.clear(slot,"Compare closed; pane texture cleared.");
+    compareTextureSelections[slot].itemId="";compareTextureSelections[slot].index=-1;compareTextureSelections[slot].modelId="";compareTextureSelections[slot].committed=null;compareTextureSelections[slot].sourceKey="";
+  }
   const closed=comparison.close();
   viewport?.request();
   compareDom.toggle.focus({preventScroll:true});
@@ -9390,16 +9626,25 @@ compareDom.exit.addEventListener("click",()=>closeCompare());
 compareDom.panel.addEventListener("keydown",event=>{
   if(event.key==="Escape"){event.preventDefault();event.stopPropagation();closeCompare();}
 });
+for(const button of compareDom.panel.querySelectorAll("[data-visibility-preset]")){
+  button.addEventListener("click",()=>comparison.applyVisibilityPreset(button.dataset.slot,button.dataset.visibilityPreset));
+}
 for(const slot of COMPARE_SLOTS){
   compareDom.slots[slot].select.addEventListener("change",event=>{void comparison.select(slot,event.currentTarget.value);});
   compareDom.slots[slot].mesh.addEventListener("change",event=>comparison.setMeshVisibility(slot,event.currentTarget.value));
+  compareDom.slots[slot].textureSource.addEventListener("change",event=>selectCompareTexture(slot,event.currentTarget.value));
 }
 // Diagnostic budget override lets deterministic synthetic browser tests
 // exercise the 128 MiB comparison cap without multi-hundred-megabyte fixtures.
 window.__EIGETSU_COMPARE__={state:()=>comparison.state(),cameras:()=>comparison.debugCameraStates(),
   active:()=>comparison.active,sharedScale:()=>comparison.sharedScale,frame:()=>comparison.frame,
   budget:()=>comparison.geometryBudget,
-  setBudget:bytes=>{comparison.geometryBudget=bytes;return comparison.geometryBudget;}};
+  setBudget:bytes=>{comparison.geometryBudget=bytes;return comparison.geometryBudget;},
+  textureState:slot=>compareTextureSlots.state(slot),
+  textureBudget:()=>compareTextureSlots.budgetBytes,
+  setTextureBudget:bytes=>{compareTextureSlots.budgetBytes=bytes;return compareTextureSlots.budgetBytes;},
+  decodes:()=>compareTextureDecodeCount,
+  cleanupFailures:()=>compareTextureCleanupFailures.slice()};
 
 // ---- Deep links (Phase 4E, local-only fragment state) ----
 // Hash fragments keep deep-link state on this device: unlike a query string,

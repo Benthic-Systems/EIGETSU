@@ -1919,6 +1919,22 @@ dialog.help-dialog .dialog-body{overflow:auto;padding:16px 20px 20px;display:fle
 .compare-pane-name{font-weight:650;color:var(--text);overflow-wrap:anywhere;flex:1 1 140px}
 .compare-identity{color:var(--muted);font-size:11px;overflow-wrap:anywhere;flex:1 1 140px}
 .compare-mesh{display:inline-flex;align-items:center;gap:5px;flex:none}
+.compare-appearance{border-top:1px solid var(--line);padding:0 10px 9px;color:var(--text);font-size:12px}
+.compare-appearance summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;cursor:pointer;font-weight:650;list-style:none}
+.compare-appearance summary::-webkit-details-marker{display:none}
+.compare-appearance summary::before{content:"▸";color:var(--muted);margin-right:1px}.compare-appearance[open] summary::before{content:"▾"}
+.compare-visibility-count{font-size:11px;color:var(--muted);font-weight:500}
+.compare-visibility-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:7px}
+.compare-visibility-tools button{border:1px solid var(--control-line);border-radius:6px;background:var(--panel-raised);color:var(--text);font:inherit;padding:4px 7px;cursor:pointer}
+.compare-visibility-tools span{margin-left:auto;color:var(--muted);font-size:11px}
+.compare-group-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:3px 8px;max-height:112px;overflow:auto}
+.compare-group-toggle{display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted)}
+.compare-group-toggle input{accent-color:var(--accent);flex:none}.compare-group-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.compare-group-toggle small{margin-left:auto;color:var(--muted);font-size:10px;flex:none}
+.compare-texture-control{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 8px;padding:8px 10px;border-top:1px solid var(--line);font-size:11px}
+.compare-texture-control label{align-self:center;color:var(--muted)}
+.compare-texture-control select{min-width:0;width:100%;font:inherit}
+.compare-texture-status{grid-column:1/-1;color:var(--muted);overflow-wrap:anywhere}
+
 @media(max-width:850px){.compare-grid{grid-template-columns:1fr}.compare-canvas-wrap{height:clamp(200px,30vh,320px)}}
 @media(max-width:600px){.compare-panel{padding:96px 9px 10px}.compare-actions{width:100%}.compare-actions .view-button{min-height:44px}.compare-pane-head select{flex:1 1 100%}.compare-pane-foot{gap:6px}.compare-mesh{flex:1 1 100%;justify-content:flex-end}}
 

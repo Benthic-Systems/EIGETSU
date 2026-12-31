@@ -26,6 +26,36 @@ For a model with a supported skeleton, use **Load motion** to select local G1A o
 
 Load G1T files in the order expected by the model to resolve material stage indices. **Auto-assign textures** resolves diffuse stages per material and draws each material with its own texture in the preview. Selecting a surface manually replaces the automatic assignments and previews one selected texture at a time. Normal and other non-diffuse stages are available for inspection and are excluded from automatic base-color assignment. Texture alpha selects the draw pass: fully opaque textures draw in the opaque pass, binary alpha keeps the cutout discard, and textures with partial alpha draw in a blended pass sorted back to front with depth writes disabled. Blended meshes are sorted per submesh by their centroid, so interpenetrating or very long thin meshes can still sort imperfectly, and cutout edges stay hard because the viewer generates no mipmaps.
 
+Renderer integrations that need transactional material replacement can use
+`ModelViewport.stageMaterialResources({images, roles, fallbackImage,
+fallbackRole, preflight, onCleanupFailure})`, then call
+`commitMaterialResources(handle, {isCurrent})` after their liveness and
+identity check. IDs are canonical non-negative safe integers; duplicate IDs
+that normalize to the same material are rejected before allocation. A
+successful commit is the only winner in its renderer generation and rolls
+back competing stages. A failed/stale handle can be rolled back with
+`rollbackMaterialResources(handle)`. The synchronous preflight receives
+`{textureCount, bytes, materials, fallback}` before any GPU allocation and may
+refuse by returning `false` or `{ok:false, reason}`; the caller supplies the
+cap/ledger policy. Cleanup failures are retained by the renderer and passed to
+`onCleanupFailure` for caller-side quarantine. Staging handles are invalidated
+by model replacement, disposal and legacy material setters. This API does not
+install an application-level resolver.
+
+Compare panes have separate local texture selections. **Linked session-order
+G1T stages** uses the same session-order linked G1T list and stage-to-material
+assignment rules as Auto-assign (loaded order, not provenance-verified stage
+order); choosing one local G1T entry uses the viewer's manual single texture
+preview behavior across that pane. Only already-loaded, supported G1T entries
+are offered, so Compare does not start a second file read. Admission plans are
+computed from parsed G1T dimensions before any BC7 decompression or GPU
+upload; rejected plans trigger zero decodes. The separate 64 MiB estimate
+covers upload bytes plus the synchronous source-to-GPU decode overlap for both
+manual and model-stage selections; it is an admission estimate, not a claim
+about driver or actual VRAM use. Failed selections keep the previous pane
+assignment, and clearing a pane's selector, removing its selected G1T source,
+changing the pane model, or closing Compare releases that pane's resources.
+
 Use the **Asset type** filter in Session files or Game folder to show models or textures. Each view remembers its current type filter while the page is open. Catalog searches show models.
 
 Use **Catalog** to search names, variants, and file IDs. A result shows its evidence level, file ID and SHA-256. **Find in game folder** searches the indexed folder for that ID. An ID is a hint until the decoded model matches the catalog SHA-256. You can also open a corresponding G1M directly to match it by content, even if renamed. Saber DLC candidate identities and costume slots remain unverified. The Saber scene reference is excluded from the Standard Catalog ([#183](https://github.com/Benthic-Systems/EIGETSU/issues/183)). The reference catalog contains metadata only.

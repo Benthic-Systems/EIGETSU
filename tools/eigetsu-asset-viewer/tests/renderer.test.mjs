@@ -1039,6 +1039,160 @@ test("a failed material upload releases earlier uploads from the same call",()=>
   assert.equal(deleted[0].id,1);
 });
 
+test("staged material resources commit atomically and release the previous owner only after swap",()=>{
+  const makeView=()=>{
+    const view=Object.create(ModelViewport.prototype),deleted=[];let id=0,uploads=0;
+    view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,
+      UNPACK_ALIGNMENT:7,NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},
+      texParameteri(){},getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++id}),
+      deleteTexture:t=>deleted.push(t),texImage2D(){uploads++;}};
+    view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();
+    view.materialTextures=new Map([[9,{id:"old-material"}]]);view.materialAlpha=new Map([[9,"opaque"]]);
+    view.materialRoles=new Map([[9,"old-role"]]);view.texture={id:"old-fallback"};view.textureAlpha="opaque";
+    return {view,deleted,get uploads(){return uploads;}};
+  };
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  const a=makeView(),b=makeView();
+  const staged=a.view.stageMaterialResources({images:new Map([[1,image]]),roles:new Map([[1,"base-colour"]]),
+    fallbackImage:image,fallbackRole:"preview",preflight:plan=>{assert.deepEqual(plan,{textureCount:2,bytes:8,materials:1,fallback:true});return true;}});
+  assert.equal(a.deleted.length,0);assert.equal(a.view.materialTextures.get(9).id,"old-material");
+  assert.equal(a.uploads,2,"one GPU upload is created for each material and fallback entry");
+  assert.equal(a.view.commitMaterialResources(staged,{isCurrent:()=>true}),true);
+  assert.deepEqual(a.deleted.map(t=>t.id),["old-material","old-fallback"]);
+  assert.equal(a.view.materialTextures.get(1).id,1);assert.equal(a.view.texture.id,2);
+  assert.equal(a.view.materialRoles.get(1),"base-colour");
+  assert.equal(a.view.commitMaterialResources(staged),false,"a handle cannot commit twice");
+  const other=b.view.stageMaterialResources({images:new Map([[1,image]])});
+  assert.equal(a.view.rollbackMaterialResources(other),false,"a viewport cannot dispose another viewport's stage");
+  assert.equal(b.deleted.length,0);
+  assert.equal(b.view.commitMaterialResources(other,null),true,"hostile optional commit arguments cannot strand a valid stage");
+});
+
+test("committing a material-only stage releases the previous fallback texture",()=>{
+  const view=Object.create(ModelViewport.prototype),deleted=[];let id=0;
+  view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,
+    UNPACK_ALIGNMENT:7,NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},
+    texParameteri(){},getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++id}),deleteTexture:t=>deleted.push(t),texImage2D(){}};
+  view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();view.materialCleanupQuarantine=new Set();
+  view.materialTextures=new Map();view.materialAlpha=new Map();view.materialRoles=new Map();
+  view.texture={id:"old-fallback"};view.textureAlpha="opaque";view.textureRole="legacy";
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  const stage=view.stageMaterialResources({images:new Map([[0,image],[1,image]])});
+  assert.equal(view.commitMaterialResources(stage),true);
+  assert.deepEqual(deleted.map(t=>t.id),["old-fallback"],"the unused fallback is released on swap");
+  assert.equal(view.texture,null,"a material-only commit does not keep a deleted fallback reference");
+});
+
+test("staged upload failures preserve live state and attempt every staged cleanup",()=>{
+  const view=Object.create(ModelViewport.prototype),deleted=[],cleanup=[];let created=0,uploads=0;
+  view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,UNPACK_ALIGNMENT:7,
+    NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++created}),
+    deleteTexture(texture){deleted.push(texture);if(texture.id===1)throw new Error("delete failed");},
+    texImage2D(){if(++uploads===2)throw new Error("upload failed");}};
+  view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();
+  const old={id:"old"};view.materialTextures=new Map([[4,old]]);view.materialAlpha=new Map([[4,"opaque"]]);
+  view.materialRoles=new Map([[4,"role"]]);view.texture={id:"fallback"};view.textureAlpha="opaque";view.textureRole="legacy";
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  assert.throws(()=>view.stageMaterialResources({images:new Map([[0,image],[1,image]]),
+    onCleanupFailure:failure=>cleanup.push(failure)}),/upload failed/);
+  assert.deepEqual(deleted.map(t=>t.id),[1,2],"cleanup is attempted for the upload that failed and every earlier allocation");
+  assert.equal(cleanup.length,1,"the failed disposer is reported for ledger quarantine");
+  assert.equal(view.materialTextures.get(4),old);assert.equal(view.texture.id,"fallback");
+  assert.equal(view.materialRoles.get(4),"role");
+});
+
+test("staging preflight refusal, stale generation, and caller identity guard do not mutate live resources",()=>{
+  const view=Object.create(ModelViewport.prototype),deleted=[];let id=0;
+  view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,UNPACK_ALIGNMENT:7,
+    NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++id}),deleteTexture:t=>deleted.push(t),texImage2D(){}};
+  view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();
+  const old={id:"old"};view.materialTextures=new Map([[4,old]]);view.materialAlpha=new Map();view.materialRoles=new Map();
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  assert.throws(()=>view.stageMaterialResources({images:new Map([[0,image]]),preflight:()=>({ok:false,reason:"cap"})}),/cap/);
+  assert.equal(id,0,"refusal happens before any GPU allocation");
+  const stale=view.stageMaterialResources({images:new Map([[0,image]])});
+  assert.equal(view.commitMaterialResources(stale,{isCurrent:()=>false}),false);
+  assert.equal(deleted.length,1);assert.equal(view.materialTextures.get(4),old);
+  const modelStage=view.stageMaterialResources({images:new Map([[0,image]])});
+  view.invalidateMaterialStages();
+  assert.equal(deleted.length,2,"generation invalidation rolls back outstanding allocations immediately");
+  assert.equal(view.commitMaterialResources(modelStage),false,"a generation change makes the stage stale");
+  assert.equal(deleted.length,2);assert.equal(view.materialTextures.get(4),old);
+});
+
+test("material planning rejects canonical ID collisions and malformed keys before allocation",()=>{
+  const view=Object.create(ModelViewport.prototype);let created=0;
+  view.gl={MAX_TEXTURE_SIZE:8,getParameter:()=>4096,createTexture:()=>{created++;return{};}};
+  view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  assert.throws(()=>view.stageMaterialResources({images:new Map([[1,image],["1",image]])}),/Duplicate canonical material ID/);
+  assert.throws(()=>view.stageMaterialResources({images:new Map([["01",image]])}),/canonical non-negative/);
+  assert.throws(()=>view.stageMaterialResources({images:new Map([[0,image]]),roles:new Map([[1,"a"],["1","b"]])}),/Duplicate canonical material role ID/);
+  assert.equal(created,0,"all IDs are validated before preflight or allocation");
+});
+
+test("only the first stage in a generation can commit, and competing resources roll back once",()=>{
+  const view=Object.create(ModelViewport.prototype),deleted=[];let id=0;
+  view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,UNPACK_ALIGNMENT:7,
+    NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++id}),deleteTexture:t=>deleted.push(t),texImage2D(){}};
+  view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();view.materialCleanupQuarantine=new Set();
+  view.materialTextures=new Map();view.materialAlpha=new Map();view.materialRoles=new Map();view.texture=null;
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  const first=view.stageMaterialResources({images:new Map([[0,image]])});
+  const second=view.stageMaterialResources({images:new Map([[1,image]])});
+  assert.equal(view.commitMaterialResources(first),true);
+  assert.equal(view.commitMaterialResources(second),false);
+  assert.equal(second.state,"rolled-back");
+  assert.deepEqual(deleted.map(t=>t.id),[2]);
+  assert.equal(view.rollbackMaterialResources(second),false);
+  assert.deepEqual(deleted.map(t=>t.id),[2],"a terminal stage cannot dispose twice");
+});
+
+test("legacy setters and hostile caller guards cannot publish stale staged resources",()=>{
+  const view=Object.create(ModelViewport.prototype),deleted=[];let id=0;
+  view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,UNPACK_ALIGNMENT:7,
+    NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++id}),deleteTexture:t=>deleted.push(t),texImage2D(){}};
+  view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();view.materialCleanupQuarantine=new Set();
+  view.materialTextures=new Map();view.materialAlpha=new Map();view.materialRoles=new Map();view.texture=null;view.textureRole="unknown";
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  const legacyStage=view.stageMaterialResources({images:new Map([[0,image]])});
+  view.setMaterialRoles(new Map([[0,"legacy"]]));
+  assert.equal(view.commitMaterialResources(legacyStage),false);
+  assert.equal(legacyStage.state,"rolled-back");
+  const guarded=view.stageMaterialResources({images:new Map([[1,image]])});
+  assert.equal(view.commitMaterialResources(guarded,{isCurrent(){view.setTexture(null);return true;}}),false,
+    "renderer rechecks generation after a reentrant identity callback");
+  assert.equal(guarded.state,"rolled-back");
+  assert.equal(deleted.length,2);
+});
+
+test("context loss and disposer failures release or quarantine each stage resource",()=>{
+  const view=Object.create(ModelViewport.prototype),deleted=[],cleanup=[];let id=0,lost=false;
+  view.gl={TEXTURE0:1,TEXTURE_2D:2,RGBA:3,UNSIGNED_BYTE:4,LINEAR:5,REPEAT:6,UNPACK_ALIGNMENT:7,
+    NO_ERROR:0,MAX_TEXTURE_SIZE:8,activeTexture(){},bindTexture(){},pixelStorei(){},texParameteri(){},
+    isContextLost:()=>lost,getParameter:()=>4096,getError:()=>0,createTexture:()=>({id:++id}),
+    deleteTexture:t=>{deleted.push(t);if(t.id===1)throw new Error("lost delete");},texImage2D(){}};
+  view.request=()=>{};view.disposed=false;view.materialGeneration=0;view.materialStages=new Set();view.materialCleanupQuarantine=new Set();
+  view.materialTextures=new Map();view.materialAlpha=new Map();view.materialRoles=new Map();view.texture=null;
+  const image={rgba:new Uint8Array(4),width:1,height:1};
+  lost=true;
+  assert.throws(()=>view.stageMaterialResources({images:new Map([[0,image]])}),/context is lost/);
+  assert.equal(id,0);
+  lost=false;
+  const stage=view.stageMaterialResources({images:new Map([[0,image],[1,image]]),
+    onCleanupFailure:failure=>cleanup.push(failure)});
+  lost=true;
+  assert.equal(view.commitMaterialResources(stage),false);
+  assert.deepEqual(deleted.map(t=>t.id),[1,2]);
+  assert.equal(cleanup.length,1);
+  assert.equal(view.materialCleanupQuarantine.has(cleanup[0].texture),true);
+  assert.equal(view.rollbackMaterialResources(stage),false);
+});
+
 test("flat draw programs rotate uploaded indices while ordinary ones are untouched",()=>{
   const noop=()=>{};
   const make=()=>{

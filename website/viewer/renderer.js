@@ -526,6 +526,7 @@ export class ModelViewport {
     // Compare-only common framing (#290); null leaves single-view and default
     // fit-each compare framing completely unchanged.
     this.sharedFrame=null;
+    this.materialGeneration=0;this.materialStages=new Set();this.materialCleanupQuarantine=new Set();
     this.previewLight={...DEFAULT_PREVIEW_LIGHT};this.previewGloss=DEFAULT_PREVIEW_GLOSS;
     this.previewPointLight={enabled:DEFAULT_PREVIEW_POINT_LIGHT.enabled,intensity:DEFAULT_PREVIEW_POINT_LIGHT.intensity,position:[...DEFAULT_PREVIEW_POINT_LIGHT.position],color:[...DEFAULT_PREVIEW_POINT_LIGHT.color],range:DEFAULT_PREVIEW_POINT_LIGHT.range};
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
@@ -829,6 +830,7 @@ export class ModelViewport {
   // keepCamera restores the orbit state after a model swap, so a display
   // toggle can re-upload the same asset without reframing it.
   setModel(meshes,{demo=false,keepCamera=false}={}) {
+    this.invalidateMaterialStages();
     this.clearMeshes();
     try{for(const m of meshes)this.meshes.push(this.upload(m));}
     catch(e){this.clearMeshes();throw e;}
@@ -915,6 +917,7 @@ export class ModelViewport {
     return true;
   }
   setTexture(image, role = ROLES.UNKNOWN) {
+    this.invalidateMaterialStages();
     const gl=this.gl;gl.activeTexture(gl.TEXTURE0);
     this.textureRole = role ?? ROLES.UNKNOWN;
     if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}
@@ -936,6 +939,7 @@ export class ModelViewport {
   // back to the single preview texture. Replacing the map releases the old
   // GPU textures.
   setMaterialTextures(images) {
+    this.invalidateMaterialStages();
     const gl=this.gl;
     for(const texture of this.materialTextures?.values()??[])gl.deleteTexture(texture);
     this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();
@@ -967,10 +971,145 @@ export class ModelViewport {
     }
     this.request();
   }
+  // Build an isolated material replacement. `preflight(plan)` runs before the
+  // first GL allocation and may return false or {ok:false, reason} to refuse.
+  // It is the caller's place to apply its accepted byte/count ledger. The
+  // renderer deliberately does not keep a cross-viewport cache or ledger.
+  stageMaterialResources({images=new Map(),roles=new Map(),fallbackImage, fallbackRole=ROLES.UNKNOWN,
+    preflight=null,onCleanupFailure=null}={}) {
+    if(this.disposed)throw new Error("Cannot stage materials on a disposed viewport.");
+    const entries=images instanceof Map?images:new Map(Object.entries(images??{}));
+    const roleEntries=roles instanceof Map?roles:new Map(Object.entries(roles??{}));
+    const materialIndex=value=>{
+      if(typeof value==="number"&&Number.isSafeInteger(value)&&value>=0)return value;
+      if(typeof value==="string"&&/^(0|[1-9][0-9]*)$/.test(value)) {
+        const index=Number(value);if(Number.isSafeInteger(index))return index;
+      }
+      throw new Error("Material IDs must be canonical non-negative safe integers.");
+    };
+    const planned=[],materialIds=new Set();
+    for(const [material,image] of entries) {
+      const index=materialIndex(material);
+      if(materialIds.has(index))throw new Error(`Duplicate canonical material ID: ${index}.`);
+      materialIds.add(index);
+      if(!image||!image.rgba)throw new Error(`Material ${index} has no pixel data.`);
+      if(!Number.isSafeInteger(image.width)||image.width<1||!Number.isSafeInteger(image.height)||image.height<1||
+        !Number.isSafeInteger(image.width*image.height*4)||image.rgba.byteLength!==image.width*image.height*4)
+        throw new Error(`Material ${index} has invalid texture dimensions or pixel data.`);
+      planned.push({kind:"material",index,image});
+    }
+    const hasFallback=Object.prototype.hasOwnProperty.call(arguments[0]??{},"fallbackImage");
+    if(hasFallback&&fallbackImage!=null) {
+      if(!fallbackImage.rgba||!Number.isSafeInteger(fallbackImage.width)||fallbackImage.width<1||
+        !Number.isSafeInteger(fallbackImage.height)||fallbackImage.height<1||
+        !Number.isSafeInteger(fallbackImage.width*fallbackImage.height*4)||
+        fallbackImage.rgba.byteLength!==fallbackImage.width*fallbackImage.height*4)
+        throw new Error("Fallback texture has invalid dimensions or pixel data.");
+      planned.push({kind:"fallback",image:fallbackImage});
+    }
+    const roleIds=new Set(),normalizedRoles=[];
+    for(const [material,role] of roleEntries) {
+      const index=materialIndex(material);
+      if(roleIds.has(index))throw new Error(`Duplicate canonical material role ID: ${index}.`);
+      roleIds.add(index);normalizedRoles.push([index,role]);
+    }
+    const gl=this.gl;
+    if(gl.isContextLost?.())throw new Error("Cannot stage materials while the WebGL context is lost.");
+    const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    for(const item of planned)if(item.image.width>max||item.image.height>max)
+      throw new Error("Texture exceeds this GPU's size limit.");
+    const bytes=planned.reduce((sum,item)=>sum+Math.max(item.image.rgba.byteLength,
+      Number(item.image.width)*Number(item.image.height)*4),0);
+    const plan=Object.freeze({textureCount:planned.length,bytes,
+      materials:planned.filter(x=>x.kind==="material").length,fallback:planned.some(x=>x.kind==="fallback")});
+    const planningGeneration=this.materialGeneration;
+    const decision=preflight?.(plan);
+    if(decision===false||decision?.ok===false)throw new Error(decision?.reason||"Material texture preflight refused the staged resources.");
+    if(this.disposed||this.materialGeneration!==planningGeneration||gl.isContextLost?.())
+      throw new Error("Material state changed during preflight.");
+    const resources=[];
+    const stage={owner:this,generation:this.materialGeneration,state:"staging",resources,
+      textures:new Map(),alpha:new Map(),roles:new Map(),hasFallback,fallback:null,
+      fallbackAlpha:"opaque",fallbackRole:fallbackRole??ROLES.UNKNOWN,onCleanupFailure};
+    for(const [index,role] of normalizedRoles)stage.roles.set(index,role);
+    this.materialStages.add(stage);
+    try {
+      for(const item of planned) {
+        const image=item.image;
+        if(gl.isContextLost?.())throw new Error("The WebGL context was lost while staging materials.");
+        const texture=gl.createTexture();
+        if(!texture)throw new Error("The GPU could not allocate a material texture.");
+        resources.push(texture);
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        if(gl.getError()!==gl.NO_ERROR||gl.isContextLost?.())throw new Error("The GPU could not upload a material texture.");
+        if(item.kind==="fallback") {stage.fallback=texture;stage.fallbackAlpha=alphaClass(image);}
+        else {stage.textures.set(item.index,texture);stage.alpha.set(item.index,alphaClass(image));}
+      }
+      stage.state="ready";return stage;
+    } catch(error) {
+      this.rollbackMaterialResources(stage);
+      throw error;
+    }
+  }
+  // Hosts call this when their own context/model identity changes. setModel()
+  // and dispose() call it automatically.
+  invalidateMaterialStages() {
+    this.materialGeneration=(this.materialGeneration??0)+1;
+    for(const stage of [...(this.materialStages??[])])this.rollbackMaterialResources(stage);
+  }
+  // `isCurrent` must check caller identity/liveness immediately before swap.
+  // Model replacement and disposal invalidate every outstanding stage.
+  commitMaterialResources(stage,options={}) {
+    if(!this.materialStages.has(stage)||stage?.owner!==this||stage.state!=="ready")return false;
+    const isCurrent=typeof options?.isCurrent==="function"?options.isCurrent:()=>true;
+    let current=false;
+    try{current=!this.disposed&&stage.generation===this.materialGeneration&&!this.gl.isContextLost?.()&&isCurrent();}
+    catch{current=false;}
+    // Caller guards may synchronously cause a model swap or another commit.
+    // Recheck renderer-owned identity after the untrusted callback returns.
+    current=current&&!this.disposed&&this.materialStages.has(stage)&&stage.state==="ready"&&
+      stage.owner===this&&stage.generation===this.materialGeneration&&!this.gl.isContextLost?.();
+    if(!current) {
+      this.rollbackMaterialResources(stage);return false;
+    }
+    // A commit replaces the entire effective texture set: a material-only
+    // stage releases the previous fallback too, so no stale pane texture lives
+    // on after replacement.
+    const old=[...this.materialTextures.values()];if(this.texture)old.push(this.texture);
+    this.materialTextures=stage.textures;this.materialAlpha=stage.alpha;this.materialRoles=stage.roles;
+    this.texture=stage.hasFallback?stage.fallback:null;
+    this.textureAlpha=stage.hasFallback?stage.fallbackAlpha:"opaque";
+    this.textureRole=stage.hasFallback?stage.fallbackRole:ROLES.UNKNOWN;
+    stage.state="committed";this.materialStages.delete(stage);this.materialGeneration++;
+    for(const pending of [...this.materialStages])this.rollbackMaterialResources(pending);
+    this._disposeMaterialResources(old,stage.onCleanupFailure);
+    this.request();return true;
+  }
+  rollbackMaterialResources(stage) {
+    if(!this.materialStages.has(stage)||stage?.owner!==this||stage.state==="committed"||stage.state==="rolled-back")return false;
+    this.materialStages.delete(stage);stage.state="rolled-back";
+    this._disposeMaterialResources(stage.resources,stage.onCleanupFailure);stage.resources.length=0;return true;
+  }
+  _disposeMaterialResources(resources,onCleanupFailure) {
+    const failures=[];
+    if(!(this.materialCleanupQuarantine instanceof Set))this.materialCleanupQuarantine=new Set();
+    for(const texture of new Set(resources))try{this.gl.deleteTexture(texture);this.materialCleanupQuarantine.delete(texture);}catch(error){
+      const failure={texture,error};failures.push(failure);this.materialCleanupQuarantine.add(texture);
+      try{onCleanupFailure?.(failure);}catch{}
+    }
+    return failures;
+  }
   // Sampler policy state for the material textures. Roles come from decoded
   // evidence (see sampler-policy.js); overrides are user choices in the
   // inspector. Both are plain maps keyed by material index.
   setMaterialRoles(roles) {
+    this.invalidateMaterialStages();
     this.materialRoles=new Map();
     for(const [material, role] of roles instanceof Map ? roles : Object.entries(roles ?? {})) {
       const index=Number(material);
@@ -1408,6 +1547,7 @@ export class ModelViewport {
   dispose() {
     if(this.disposed)return;
     this.disposed=true;
+    this.invalidateMaterialStages();
     if(this.frame){if(typeof cancelAnimationFrame==="function")cancelAnimationFrame(this.frame);this.frame=0;}
     this.resizeObserver?.disconnect();this.resizeObserver=null;
     this.abortController?.abort();this.abortController=null;
