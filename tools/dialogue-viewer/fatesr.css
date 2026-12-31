@@ -110,6 +110,8 @@
 .folder-actions { display: grid; gap: 2px; margin-top: 4px; }
 .folder-actions .side-action[hidden] { display: none; }
 .field-note { margin: 4px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.local-attempt-status { border-left: 2px solid var(--accent); padding-left: 8px; }
+.local-attempt-status[hidden] { display: none; }
 .check-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 9px 0; font-size: 13px; color: var(--muted); }
 .check-row input { accent-color: var(--accent); }
 select.compact { min-height: 34px; margin-bottom: 4px; }
@@ -284,15 +286,21 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .reader-inspect { border: 0; background: none; color: var(--accent); font-size: 11px; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; padding: 0; }
 .reader-narrative { border-left: 1px solid var(--line); padding-left: 12px; }
 
-.reader-toc { display: grid; gap: 3px; margin-top: 6px; }
+/* The single track can shrink below its largest entry, so a long unbreakable
+   label wraps inside the rail instead of stretching the whole sidebar. */
+.reader-toc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 6px; }
 .reader-toc-entry {
-  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; min-width: 0; text-align: left;
   border: 1px solid transparent; border-radius: 8px; background: none;
   color: var(--muted); padding: 7px 8px; font-size: 13px;
 }
 .reader-toc-entry:hover { background: var(--hover); color: var(--ink); }
 .reader-toc-entry[aria-current="true"] { border-color: var(--accent); background: var(--soft-gold); color: var(--ink); font-weight: 650; }
-.reader-toc-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* A squeezed contents rail moves the badge and count together to a second
+   line instead of breaking the label mid-word; break-word only splits a
+   single word that is wider than the whole entry. */
+.reader-toc-label { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+.reader-toc-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .reader-toc-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Paragraph rhythm instead of per-line rules. The bottom padding is part of

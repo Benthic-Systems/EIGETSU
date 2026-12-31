@@ -188,7 +188,11 @@ test("viewer reports container and worker errors", () => {
   get("file-input").fire("change", { target: { files: [{ name: "bad.bin", size: 4 }] } });
   workers[0].fire("message", { data: { type: "error", message: "boom" } });
   assert.equal(get("toast").textContent, "Could not read the container: boom");
-  workers[0].fire("error", { message: "worker failed" });
+  assert.equal(get("progress").hidden, true);
+  assert.match(get("folder-status").textContent, /Could not read the container: boom/);
+  // A separate selection reports a worker-level error.
+  get("file-input").fire("change", { target: { files: [{ name: "bad2.bin", size: 4 }] } });
+  workers[1].fire("error", { message: "worker failed" });
   assert.equal(get("toast").textContent, "Worker error: worker failed");
 });
 
@@ -557,6 +561,9 @@ test("a dropped directory handle is walked and its container loaded", async () =
   });
   assert.equal(workers.length, 1);
   assert.equal(workers[0].messages[0].type, "load");
+  // No success message before the parse commits.
+  assert.doesNotMatch(get("folder-status").textContent, /Dialogue container loaded/);
+  workers[0].fire("message", doneMessage(["a"]));
   assert.match(get("folder-status").textContent, /Dialogue container loaded/);
 });
 
@@ -628,6 +635,8 @@ test("a re-selected folder reopens the saved container without rescanning", asyn
   assert.equal(discovered, 0);
   assert.equal(workers.length, 1);
   assert.equal(workers[0].messages[0].type, "load");
+  // The saved folder is only described as loaded after a successful parse.
+  workers[0].fire("message", doneMessage(["x"]));
   assert.match(get("folder-status").textContent, /Reopened the saved dialogue container/);
 });
 
@@ -640,9 +649,13 @@ test("the first remembered folder saves at revision zero", async () => {
     }),
     discoverFromFiles: async listing => ({ container: { path: listing[0].path, file: listing[0].file } })
   };
-  const { get } = createViewer({ folderApi });
+  const { get, workers } = createViewer({ folderApi });
   await new Promise(resolve => setTimeout(resolve, 20));
   get("folder-input").fire("change", { target: { files: [{ name: "t.bin", webkitRelativePath: "Game/t.bin", size: 7, lastModified: 1 }] } });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // A malformed/unparsed candidate is never remembered.
+  assert.equal(seen.length, 0);
+  workers[0].fire("message", doneMessage(["a"]));
   await new Promise(resolve => setTimeout(resolve, 20));
   // An empty store starts at revision 0; a null revision used to throw.
   assert.equal(seen.length, 1);
@@ -911,14 +924,14 @@ test("one reading line drives section, percentage and contents highlight", () =>
   get("result-list").scrollTop = 0;
   viewer.updateReaderPosition();
   assert.equal(get("reader-position-label").textContent, "TEV00");
-  // The bar measures the chapter being read (one of six lines).
-  assert.equal(get("reader-position-percent").textContent, "17% chapter");
+  // A provisional event grouping is a section, not a verified chapter (one of six lines).
+  assert.equal(get("reader-position-percent").textContent, "17% section");
   assert.equal(get("reader-toc").children.find(entry => entry.dataset.value === "provisional:TEV00").attributes["aria-current"], "true");
-  // At the bottom of the chapter, 100% still shows that chapter.
+  // At the bottom of the section, 100% still shows that section.
   get("result-list").scrollTop = 10000;
   viewer.updateReaderPosition();
   assert.equal(get("reader-position-label").textContent, "TEV00");
-  assert.equal(get("reader-position-percent").textContent, "100% chapter");
+  assert.equal(get("reader-position-percent").textContent, "100% section");
   assert.match(get("reader-narrative").textContent, /verified narrative/);
 });
 
@@ -1020,10 +1033,10 @@ test("reader contents mirror the evidence and navigate the document", () => {
   const toc = get("reader-toc");
   const labels = toc.children.map(entry => entry.children[0].textContent);
   assert.deepEqual(Array.from(labels), ["Chapter One", "c2 (candidate)", "TEV00", "Unclassified"]);
-  assert.equal(toc.children[0].children[1].textContent, "verified");
-  assert.equal(toc.children[1].children[1].textContent, "candidate");
+  assert.equal(toc.children[0].children[1].children[0].textContent, "verified");
+  assert.equal(toc.children[1].children[1].children[0].textContent, "candidate");
   // The chapter takes precedence over the line's provisional event prefix.
-  assert.equal(toc.children[2].children[2].textContent, "1");
+  assert.equal(toc.children[2].children[1].children[1].textContent, "1");
   get("result-list").clientHeight = 300;
   toc.children[3].fire("click");
   assert.equal(viewer.state.readerChapter, "unclassified");

@@ -130,7 +130,7 @@
       <div class="sidebar-inner" id="sidebar-content">
         <div id="source-block">
         <div class="section-kicker">Source</div>
-        <h2 class="sidebar-title">Game folder</h2>
+        <h2 class="sidebar-title" id="source-heading">Choose a source</h2>
         <div class="collection-card">
           <div class="collection-icon"><svg class="icon"><use href="#i-layers"/></svg></div>
           <div class="collection-info">
@@ -140,8 +140,10 @@
         </div>
         <div class="progress" id="progress" hidden><div class="progress-fill" id="progress-fill"></div></div>
         <p id="folder-status" class="field-note" role="status" aria-live="polite">No game folder selected.</p>
+        <p id="local-attempt-status" class="field-note local-attempt-status" role="status" aria-live="polite" hidden></p>
         <label class="check-row"><span>Remember this folder on this device</span><input type="checkbox" id="folder-remember" checked></label>
         <div class="folder-actions">
+          <button type="button" class="side-action" id="open-local-folder"><svg class="icon"><use href="#i-import"/></svg>Open local game folder</button>
           <button type="button" class="side-action" id="reconnect-folder" hidden>Reconnect saved folder</button>
           <button type="button" class="side-action forget-action" id="forget-folder" hidden>Forget saved folder</button>
         </div>
@@ -259,8 +261,8 @@
         <section class="hero">
           <div class="hero-copy">
             <div class="eyebrow" id="source-eyebrow"><span></span> Research Mode · Local source</div>
-            <h1 id="source-title">Dialogue from the game folder</h1>
-            <p>Open your installation once and read every language side by side, without extracting or converting anything.</p>
+            <h1 id="source-title">Dialogue source viewer</h1>
+            <p id="source-intro">No source loaded. Open your local game folder, load a single .bin container, or read a public hosted dataset. Read locally; nothing is uploaded.</p>
           </div>
           <div class="hero-art" aria-hidden="true"><span>台詞</span><i></i></div>
         </section>
@@ -383,14 +385,14 @@
             <div id="virtual-spacer" class="virtual-spacer"><div id="virtual-window" class="virtual-window"></div></div>
           </div>
           <div class="reader-position">
-            <button type="button" class="chapter-step" id="reader-prev-chapter" aria-label="Previous chapter">‹</button>
+            <button type="button" class="chapter-step" id="reader-prev-chapter" aria-label="Previous section">‹</button>
             <span class="reader-position-section"><span id="reader-position-label">All lines</span><span id="reader-position-chip" class="evidence-chip unknown">unclassified</span></span>
-            <button type="button" class="chapter-step" id="reader-next-chapter" aria-label="Next chapter">›</button>
+            <button type="button" class="chapter-step" id="reader-next-chapter" aria-label="Next section">›</button>
             <span class="reader-progress-track" aria-hidden="true"><i id="reader-progress-fill"></i></span>
             <span class="reader-position-metrics">
-              <span id="reader-position-percent" class="reader-corpus">0% chapter</span>
+              <span id="reader-position-percent" class="reader-corpus">0% corpus</span>
               <span id="reader-position-line" class="reader-line-position">Line 0 of 0</span>
-              <span id="reader-narrative" class="reader-narrative" title="Chapter progress is reading position. Verified narrative completion needs a verified story sequence or chapter set; none is loaded.">verified narrative: none loaded</span>
+              <span id="reader-narrative" class="reader-narrative" title="Section progress is reading position. Verified narrative completion needs a verified story sequence or chapter set.">verified narrative: none loaded</span>
               <button type="button" class="reader-inspect" id="reader-inspect">Inspect in Research</button>
             </span>
           </div>
