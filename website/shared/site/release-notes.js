@@ -119,6 +119,30 @@
       ]
     }
   ];
+  releases.candidate = {
+    id: "2026-12-31.1",
+    title: "Asset Viewer studio controls and Dialogue Viewer nameplates",
+    basedOn: { releaseId: "2026-12-30.2", deployedCommit: "a67d91545f24dfd1071f4e246586e8c0f9e4c66e" },
+    highlights: [
+      "Adjust matte, gloss and a movable point light for clearer artist references.",
+      "Browse and reconnect local assets with clearer controls and more useful catalog actions.",
+      "Navigate the Inspector and Research evidence with improved keyboard and narrow-layout behavior.",
+      "Read localized in-game nameplates in Dialogue Viewer Reader and Research modes."
+    ],
+    categories: [
+      { name: "Asset Viewer", notes: [
+        { title: "Studio lighting", text: "Adjust point-light position, color, intensity and range. Matte and gloss controls are optional; the default preview and reset behavior are preserved. These are viewer-only approximations." },
+        { title: "Welcome and browsing", text: "Reconnect remembered game folders more clearly, browse identified assets first, and open verified catalog matches with honest fallback actions." },
+        { title: "Inspector navigation", text: "Grouped More navigation and improved placement of controls and evidence make technical details easier to reach; narrow layouts and keyboard focus are improved." },
+        { title: "Diagnostics", text: "Repeated issues are grouped while retaining occurrence counts, severity, asset identity and session history." },
+        { title: "Motion restore safety", text: "Delayed reads from a previous game folder no longer restore its motion into a new folder's session." }
+      ] },
+      { name: "Dialogue Viewer", notes: [
+        { title: "Localized nameplates", text: "Reader and Research display nameplates resolved from local archive tables, with language-specific labels and provenance. Nameplates are not a claim of canonical speaker identity." },
+        { title: "Verified references", text: "Nameplates in two prologue scenes were checked against in-game references. Story ordering remains provisional and Story mode is unchanged." }
+      ] }
+    ]
+  };
   if (typeof module === "object" && module.exports) module.exports = releases;
   else root.EIGETSU_RELEASES = releases;
 })(globalThis);
