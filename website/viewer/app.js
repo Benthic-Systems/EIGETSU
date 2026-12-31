@@ -4056,14 +4056,25 @@ function resetTechScroll(){
     const fresh=region.cloneNode();fresh.append(...region.childNodes);region.replaceWith(fresh);
   }
 }
+function syncModelExports(item=selected()){
+  const pack=selected()?.kind==="model-pack";
+  const available=!pack&&item?.kind==="model"&&!!item.data?.submeshes?.length;
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])
+    $(id).disabled=!available;
+  const message=available?"Model exports are available for this selection.":!item?
+    "Select a model to enable model exports.":pack?
+    "Model exports require ordinary G1M geometry. G1MX packs are unsupported.":item.kind==="texture"?
+    "Model exports require ordinary model geometry. Use Export PNG in the preview toolbar for this texture.":
+    item?.kind==="model"?"This model has no ordinary geometry to export; cloth solver streams are unsupported.":
+    "Model exports require ordinary G1M geometry. G1MX packs are unsupported.";
+  $("model-export-availability").textContent=message;
+}
 function showModel(item,{keepCamera=false}={}){
   previewModelItem=item;
   if(!keepCamera)resetTechScroll();
   $("g1mx-entry-label").hidden=true;$("g1mx-entry-note").hidden=true;
   const model=item.data,meshes=model.submeshes;
-  // Raw cloth streams are never exportable, including while previewed.
-  for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])
-    $(id).disabled=!meshes.length;
+  syncModelExports(item);
   $("viewport").classList.toggle("demo-preview",!!item.demo);
   $("label-model").hidden=!!item.demo;
   $("label-model").disabled=!item.sha256;
@@ -4156,6 +4167,7 @@ function textureSliceOptions(texture){
   return state;
 }
 function showTexture(item){
+  syncModelExports(item);
   $("viewport").classList.remove("demo-preview");
   // The workspace footer is context-aware; texture preview has no geometry.
   syncStatusCounts();
@@ -6220,7 +6232,7 @@ function showMovie(item){
 }
 function show(){
   wasmHost.cancel();
-  const item=selected();if(!item){syncStatusCounts();return;}
+  const item=selected();syncModelExports(item);if(!item){syncStatusCounts();return;}
   const hasAppearance=item.kind==="model"||item.kind==="model-pack";
   const isMovie=item.kind==="movie";
   $("viewport").dataset.assetKind=item.kind;
@@ -9266,6 +9278,7 @@ void restoreRememberedFolder().then(()=>{if(deepLinkReady)void onFolderReady();}
 // Exiting disposes both contexts and leaves the single preview untouched.
 const compareDom={
   toggle:$("compare-toggle"), panel:$("compare-panel"), sync:$("compare-sync"),
+  sharedScale:$("compare-shared-scale"), scaleNote:$("compare-scale-note"),
   reset:$("compare-reset"), exit:$("compare-exit"),
   slots:Object.fromEntries(COMPARE_SLOTS.map(slot=>{
     const id=slot.toLowerCase();
@@ -9309,6 +9322,12 @@ function renderCompareState(state){
   compareDom.panel.hidden=!active;
   $("viewport").classList.toggle("comparing",active);
   compareDom.sync.checked=state.sync;
+  compareDom.sharedScale.checked=state.sharedScale;
+  compareDom.scaleNote.textContent=state.sharedScale
+    ? state.frame
+      ? "Shared scale: common model-space reset bound and 45° vertical FOV; ground reference Y = 0. Linked cameras give equal model-unit projection at matching angles and depths, measured relative to pane height (equal pixels at equal heights). Viewer-only aid - not proof of in-game physical scale, orientation or ground verification; no hidden per-model normalization."
+      : "Shared scale is waiting for two ready models. Available models use fit-each framing until both are ready."
+    : "Fit-each framing (default): each pane frames its own model bounds.";
   const modelKey=state.models.map(m=>encodeURIComponent(m.id)+"|"+encodeURIComponent(m.name)).join(",");
   for(const slot of COMPARE_SLOTS){
     const ui=compareDom.slots[slot],s=state.slots[slot];
@@ -9365,6 +9384,7 @@ compareDom.toggle.addEventListener("click",()=>{
   else void comparison.open();
 });
 compareDom.sync.addEventListener("change",()=>comparison.setSync(compareDom.sync.checked));
+compareDom.sharedScale.addEventListener("change",()=>comparison.setSharedScale(compareDom.sharedScale.checked));
 compareDom.reset.addEventListener("click",()=>comparison.reset());
 compareDom.exit.addEventListener("click",()=>closeCompare());
 compareDom.panel.addEventListener("keydown",event=>{
@@ -9377,7 +9397,8 @@ for(const slot of COMPARE_SLOTS){
 // Diagnostic budget override lets deterministic synthetic browser tests
 // exercise the 128 MiB comparison cap without multi-hundred-megabyte fixtures.
 window.__EIGETSU_COMPARE__={state:()=>comparison.state(),cameras:()=>comparison.debugCameraStates(),
-  active:()=>comparison.active,budget:()=>comparison.geometryBudget,
+  active:()=>comparison.active,sharedScale:()=>comparison.sharedScale,frame:()=>comparison.frame,
+  budget:()=>comparison.geometryBudget,
   setBudget:bytes=>{comparison.geometryBudget=bytes;return comparison.geometryBudget;}};
 
 // ---- Deep links (Phase 4E, local-only fragment state) ----

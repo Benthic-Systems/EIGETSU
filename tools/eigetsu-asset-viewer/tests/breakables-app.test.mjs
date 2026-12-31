@@ -110,3 +110,19 @@ test("new preview formats are hashed for catalog matching",()=>{
   assert.ok(hashLine);
   for(const ext of ["g1mx","g1p","g1cox"])assert.ok(hashLine.includes('"'+ext+'"'));
 });
+
+test("G1MX pack selection keeps the embedded model exports disabled",()=>{
+  const start=app.indexOf("function syncModelExports("),end=app.indexOf("function showModel(",start);
+  assert.ok(start>=0&&end>start,"model export availability controller is present");
+  let selected={kind:"model-pack"};
+  const elements=new Map();
+  const $=id=>{if(!elements.has(id))elements.set(id,{disabled:false,textContent:""});return elements.get(id);};
+  const sync=runInNewContext(app.slice(start,end)+";syncModelExports",{selected:()=>selected,$});
+  const embedded={kind:"model",data:{submeshes:[{}]}};
+  sync(embedded);
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])assert.equal($(id).disabled,true);
+  assert.match($("model-export-availability").textContent,/G1MX packs are unsupported/);
+  selected=embedded;
+  sync(embedded);
+  for(const id of ["obj-export","gltf-export","dae-export","fbx-export"])assert.equal($(id).disabled,false);
+});

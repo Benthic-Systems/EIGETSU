@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {fitFocusDistance} from "./explore-camera.js";
 // Optional static two-model comparison. The controller is DOM-free so model
 // selection races, normalized camera synchronization and renderer disposal can
 // be unit-tested without a browser; app.js owns the compare panel markup.
@@ -33,7 +34,72 @@ export function compareGeometryBytes(meshes, {wire = false} = {}) {
 }
 const mib = bytes => (bytes / (1024 * 1024)).toFixed(1) + " MiB";
 
-const clampPitch = value => Math.max(-1.5, Math.min(1.5, value));
+// Compare-only shared-scale framing (#290). The ground/origin reference is a
+// deterministic model-space decision, NOT inferred from either model's bounds:
+// Y is up, Y = 0 is the shared ground plane and (0, 0, 0) is the shared origin.
+// One common scale and center are computed from the union of both models' raw
+// model-space bounds and applied identically to both panes, so equal model-unit
+// lengths at the same position and depth project equally in matching views.
+// This is a viewer-only comparison aid:
+// it does NOT prove actual in-game physical scale, orientation or ground
+// placement, and it never applies a hidden per-model normalization.
+export const SHARED_GROUND_Y = 0;
+export const SHARED_FOV = Math.PI / 4;
+export const COMPARE_CAMERA_LIMITS = Object.freeze({
+  distanceMin: .35, distanceMax: 35, pitchMin: -1.5, pitchMax: 1.5
+});
+const clampDistance = value => Math.max(COMPARE_CAMERA_LIMITS.distanceMin, Math.min(COMPARE_CAMERA_LIMITS.distanceMax, value));
+
+// Raw model-space AABB of decoded static submeshes. No normalization is applied
+// here; non-finite vertices are ignored so synthetic or corrupt positions never
+// poison the common reset bound.
+export function meshSpaceBounds(meshes) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  let vertices = 0;
+  for (const m of meshes ?? []) {
+    const positions = m?.positions;
+    if (!positions) continue;
+    for (let i = 0; i + 2 < positions.length; i += 3) {
+      const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      if (x < min[0]) min[0] = x; if (x > max[0]) max[0] = x;
+      if (y < min[1]) min[1] = y; if (y > max[1]) max[1] = y;
+      if (z < min[2]) min[2] = z; if (z > max[2]) max[2] = z;
+      vertices++;
+    }
+  }
+  return vertices ? {min, max} : null;
+}
+export function unionBounds(list) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  let found = false;
+  for (const b of list ?? []) {
+    if (!b || !Array.isArray(b.min) || !Array.isArray(b.max) || b.min.length !== 3 || b.max.length !== 3
+      || ![...b.min, ...b.max].every(Number.isFinite) || b.min.some((v, i) => v > b.max[i])) continue;
+    for (let i = 0; i < 3; i++) {
+      if (b.min[i] < min[i]) min[i] = b.min[i];
+      if (b.max[i] > max[i]) max[i] = b.max[i];
+    }
+    found = true;
+  }
+  return found ? {min, max} : null;
+}
+// One deterministic common camera frame from both models' raw bounds. The
+// ground reference is included in the vertical extent so Y = groundY stays in
+// frame; scale = 2 / largest common span keeps fitFocusDistance bounded within
+// the same .35..35 orbit distance range as fit-each framing.
+export function sharedScaleFrame(boundsList, {aspect = 1, fov = SHARED_FOV, groundY = SHARED_GROUND_Y} = {}) {
+  const union = unionBounds(boundsList);
+  if (!union) return null;
+  const lowY = Math.min(union.min[1], groundY), highY = Math.max(union.max[1], groundY);
+  const size = [union.max[0] - union.min[0], highY - lowY, union.max[2] - union.min[2]];
+  const span = Math.max(size[0], size[1], size[2], 1e-6);
+  const center = [(union.min[0] + union.max[0]) / 2, (lowY + highY) / 2, (union.min[2] + union.max[2]) / 2];
+  const scale = 2 / span;
+  const radius = Math.hypot(...size.map(v => v / 2)); // raw model units
+  const distance = fitFocusDistance(radius * scale, aspect, {fov});
+  return {center, scale, radius, distance, fov, groundY, bounds: union};
+}
 
 // Camera snapshot normalized for differing model bounds: orbit angles and pan
 // stay in normalized model space, while zoom is distance / fit distance.
@@ -60,9 +126,9 @@ export function applyCameraState(viewport, state) {
   const fit = Number(viewport.fitDistance?.());
   const base = Number.isFinite(fit) && fit > 0 ? fit : 1;
   if (Number.isFinite(yaw)) viewport.yaw = yaw;
-  if (Number.isFinite(pitch)) viewport.pitch = clampPitch(pitch);
+  if (Number.isFinite(pitch)) viewport.pitch = Math.max(COMPARE_CAMERA_LIMITS.pitchMin, Math.min(COMPARE_CAMERA_LIMITS.pitchMax, pitch));
   if (Number.isFinite(zoom) && zoom > 0) {
-    viewport.distance = Math.max(.35, Math.min(35, base * zoom));
+    viewport.distance = clampDistance(base * zoom);
     // Record the denominator only if this snapshot actually writes distance.
     if (Number.isFinite(fit) && fit > 0) viewport.fitDenominator = fit;
   }
@@ -116,7 +182,8 @@ export class ComparisonController {
     onAdmissionRejected = () => {},
     estimateGeometry = compareGeometryBytes,
     geometryBudget = COMPARE_GEOMETRY_BUDGET,
-    yieldTurn = () => Promise.resolve()
+    yieldTurn = () => Promise.resolve(),
+    sharedScale = false
   } = {}) {
     if (typeof createViewport !== "function") throw new Error("createViewport is required");
     if (typeof getModel !== "function") throw new Error("getModel is required");
@@ -133,6 +200,8 @@ export class ComparisonController {
     this.yieldTurn = yieldTurn;
     this.active = false;
     this.sync = true;
+    this.sharedScale = !!sharedScale;
+    this.frame = null;
     this.generation = 0;
     this.snapshot = null;
     this.applying = false;
@@ -170,7 +239,11 @@ export class ComparisonController {
         visibleMesh: s.visibleMesh, viewportError: s.viewportError
       };
     }
-    return { active: this.active, sync: this.sync, models: this.models(), slots };
+    return { active: this.active, sync: this.sync, sharedScale: this.sharedScale,
+      frame: this.frame ? {center: [...this.frame.center], scale: this.frame.scale,
+        radius: this.frame.radius, distance: this.frame.distance, fov: this.frame.fov,
+        groundY: this.frame.groundY} : null,
+      models: this.models(), slots };
   }
   debugCameraStates() {
     const out = {};
@@ -180,6 +253,10 @@ export class ComparisonController {
       out[slot] = {
         ...cameraState(vp),
         fit: Number(vp.fitDistance?.()),
+        distance: Number(vp.distance),
+        box: vp.box ? {center: [...(vp.box.center ?? [])], scale: Number(vp.box.scale), radius: Number(vp.box.radius)} : null,
+        frame: vp.sharedFrame ? {center: [...vp.sharedFrame.center], scale: vp.sharedFrame.scale,
+          radius: vp.sharedFrame.radius, groundY: vp.sharedFrame.groundY} : null,
         hidden: [...(vp.hidden ?? [])],
         disposed: !!vp.disposed,
         geometryBytes: this.slots[slot].geometryBytes ?? 0,
@@ -199,6 +276,78 @@ export class ComparisonController {
   }
   emit() {
     try { this.onChange(this.state()); } catch {}
+  }
+  // Fixed vertical FOV: the narrowest pane determines the common reset
+  // distance. Equal-height panes then have equal pixel scale; differing
+  // heights have equal projected fraction of viewport height.
+  sharedAspect() {
+    const aspects = COMPARE_SLOTS.map(slot => this.slots[slot].viewport?.canvas)
+      .filter(canvas => canvas?.clientWidth > 0 && canvas?.clientHeight > 0)
+      .map(canvas => canvas.clientWidth / canvas.clientHeight);
+    return aspects.length ? Math.min(...aspects) : 1;
+  }
+  sharedBounds() {
+    return COMPARE_SLOTS.map(slot => {
+      const s = this.slots[slot];
+      return s.status === "ready" ? meshSpaceBounds(s.currentMeshes) : null;
+    });
+  }
+  // Apply one explicit frame (or null to restore fit-each) to all ready panes,
+  // preserving the normalized orbit zoom ratio across the transition.
+  applySharedFrame(emit = true) {
+    if (!this.active) return;
+    const oldFrame = this.frame;
+    const bounds = this.sharedScale ? this.sharedBounds() : [];
+    const frame = bounds.length === 2 && bounds.every(Boolean)
+      ? sharedScaleFrame(bounds, {aspect: this.sharedAspect()}) : null;
+    if (frame) {
+      const fitDistance = () => fitFocusDistance(frame.radius * frame.scale, this.sharedAspect(), {fov: frame.fov});
+      Object.defineProperty(frame, "distance", {get: fitDistance, enumerable: true});
+      // Each pane's ResizeObserver settles BOTH camera denominators when only
+      // one canvas changes size. No repeated vertex scans on layout changes.
+      frame.fitDistance = fitDistance;
+      frame.onResize = () => {
+        for (const slot of COMPARE_SLOTS) {
+          const vp = this.slots[slot].viewport;
+          vp?.rescaleForResize?.(); vp?.request?.();
+        }
+      };
+    }
+    this.frame = frame;
+    const ready = COMPARE_SLOTS.filter(slot => {
+      const s = this.slots[slot];
+      return s.status === "ready" && s.viewport && !s.viewport.disposed;
+    });
+    const before = {};
+    for (const slot of ready) before[slot] = cameraState(this.slots[slot].viewport);
+    const source = ready.includes("A") ? "A" : ready[0];
+    this.applying = true;
+    try {
+      for (const slot of COMPARE_SLOTS) {
+        const vp = this.slots[slot].viewport;
+        if (vp && !vp.disposed && (frame || vp.sharedFrame)) vp.setSharedFrame?.(frame);
+      }
+      if (!ready.length) { this.snapshot = null; return; }
+      if (oldFrame && !frame && this.sharedScale) {
+        // A disappearing/replacing pane invalidates the common comparison.
+        // Full-fit the remaining model instead of carrying stale zoom or pan.
+        for (const slot of ready) this.slots[slot].viewport.reset?.();
+        this.snapshot = cameraState(this.slots[source].viewport);
+        return;
+      }
+      const shared = this.sync ? (this.snapshot ?? before[source]) : null;
+      for (const slot of ready) applyCameraState(this.slots[slot].viewport, shared ?? before[slot]);
+      this.snapshot = cameraState(this.slots[source].viewport);
+    } finally { this.applying = false; if (emit) this.emit(); }
+  }
+  setSharedScale(enabled) {
+    const next = !!enabled;
+    if (this.sharedScale === next) return this.sharedScale;
+    this.sharedScale = next;
+    this.frame = null;
+    if (this.active) this.applySharedFrame();
+    else this.emit();
+    return this.sharedScale;
   }
   ensureViewport(slot) {
     const s = this.slots[slot];
@@ -236,7 +385,7 @@ export class ComparisonController {
     s.wireReserved = false;
     s.currentMeshes = null; s.pendingMeshes = null;
     if (!vp || vp.disposed) return;
-    try { vp.setModel([], { demo: false }); vp.setHidden?.([]); } catch {}
+    try { if (vp.sharedFrame) vp.setSharedFrame?.(null); vp.setModel([], { demo: false }); vp.setHidden?.([]); } catch {}
   }
   // Conservative peak static GL footprint of one pane under a prospective
   // viewport wire state. ModelViewport.setModel calls clearMeshes() before
@@ -285,6 +434,7 @@ export class ComparisonController {
     this.active = true;
     this.generation++;
     this.snapshot = null;
+    this.frame = null;
     this.applying = false;
     for (const slot of COMPARE_SLOTS) {
       const s = this.slots[slot];
@@ -349,6 +499,7 @@ export class ComparisonController {
           : "No local model selected.";
       s.notice = "";
       this.clearViewport(slot);
+      if (this.sharedScale) this.applySharedFrame(false);
       this.emit();
       return false;
     }
@@ -358,12 +509,14 @@ export class ComparisonController {
       s.message = "This local model is no longer in the session.";
       s.notice = "";
       this.clearViewport(slot);
+      if (this.sharedScale) this.applySharedFrame(false);
       this.emit();
       return false;
     }
     s.name = String(item.name ?? id);
     s.identity = this.describeIdentity(item) ?? null;
     s.status = "loading";
+    if (this.sharedScale) this.applySharedFrame(false);
     s.message = "Loading " + s.name + "…";
     this.emit();
     await this.yieldTurn();
@@ -374,6 +527,7 @@ export class ComparisonController {
       s.name = ""; s.identity = null; s.meshes = []; s.visibleMesh = "";
       s.notice = "";
       this.clearViewport(slot);
+      if (this.sharedScale) this.applySharedFrame(false);
       this.emit();
       return false;
     }
@@ -389,6 +543,7 @@ export class ComparisonController {
         s.status = "error"; s.message = retry.reason;
         s.meshes = []; s.visibleMesh = "";
         this.clearViewport(slot);
+        if (this.sharedScale) this.applySharedFrame(false);
         this.emit();
         this.onAdmissionRejected?.({slot, modelId:id, ...retry});
         return false;
@@ -411,6 +566,7 @@ export class ComparisonController {
       s.name = String(current.name ?? id);
       s.identity = this.describeIdentity(current) ?? s.identity;
       s.status = "ready"; s.message = ""; s.notice = "";
+      if (this.sharedScale) this.applySharedFrame(false);
       if (this.sync) {
         if (this.snapshot) applyCameraState(vp, this.snapshot);
         else vp.reset?.();
@@ -435,6 +591,7 @@ export class ComparisonController {
       s.meshes = []; s.visibleMesh = "";
       s.notice = "";
       this.clearViewport(slot);
+      if (this.sharedScale) this.applySharedFrame(false);
       this.emit();
       return false;
     }
@@ -605,6 +762,7 @@ export class ComparisonController {
     const key = this.modelsKey();
     const optionsChanged = key !== this.refreshKey;
     this.refreshKey = key;
+    if (changed && this.sharedScale) this.applySharedFrame(false);
     if (changed || optionsChanged) this.emit();
     return changed || optionsChanged;
   }
@@ -613,6 +771,7 @@ export class ComparisonController {
     this.active = false;
     this.generation++;
     this.snapshot = null;
+    this.frame = null;
     this.applying = false;
     for (const slot of COMPARE_SLOTS) {
       const s = this.slots[slot];

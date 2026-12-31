@@ -1080,3 +1080,166 @@ test("compare camera painted bounds and manual zoom survive reset, landscape, na
   await wait('!window.__EIGETSU_COMPARE__.active()', "compare closed");
   assert.equal(await evaluate('document.querySelectorAll(".compare-canvas").length'), 0);
 });
+
+test("shared scale option: one model-space projection aligns equal model-unit lengths and restores fit-each", {timeout: 240000}, async t => {
+  const {send, evaluate, wait, key, port} = await setup(t);
+  await send("Emulation.setDeviceMetricsOverride", {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
+  await send("Page.navigate", {url: "http://127.0.0.1:" + port});
+  await wait('!!window.__EIGETSU_COMPARE__ && !!document.querySelector("#compare-toggle")', "viewer ready");
+  await evaluate('(() => { const st=document.createElement("style"); st.textContent=".compare-canvas-wrap{background:#000 !important}"; document.head.append(st); return true; })()');
+
+  // Identical 1x1 base geometry in both synthetic files; B also carries a tall
+  // 1x10 accessory so its raw model-space bounds are larger than A's.
+  const baseCoords = [[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
+  const tallCoords = [...baseCoords, [0,5,0],[1,5,0],[1,10,0],[0,10,0]];
+  const part = coords => Buffer.from(g1m({positions: coords, indices: [0,1,2,0,2,3,4,5,6,4,6,7],
+    textureStages: 1, materials: [[0]],
+    submeshes: Array.from({length: coords.length/4}, (_, i) => ({
+      paletteIndex: 0, materialIndex: 0,
+      primitives: [{indexStart: i*6, indexCount: 3, vertexStart: i*4, vertexCount: 4}]
+    }))
+  }));
+  const aFile = part(baseCoords), bFile = part(tallCoords);
+  await evaluate("(() => {" +
+    "const dt = new DataTransfer();" +
+    "for (const [name, b64] of " + JSON.stringify([["11111111.g1m", aFile.toString("base64")], ["22222222.g1m", bFile.toString("base64")]]) + ")" +
+    " dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name, {lastModified: 1700000000000}));" +
+    "const input = document.querySelector('#file-input'); input.files = dt.files;" +
+    "input.dispatchEvent(new Event('change')); return true; })()");
+  await wait('["11111111.g1m","22222222.g1m"].every(name => [...document.querySelectorAll("#library-list .asset-row")].some(b => b.textContent.includes(name)))', "both synthetic models");
+  await evaluate('document.querySelector("#compare-toggle").click(); true');
+  await wait('__EIGETSU_COMPARE__.state().slots.A.status === "ready" && __EIGETSU_COMPARE__.state().slots.B.status === "ready"', "compare ready");
+  await new Promise(r => setTimeout(r, 250));
+
+  const paintExpr = png => "(async () => {" +
+    "const img=new Image(); img.src='data:image/png;base64,' + " + JSON.stringify(png) + "; await img.decode();" +
+    "const c=document.createElement('canvas'); c.width=img.width; c.height=img.height;" +
+    "const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);" +
+    "const d=ctx.getImageData(0,0,c.width,c.height).data;" +
+    "let minX=1e9,minY=1e9,maxX=-1,maxY=-1,count=0;" +
+    "for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const i=(y*c.width+x)*4;" +
+    "if(Math.max(d[i],d[i+1],d[i+2])>25){count++;if(x<minX)minX=x;if(y<minY)minY=y;if(x>maxX)maxX=x;if(y>maxY)maxY=y;}}" +
+    "return {w:c.width,h:c.height,minX,minY,maxX,maxY,count};})()";
+  const paint = async (slot, bottomFraction = 1) => {
+    const rect = await evaluate('(() => { const c=document.querySelector("#compare-canvas-' + slot + '"); c.scrollIntoView({block:"center"}); const r=c.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; })()');
+    const clip = bottomFraction < 1
+      ? {x: rect.x, y: rect.y + rect.height * (1 - bottomFraction), width: rect.width, height: rect.height * bottomFraction, scale: 1}
+      : {x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1};
+    const png = (await send("Page.captureScreenshot", {format: "png", clip})).data;
+    return evaluate(paintExpr(png));
+  };
+  const near = (a, b, tol = 2) => Math.abs(a - b) <= tol;
+
+  // Default fit-each is unchanged: each pane normalizes its own bounds.
+  const fitEach = await evaluate("__EIGETSU_COMPARE__.cameras()");
+  assert.equal(await evaluate("__EIGETSU_COMPARE__.state().sharedScale"), false);
+  assert.notEqual(fitEach.A.box.scale, fitEach.B.box.scale);
+  assert.notEqual(fitEach.A.distance, fitEach.B.distance);
+  assert.equal(fitEach.A.frame, null);
+  const bottomFitEach = {A: await paint("a", .35), B: await paint("b", .35)};
+  assert.ok(bottomFitEach.A.count > 100 && bottomFitEach.B.count > 100, "both base quads paint under fit-each: " + JSON.stringify(bottomFitEach));
+  assert.ok(bottomFitEach.A.maxX - bottomFitEach.A.minX > 4 * (bottomFitEach.B.maxX - bottomFitEach.B.minX),
+    "fit-each makes equal model-unit base lengths differ in size: " + JSON.stringify(bottomFitEach));
+
+  // Keyboard activation of the optional shared-scale checkbox.
+  await evaluate('document.querySelector("#compare-shared-scale").focus(); true');
+  await send("Input.dispatchKeyEvent", {type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32});
+  await send("Input.dispatchKeyEvent", {type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32});
+  await wait('__EIGETSU_COMPARE__.state().sharedScale === true', "shared scale enabled by keyboard");
+  await new Promise(r => setTimeout(r, 250));
+  const shared = await evaluate("({state:__EIGETSU_COMPARE__.state(), cams:__EIGETSU_COMPARE__.cameras(), note:document.querySelector('#compare-scale-note').textContent})");
+  assert.equal(shared.state.frame.groundY, 0);
+  assert.equal(shared.state.frame.fov, Math.PI / 4);
+  assert.deepEqual(shared.cams.A.box, shared.cams.B.box, "one common model-space box");
+  assert.deepEqual(shared.cams.A.frame, shared.cams.B.frame);
+  assert.equal(shared.cams.A.distance, shared.cams.B.distance, "one bounded distance");
+  assert.equal(shared.cams.A.zoom, shared.cams.B.zoom);
+  assert.match(shared.note, /not proof of in-game physical scale, orientation or ground verification/);
+  assert.match(shared.note, /no hidden per-model normalization/);
+
+  // Equal 1-unit base triangles (submesh 0 in both models) must paint at the
+  // same pixel size while B's 10-unit accessory is still part of the shared bound.
+  await evaluate('(() => { for (const s of ["a","b"]) { const m=document.querySelector("#compare-mesh-"+s); m.value="0"; m.dispatchEvent(new Event("change")); } return true; })()');
+  await new Promise(r => setTimeout(r, 250));
+  const triA = await paint("a"), triB = await paint("b");
+  assert.ok(triA.count > 100 && triB.count > 100 && triA.maxX-triA.minX>=10 && triA.maxY-triA.minY>=10 && triB.maxX-triB.minX>=10 && triB.maxY-triB.minY>=10, "both base triangles paint: " + JSON.stringify({triA, triB}));
+  assert.ok(near(triA.minX, triB.minX) && near(triA.maxX, triB.maxX)
+    && near(triA.minY, triB.minY) && near(triA.maxY, triB.maxY),
+    "equal model-unit lengths paint equally sized under shared scale: " + JSON.stringify({triA, triB}));
+
+  t.diagnostic(JSON.stringify({fitEach:bottomFitEach, sharedScale:{A:triA,B:triB}, frame:shared.state.frame}));
+
+  // Mesh visibility does not alter the shared bound; restoring all meshes shows B's accessory.
+  await evaluate('(() => { for (const s of ["a","b"]) { const m=document.querySelector("#compare-mesh-"+s); m.value=""; m.dispatchEvent(new Event("change")); } return true; })()');
+  await new Promise(r => setTimeout(r, 250));
+  const fullA = await paint("a"), fullB = await paint("b");
+  assert.ok(fullB.minY < fullA.minY - 30, "B accessory remains visible in the shared frame");
+  assert.deepEqual((await evaluate("__EIGETSU_COMPARE__.cameras()")).A.box,
+    (await evaluate("__EIGETSU_COMPARE__.cameras()")).B.box, "shared box survives mesh changes");
+
+  // Sync off keeps independent orbit angles but the same projection; reset and
+  // narrow responsive layout preserve the shared frame.
+  await evaluate('(() => { const cb=document.querySelector("#compare-sync"); cb.checked=false; cb.dispatchEvent(new Event("change")); return true; })()');
+  const centerA = await evaluate('(() => { const r=document.querySelector("#compare-canvas-a").getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()');
+  await send("Input.dispatchMouseEvent", {type: "mousePressed", x: centerA.x, y: centerA.y, button: "left", buttons: 1, clickCount: 1});
+  await send("Input.dispatchMouseEvent", {type: "mouseMoved", x: centerA.x + 60, y: centerA.y, button: "left", buttons: 1});
+  await send("Input.dispatchMouseEvent", {type: "mouseReleased", x: centerA.x + 60, y: centerA.y, button: "left", buttons: 0, clickCount: 1});
+  await new Promise(r => setTimeout(r, 150));
+  const apart = await evaluate("__EIGETSU_COMPARE__.cameras()");
+  assert.notEqual(apart.A.yaw, apart.B.yaw, "sync off allows independent orbit");
+  assert.deepEqual(apart.A.box, apart.B.box, "shared projection remains common with sync off");
+  await evaluate('(() => { const cb=document.querySelector("#compare-sync"); cb.checked=true; cb.dispatchEvent(new Event("change")); document.querySelector("#compare-reset").click(); return true; })()');
+  await new Promise(r => setTimeout(r, 200));
+  const resynced = await evaluate("__EIGETSU_COMPARE__.cameras()");
+  assert.equal(resynced.A.yaw, resynced.B.yaw);
+  assert.equal(resynced.A.distance, resynced.B.distance);
+  await send("Emulation.setDeviceMetricsOverride", {width: 700, height: 900, deviceScaleFactor: 1, mobile: true});
+  await new Promise(r => setTimeout(r, 350));
+  const narrow = await evaluate("({cams:__EIGETSU_COMPARE__.cameras(), sizes:[document.querySelector('#compare-canvas-a').getBoundingClientRect().width, document.querySelector('#compare-canvas-b').getBoundingClientRect().width]})");
+  assert.equal(narrow.sizes[0], narrow.sizes[1], "narrow stacked panes keep equal canvas width");
+  assert.deepEqual(narrow.cams.A.box, narrow.cams.B.box);
+  assert.equal(narrow.cams.A.distance, narrow.cams.B.distance);
+
+  const narrowRects = await evaluate('(() => ["a","b"].map(s => { const r=document.querySelector("#compare-canvas-"+s).getBoundingClientRect(); return {w:r.width,h:r.height}; }))()');
+  assert.deepEqual(narrowRects[0],narrowRects[1],"stacked panes use equal pixel dimensions");
+  assert.equal(narrow.cams.A.frame.groundY,0,"ground reference survives resize");
+  assert.equal(narrow.cams.B.frame.groundY,0);
+  await evaluate('(() => { for (const s of ["a","b"]) { const m=document.querySelector("#compare-mesh-"+s); m.value="0"; m.dispatchEvent(new Event("change")); } return true; })()');
+  await new Promise(r => setTimeout(r, 250));
+  const narrowA=await paint("a"), narrowB=await paint("b");
+  assert.ok(narrowA.count>100 && narrowB.count>100 && narrowA.maxX-narrowA.minX>=10 && narrowA.maxY-narrowA.minY>=10 && narrowB.maxX-narrowB.minX>=10 && narrowB.maxY-narrowB.minY>=10, "stacked base markers paint meaningfully: "+JSON.stringify({narrowA,narrowB}));
+  assert.ok(near(narrowA.minX,narrowB.minX) && near(narrowA.maxX,narrowB.maxX) && near(narrowA.minY,narrowB.minY) && near(narrowA.maxY,narrowB.maxY),"stacked shared-scale projected bounds align: "+JSON.stringify({narrowA,narrowB}));
+  t.diagnostic(JSON.stringify({narrowSharedScale:{A:narrowA,B:narrowB}, rects:narrowRects}));
+
+  // Force genuinely unequal pane dimensions: the narrowest aspect sets
+  // the shared distance, even when the other viewport does not resize.
+  await evaluate('(() => {const c=document.querySelector("#compare-canvas-b");c.style.width="160px";c.style.height="200px";return true;})()');
+  await new Promise(r=>setTimeout(r,350));
+  const unequal=await evaluate("({cams:__EIGETSU_COMPARE__.cameras(),frame:__EIGETSU_COMPARE__.state().frame, sizes:['a','b'].map(s=>{const c=document.querySelector('#compare-canvas-'+s);return [c.clientWidth,c.clientHeight]})})");
+  assert.notDeepEqual(unequal.sizes[0],unequal.sizes[1]);
+  assert.equal(unequal.cams.A.fit,unequal.cams.B.fit);
+  assert.equal(unequal.cams.A.distance,unequal.cams.B.distance);
+  assert.equal(unequal.cams.A.fit,unequal.frame.distance);
+  const unequalA=await paint("a"),unequalB=await paint("b");
+  assert.ok(unequalA.count>25 && unequalB.count>25,"both unequal panes still paint");
+  assert.ok(Math.abs((unequalA.maxX-unequalA.minX)/unequalA.h-(unequalB.maxX-unequalB.minX)/unequalB.h)<.012,
+    "equal normalized projected width: "+JSON.stringify({unequalA,unequalB}));
+  await evaluate('(() => {const c=document.querySelector("#compare-canvas-b");c.style.width="";c.style.height="";return true;})()');
+  const previousB=await evaluate('document.querySelector("#compare-model-b").value');
+  await evaluate('(() => {const s=document.querySelector("#compare-model-b");s.value="";s.dispatchEvent(new Event("change"));return true;})()');
+  await wait('__EIGETSU_COMPARE__.state().slots.B.status==="missing" && __EIGETSU_COMPARE__.state().frame===null',"manual deselect suspends scale");
+  assert.match(await evaluate('document.querySelector("#compare-scale-note").textContent'),/waiting for two ready models/);
+  assert.equal((await evaluate("__EIGETSU_COMPARE__.cameras()")).A.frame,null);
+  await evaluate('(() => {const s=document.querySelector("#compare-model-b");s.value='+JSON.stringify(previousB)+';s.dispatchEvent(new Event("change"));return true;})()');
+  await wait('__EIGETSU_COMPARE__.state().slots.B.status==="ready" && !!__EIGETSU_COMPARE__.state().frame',"shared scale restored");
+
+  // Toggling shared scale off restores the original fit-each behavior.
+  await evaluate('document.querySelector("#compare-shared-scale").click(); true');
+  await new Promise(r => setTimeout(r, 200));
+  const restored = await evaluate("__EIGETSU_COMPARE__.cameras()");
+  assert.equal(await evaluate("__EIGETSU_COMPARE__.state().sharedScale"), false);
+  assert.notEqual(restored.A.box.scale, restored.B.box.scale);
+  assert.notEqual(restored.A.distance, restored.B.distance);
+  await evaluate('document.querySelector("#compare-exit").click(); true');
+  await wait('!window.__EIGETSU_COMPARE__.active()', "compare closed");
+});

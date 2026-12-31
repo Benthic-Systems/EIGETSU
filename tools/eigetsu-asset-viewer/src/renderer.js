@@ -395,6 +395,9 @@ function lookAt(eye,target,up=[0,1,0]) {
   x=norm(x);const y=cross(z,x);
   return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]);
 }
+// Shared-frame box view used only by compare panes in shared-scale mode.
+const sharedBox = frame => ({center: [...frame.center], scale: frame.scale, radius: frame.radius});
+
 function bounds(meshes) {
   const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
   for(const m of meshes)for(let i=0;i<m.positions.length;i++) {
@@ -520,6 +523,9 @@ export class ModelViewport {
     // correction automatically; see provoking.js for the evidence.
     this.flatVaryings=glslUsesFlat(vs,fs);
     this.selected=-1;this.texture=null;this.textureRole=ROLES.UNKNOWN;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();this.samplerOverrides=new Map();this.samplerCache=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
+    // Compare-only common framing (#290); null leaves single-view and default
+    // fit-each compare framing completely unchanged.
+    this.sharedFrame=null;
     this.previewLight={...DEFAULT_PREVIEW_LIGHT};this.previewGloss=DEFAULT_PREVIEW_GLOSS;
     this.previewPointLight={enabled:DEFAULT_PREVIEW_POINT_LIGHT.enabled,intensity:DEFAULT_PREVIEW_POINT_LIGHT.intensity,position:[...DEFAULT_PREVIEW_POINT_LIGHT.position],color:[...DEFAULT_PREVIEW_POINT_LIGHT.color],range:DEFAULT_PREVIEW_POINT_LIGHT.range};
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
@@ -582,7 +588,8 @@ export class ModelViewport {
       // shared zoom, so distance is rescaled by the new fit (preserving the
       // manual zoom ratio) instead of drifting into clipping or too far away.
       this.resizeObserver=new ResizeObserver(()=>{
-        if(this.preserveFitOnResize)this.rescaleForResize();
+        if(this.sharedFrame?.onResize)this.sharedFrame.onResize();
+        else if(this.preserveFitOnResize)this.rescaleForResize();
         this.request();
       });
       this.resizeObserver.observe(canvas);
@@ -828,7 +835,9 @@ export class ModelViewport {
     const selection=this.selected;
     const camera=keepCamera?{yaw:this.yaw,pitch:this.pitch,distance:this.distance,pan:this.pan.slice()}:null;
     this.modelMeshes=meshes;this.fullBox=bounds(meshes);this.box=this.fullBox;
-    this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.rampIndices=null;this.reset();
+    this.meshBounds=new Map();this.selected=-1;this.demoFrame=demo;this.rampIndices=null;
+    this.box=this.sharedFrame?sharedBox(this.sharedFrame):this.fullBox;
+    this.reset();
     if(camera&&selection>=0)this.selectSubmesh(selection);
     if(camera){this.yaw=camera.yaw;this.pitch=camera.pitch;this.distance=camera.distance;this.pan=camera.pan;this.request();}
   }
@@ -891,7 +900,7 @@ export class ModelViewport {
   }
   selectSubmesh(index) {
     if(!Number.isInteger(index)||!this.modelMeshes)return false;
-    if(index===-1)this.box=this.fullBox;
+    if(index===-1)this.box=this.sharedFrame?sharedBox(this.sharedFrame):this.fullBox;
     else {
       const mesh=this.modelMeshes.find(m=>m.index===index);
       if(!mesh)return false;
@@ -1043,6 +1052,8 @@ export class ModelViewport {
   // Pure read: diagnostics and camera normalization may call this between a
   // layout change and the ResizeObserver without erasing the old denominator.
   fitDistance(radius = (this.box?.radius ?? 1) * (this.box?.scale ?? 1)) {
+    if(this.sharedFrame?.fitDistance)return this.sharedFrame.fitDistance();
+    if(Number.isFinite(this.sharedFrame?.distance))return this.sharedFrame.distance;
     const aspect = this.canvas?.clientWidth && this.canvas?.clientHeight
       ? this.canvas.clientWidth / this.canvas.clientHeight : 1;
     return fitFocusDistance(radius, aspect);
@@ -1064,6 +1075,28 @@ export class ModelViewport {
         this.cameraSaved.distance=Math.max(.35,Math.min(35,next*(this.cameraSaved.distance/previous)));
     }
     this.fitDenominator=next;
+  }
+  // Compare-only common framing: frame is null (restore per-model fit-each) or
+  // {center, scale, radius, groundY, fov} from both models' raw model-space
+  // bounds. Identical box, FOV and bounded distance in both panes mean one
+  // model unit projects to the same length and Y=groundY aligns on screen.
+  // Preserves the normalized orbit zoom ratio across the transition.
+  setSharedFrame(frame) {
+    const valid=frame && Array.isArray(frame.center) && frame.center.length===3
+      && frame.center.every(Number.isFinite) && Number.isFinite(frame.scale) && frame.scale>0
+      && Number.isFinite(frame.radius) && frame.radius>=0;
+    const denominator=this.fitDenominator>0?this.fitDenominator:this.fitDistance();
+    const zoom=Number.isFinite(this.distance)&&this.distance>0&&denominator>0?this.distance/denominator:1;
+    this.sharedFrame=valid?{center:[...frame.center],scale:frame.scale,radius:frame.radius,
+      groundY:Number.isFinite(frame.groundY)?frame.groundY:0,
+      fov:Number.isFinite(frame.fov)?frame.fov:Math.PI/4,
+      distance:frame.distance,fitDistance:frame.fitDistance,onResize:frame.onResize}:null;
+    this.box=this.sharedFrame?sharedBox(this.sharedFrame):(this.fullBox??{center:[0,0,0],scale:1,radius:1});
+    const fit=this.fitDistance();
+    this.fitDenominator=this.preserveFitOnResize?fit:0;
+    this.distance=Math.max(.35,Math.min(35,fit*Math.max(.01,Math.min(100,zoom))));
+    this.request();
+    return {fit,zoom:this.distance/fit};
   }
   reset() {this.yaw=.65;this.pitch=.32;const fit=this.fitDistance();this.distance=this.demoFrame?fit/1.2:fit;this.pan=[0,0,0];
     if(this.preserveFitOnResize)this.fitDenominator=fit;
