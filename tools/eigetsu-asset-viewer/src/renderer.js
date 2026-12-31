@@ -222,6 +222,81 @@ export function isDefaultNeutralLighting(light = {}) {
     && vec3Equal(r.ambientTint, base.ambientTint);
 }
 
+// Optional movable artist preview point light (#261 remainder). This is an
+// approximate viewer-only aid in the same normalized model space as
+// vPosition/uEye, NOT a reconstruction of an in-game point light and NOT
+// native shader fidelity. It is kept in its own state and localStorage key
+// (like previewGloss) so the shipped key/fill/rim/ambient rig, studio presets
+// and the exact default/reset pixels stay byte-for-byte intact.
+export const PREVIEW_POINT_POSITION_LIMIT = 3;
+export const PREVIEW_POINT_INTENSITY_MAX = 2;
+export const PREVIEW_POINT_RANGE_MIN = 0.2;
+export const PREVIEW_POINT_RANGE_MAX = 5;
+export const PREVIEW_POINT_RANGE_DEFAULT = 1;
+export const DEFAULT_PREVIEW_POINT_LIGHT = Object.freeze({
+  enabled: false,
+  intensity: 1,
+  position: Object.freeze([1.5, 1.6, 2.0]),
+  color: Object.freeze([1, 1, 1]),
+  range: PREVIEW_POINT_RANGE_DEFAULT,
+});
+
+export function normalizePreviewPointLight(value) {
+  const src = value && typeof value === "object" ? value : {};
+  const intensity = src.intensity == null ? NaN : Number(src.intensity);
+  const rawPosition = Array.isArray(src.position) ? src.position : [src.x, src.y, src.z];
+  const axis = (v, fallback) => {
+    const n = v == null ? NaN : Number(v);
+    return Number.isFinite(n)
+      ? clampLight(n, -PREVIEW_POINT_POSITION_LIMIT, PREVIEW_POINT_POSITION_LIMIT)
+      : fallback;
+  };
+  const rawColor = Array.isArray(src.color) ? src.color : [src.r, src.g, src.b];
+  const colorChan = (v, fallback) => {
+    const n = v == null ? NaN : Number(v);
+    return Number.isFinite(n) ? clampLight(n, 0, 1) : fallback;
+  };
+  const range = src.range == null ? NaN : Number(src.range);
+  return {
+    enabled: src.enabled === true,
+    intensity: Number.isFinite(intensity)
+      ? clampLight(intensity, 0, PREVIEW_POINT_INTENSITY_MAX)
+      : DEFAULT_PREVIEW_POINT_LIGHT.intensity,
+    position: [
+      axis(rawPosition[0], DEFAULT_PREVIEW_POINT_LIGHT.position[0]),
+      axis(rawPosition[1], DEFAULT_PREVIEW_POINT_LIGHT.position[1]),
+      axis(rawPosition[2], DEFAULT_PREVIEW_POINT_LIGHT.position[2]),
+    ],
+    color: [
+      colorChan(rawColor[0], DEFAULT_PREVIEW_POINT_LIGHT.color[0]),
+      colorChan(rawColor[1], DEFAULT_PREVIEW_POINT_LIGHT.color[1]),
+      colorChan(rawColor[2], DEFAULT_PREVIEW_POINT_LIGHT.color[2]),
+    ],
+    range: Number.isFinite(range)
+      ? clampLight(range, PREVIEW_POINT_RANGE_MIN, PREVIEW_POINT_RANGE_MAX)
+      : DEFAULT_PREVIEW_POINT_LIGHT.range,
+  };
+}
+
+// The legacy fixed demo branch is only valid while the extra point light has
+// no effect. A disabled or zero-intensity point light contributes nothing, so
+// the exact default/reset demo pixels are preserved even if its stored
+// position/intensity were edited earlier.
+export function isPreviewPointLightActive(value) {
+  const p = normalizePreviewPointLight(value);
+  return p.enabled && p.intensity > 0;
+}
+
+export function isDefaultPreviewPointLight(value) {
+  const p = normalizePreviewPointLight(value);
+  const d = DEFAULT_PREVIEW_POINT_LIGHT;
+  return p.enabled === d.enabled
+    && p.intensity === d.intensity
+    && p.position.every((v, i) => v === d.position[i])
+    && p.color.every((v, i) => v === d.color[i])
+    && p.range === d.range;
+}
+
 // Packed byte indices address palette slots 0, 3, ... 255.
 const MAX_BLEND_SLOTS=86;
 // Semantic sampler tokens from sampler-policy.js -> WebGL enum names.
@@ -264,7 +339,7 @@ const VERT = [
 const FRAG = [
   "#version 300 es","precision highp float;",
   "in vec3 vNormal; in vec2 vUV; in vec3 vPosition; uniform vec3 uEye; uniform vec4 uColor; uniform bool uFlat; uniform bool uTextured; uniform bool uDemo;",
-  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; uniform vec3 uLightDir; uniform float uLightIntensity; uniform float uFillIntensity; uniform float uRimIntensity; uniform float uAmbientIntensity; uniform vec3 uKeyColor; uniform vec3 uFillColor; uniform vec3 uRimColor; uniform vec3 uAmbientTint; uniform float uUnlit; uniform float uGlossIntensity; out vec4 color;",
+  "uniform sampler2D uMap; uniform bool uToon; uniform sampler2D uRamp; uniform float uRampV; uniform vec3 uLightDir; uniform float uLightIntensity; uniform float uFillIntensity; uniform float uRimIntensity; uniform float uAmbientIntensity; uniform vec3 uKeyColor; uniform vec3 uFillColor; uniform vec3 uRimColor; uniform vec3 uAmbientTint; uniform float uUnlit; uniform float uGlossIntensity; uniform float uPointEnabled; uniform vec3 uPointPosition; uniform float uPointIntensity; uniform vec3 uPointColor; uniform float uPointFalloff; out vec4 color;",
   "void main(){ if(uFlat){color=uColor;return;}",
   "vec4 base=uTextured?texture(uMap,vUV)*uColor:uColor;",
   "if(uTextured && base.a<0.1)discard;",
@@ -285,6 +360,15 @@ const FRAG = [
   // Generic viewer-only specular approximation (not native game roughness).
   // uGlossIntensity=1 is the exact previous default; 0 is matte.
   "vec3 spec=vec3(1.0)*pow(max(dot(n,normalize(keyDir+viewDir)),0.0),48.0)*0.25*uLightIntensity*uGlossIntensity;",
+  // Optional movable artist point light (#261). The block is skipped entirely
+  // when disabled, leaving the shipped rig math and default pixels unchanged.
+  "if(uPointEnabled>0.5){",
+  "vec3 toPoint=uPointPosition-vPosition; float pointDistance=length(toPoint); vec3 pointDir=toPoint/max(pointDistance,0.001);",
+  "float pointAttenuation=1.0/(1.0+uPointFalloff*pointDistance*pointDistance);",
+  "float pointDiffuse=max(dot(n,pointDir),0.0)*uPointIntensity*pointAttenuation;",
+  "light+=uPointColor*pointDiffuse;",
+  "spec+=uPointColor*pow(max(dot(n,normalize(pointDir+viewDir)),0.0),48.0)*0.25*uPointIntensity*pointAttenuation*uGlossIntensity;",
+  "}",
   // EXPERIMENTAL toon ramp: scale only the diffuse term by the sampled ramp
   // row using the key light response as the horizontal coordinate. Both the
   // row mapping and light response are unverified (see ramp.js). The specular
@@ -425,11 +509,12 @@ export class ModelViewport {
     this.flatVaryings=glslUsesFlat(vs,fs);
     this.selected=-1;this.texture=null;this.textureRole=ROLES.UNKNOWN;this.textureAlpha="opaque";this.materialTextures=new Map();this.materialAlpha=new Map();this.materialRoles=new Map();this.samplerOverrides=new Map();this.samplerCache=new Map();this.hidden=new Set();this.box={center:[0,0,0],scale:1};this.frame=0;
     this.previewLight={...DEFAULT_PREVIEW_LIGHT};this.previewGloss=DEFAULT_PREVIEW_GLOSS;
+    this.previewPointLight={enabled:DEFAULT_PREVIEW_POINT_LIGHT.enabled,intensity:DEFAULT_PREVIEW_POINT_LIGHT.intensity,position:[...DEFAULT_PREVIEW_POINT_LIGHT.position],color:[...DEFAULT_PREVIEW_POINT_LIGHT.color],range:DEFAULT_PREVIEW_POINT_LIGHT.range};
     // The toon ramp is EXPERIMENTAL and off by default, so existing rendering
     // and screenshots are unchanged. The ramp occupies texture unit 2 because
     // unit 0 is the diffuse map and unit 1 is the bone palette.
     this.toon=false;this.rampTexture=null;this.rampHeight=0;this.rampIndices=null;
-    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV","uLightDir","uLightIntensity","uFillIntensity","uRimIntensity","uAmbientIntensity","uKeyColor","uFillColor","uRimColor","uAmbientTint","uUnlit","uGlossIntensity"])
+    this.loc={};for(const key of ["uVP","uCenter","uScale","uEye","uDemo","uColor","uFlat","uTextured","uMap","uBones","uSkinned","uToon","uRamp","uRampV","uLightDir","uLightIntensity","uFillIntensity","uRimIntensity","uAmbientIntensity","uKeyColor","uFillColor","uRimColor","uAmbientTint","uUnlit","uGlossIntensity","uPointEnabled","uPointPosition","uPointIntensity","uPointColor","uPointFalloff"])
       this.loc[key]=gl.getUniformLocation(this.prog,key);
     // A translated DXBC pair exposes its own input signature through
     // translateShaderPair().attributes. When that metadata is supplied the
@@ -1056,6 +1141,21 @@ export class ModelViewport {
   resetPreviewGloss() {
     return this.setPreviewGloss(DEFAULT_PREVIEW_GLOSS);
   }
+  setPreviewPointLight(patch={}) {
+    const src = patch && typeof patch === "object" ? patch : {};
+    this.previewPointLight = normalizePreviewPointLight({...this.previewPointLight, ...src});
+    this.request();
+    return this.getPreviewPointLight();
+  }
+  getPreviewPointLight() {
+    const p = normalizePreviewPointLight(this.previewPointLight);
+    return {enabled:p.enabled, intensity:p.intensity, position:[...p.position], color:[...p.color], range:p.range};
+  }
+  resetPreviewPointLight() {
+    this.previewPointLight = normalizePreviewPointLight(null);
+    this.request();
+    return this.getPreviewPointLight();
+  }
   request() {if(!this.frame)this.frame=requestAnimationFrame(()=>{this.frame=0;this.draw();});}
   draw() {
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
@@ -1092,7 +1192,9 @@ export class ModelViewport {
     gl.uniformMatrix4fv(l.uVP,false,vp);gl.uniform1i(l.uMap,0);gl.uniform3fv(l.uEye,eye);
     const previewLight=normalizePreviewLight(this.previewLight);
     const resolvedLight=resolvePreviewLighting(previewLight);
-    gl.uniform1i(l.uDemo,this.demoFrame&&isDefaultNeutralLighting(previewLight)?1:0);
+    const pointLight=normalizePreviewPointLight(this.previewPointLight);
+    const pointActive=isPreviewPointLightActive(pointLight);
+    gl.uniform1i(l.uDemo,this.demoFrame&&isDefaultNeutralLighting(previewLight)&&!pointActive?1:0);
     const previewLightDir=previewLightDirection(previewLight.yawDeg);
     if(l.uLightDir)gl.uniform3f(l.uLightDir,previewLightDir[0],previewLightDir[1],previewLightDir[2]);
     if(l.uLightIntensity)gl.uniform1f(l.uLightIntensity,previewLight.intensity);
@@ -1105,6 +1207,11 @@ export class ModelViewport {
     if(l.uAmbientTint)gl.uniform3f(l.uAmbientTint,resolvedLight.ambientTint[0],resolvedLight.ambientTint[1],resolvedLight.ambientTint[2]);
     if(l.uUnlit)gl.uniform1f(l.uUnlit,resolvedLight.unlit?1:0);
     if(l.uGlossIntensity)gl.uniform1f(l.uGlossIntensity,normalizePreviewGloss(this.previewGloss));
+    if(l.uPointEnabled)gl.uniform1f(l.uPointEnabled,pointActive?1:0);
+    if(l.uPointPosition)gl.uniform3f(l.uPointPosition,pointLight.position[0],pointLight.position[1],pointLight.position[2]);
+    if(l.uPointIntensity)gl.uniform1f(l.uPointIntensity,pointLight.intensity);
+    if(l.uPointColor)gl.uniform3f(l.uPointColor,pointLight.color[0],pointLight.color[1],pointLight.color[2]);
+    if(l.uPointFalloff)gl.uniform1f(l.uPointFalloff,0.35/(pointLight.range*pointLight.range));
     // Unit 2 keeps the ramp separate from the diffuse map (0) and bones (1).
     if(this.rampTexture){
       this.applySampler(2,ROLES.TOON_RAMP);
