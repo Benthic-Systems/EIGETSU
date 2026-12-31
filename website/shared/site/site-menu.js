@@ -13,19 +13,36 @@
     if (!toggle || !nav) return;
 
     var open = false;
+    var CLOSE_DELAY = 160;
     var dropdowns = Array.prototype.map.call(
       header.querySelectorAll ? header.querySelectorAll("[data-eigetsu-nav-trigger]") : [],
       function (button) {
-        return { button: button, panel: document.getElementById(button.getAttribute("aria-controls")), open: false };
+        return { button: button, panel: document.getElementById(button.getAttribute("aria-controls")), open: false, closeTimer: null };
       }
     ).filter(function (item) { return item.panel; });
+    function cancelClose(item) {
+      if (item.closeTimer !== null) {
+        clearTimeout(item.closeTimer);
+        item.closeTimer = null;
+      }
+    }
     function setDropdown(item, next) {
+      cancelClose(item);
       item.open = next;
       item.button.setAttribute("aria-expanded", String(next));
       item.button.parentNode.setAttribute("data-open", String(next));
     }
     function closeDropdowns(except) {
       dropdowns.forEach(function (item) { if (item !== except) setDropdown(item, false); });
+    }
+    // A brief pointer excursion outside the group does not immediately dismiss
+    // an open dropdown; re-entry cancels the pending close.
+    function scheduleClose(item) {
+      cancelClose(item);
+      item.closeTimer = setTimeout(function () {
+        item.closeTimer = null;
+        if (item.open && !item.button.parentNode.contains(document.activeElement)) setDropdown(item, false);
+      }, CLOSE_DELAY);
     }
     dropdowns.forEach(function (item) {
       setDropdown(item, false);
@@ -38,6 +55,7 @@
       item.button.addEventListener("focus", function () { closeDropdowns(item); });
       var group = item.button.parentNode;
       group.addEventListener("pointerenter", function (event) {
+        cancelClose(item);
         if (event.pointerType !== "touch" && !window.matchMedia(MOBILE).matches) {
           if (workspaceTools) workspaceTools.open = false;
           closeDropdowns(item);
@@ -45,7 +63,9 @@
         }
       });
       group.addEventListener("pointerleave", function (event) {
-        if (event.pointerType !== "touch" && !group.contains(document.activeElement)) setDropdown(item, false);
+        if (event.pointerType === "touch") return;
+        if (group.contains(document.activeElement)) { cancelClose(item); return; }
+        if (item.open) scheduleClose(item);
       });
     });
     function setOpen(next) {

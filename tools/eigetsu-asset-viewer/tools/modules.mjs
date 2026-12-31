@@ -207,6 +207,7 @@ export const sharedTests = [
   "archer-4d-favorites-ui.browser.mjs",
   "archer-4e-deep-links.browser.mjs",
   "navigation-regressions.browser.mjs",
+  "explore-nav-ux.browser.mjs",
   "visual-refinements.browser.mjs",
   "texture-decode.test.mjs",
   "texture-decode-oracle.mjs",
@@ -292,7 +293,7 @@ const repositoryOnlyTests = new Set([
   "skin-1w2j.test.mjs", "g1mm-bind.test.mjs", "input-layout.browser.mjs",
   "dxbc-glsl.browser.mjs", "coherent-iori-46.browser.mjs", "stage-bossroom.browser.mjs",
   "explore-camera-defects.test.mjs", "wasm-translated-render.browser.mjs",
-  "modules.test.mjs", "website.integration.mjs"
+  "modules.test.mjs", "website.integration.mjs", "explore-nav-ux.browser.mjs"
 ]);
 export const sourceArchiveTests = viewerTests.filter(name => !repositoryOnlyTests.has(name));
 const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};

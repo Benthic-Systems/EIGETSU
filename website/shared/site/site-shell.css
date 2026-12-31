@@ -71,7 +71,9 @@
 .eigetsu-site-header .eigetsu-nav-trigger {
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.4rem;
+  width: 100%;
   min-height: 44px;
   padding: 0 0.1rem;
   border: 0;
@@ -89,7 +91,10 @@
 .eigetsu-site-header .eigetsu-nav-trigger:hover,
 .eigetsu-nav-group:focus-within > .eigetsu-nav-trigger,
 .eigetsu-nav-group[data-open="true"] > .eigetsu-nav-trigger { color: var(--eigetsu-text-on-chrome); }
-.eigetsu-nav-group.is-current > .eigetsu-nav-trigger { color: var(--eigetsu-text-on-chrome); border-bottom-color: var(--eigetsu-text-on-chrome); }
+/* Only the current Explore/Research menu trigger drops its underline;
+   .is-current, the panel's aria-current="page" link and top-level current
+   links keep their current-section indication. */
+.eigetsu-nav-group.is-current > .eigetsu-nav-trigger[data-eigetsu-nav-trigger] { color: var(--eigetsu-text-on-chrome); }
 .eigetsu-nav-chevron { width: 0.42rem; height: 0.42rem; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-0.12rem) rotate(45deg); }
 .eigetsu-nav-panel {
   position: absolute;
@@ -103,6 +108,17 @@
   border-radius: var(--eigetsu-radius-md);
   background: var(--eigetsu-surface-overlay);
   box-shadow: var(--eigetsu-shadow-overlay);
+}
+/* Bridge only the 0.15rem visual gap plus the panel border, without covering
+   the bottom of any top-level nav item while a dropdown is open. */
+@media (min-width: 721px) {
+  .eigetsu-nav-panel::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(-0.15rem - 1px);
+    height: calc(0.15rem + 1px);
+  }
 }
 @media (min-width: 721px) { .eigetsu-site-header #eigetsu-nav-research { inset-inline-start: auto; inset-inline-end: 0; } }
 .eigetsu-site-header[data-menu="ready"] .eigetsu-nav-panel { display: none; }
