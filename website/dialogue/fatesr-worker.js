@@ -35,11 +35,12 @@ function lineEvent(group, line, events) {
   return null;
 }
 
-function buildLines(groups, sourceName, events) {
+function buildLines(groups, sourceName, events, nameplateData) {
   const ids = [];
   const groupStarts = [];
   const lineNumbers = [];
   const eventIds = [];
+  const nameplates = [];
   const texts = [[], [], [], [], []];
   let withJaOrEn = 0;
   let anyLanguage = 0;
@@ -47,6 +48,10 @@ function buildLines(groups, sourceName, events) {
   for (const group of groups) {
     if (group.length !== DialogueArch.GROUP_SIZE) continue;
     if (DialogueArch.isIdList(group[0])) continue;
+    // Only the verified dialogue group carries nameplate slots; every other
+    // group gets null so the UI never applies the word3 rule to a new layout.
+    const rowStates = nameplateData && nameplateData.available &&
+      group[0].entry.index === nameplateData.groupStart ? nameplateData.rows : null;
     for (let i = 0; i < group[0].count; i++) {
       const line = group.map(table => table.strings[i]);
       if (line.every(text => DialogueArch.isPlaceholder(text))) continue;
@@ -60,9 +65,10 @@ function buildLines(groups, sourceName, events) {
       lineNumbers.push(i);
       eventIds.push(event);
       for (let l = 0; l < DialogueArch.GROUP_SIZE; l++) texts[l].push(line[l]);
+      nameplates.push(rowStates ? rowStates[i] : null);
     }
   }
-  return { ids, groupStarts, lineNumbers, eventIds, texts, withJaOrEn, anyLanguage, eventLinesJaOrEn };
+  return { ids, groupStarts, lineNumbers, eventIds, nameplates, texts, withJaOrEn, anyLanguage, eventLinesJaOrEn };
 }
 
 function searchKeys(texts, count) {
@@ -126,7 +132,11 @@ self.onmessage = async event => {
     tables.sort((a, b) => (a.entry ? a.entry.index : 0) - (b.entry ? b.entry.index : 0));
     const events = eventIndex(tables);
     const groups = DialogueArch.languageGroups(tables);
-    const lines = buildLines(groups, data.file.name || "container", events);
+    // Browser-local source nameplate index (issue #162). Purely derived from
+    // the user's container; unavailable on any layout mismatch and never sent
+    // anywhere. The localized name strings stay in this worker message only.
+    const nameplateData = DialogueArch.prepareNameplates(tables, events);
+    const lines = buildLines(groups, data.file.name || "container", events, nameplateData);
     const indexedAt = performance.now();
     const keys = searchKeys(lines.texts, lines.ids.length);
     const plainKeys = plainSearchKeys(lines.texts, lines.ids.length);
@@ -134,6 +144,13 @@ self.onmessage = async event => {
     self.postMessage({
       type: "done",
       ids: lines.ids, groupStarts: lines.groupStarts, lineNumbers: lines.lineNumbers, eventIds: lines.eventIds,
+      nameplates: lines.nameplates,
+      nameplateTable: nameplateData.available ? nameplateData.table : null,
+      nameplateInfo: {
+        available: nameplateData.available, reason: nameplateData.reason,
+        profileId: nameplateData.profileId, groupStart: nameplateData.groupStart,
+        stats: nameplateData.stats, evidence: nameplateData.evidence
+      },
       texts: lines.texts, keys, plainKeys,
       languages: DialogueArch.LANGUAGES,
       stats: {

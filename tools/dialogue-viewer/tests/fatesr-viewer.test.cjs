@@ -2507,3 +2507,159 @@ test("mode switching preserves the shared control interpretation and Research Ra
   assert.deepEqual(signature(), story);
   assert.equal(viewer.state.texts[0][0], raw);
 });
+
+// ---- Issue #162: evidence-backed source nameplate labels -----------------
+// All nameplate strings below are synthetic NP tokens; no game names are used.
+function npColumn(values) {
+  const column = new Array(262).fill("");
+  for (const [slot, value] of Object.entries(values)) column[Number(slot)] = value;
+  return column;
+}
+function syntheticNameplateTable() {
+  const rows = {
+    1: ["NP JA One", "NP EN One", "NP KO One", "NP HS One", "NP HT One"],
+    10: ["NP JA Ten", "NP EN Ten", "NP KO Ten", "NP HS Ten", "NP HT Ten"],
+    50: ["NP JA Crowd", "NP EN Crowd", "NP KO Crowd", "NP HS Crowd", "NP HT Crowd"],
+    260: ["NP JA Guide", "NP EN Guide", "NP KO Guide", "NP HS Guide", "NP HT Guide"],
+    261: ["NP JA Elder", "NP EN Elder", "NP KO Elder", "NP HS Elder", "NP HT Elder"]
+  };
+  return {
+    profileId: "synthetic-profile", start: 21247, slots: 751,
+    tableIndices: [21247, 21248, 21249, 21250, 21251],
+    languages: ["ja", "en", "ko", "zh-Hans", "zh-Hant"],
+    strings: [0, 1, 2, 3, 4].map(language => {
+      const column = npColumn({});
+      for (const [slot, labels] of Object.entries(rows)) column[Number(slot)] = labels[language];
+      return column;
+    })
+  };
+}
+function syntheticNameplateStates() {
+  return [
+    { code: "ok", slot: 260, word3: 5964036, event: "TEV00_00_000", family: "TEV" },
+    { code: "ok", slot: 1, word3: 65537, event: "TEV00_01_000", family: "TEV" },
+    { code: "ok", slot: 50, word3: 50, event: "TEV00_01_002", family: "TEV" },
+    { code: "ambiguous-slot", slot: 0, word3: 0, event: "TEV00_01_003", family: "TEV" },
+    { code: "out-of-range", slot: 999, word3: 999, event: "TEV00_01_004", family: "TEV" }
+  ];
+}
+function fireNameplateDone(workers) {
+  const message = doneMessage(
+    ["l0", "l1", "l2", "l3", "l4"],
+    {
+      groupStarts: [20077, 20077, 20077, 20077, 20077],
+      lineNumbers: [0, 2, 4, 5, 6],
+      eventIds: ["TEV00_00_000", "TEV00_01_000", "TEV00_01_002", "TEV00_01_003", "TEV00_01_004"],
+      texts: [
+        ["JA guide", "JA one", "JA crowd", "JA zero", "JA oor"],
+        ["EN guide", "EN one", "EN crowd", "EN zero", "EN oor"],
+        [], [], []
+      ]
+    }
+  );
+  message.data.nameplates = syntheticNameplateStates();
+  message.data.nameplateTable = syntheticNameplateTable();
+  message.data.nameplateInfo = { available: true, reason: null, profileId: "synthetic-profile", groupStart: 20077, stats: {}, evidence: [] };
+  workers[0].fire("message", message);
+}
+
+test("Research shows nameplate chips, keeps the group fallback and never calls it speaker", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  fireNameplateDone(workers);
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("research");
+  viewer.applyFilters();
+  const rows = get("virtual-window").children;
+  assert.equal(rows.length, 5);
+
+  const header0 = byClass(rows[0], "line-header");
+  const chip0 = byClass(header0, "line-nameplate");
+  assert.ok(chip0, "first row gets a nameplate chip");
+  assert.equal(byClass(chip0, "nameplate-kind").textContent, "nameplate");
+  assert.equal(byClass(chip0, "nameplate-name").textContent, "NP EN Guide");
+  assert.equal(byClass(header0, "line-speaker").textContent, "Group 20077", "the neutral group fallback stays");
+  assert.match(chip0.title, /name table 21248, slot 260/);
+  assert.equal(chip0.attributes["data-nameplate-slot"], "260");
+
+  const chip1 = byClass(byClass(rows[1], "line-header"), "line-nameplate");
+  assert.equal(byClass(chip1, "nameplate-name").textContent, "NP EN One");
+  const chip2 = byClass(byClass(rows[2], "line-header"), "line-nameplate");
+  assert.equal(byClass(chip2, "nameplate-name").textContent, "NP EN Crowd", "collective labels are valid");
+
+  // Ambiguous and out-of-range rows fail closed with no chip.
+  assert.equal(byClass(byClass(rows[3], "line-header"), "line-nameplate"), undefined);
+  assert.equal(byClass(byClass(rows[4], "line-header"), "line-nameplate"), undefined);
+
+  // The nameplate channel never populates the verified speaker association.
+  assert.equal(viewer.verifiedSpeakers(0).length, 0);
+  assert.equal(viewer.verifiedSpeakers(2).length, 0);
+});
+
+test("Reader shows the primary-language nameplate and updates on language change", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  fireNameplateDone(workers);
+  const viewer = sandbox.DialogueFatesr;
+  viewer.setMode("reader");
+  viewer.applyFilters();
+
+  let rows = get("virtual-window").children;
+  const plate0 = byClass(rows[0], "reader-nameplate");
+  assert.ok(plate0);
+  assert.equal(byClass(plate0, "nameplate-eyebrow").textContent, "Nameplate");
+  assert.equal(byClass(plate0, "nameplate-name").textContent, "NP EN Guide");
+  assert.equal(byClass(rows[0], "reader-speaker"), undefined, "nameplate is not the speaker line");
+  assert.equal(byClass(rows[3], "reader-nameplate"), undefined);
+  assert.equal(byClass(rows[4], "reader-nameplate"), undefined);
+
+  // Switching the Reader primary language re-resolves the aligned name column.
+  viewer.state.readerLanguage = 0;
+  viewer.applyFilters();
+  rows = get("virtual-window").children;
+  const japanese = byClass(rows[0], "reader-nameplate");
+  assert.ok(japanese.className.split(/\s+/).includes("ja"));
+  assert.equal(byClass(japanese, "nameplate-name").textContent, "NP JA Guide");
+  assert.equal(byClass(byClass(rows[1], "reader-nameplate"), "nameplate-name").textContent, "NP JA One");
+  assert.equal(byClass(byClass(rows[2], "reader-nameplate"), "nameplate-name").textContent, "NP JA Crowd");
+});
+
+test("detail dialog shows nameplate provenance and fail-closed reasons", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  fireNameplateDone(workers);
+  const viewer = sandbox.DialogueFatesr;
+
+  viewer.openDetail(0);
+  let tech = textOf(get("tech-list"));
+  assert.match(tech, /Source nameplate/);
+  assert.match(tech, /NP EN Guide/);
+  assert.match(tech, /Nameplate · all languages/);
+  assert.match(tech, /21247\D+21251/);
+  assert.match(tech, /TEV00_00_000/);
+  assert.match(tech, /not a canonical audible speaker/);
+
+  viewer.openDetail(3);
+  tech = textOf(get("tech-list"));
+  assert.match(tech, /Not shown/);
+  assert.match(tech, /ambiguous slot 0/);
+
+  viewer.openDetail(4);
+  tech = textOf(get("tech-list"));
+  assert.match(tech, /outside the 751 name-table slots/);
+});
+
+test("payloads without nameplate data render no nameplate and helpers stay empty", () => {
+  const { workers, get, sandbox } = createViewer();
+  get("file-input").fire("change", { target: { files: [{ name: "x.bin", size: 1 }] } });
+  workers[0].fire("message", doneMessage(["a"]));
+  const viewer = sandbox.DialogueFatesr;
+  assert.equal(viewer.nameplateRowAt(0), null);
+  assert.equal(viewer.nameplateLabelAt(0, 1), "");
+  assert.equal(viewer.nameplateDetailFields(0).length, 0);
+  viewer.setMode("research");
+  viewer.applyFilters();
+  const header = byClass(get("virtual-window").children[0], "line-header");
+  assert.equal(byClass(header, "line-nameplate"), undefined);
+  assert.equal(byClass(header, "line-speaker").textContent, "Group 0");
+});

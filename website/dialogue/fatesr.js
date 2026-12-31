@@ -29,6 +29,9 @@
   const MISSING_TEXT = "(no text in this language)";
   const state = {
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], plainKeys: [], languages: [],
+    // Browser-local source nameplate channel (#162): per-line row states and
+    // the localized name-table bundle. Empty for hosted data and old payloads.
+    nameplates: [], nameplateTable: null, nameplateInfo: null,
     enabled: [true, true, false, false, false], coverage: "", query: "",
     filtered: [], searchMs: null, tech: false, chapter: "", sourceSize: 0, sourceName: "",
     groupFilter: "", languageFilter: "", sort: "resource", provisional: new Map(), lastLineId: null, mode: "research", readerLanguage: 1,
@@ -393,6 +396,120 @@
     return lineAssociations(index)
       .filter(a => a.kind === "speaker" && a.status === "verified" && a.label)
       .map(a => a.label);
+  }
+
+  // ---- Source nameplate labels (browser-local ARCH evidence, #162) -------
+  // The nameplate is the game's literal name-box string from the aligned
+  // localized name tables. It is deliberately separate from verified speaker
+  // associations: a nameplate is source text, not a canonical speaker identity,
+  // and collective labels (crowd, soldiers, ???) are preserved verbatim.
+  function nameplateRowAt(index) {
+    const row = state.nameplates && state.nameplates[index];
+    return row && typeof row === "object" ? row : null;
+  }
+
+  function nameplateLabelAt(index, languageIndex) {
+    const row = nameplateRowAt(index);
+    const table = state.nameplateTable;
+    if (!row || !table || row.code !== "ok") return "";
+    const language = Number.isInteger(languageIndex) ? languageIndex : readerPrimary();
+    const column = table.strings && table.strings[language];
+    const label = column ? column[row.slot] : "";
+    return typeof label === "string" && label.trim() ? label : "";
+  }
+
+  // Research is multilingual; the header chip follows the first enabled
+  // column in the viewer's fixed language order (English first).
+  function researchNameplateLanguage() {
+    for (const language of [1, 0, 2, 3, 4]) {
+      if (state.enabled[language]) return language;
+    }
+    return 1;
+  }
+
+  function nameplateProvenanceTitle(index, language) {
+    const row = nameplateRowAt(index);
+    const table = state.nameplateTable;
+    if (!row) return "Source nameplate from the local text container.";
+    const where = table
+      ? "name table " + table.tableIndices[language] + ", slot " + row.slot
+      : "slot " + row.slot;
+    return "Source nameplate (" + where + "). The game's displayed name box from the local container; evidence-backed source label, not a verified audible speaker identity.";
+  }
+
+  function readerNameplateNode(index) {
+    const primary = readerPrimary();
+    const label = nameplateLabelAt(index, primary);
+    if (!label) return null;
+    const row = nameplateRowAt(index);
+    const node = element("p", "reader-nameplate" + (primary === 0 ? " ja" : primary === 1 ? " en" : ""));
+    node.append(element("span", "nameplate-eyebrow", "Nameplate"));
+    const name = element("span", "nameplate-name", label);
+    name.lang = (state.languages && state.languages[primary]) || "";
+    node.append(name);
+    node.title = nameplateProvenanceTitle(index, primary);
+    node.setAttribute("data-nameplate-slot", String(row.slot));
+    node.setAttribute("data-nameplate-source", "arch-name-table");
+    return node;
+  }
+
+  function researchNameplateNode(index) {
+    const language = researchNameplateLanguage();
+    const label = nameplateLabelAt(index, language);
+    if (!label) return null;
+    const row = nameplateRowAt(index);
+    const node = element("span", "line-nameplate");
+    node.append(element("span", "nameplate-kind", "nameplate"));
+    const name = element("span", "nameplate-name", label);
+    name.lang = (state.languages && state.languages[language]) || "";
+    node.append(name);
+    node.title = nameplateProvenanceTitle(index, language);
+    node.setAttribute("data-nameplate-slot", String(row.slot));
+    return node;
+  }
+
+  const NAMEPLATE_FAIL_REASONS = {
+    "ambiguous-slot": "ambiguous slot 0: the empty name row cannot be distinguished from no name box",
+    "out-of-range": "slot is outside the 751 name-table slots",
+    "slot-conflict": "the five parallel language records disagree on the slot",
+    "bad-word": "the record is too short to carry the nameplate word"
+  };
+
+  // Labelled provenance rows for the detail dialog. Returns [] for lines that
+  // are outside the verified dialogue group so unrelated tables stay clean.
+  function nameplateDetailFields(index) {
+    const row = nameplateRowAt(index);
+    if (!row) return [];
+    const table = state.nameplateTable;
+    const fields = [];
+    if (row.code === "ok" && table) {
+      const language = researchNameplateLanguage();
+      const primary = nameplateLabelAt(index, language);
+      fields.push(["Source nameplate", primary || "(name slot empty in the selected language)"]);
+      const all = table.tableIndices.map((tableIndex, l) => {
+        const value = nameplateLabelAt(index, l);
+        return (state.languages[l] || ("lang" + l)) + " " + tableIndex + "#" + row.slot + ": " + (value || "—");
+      }).join("   ");
+      fields.push(["Nameplate · all languages", all]);
+      fields.push(["Nameplate slot", String(row.slot) + " (record word 3, low 16 bits) · name tables " +
+        table.tableIndices[0] + "–" + table.tableIndices[4] + " (" + table.slots + " slots)"]);
+    } else {
+      fields.push(["Source nameplate", "Not shown · " + (NAMEPLATE_FAIL_REASONS[row.code] || row.code)]);
+      if (Number.isInteger(row.slot)) {
+        fields.push(["Nameplate slot", String(row.slot) + " (record word 3, low 16 bits)"]);
+      }
+    }
+    fields.push(["Nameplate event", row.event
+      ? row.event + (row.family ? " · " + row.family + " row" : "")
+      : "word 2 is not a known event id"]);
+    const info = state.nameplateInfo;
+    const profileId = (info && info.profileId) || (table && table.profileId) || "verified-pc-layout";
+    const evidence = info && Array.isArray(info.evidence) && info.evidence.length
+      ? info.evidence.join(", ")
+      : "word3-low16 -> aligned localized name tables";
+    fields.push(["Nameplate status", "Literal in-game name box read from the local container. This is a source label, not a canonical audible speaker identity; collective labels are preserved. Profile " +
+      profileId + ". Evidence: " + evidence + "."]);
+    return fields;
   }
 
   function evidenceChip(level) {
@@ -939,6 +1056,8 @@
     // Verified speaker labels only; no association means nothing is shown.
     const speakers = verifiedSpeakers(index);
     if (speakers.length) card.append(element("p", "reader-speaker", speakers.join(", ")));
+    const nameplate = readerNameplateNode(index);
+    if (nameplate) card.append(nameplate);
     const text = (state.texts[primary] && state.texts[primary][index]) || "";
     const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
     if (isPlaceholderText(text)) {
@@ -1008,7 +1127,10 @@
       } else if (data.type === "done") {
         Object.assign(state, {
           ids: data.ids, groupStarts: data.groupStarts, lineNumbers: data.lineNumbers, eventIds: data.eventIds,
-          texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages
+          texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages,
+          nameplates: Array.isArray(data.nameplates) ? data.nameplates : [],
+          nameplateTable: data.nameplateTable || null,
+          nameplateInfo: data.nameplateInfo || null
         });
         // Chapter positions belong to this dataset now.
         reloadChapterPositions();
@@ -1712,6 +1834,11 @@
       state.keys = lines.keys;
       state.plainKeys = plainKeysFor(lines.texts);
       state.languages = lines.languages;
+      // Hosted records carry no local ARCH name tables; the hosted speaker
+      // metadata stays a separate, explicitly unverified channel.
+      state.nameplates = [];
+      state.nameplateTable = null;
+      state.nameplateInfo = null;
       state.sourceSize = 0;
       state.sourceName = "";
       hosted.manifest = result.manifest;
@@ -2083,6 +2210,12 @@
     // fallback instead of pretending to be a name.
     const speakers = verifiedSpeakers(index);
     header.append(element("span", "line-speaker", speakers.length ? speakers.join(", ") : "Group " + state.groupStarts[index]));
+    // The source nameplate is a separate channel from the speaker association:
+    // Research shows the literal name-box label with slot/table provenance.
+    if (state.mode === "research") {
+      const nameplate = researchNameplateNode(index);
+      if (nameplate) header.append(nameplate);
+    }
     if (state.tech) {
       header.append(
         element("span", "line-meta", state.eventIds[index] || "line " + state.lineNumbers[index]),
@@ -2246,6 +2379,7 @@
         fields.push(["Dataset schema", hosted.manifest.schema]);
         if (!hosted.hashesVerified) fields.push(["Integrity", "shard hashes not verified by this browser"]);
       }
+      for (const [label, value] of nameplateDetailFields(index)) fields.push([label, value]);
       for (const [label, value] of associationFields(index)) fields.push([label, value]);
       // Every control code per language, unnamed ones included, so nothing is
       // only visible through its rendering.
@@ -2982,7 +3116,9 @@
     readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection, connectFiles,
     appendFormatted, detailText, storedRawText, copyDetail, plainKeysFor,
-    readerPrimary, translationFor, primarySection, verifiedSpeakers, readerSectionCatalog,
+    readerPrimary, translationFor, primarySection, verifiedSpeakers,
+    nameplateRowAt, nameplateLabelAt, nameplateDetailFields, researchNameplateLanguage,
+    readerNameplateNode, researchNameplateNode, readerSectionCatalog,
     renderReaderToc, goToReaderSection, readingLinePosition, captureReaderAnchor, restoreReaderAnchor,
     updateReaderPosition, readerKeydown, applyReaderPreferences, updateReaderLanguageOptions, updateReaderMeta,
     stepReading, jumpReaderSection, toggleReadingLineTranslation, datasetIdentity,

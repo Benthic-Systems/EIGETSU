@@ -313,10 +313,220 @@
     };
   }
 
+  // ---- Source nameplate resolution (issue #162) --------------------------
+  // The 24-byte TEV/BT dialogue rows in group 20077-20081 carry the in-game
+  // name box as a u16 slot: record word 3, low half. The slot indexes the
+  // aligned five-language name tables 21247-21251 (751 slots each). This is
+  // the literal SOURCE NAMEPLATE - the label the game draws in its name box -
+  // and NOT the canonical audible speaker. A nameplate may be a collective
+  // (crowd, soldiers) or punctuation (???); such labels are valid source text
+  // and are shown verbatim. The profile is the verified PC layout for
+  // container 170b1e1e.bin. Every constant is validated against the loaded
+  // tables; on any mismatch the channel is unavailable and callers show no
+  // name rather than guessing. Slot 0 is an empty name row shared by many TEV
+  // lines, so "no name box" and "name entry 0" cannot be told apart: it stays
+  // ambiguous and never resolves to a label.
+  const NAMEPLATE_PROFILE = Object.freeze({
+    schema: "eigetsu-nameplate-profile/1",
+    id: "fsr-pc-170b1e1e-20261230",
+    dialogueStart: 20077,
+    languageCount: 5,
+    dialogueRecordSize: 24,
+    dialogueWordCount: 6,
+    eventWord: 2,
+    nameplateWord: 3,
+    slotMask: 0xffff,
+    nameTableStart: 21247,
+    nameTableSlots: 751,
+    nameTableRecordSize: 4,
+    ambiguousSlots: Object.freeze([0]),
+    evidence: Object.freeze([
+      "dialogue-group-20077-20081-r24",
+      "word2-kt-name-hash",
+      "word3-low16-name-table-slot",
+      "name-tables-21247-21251-751-slots",
+      "five-language-slot-alignment"
+    ])
+  });
+
+  const NAMEPLATE_CODES = Object.freeze({
+    OK: "ok",
+    AMBIGUOUS_SLOT: "ambiguous-slot",
+    OUT_OF_RANGE: "out-of-range",
+    SLOT_CONFLICT: "slot-conflict",
+    BAD_WORD: "bad-word"
+  });
+
+  function tableByIndex(tables, index) {
+    for (const table of tables) {
+      if (table && table.entry && table.entry.index === index) return table;
+    }
+    return null;
+  }
+
+  // Validates the five aligned localized name tables. A missing or malformed
+  // table fails the whole channel closed rather than returning partial names.
+  function findNameTables(tables, profile) {
+    profile = profile || NAMEPLATE_PROFILE;
+    const columns = [];
+    const tableIndices = [];
+    for (let language = 0; language < profile.languageCount; language++) {
+      const index = profile.nameTableStart + language;
+      const table = tableByIndex(tables, index);
+      if (!table) return { ok: false, reason: "name-table-missing", index };
+      if (table.count !== profile.nameTableSlots || table.strings.length !== profile.nameTableSlots) {
+        return { ok: false, reason: "name-table-slot-count", index, count: table.count, strings: table.strings.length };
+      }
+      if (profile.nameTableRecordSize && table.recordSize !== profile.nameTableRecordSize) {
+        return { ok: false, reason: "name-table-record-size", index, recordSize: table.recordSize };
+      }
+      columns.push(table);
+      tableIndices.push(index);
+    }
+    return {
+      ok: true,
+      start: profile.nameTableStart,
+      slots: profile.nameTableSlots,
+      tableIndices,
+      columns,
+      strings: columns.map(table => table.strings)
+    };
+  }
+
+  // Validates the five parallel dialogue tables (same row count and 24-byte
+  // layout) and confirms the event/nameplate words are data, not the pointer.
+  function findDialogueTables(tables, profile) {
+    profile = profile || NAMEPLATE_PROFILE;
+    const columns = [];
+    const tableIndices = [];
+    let count = null;
+    for (let language = 0; language < profile.languageCount; language++) {
+      const index = profile.dialogueStart + language;
+      const table = tableByIndex(tables, index);
+      if (!table) return { ok: false, reason: "dialogue-table-missing", index };
+      if (table.recordSize !== profile.dialogueRecordSize || table.wordCount !== profile.dialogueWordCount) {
+        return { ok: false, reason: "dialogue-layout", index, recordSize: table.recordSize, wordCount: table.wordCount };
+      }
+      if (table.pointerWords.includes(profile.eventWord) || table.pointerWords.includes(profile.nameplateWord)) {
+        return { ok: false, reason: "field-word-is-pointer", index };
+      }
+      if (count === null) count = table.count;
+      else if (table.count !== count) return { ok: false, reason: "dialogue-count-mismatch", index, count: table.count, expected: count };
+      columns.push(table);
+      tableIndices.push(index);
+    }
+    return { ok: true, start: profile.dialogueStart, count, tableIndices, columns };
+  }
+
+  function nameplateEventFamily(id) {
+    if (!id) return null;
+    const match = /^([A-Za-z]+)/.exec(id);
+    return match ? match[1] : null;
+  }
+
+  // Structural resolution for one raw dialogue row. The slot is read from
+  // every language copy: a disagreement is a collision and fails closed.
+  function nameplateRowState(dialogue, nameTables, row, events, profile) {
+    profile = profile || NAMEPLATE_PROFILE;
+    const anchor = dialogue.columns[0];
+    const record = anchor.records[row];
+    if (!record || record.length <= profile.nameplateWord) {
+      return { code: NAMEPLATE_CODES.BAD_WORD, slot: null, word3: null, event: null, family: null };
+    }
+    const word3 = record[profile.nameplateWord] >>> 0;
+    const slot = word3 & profile.slotMask;
+    let conflict = false;
+    for (let language = 1; language < dialogue.columns.length; language++) {
+      const other = dialogue.columns[language].records[row];
+      if (!other || (other[profile.nameplateWord] & profile.slotMask) !== slot) { conflict = true; break; }
+    }
+    const eventHash = record[profile.eventWord] >>> 0;
+    const event = events && typeof events.get === "function" ? (events.get(eventHash) || null) : null;
+    let code = NAMEPLATE_CODES.OK;
+    if (conflict) code = NAMEPLATE_CODES.SLOT_CONFLICT;
+    else if (slot < 0 || slot >= nameTables.slots) code = NAMEPLATE_CODES.OUT_OF_RANGE;
+    else if (profile.ambiguousSlots.includes(slot)) code = NAMEPLATE_CODES.AMBIGUOUS_SLOT;
+    return { code, slot, word3, event, family: nameplateEventFamily(event) };
+  }
+
+  function publicNameTable(nameTables, profile) {
+    return {
+      profileId: profile.id,
+      start: nameTables.start,
+      slots: nameTables.slots,
+      tableIndices: nameTables.tableIndices.slice(),
+      languages: LANGUAGES.slice(0, profile.languageCount),
+      strings: nameTables.strings
+    };
+  }
+
+  // One call for the worker/CLI. events is the same hash -> identifier map
+  // used for event attachment and may be null. Returns a serializable table
+  // bundle plus a state array indexed by RAW dialogue row.
+  function prepareNameplates(tables, events, profile) {
+    profile = profile || NAMEPLATE_PROFILE;
+    const nameTables = findNameTables(tables, profile);
+    if (!nameTables.ok) {
+      return {
+        available: false, reason: nameTables.reason, atIndex: nameTables.index || null,
+        profileId: profile.id, groupStart: profile.dialogueStart,
+        table: null, rows: null, stats: null, evidence: profile.evidence.slice()
+      };
+    }
+    const dialogue = findDialogueTables(tables, profile);
+    if (!dialogue.ok) {
+      return {
+        available: false, reason: dialogue.reason, atIndex: dialogue.index || null,
+        profileId: profile.id, groupStart: profile.dialogueStart,
+        table: publicNameTable(nameTables, profile), rows: null, stats: null, evidence: profile.evidence.slice()
+      };
+    }
+    const rows = new Array(dialogue.count);
+    const stats = {
+      rows: dialogue.count, ok: 0, ambiguous: 0, outOfRange: 0, conflict: 0, badWord: 0,
+      withEvent: 0, populatedEnglish: 0
+    };
+    for (let i = 0; i < dialogue.count; i++) {
+      const state = nameplateRowState(dialogue, nameTables, i, events, profile);
+      rows[i] = state;
+      if (state.event) stats.withEvent++;
+      if (state.code === NAMEPLATE_CODES.OK) {
+        stats.ok++;
+        const english = nameTables.strings[1] && nameTables.strings[1][state.slot];
+        if (english && english.trim()) stats.populatedEnglish++;
+      } else if (state.code === NAMEPLATE_CODES.AMBIGUOUS_SLOT) stats.ambiguous++;
+      else if (state.code === NAMEPLATE_CODES.OUT_OF_RANGE) stats.outOfRange++;
+      else if (state.code === NAMEPLATE_CODES.SLOT_CONFLICT) stats.conflict++;
+      else stats.badWord++;
+    }
+    return {
+      available: true, reason: null, profileId: profile.id,
+      evidence: profile.evidence.slice(),
+      groupStart: profile.dialogueStart,
+      table: publicNameTable(nameTables, profile),
+      rows, stats
+    };
+  }
+
+  // Localized source label for one prepared row state. Returns an empty
+  // string whenever the label must not be shown (failed state, missing column
+  // or an empty localized name).
+  function nameplateLabel(table, rowState, languageIndex) {
+    if (!table || !rowState || rowState.code !== NAMEPLATE_CODES.OK) return "";
+    const language = Number.isInteger(languageIndex) ? languageIndex : 1;
+    const column = table.strings && table.strings[language];
+    if (!column) return "";
+    const label = column[rowState.slot];
+    return typeof label === "string" && label.trim() ? label : "";
+  }
+
   return {
     ARCH_MAGIC, ARCH_HEADER_SIZE, HEADER_SIZE, GROUP_SIZE, LANGUAGES,
     toBytes, parseArch, parseResource, parseTable, tableEntries,
     classify, languageEvidence, languageGroups, openSource, openArchive, ktHash,
-    isIdentifier, isIdList, isPlaceholder
+    isIdentifier, isIdList, isPlaceholder,
+    NAMEPLATE_PROFILE, NAMEPLATE_CODES,
+    findNameTables, findDialogueTables, prepareNameplates, nameplateRowState, nameplateLabel,
+    nameplateEventFamily
   };
 });

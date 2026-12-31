@@ -304,11 +304,16 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .reader-section-head .evidence-chip { margin-left: 10px; }
 .reader-section-note { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
 .reader-speaker { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .02em; }
+/* Source nameplate (roadmap 162): the game's displayed name box for the primary
+   language. The eyebrow keeps it distinct from a verified speaker line. */
+.reader-nameplate { margin: 0 0 5px; }
+.reader-nameplate .nameplate-eyebrow { display: block; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.reader-nameplate .nameplate-name { display: block; font-size: 16px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .reader-primary {
   margin: 0; font-size: var(--reader-size, 17px); line-height: 1.85;
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
-.reader-primary.ja, .reader-secondary.ja, .reader-speaker.ja { font-family: var(--jp); }
+.reader-primary.ja, .reader-secondary.ja, .reader-speaker.ja, .reader-nameplate.ja .nameplate-name { font-family: var(--jp); }
 .reader-primary.missing { color: var(--muted); font-style: italic; }
 .reader-reveal {
   margin-top: 2px; min-height: 26px; padding: 2px 9px; border: 1px solid transparent;
