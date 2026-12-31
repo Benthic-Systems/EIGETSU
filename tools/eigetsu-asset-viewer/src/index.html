@@ -322,6 +322,24 @@
             <label class="light-control" for="light-rim">Rim <input id="light-rim" type="range" min="0" max="200" step="1" value="25"><output id="light-rim-value" class="light-value" for="light-rim">25%</output></label>
             <label class="light-control" for="light-ambient">Ambient <input id="light-ambient" type="range" min="0" max="200" step="1" value="100"><output id="light-ambient-value" class="light-value" for="light-ambient">100%</output></label>
           </details>
+          <div class="point-light" id="point-light">
+            <label class="point-light-toggle" for="point-light-enabled">
+              <span class="point-light-toggle-text">Movable artist point light <span class="point-light-tag">Preview only</span></span>
+              <input type="checkbox" id="point-light-enabled" aria-describedby="point-light-note">
+            </label>
+            <div id="point-light-fields" class="point-light-fields is-disabled" role="group" aria-label="Artist point light intensity, color, range and position">
+              <label class="light-control" for="point-light-intensity">Intensity <input id="point-light-intensity" type="range" min="0" max="200" step="1" value="100" disabled aria-label="Artist point light intensity"><output id="point-light-intensity-value" class="light-value" for="point-light-intensity">100%</output></label>
+              <label class="light-control point-color-control" for="point-light-color">Color <input id="point-light-color" type="color" value="#ffffff" disabled aria-label="Artist point light color"><output id="point-light-color-value" class="light-value point-color-value" for="point-light-color">#ffffff</output></label>
+              <label class="light-control" for="point-light-range">Range <input id="point-light-range" type="range" min="0.2" max="5" step="0.1" value="1.0" disabled aria-label="Artist point light range"><output id="point-light-range-value" class="light-value" for="point-light-range">1.0</output></label>
+              <p class="popover-label point-position-label" id="point-light-position-label">Position X / Y / Z <span class="point-position-hint">model-relative, bounded &plusmn;3</span></p>
+              <div class="point-axes" role="group" aria-labelledby="point-light-position-label">
+                <label class="point-axis" for="point-light-x"><span class="point-axis-name" aria-hidden="true">X</span><input id="point-light-x" type="range" min="-3" max="3" step="0.1" value="1.5" disabled aria-label="Point light X position"><output id="point-light-x-value" class="point-axis-value" for="point-light-x">1.5</output></label>
+                <label class="point-axis" for="point-light-y"><span class="point-axis-name" aria-hidden="true">Y</span><input id="point-light-y" type="range" min="-3" max="3" step="0.1" value="1.6" disabled aria-label="Point light Y position"><output id="point-light-y-value" class="point-axis-value" for="point-light-y">1.6</output></label>
+                <label class="point-axis" for="point-light-z"><span class="point-axis-name" aria-hidden="true">Z</span><input id="point-light-z" type="range" min="-3" max="3" step="0.1" value="2.0" disabled aria-label="Point light Z position"><output id="point-light-z-value" class="point-axis-value" for="point-light-z">2.0</output></label>
+              </div>
+              <p class="point-light-note" id="point-light-note">Adds one movable source to this approximate viewer shader for artist preview. It is not a reconstruction of an in-game light and not native shader fidelity; color and range affect only this optional point light. Key/fill/rim/ambient, studio presets, textures and inferred materials are unchanged.</p>
+            </div>
+          </div>
           <p class="popover-label" id="matte-preview-label">Material finish (viewer only)</p>
           <label class="light-control" for="gloss-intensity">Gloss <input id="gloss-intensity" type="range" min="0" max="200" step="1" value="100" aria-label="Generic specular gloss intensity"><output id="gloss-intensity-value" class="light-value" for="gloss-intensity">100%</output></label>
           <div class="matte-controls" role="group" aria-labelledby="matte-preview-label">
@@ -900,6 +918,7 @@
             <div class="folder-actions">
               <button id="catalog-open" class="primary" type="button">Open files</button>
               <button id="catalog-folder" class="secondary" type="button">Locate in game folder</button>
+              <button id="catalog-manual" class="secondary" type="button">Open manually</button>
             </div>
             <div class="folder-actions">
               <button id="catalog-movie-relink" class="secondary" type="button" hidden>Relink movie</button>
@@ -926,6 +945,7 @@
             <div class="folder-actions">
               <button id="asset-open" class="primary" type="button">Open files</button>
               <button id="asset-folder" class="secondary" type="button">Locate in game folder</button>
+              <button id="asset-manual" class="secondary" type="button">Open manually</button>
             </div>
             <p id="asset-message" class="field-note" role="status"></p>
           </div>
@@ -982,6 +1002,7 @@
       <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">‹</button>
       <div id="preview-inspector" tabindex="-1">
       <button id="tablet-inspector-back" class="secondary inspector-back" type="button" aria-label="Back to preview" aria-controls="preview-panel" hidden>Back to preview</button>
+      <div class="inspector-top">
       <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
       <div id="mode-switch" class="mode-switch">
         <button type="button" id="mode-research" aria-pressed="false" aria-controls="research-area">Show Research</button>
@@ -991,6 +1012,7 @@
         <button role="tab" type="button" id="inspector-tab-model" data-inspector-tab="model" aria-selected="false" aria-controls="inspector-panel-model" tabindex="-1">Appearance</button>
         <button role="tab" type="button" id="inspector-tab-textures" data-inspector-tab="textures" aria-selected="false" aria-controls="inspector-panel-textures" tabindex="-1">Textures</button>
         <button role="tab" type="button" id="inspector-tab-more" data-inspector-tab="more" aria-selected="false" aria-controls="inspector-panel-more" tabindex="-1">More</button>
+      </div>
       </div>
       <div class="inspector-content">
 
@@ -1054,7 +1076,28 @@
             </details>
           </div>
         </section>
-        <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden></section>
+        <section role="tabpanel" id="inspector-panel-more" aria-labelledby="inspector-tab-more" tabindex="0" hidden>
+          <nav class="more-nav" aria-label="More sections">
+            <p class="more-nav-note">Jump to an existing section. Controls stay in place; use the pinned tabs to return.</p>
+            <div class="more-nav-group">
+              <h3>Model</h3>
+              <div class="more-nav-links">
+                <button type="button" class="more-nav-link" data-more-target="stage-assignment-panel" data-more-tab="textures">Materials</button>
+                <button type="button" class="more-nav-link" data-more-target="motion-actions-group" data-more-tab="model">Animation</button>
+                <button type="button" class="more-nav-link" data-more-target="cloth-coll-controls" data-more-tab="more">Cloth / physics</button>
+                <button type="button" class="more-nav-link" data-more-target="joints-panel" data-more-tab="model">Skeleton</button>
+                <button type="button" class="more-nav-link" data-more-target="params-panel" data-more-tab="model">Material parameters</button>
+              </div>
+            </div>
+            <div class="more-nav-group">
+              <h3>Files & evidence</h3>
+              <div class="more-nav-links">
+                <button type="button" class="more-nav-link" data-more-target="export-controls" data-more-tab="more">Export / model labels</button>
+                <button type="button" class="more-nav-link" data-more-target="research-disclosure" data-more-tab="more">Technical evidence</button>
+              </div>
+            </div>
+          </nav>
+        </section>
         <div class="inspector-section" id="export-controls">
           <h3>Exports &amp; labels</h3>
         <p class="field-note">Exports include all supported geometry regardless of preview visibility. glTF, DAE and FBX capture a static pose. OBJ uses raw geometry. Cloth simulation and game shader effects are excluded.</p>
@@ -1500,9 +1543,13 @@
           <p class="field-note">Viewer defaults by texture role. Every default is an Approximation - Hypothesis; manual overrides are viewer settings, not recovered engine state. Comparison textures assume the LESS function and normalized depth (the original depth convention is Unknown).</p>
           <div id="sampler-list" class="sampler-list" tabindex="0" role="region" aria-label="Per-material sampler overrides"></div>
         </div>
-        <div class="motion-actions">
-          <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
-          <button id="motion-clear" class="secondary" type="button" disabled>Clear motions</button>
+        <div id="motion-actions-group" class="inspector-subsection">
+          <h4 class="inspector-subheading">Animation</h4>
+          <p class="field-note">Load and clear motions for the current model. Playback controls stay in the timeline below the viewport.</p>
+          <div class="motion-actions">
+            <button id="motion-load" class="secondary" type="button">Load motion (.g1a / .g2a)</button>
+            <button id="motion-clear" class="secondary" type="button" disabled>Clear motions</button>
+          </div>
         </div>
         <input id="motion-input" type="file" accept=".g1a,.g2a" multiple hidden>
         <p class="field-note">Transport, blending and camera motion are in the timeline beneath the viewport.</p>

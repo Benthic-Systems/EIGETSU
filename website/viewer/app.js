@@ -7,7 +7,7 @@ import {BOSS_ROOM_DOCUMENTED,bossRoomEvidenceText,bossRoomSummary,loadBossRoom} 
 import {ExploreCamera,boxesFromShapes,boundsFromPositions,applyStageCameraControls} from "./explore-camera.js";
 import {parseMTL,estimateMTLBytes,readMTLPair} from "./mtl.js";
 import {parseG1S,estimateG1SBytes} from "./g1s.js";
-import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,DEFAULT_PREVIEW_GLOSS,normalizePreviewLight,normalizePreviewLightPreset,normalizePreviewGloss,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
+import {ModelViewport,decodeBC7,disposeBC7Context,DEFAULT_PREVIEW_LIGHT,DEFAULT_PREVIEW_GLOSS,DEFAULT_PREVIEW_POINT_LIGHT,normalizePreviewLight,normalizePreviewLightPreset,normalizePreviewGloss,normalizePreviewPointLight,resolvePreviewLighting,PREVIEW_LIGHT_PRESETS,PREVIEW_LIGHT_PRESET_IDS} from "./renderer.js";
 import {textureCache,textureCacheKey,folderEntryIdentity} from "./texture-cache.js";
 import {createThumbnailManager,createBrowserThumbnailEncoder,ThumbnailCache,peekTextureCache,thumbnailKey,THUMBNAIL_PREFERENCE_KEY} from "./texture-thumbnails.js";
 import {InFlight} from "./inflight.js";
@@ -89,6 +89,8 @@ let persistedPreviewLight={...DEFAULT_PREVIEW_LIGHT};
 try{const saved=JSON.parse(localStorage.getItem("eigetsu-preview-light")||"null");if(saved)persistedPreviewLight=normalizePreviewLight(saved);}catch{}
 let persistedPreviewGloss=DEFAULT_PREVIEW_GLOSS,lastNonZeroGloss=DEFAULT_PREVIEW_GLOSS;
 try{const saved=localStorage.getItem("eigetsu-preview-gloss");if(saved!=null){persistedPreviewGloss=normalizePreviewGloss(saved);if(persistedPreviewGloss>0)lastNonZeroGloss=persistedPreviewGloss;}}catch{}
+let persistedPreviewPointLight=normalizePreviewPointLight(DEFAULT_PREVIEW_POINT_LIGHT);
+try{const saved=JSON.parse(localStorage.getItem("eigetsu-preview-point-light")||"null");if(saved)persistedPreviewPointLight=normalizePreviewPointLight(saved);}catch{}
 // EXPERIMENTAL toon ramp: the designated G1T entry is a view setting, and the
 // rampIndex->row mapping is unverified (see ramp.js).
 let rampItemId="", rampTextureIndex=-1, rampSlice=0;
@@ -550,6 +552,9 @@ function renderCatalog(){
       "Select A Wish, then use Verify and open to check the unique local file by its complete SHA-256. If it is unavailable or ambiguous, choose a local file manually or Browse folder movies."+
       (folderMovieCount?" "+fmt(folderMovieCount)+" indexed movie"+(folderMovieCount===1?"":"s")+" can be browsed without linking.":"");
     $("catalog-open").textContent=wishManualFallback?"Choose local file manually":folder.connected?"Verify and open local movie":bookmark.link?"Open linked movie":"Open in viewer";
+    $("catalog-open").className="primary";
+    $("catalog-open").hidden=false;
+    $("catalog-manual").hidden=true;
     $("catalog-folder").hidden=!folder.connected;
     $("catalog-folder").textContent="Browse folder movies";
     $("catalog-remove").hidden=true;
@@ -561,14 +566,38 @@ function renderCatalog(){
   $("catalog-status").dataset.status=entry.status;
   $("catalog-evidence").textContent=entry.evidence;
   const info=$("catalog-info");info.replaceChildren();
-  for(const [label,value] of [["File ID",entry.fileId||"Unknown"],["SHA-256",entry.sha256],["Other names",entry.aliases.join(", ")||"None"]]){
+  for(const [label,value] of [["File ID",entry.fileId||"Unknown"],["SHA-256",entry.sha256],["Other names",entry.aliases.join(", ")||"None"]]) {
     const row=node("div");row.append(node("dt",label),node("dd",value));info.append(row);
   }
   const opened=library.find(x=>!x.demo&&x.kind==="model"&&matchCatalog([entry],x.sha256).length);
-  $("catalog-instructions").textContent=opened?"A matching file is already open.":
-    "Use Locate in game folder to search your installation by file ID, or open an individual G1M. Matching uses SHA-256.";
-  $("catalog-open").textContent=opened?"Open in Preview":"Open files";
+  const connectedReady=folder.connected&&folder.finished&&!folder.indexing;
+  const knownHashes=(!connectedReady||!entry.sha256)?null:new Map(library.filter(x=>!x.demo&&x.kind==="model"&&x.folderKey&&x.sha256).map(x=>[x.folderKey,x.sha256]));
+  const shaVerified=connectedReady&&!!entry.sha256&&folder.entries.some(e=>e.ext==="g1m"&&(e.sha256===entry.sha256||(knownHashes&&knownHashes.get(e.key)===entry.sha256)));
+  const verifiedLocal=opened||shaVerified;
+  const idCandidate=!verifiedLocal&&connectedReady&&!!entry.sha256&&!!entry.fileId&&folder.entries.some(e=>e.ext==="g1m"&&e.fileId===entry.fileId);
+  const canCheck=connectedReady&&!!entry.sha256;
+  const canVerify=verifiedLocal||canCheck;
+  $("catalog-open").hidden=!canVerify;
+  $("catalog-open").className="primary";
+  $("catalog-open").textContent=verifiedLocal?"Open in Preview":(idCandidate?"Verify and open":"Check local file");
+  $("catalog-manual").hidden=false;
+  $("catalog-manual").className=canVerify?"secondary":"primary";
+  $("catalog-manual").textContent="Open manually";
   $("catalog-folder").hidden=!entry.fileId;
+  $("catalog-folder").className="secondary";
+  if(verifiedLocal){
+    $("catalog-instructions").textContent=opened
+      ?"A verified matching file is already open in Preview."
+      :"A verified local match was found in the connected folder. Open it in Preview, or use a fallback action.";
+  }else if(idCandidate){
+    $("catalog-instructions").textContent="A local candidate was found in the connected folder. Verify and open checks the complete SHA-256 before opening. You can also locate by file ID or open a local file manually.";
+  }else if(folder.connected&&!folder.finished){
+    $("catalog-instructions").textContent="Indexing is still running. You can locate by file ID now, or open a local file manually. No local match is claimed until verified.";
+  }else if(!folder.connected){
+    $("catalog-instructions").textContent="Connect a game folder to locate a possible local file by ID, or open a local file manually. No local match is claimed while disconnected.";
+  }else{
+    $("catalog-instructions").textContent="No verified local match in the connected folder. Locate by file ID or open a local file manually. Matching uses SHA-256.";
+  }
   $("catalog-remove").hidden=entry.status!=="personal"||!!entry.builtin;
   $("catalog-message").textContent="";
 }
@@ -721,8 +750,36 @@ function renderAsset(){
   $("asset-message").textContent="";
   if(!previewable){$("asset-instructions").textContent="This entry has metadata only in the viewer.";return;}
   const opened=library.find(x=>!x.demo&&x.sha256===asset.sha256);
-  $("asset-instructions").textContent=opened?"A matching file is already open in Session files.":"Open a local G1M, G1T, G1S, G1E, EFPL, G1MX, G1P, G1COX, GRP, SWG, G1EM, RIGBIN, KIDSRENDER, KIDSTASK, KTF2, KTID, kidsobjdb, OID, TEXINFO, MTL, KTS, SID, KSCL or one-off FSR file to match it by SHA-256, or find it in your indexed game folder.";
-  $("asset-open").textContent=opened?"Open in Preview":"Open files";
+  const connectedReady=folder.connected&&folder.finished&&!folder.indexing;
+  const knownHashes=(!connectedReady||!asset.sha256)?null:new Map(library.filter(x=>!x.demo&&x.kind==="model"&&x.folderKey&&x.sha256).map(x=>[x.folderKey,x.sha256]));
+  const shaVerified=connectedReady&&!!asset.sha256&&folder.entries.some(e=>e.ext===asset.ext&&(e.sha256===asset.sha256||(knownHashes&&knownHashes.get(e.key)===asset.sha256)));
+  const verifiedLocal=opened||shaVerified;
+  const idCandidateG1m=!verifiedLocal&&asset.ext==="g1m"&&connectedReady&&!!asset.sha256&&!!asset.fileId&&folder.entries.some(e=>e.ext==="g1m"&&e.fileId===asset.fileId);
+  const canCheckG1m=asset.ext==="g1m"&&connectedReady&&!!asset.sha256;
+  const canVerify=verifiedLocal||idCandidateG1m||canCheckG1m;
+  const showOpen=previewable&&(canVerify||asset.ext!=="g1m");
+  $("asset-open").hidden=!showOpen;
+  $("asset-open").className="primary";
+  $("asset-open").textContent=verifiedLocal?"Open in Preview":(idCandidateG1m?"Verify and open":(canCheckG1m?"Check local file":"Open files"));
+  $("asset-manual").hidden=!previewable;
+  $("asset-manual").className=showOpen&&canVerify?"secondary":"primary";
+  $("asset-manual").textContent="Open manually";
+  $("asset-folder").className="secondary";
+  if(!previewable){
+    $("asset-instructions").textContent="This entry has metadata only in the viewer.";
+  }else if(verifiedLocal){
+    $("asset-instructions").textContent=opened
+      ?"A verified matching file is already open in Preview."
+      :"A verified local match was found in the connected folder. Open it in Preview, or use a fallback action.";
+  }else if(idCandidateG1m){
+    $("asset-instructions").textContent="A local candidate was found in the connected folder. Verify and open checks the complete SHA-256 before opening. You can also locate by file ID or open a local file manually.";
+  }else if(folder.connected&&!folder.finished){
+    $("asset-instructions").textContent="Indexing is still running. You can locate by file ID now, or open a local file manually. No local match is claimed until verified.";
+  }else if(!folder.connected){
+    $("asset-instructions").textContent="Connect a game folder to locate a possible local file, or open a local file manually. No local match is claimed while disconnected.";
+  }else{
+    $("asset-instructions").textContent="No verified local match in the connected folder. Locate by file ID or open a local file manually. Matching uses SHA-256.";
+  }
 }
 const MAX_FILE=256*1024*1024;
 // Session cap over up to MAX_FILES open files plus motions. The G1M cost
@@ -1129,10 +1186,24 @@ function folderStatus(){
   if(savedLine){
     savedLine.hidden=!showReconnect;
     if(showReconnect){
-      $("viewer-start-saved-status").textContent=savedRecord.snapshot.name+" · "+(storageMessage||folder.status);
+      const next=reconnectLabel();
+      const state = folder.reconnecting ? "Reconnecting…"
+        : folder.indexing ? "Indexing locally…"
+        : (savedPermission==="prompt" ? "Permission needed to reconnect."
+        : (savedPermission==="denied"||savedPermission==="unavailable") ? "Folder access unavailable. Re-select the folder."
+        : "Saved local index ready to reconnect.");
+      $("viewer-start-saved-status").textContent="Saved folder: "+savedRecord.snapshot.name+" · "+state;
       const action=$("viewer-start-reconnect");
       action.hidden=false;
-      action.textContent=reconnectLabel();
+      action.className="primary";
+      action.textContent=next;
+      $("viewer-start-choose").classList.toggle("viewer-entry-tile-primary", false);
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="Folder";
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Choose a different folder on this device.";
+    } else {
+      $("viewer-start-choose").classList.toggle("viewer-entry-tile-primary", true);
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="Primary";
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Index your local game folder for browsing and preview.";
     }
   }
   $("folder-choose").className=(showReconnect&&!folder.connected)?"secondary":"primary";
@@ -1257,6 +1328,8 @@ function listFolder(restoreFocus){
   for(const [type,entries] of groups){
     entries.sort((a,b)=>identityRank(a)-identityRank(b));
   }
+  const idCounts=new Map();
+  for(const entry of listed){ if(entry.fileId){ const k=entry.ext+":"+entry.fileId; idCounts.set(k,(idCounts.get(k)||0)+1); } }
   for(const [type,entries] of groups){
     const heading=node("h3",type,"folder-type-heading");
     heading.setAttribute("aria-label",type+", "+fmt(entries.length)+" results");
@@ -1269,11 +1342,17 @@ function listFolder(restoreFocus){
       const label=entry.catalogMatch??entry.reference,summary=movieSummary(entry.movie);
       const evidence=entry.catalogMatch?"SHA-256 match":entry.reference?"ID hint":null;
       const bytes=entry.size??entry.descriptor?.raw;
-      const secondary=summary??[evidence,entry.ext.toUpperCase(),Number.isFinite(bytes)?size(bytes):null].filter(Boolean).join(" · ");
+      const sizeText=Number.isFinite(bytes)?size(bytes):null;
+      const idText=entry.fileId?("ID "+entry.fileId.toUpperCase()):null;
+      const dupKey=entry.fileId?(entry.ext+":"+entry.fileId):null;
+      const dupCount=dupKey?(idCounts.get(dupKey)||0):0;
+      const dupText=dupCount>1?"Duplicate ID ("+dupCount+")":null;
+      const secondary=summary??[evidence,entry.ext.toUpperCase(),idText,dupText].filter(Boolean).join(" · ");
       text.append(node("span",label?label.name:entry.name,"asset-name"),node("span",secondary,"asset-kind"));
       if(label)text.append(node("span",entry.name,"asset-filename"));
-      b.title=entry.path+" · "+entry.name;
+      b.title=[entry.path??entry.name, idText, dupText].filter(Boolean).join(" · ");
       b.setAttribute("aria-current",String(folderBrowserSelectionKey===entry.key));b.append(ico,text);
+      b.append(node("span",sizeText??"—","asset-size"));
       b.addEventListener("click",()=>selectFolderBrowserEntry(entry));
       const wrap=rowWithFavorite(b,favoriteRecordForEntry(entry),(state)=>{if(libraryTab==="folder")listFolder(state);});
       if(entry.movie)addMovieFrameAction(entry,wrap);
@@ -2307,6 +2386,7 @@ function ensureViewport(){
     viewport=new ModelViewport($("model-canvas"));
     viewport.setPreviewLight(persistedPreviewLight);
     viewport.setPreviewGloss(persistedPreviewGloss);
+    viewport.setPreviewPointLight(persistedPreviewPointLight);
     syncPreviewLightingUI();
     // Technical overlays follow the remembered preference (off by default).
     viewport.grid=overlayPreference("grid");
@@ -2346,6 +2426,49 @@ function syncPreviewLightingUI() {
   const fillValue=$("light-fill-value"); if (fillValue) fillValue.textContent = Math.round(resolved.fillIntensity*100)+"%";
   const rimValue=$("light-rim-value"); if (rimValue) rimValue.textContent = Math.round(resolved.rimIntensity*100)+"%";
   const ambientValue=$("light-ambient-value"); if (ambientValue) ambientValue.textContent = Math.round(resolved.ambientIntensity*100)+"%";
+  syncPreviewPointLightUI();
+}
+function syncPreviewPointLightUI() {
+  const point = normalizePreviewPointLight(viewport?.getPreviewPointLight?.() ?? persistedPreviewPointLight);
+  const enabled = $("point-light-enabled");
+  const intensity = $("point-light-intensity");
+  const intensityValue = $("point-light-intensity-value");
+  const fields = $("point-light-fields");
+  if (enabled) enabled.checked = point.enabled;
+  if (intensity) {
+    intensity.value = String(Math.round(point.intensity * 100));
+    intensity.disabled = !point.enabled;
+  }
+  if (intensityValue) {
+    intensityValue.textContent = Math.round(point.intensity * 100) + "%";
+    intensityValue.classList.toggle("is-disabled", !point.enabled);
+  }
+  const color = $("point-light-color");
+  const colorValue = $("point-light-color-value");
+  const hex = "#" + point.color.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
+  if (color) { color.value = hex; color.disabled = !point.enabled; }
+  if (colorValue) { colorValue.textContent = hex; colorValue.classList.toggle("is-disabled", !point.enabled); }
+  const range = $("point-light-range");
+  const rangeValue = $("point-light-range-value");
+  if (range) { range.value = String(Math.round(point.range * 10) / 10); range.disabled = !point.enabled; }
+  if (rangeValue) { rangeValue.textContent = (Math.round(point.range * 10) / 10).toFixed(1); rangeValue.classList.toggle("is-disabled", !point.enabled); }
+  const axes = [["x", 0], ["y", 1], ["z", 2]];
+  for (const [axis, index] of axes) {
+    const input = $("point-light-" + axis);
+    const value = $("point-light-" + axis + "-value");
+    if (input) {
+      input.value = point.position[index].toFixed(1);
+      input.disabled = !point.enabled;
+    }
+    if (value) {
+      value.textContent = point.position[index].toFixed(1);
+      value.classList.toggle("is-disabled", !point.enabled);
+    }
+  }
+  if (fields) {
+    fields.classList.toggle("is-disabled", !point.enabled);
+    fields.setAttribute("aria-disabled", String(!point.enabled));
+  }
 }
 function applyPreviewLighting(patch={}) {
   const vp = ensureViewport();
@@ -2378,13 +2501,37 @@ function applyPreviewGloss(value) {
   try{localStorage.setItem("eigetsu-preview-gloss",String(persistedPreviewGloss));}catch{}
   syncPreviewLightingUI();
 }
+function readPointLightPositionInputs() {
+  return ["x", "y", "z"].map(axis => {
+    const input = $("point-light-" + axis);
+    return input ? Number(input.value) : NaN;
+  });
+}
+function readPointLightColorInput() {
+  const input = $("point-light-color");
+  const hex = String(input?.value || "").trim();
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+}
+function applyPreviewPointLight(patch={}) {
+  const vp = ensureViewport();
+  const current = vp.getPreviewPointLight();
+  const next = normalizePreviewPointLight({...current, ...patch});
+  persistedPreviewPointLight = vp.setPreviewPointLight(next);
+  try{localStorage.setItem("eigetsu-preview-point-light",JSON.stringify(persistedPreviewPointLight));}catch{}
+  syncPreviewLightingUI();
+}
 function resetPreviewLighting() {
   const vp = ensureViewport();
   persistedPreviewLight=vp.resetPreviewLight();
   persistedPreviewGloss=vp.resetPreviewGloss();
+  persistedPreviewPointLight=vp.resetPreviewPointLight();
   lastNonZeroGloss=DEFAULT_PREVIEW_GLOSS;
   try{localStorage.removeItem("eigetsu-preview-light");}catch{}
   try{localStorage.removeItem("eigetsu-preview-gloss");}catch{}
+  try{localStorage.removeItem("eigetsu-preview-point-light");}catch{}
   syncPreviewLightingUI();
 }
 function setLightDialFromPointer(event){
@@ -3318,9 +3465,13 @@ function renderSamplerRows(){
     for(const [value,label] of [["","Viewer default"],["repeat","Repeat"],["clamp","Clamp"],["mirror","Mirror"]])address.append(option(value,label));
     address.value=override.address??"";
     address.addEventListener("change",()=>setSamplerOverride(material,"address",address.value));
+    const filterField=node("label",undefined,"sampler-field");
+    filterField.append(node("span","Filter"),filter);
+    const addressField=node("label",undefined,"sampler-field");
+    addressField.append(node("span","Address"),address);
     const restore=node("button","Restore viewer defaults","secondary");restore.type="button";
     restore.addEventListener("click",()=>restoreSamplerDefaults(material));
-    row.append(filter,address,node("span","Effective: "+policySummary(state),"sampler-effective"),restore);
+    row.append(filterField,addressField,node("span","Effective: "+policySummary(state),"sampler-effective"),restore);
     host.append(row);
   }
   if(samplerMaterialCount>SAMPLER_MATERIAL_LIMIT)
@@ -6467,6 +6618,12 @@ $("asset-open").addEventListener("click",async()=>{
   requestedCatalogHash=assetSelection.sha256;
   $("file-input").value="";$("file-input").click();
 });
+$("asset-manual").addEventListener("click",()=>{
+  if(!assetSelection)return;
+  cancelCatalogOpen();
+  requestedCatalogHash=assetSelection.sha256;
+  $("file-input").value="";$("file-input").click();
+});
 function cancelWishOpen(){catalogMovieOpenRequest++;}
 function cancelCatalogOpen(){
   catalogOpener.cancel();
@@ -6567,6 +6724,11 @@ $("catalog-open").addEventListener("click",async()=>{
   }
   const item=library.find(x=>!x.demo&&x.kind==="model"&&x.sha256===entry.sha256);
   if(item){current=item.id;textureIndex=0;surface="";revealCurrent();setLibraryTab("files");scheduleSessionSave(0);focusPreview();return;}
+  requestedCatalogHash=entry.sha256;
+  $("file-input").value="";$("file-input").click();
+});
+$("catalog-manual").addEventListener("click",()=>{
+  const entry=catalogEntries().find(e=>e.id===catalogSelection);if(!entry)return;
   requestedCatalogHash=entry.sha256;
   $("file-input").value="";$("file-input").click();
 });
@@ -7506,6 +7668,18 @@ document.querySelectorAll("#lighting-popover [data-lighting-preset],#lighting-po
 ["light-fill","light-rim","light-ambient"].forEach(id=>{const el=$(id); if(el) el.addEventListener("input",()=>applyPreviewLighting({}));});
 $("gloss-intensity").addEventListener("input",()=>applyPreviewGloss(Number($("gloss-intensity").value)/100));
 $("matte-preview").addEventListener("click",()=>applyPreviewGloss(normalizePreviewGloss(viewport?.getPreviewGloss?.() ?? persistedPreviewGloss)>0?0:lastNonZeroGloss));
+const pointEnabledInput=$("point-light-enabled");
+if(pointEnabledInput)pointEnabledInput.addEventListener("change",event=>applyPreviewPointLight({enabled:event.currentTarget.checked}));
+const pointIntensityInput=$("point-light-intensity");
+if(pointIntensityInput)pointIntensityInput.addEventListener("input",()=>applyPreviewPointLight({intensity:Number(pointIntensityInput.value)/100}));
+const pointColorInput=$("point-light-color");
+if(pointColorInput)pointColorInput.addEventListener("input",()=>{const color=readPointLightColorInput(); if(color) applyPreviewPointLight({color});});
+const pointRangeInput=$("point-light-range");
+if(pointRangeInput)pointRangeInput.addEventListener("input",()=>applyPreviewPointLight({range:Number(pointRangeInput.value)}));
+for(const pointAxis of ["x","y","z"]){
+  const axisInput=$("point-light-"+pointAxis);
+  if(axisInput)axisInput.addEventListener("input",()=>applyPreviewPointLight({position:readPointLightPositionInputs()}));
+}
 syncPreviewLightingUI();
 $("texture-entry").addEventListener("change",()=>{textureIndex=Number($("texture-entry").value);textureSlice=0;viewError("");try{drawTexture(selected(),textureIndex,textureSliceOptions(selected()?.data.textures[textureIndex]).value);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
 $("texture-slice").addEventListener("change",()=>{textureSlice=Number($("texture-slice").value);viewError("");try{drawTexture(selected(),textureIndex,textureSlice);}catch(e){viewError(e.message);$("png-export").disabled=true;}});
@@ -8535,6 +8709,107 @@ function setupInspectorTabs(){
     });
   }
   select("overview");
+  setupMoreNav();
+}
+function moreNavTargetAvailable(target){
+  if(!target) return false;
+  // Available when the target itself is not hidden. Ancestor tabpanel hidden state
+  // is transient (controlled by tab selection) and must not mark the destination unavailable.
+  return !target.hidden;
+}
+function syncMoreNav(){
+  const host=$("inspector-panel-more");
+  if(!host) return;
+  const note=host.querySelector('.more-nav-note');
+  const unavailable=[];
+  for(const btn of host.querySelectorAll('[data-more-target]')){
+    const target=$(btn.dataset.moreTarget);
+    const available=moreNavTargetAvailable(target);
+    btn.disabled=!available;
+    btn.setAttribute('aria-disabled', String(!available));
+    btn.classList.toggle('is-unavailable', !available);
+    btn.title = available ? '' : 'Not available for the current asset';
+    if(!available) unavailable.push((btn.textContent||'').trim());
+  }
+  if(note){
+    note.textContent = unavailable.length
+      ? 'Jump to an available section. Unavailable for this asset: ' + unavailable.join(', ') + '.'
+      : 'Jump to an existing section. Controls stay in place; use the pinned tabs to return.';
+  }
+}
+function focusMoreNavTarget(target){
+  if(!target) return false;
+  let focusEl=null;
+  if(target.matches('details,summary')) focusEl = target.matches('summary') ? target : target.querySelector('summary');
+  if(!focusEl) focusEl = target.querySelector('h2,h3,h4,h5,h6');
+  if(focusEl && !focusEl.hasAttribute('tabindex')) focusEl.setAttribute('tabindex','-1');
+  if(!focusEl) focusEl = target.querySelector('button:not([disabled]),select:not([disabled]),input:not([disabled]),textarea:not([disabled]),[href],[tabindex]:not([tabindex="-1"])');
+  const contentScroller = target.closest('.inspector-content');
+  const researchScroller = target.closest('.research-area');
+  const inspector = target.closest('.inspector');
+  const pickScroller = (el)=>{
+    if(!el) return null;
+    const oy = getComputedStyle(el).overflowY;
+    return (oy==='auto' || oy==='scroll' || oy==='overlay') ? el : null;
+  };
+  const scroller = pickScroller(contentScroller) || pickScroller(researchScroller) || pickScroller(inspector);
+  const topBar = inspector?.querySelector('.inspector-top');
+  // When scrolling the outer inspector, keep clear of the sticky top bar.
+  // When scrolling an inner pane (content/research), the top bar is a flex sibling outside it.
+  const offset = (scroller===inspector && topBar) ? (((topBar.offsetHeight)||0) + 10) : 8;
+  if(scroller && scroller.getBoundingClientRect){
+    const sRect = scroller.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    if(tRect.top < sRect.top + offset){
+      scroller.scrollTop += (tRect.top - (sRect.top + offset));
+    } else if(tRect.bottom > sRect.bottom - 8){
+      scroller.scrollTop += (tRect.bottom - (sRect.bottom - 8));
+    }
+  } else {
+    try{ target.scrollIntoView({block:'nearest'}); }catch{}
+  }
+  if(focusEl){
+    try{ focusEl.focus({preventScroll:true}); }catch{ try{ focusEl.focus(); }catch{} }
+    return true;
+  }
+  return false;
+}
+function setupMoreNav(){
+  const host=$("inspector-panel-more");
+  if(!host) return;
+  host.addEventListener("click",(e)=>{
+    const btn=e.target.closest("[data-more-target]");
+    if(!btn || btn.disabled) return;
+    const tab=btn.dataset.moreTab;
+    const targetId=btn.dataset.moreTarget;
+    const target=$(targetId);
+    if(!moreNavTargetAvailable(target)){
+      syncMoreNav();
+      const note=host.querySelector('.more-nav-note');
+      if(note){ note.textContent='That section is not available for the current asset.'; }
+      return;
+    }
+    if(tab && inspectorTabSelect) inspectorTabSelect(tab,false);
+    // allow layout to settle after tab switch/disclosure
+    requestAnimationFrame(()=>{
+      requestAnimationFrame(()=>{
+        const dest=$(targetId);
+        if(!dest) return;
+        const panel=dest.closest('[role="tabpanel"]');
+        if(panel && panel.hidden) return;
+        if(!moreNavTargetAvailable(dest)){ syncMoreNav(); return; }
+        focusMoreNavTarget(dest);
+      });
+    });
+  });
+  // Refresh availability when asset/model state hides or shows destinations.
+  const targets=[...host.querySelectorAll('[data-more-target]')].map(b=>$(b.dataset.moreTarget)).filter(Boolean);
+  const seen=new Set();
+  for(const target of targets){
+    if(seen.has(target)) continue; seen.add(target);
+    new MutationObserver(()=>syncMoreNav()).observe(target,{attributes:true,attributeFilter:['hidden','style','class']});
+  }
+  syncMoreNav();
 }
 // ---- Inspector mode (Standard / Research) ----
 // Presentation only: the mode discloses the research area and its badge; it
