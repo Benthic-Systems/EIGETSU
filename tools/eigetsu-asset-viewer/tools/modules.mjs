@@ -84,6 +84,7 @@ export const modules = [
   {file: "provoking.js", mime: JS, browser: true, test: "provoking.test.mjs"},
   {file: "input-layout.js", mime: JS, browser: true, test: "input-layout.test.mjs"},
   {file: "renderer.js", mime: JS, browser: true, test: "renderer.test.mjs"},
+  {file: "compare.js", mime: JS, browser: true, test: "compare.test.mjs"},
   {file: "explore-camera.js", mime: JS, browser: true, test: "explore-camera.test.mjs"},
   {file: "skeleton.js", mime: JS, browser: true, test: "skeleton.test.mjs"},
   {file: "demo.js", mime: JS, browser: true, test: "demo-discovery.test.mjs"},
@@ -115,6 +116,7 @@ export const modules = [
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
   "preview-light.test.mjs",
+  "compare.browser.mjs",
   "preview-lighting.browser.mjs",
   "matte-preview.browser.mjs",
   "point-light.browser.mjs",
@@ -125,7 +127,9 @@ export const sharedTests = [
   "more-nav-p0.browser.mjs",
   "inspector-p0-keyboard-visibility.browser.mjs",
   "inspector-p0-regressions.test.mjs",
+  "research-tables.browser.mjs",
   "status-bar-259.browser.mjs",
+  "timeline-layout-281.browser.mjs",
   "folder-layout-20261229.browser.mjs",
   "folder-disclosure-focus.browser.mjs",
   "saved-catalog-regressions.browser.mjs",
@@ -155,6 +159,7 @@ export const sharedTests = [
   "g1mm-bind.test.mjs",
   "modules.test.mjs",
   "catalog-focus.browser.mjs",
+  "catalog-research-focus-264.browser.mjs",
   "catalog-mobile-navigation.browser.mjs",
   "catalog-split-layout.browser.mjs",
   "folder-workspace-220.browser.mjs",

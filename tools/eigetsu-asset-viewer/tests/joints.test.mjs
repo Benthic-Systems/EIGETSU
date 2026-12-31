@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {jointRows, JOINT_DEPTH_LIMIT, JOINT_ROW_LIMIT} from "../src/joints.js";
+import {jointRows, jointMatcher, JOINT_DEPTH_LIMIT, JOINT_ROW_LIMIT} from "../src/joints.js";
 
 const joint = (parent, translation = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1]) =>
   ({parent, translation, rotation, scale, w: 0});
@@ -88,4 +88,19 @@ test("rows carry the bind translation, rotation and scale", () => {
   assert.deepEqual(row.translation, [1, 2, 3]);
   assert.deepEqual(row.rotation, [0, 0, .5, 1]);
   assert.deepEqual(row.scale, [2, 2, 2]);
+});
+test("the lookup matches decoded IDs exactly and never matches text", () => {
+  // Mapping reversed: local 0 -> G5, local 1 -> unmapped, local 2 -> G0, local 3 -> G1.
+  const {rows} = jointRows(skeleton([-1, 0, 0, 2], [2, 3, 0xffff, 0xffff, 0xffff, 0]));
+  const found = query => rows.filter(jointMatcher(query)).map(row => row.index);
+  assert.deepEqual(found("1"), [1, 3], "a bare number is a local or a global ID");
+  assert.deepEqual(found("#1"), [1]);
+  assert.deepEqual(found(" g1 "), [3]);
+  assert.deepEqual(found("parent 0"), [1, 2]);
+  assert.deepEqual(found("Parent #2"), [3]);
+  assert.deepEqual(found("root"), [0]);
+  assert.deepEqual(found("unmapped"), [1]);
+  assert.deepEqual(found("40"), []);
+  for (const empty of ["", "   ", null, undefined]) assert.equal(jointMatcher(empty), null);
+  for (const other of ["hand", "1.5", "-1", "g", "parent", "1 2"]) assert.equal(jointMatcher(other), undefined);
 });
