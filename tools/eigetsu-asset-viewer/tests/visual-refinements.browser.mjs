@@ -55,7 +55,7 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
     await writeFile(path.join(process.env.VISUAL_EVIDENCE_DIR,name+".png"),Buffer.from(data,"base64"));
   };
   const bytes=g1m({skeleton:1,blend:true,palettes:[[0]]}).toString("base64");
-  for(const [width,height] of [[1440,900],[390,844]]){
+  for(const [width,height] of [[390,844],[1366,900],[1920,1080],[1440,900]]){
     for(const theme of ["light","dark"]){
       const {browserContextId}=await cdp.call("Target.createBrowserContext");
       const {targetId}=await cdp.call("Target.createTarget",{url:"about:blank",browserContextId});

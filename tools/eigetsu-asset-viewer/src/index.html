@@ -362,9 +362,11 @@
             </div>
             <div class="compare-actions">
               <label class="compare-sync" for="compare-sync"><span>Sync views</span><input type="checkbox" id="compare-sync" checked></label>
+              <label class="compare-sync" for="compare-shared-scale"><span>Shared scale</span><input type="checkbox" id="compare-shared-scale" aria-describedby="compare-scale-note"></label>
               <button id="compare-reset" class="view-button" type="button" aria-label="Reset both views"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset views</span></button>
               <button id="compare-exit" class="view-button" type="button" aria-label="Exit comparison and return to single preview">Exit compare</button>
             </div>
+            <p class="compare-scale-note" id="compare-scale-note">Fit-each framing (default): each pane frames its own model bounds.</p>
           </div>
           <div class="compare-grid" role="group" aria-label="Model comparison panes">
             <section class="compare-pane" id="compare-pane-a" aria-label="Model A pane">
@@ -1148,10 +1150,11 @@
         <div class="inspector-section" id="export-controls">
           <h3>Exports &amp; labels</h3>
         <p class="field-note">Exports include all supported geometry regardless of preview visibility. glTF, DAE and FBX capture a static pose. OBJ uses raw geometry. Cloth simulation and game shader effects are excluded.</p>
-        <button id="obj-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
-        <button id="gltf-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export glTF</button>
-        <button id="dae-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export DAE</button>
-        <button id="fbx-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export FBX</button>
+        <p id="model-export-availability" class="field-note" role="status" aria-live="polite">Select a model to enable OBJ, glTF, DAE and FBX exports.</p>
+        <button id="obj-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
+        <button id="gltf-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export glTF</button>
+        <button id="dae-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export DAE</button>
+        <button id="fbx-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export FBX</button>
         <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
         </div>
         <div class="inspector-section" id="standard-shaders">

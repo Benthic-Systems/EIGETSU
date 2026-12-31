@@ -211,6 +211,12 @@ input::placeholder{color:var(--dim);opacity:1}
 .inspector-subsection{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .inspector-subheading{margin:0 0 4px;font-size:13px;letter-spacing:.02em}
 #gltf-export,#dae-export{margin-top:8px}
+#model-export-availability{margin:8px 0 10px;color:var(--muted)}
+.inspector-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex-wrap:nowrap}
+.inspector-tabs [role="tab"]{min-width:0;white-space:nowrap;overflow:visible;text-overflow:clip}
+.inspector-tabs [role="tab"][aria-selected="true"]{color:var(--text);background:var(--selected);border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.inspector-tabs [role="tab"]:focus-visible,.library-tabs button:focus-visible{position:relative;z-index:1;outline:2px solid var(--focus);outline-offset:2px}
+#export-controls button:disabled{opacity:.55;cursor:not-allowed}
 .catalog-filters .field{margin:6px 0;font-size:12px}
 .catalog-filters .check-row{font-size:13px}
 .catalog-filters select{font-size:13px}
@@ -664,7 +670,7 @@ body.distraction-free #preview-panel{overflow:hidden}
 @media(max-width:600px){
   .workspace{display:flex;flex-direction:column}
   .splitter{display:none}
-  #preview-panel>.viewport{flex:0 0 auto;height:360px;min-height:300px}
+  #preview-panel>.viewport{flex:0 0 auto;min-height:300px}
   .inspector{display:block}
   .statusbar{height:26px;font-size:11px;gap:8px}
   #status-cache{display:none}
@@ -725,8 +731,16 @@ body.timeline-collapsed .timeline-row>*:not(.timeline-title):not(:has(>#motion-s
 .folder-pill:hover{border-color:var(--accent)}
 @media(max-width:1100px){.stage h1{max-width:26ch}.timeline-row{flex-wrap:wrap}}
 @media(max-width:600px){
-  #preview-panel>.viewport{flex:0 0 auto;height:360px;min-height:300px}
+  #preview-panel>.viewport{flex:0 0 auto;height:clamp(300px,40svh,380px);min-height:300px}
   .timeline-row{flex-wrap:wrap}.stage h1{max-width:20ch}
+  .library-tabs{gap:3px;padding:2px;margin-bottom:8px}
+  .library-tabs button{padding-inline:2px;font-size:10.5px}
+  .viewer-toolbar{padding:4px 10px;gap:5px}
+  .viewer-tools>summary{padding:6px 4px;min-height:34px}
+  .viewer-toolbar .eigetsu-viewer-breadcrumbs{padding-inline-end:6px}
+  .view-bottom{left:8px;right:8px;bottom:8px;max-width:calc(100% - 16px);padding:5px 8px;line-height:1.3}
+  #view-hint{justify-content:flex-start}
+  #view-hint .compact-hint{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 }
 
 /* ---- Stage 2 polish: inspector organization, warnings, folder hierarchy ---- */
@@ -1888,6 +1902,7 @@ dialog.help-dialog .dialog-body{overflow:auto;padding:16px 20px 20px;display:fle
 .compare-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .compare-sync{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--text)}
 .compare-sync input{width:16px;height:16px;accent-color:var(--accent)}
+.compare-scale-note{flex:1 1 100%;font-size:11px;line-height:1.45;color:var(--muted);margin:0}
 .compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .compare-pane{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 35%,transparent);overflow:hidden}
 .compare-pane-head,.compare-pane-foot{display:flex;align-items:center;gap:8px;padding:8px 10px;min-width:0;flex-wrap:wrap}
@@ -1906,3 +1921,8 @@ dialog.help-dialog .dialog-body{overflow:auto;padding:16px 20px 20px;display:fle
 .compare-mesh{display:inline-flex;align-items:center;gap:5px;flex:none}
 @media(max-width:850px){.compare-grid{grid-template-columns:1fr}.compare-canvas-wrap{height:clamp(200px,30vh,320px)}}
 @media(max-width:600px){.compare-panel{padding:96px 9px 10px}.compare-actions{width:100%}.compare-actions .view-button{min-height:44px}.compare-pane-head select{flex:1 1 100%}.compare-pane-foot{gap:6px}.compare-mesh{flex:1 1 100%;justify-content:flex-end}}
+
+/* Keep the four inspector destinations on one row at the narrow desktop rail. */
+#preview-inspector .inspector-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex-wrap:nowrap}
+#preview-inspector .inspector-tabs [role="tab"]{min-width:0;white-space:nowrap;padding-inline:2px;font-size:11px}
+@media(max-width:720px){#preview-inspector .inspector-tabs [role="tab"]{font-size:11px}}

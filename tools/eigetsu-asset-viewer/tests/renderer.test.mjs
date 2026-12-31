@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {meshSpaceBounds,sharedScaleFrame,SHARED_GROUND_Y} from "../src/compare.js";
 import {ModelViewport,computeWorlds,alphaClass,collisionOverlayGeometry} from "../src/renderer.js";
 import {ROLES} from "../src/sampler-policy.js";
 import {cameraState,applyCameraState} from "../src/compare.js";
@@ -1127,4 +1128,39 @@ test("bound Compare wheel, orbit and pan use the pending layout before input",()
     env.callback();assert.ok(Math.abs(cameraState(view).zoom-1.2)<1e-9);
     view.dispose();
   } finally {env.restore();}
+});
+
+test("compare setSharedFrame applies one common model-space box and restores fit-each",()=>{
+  const envA=mockResizeCanvas(),envB=mockResizeCanvas();
+  try {
+    const A=new ModelViewport(envA.canvas,null,{preserveFitOnResize:true});
+    const B=new ModelViewport(envB.canvas,null,{preserveFitOnResize:true});
+    const quad=(y0,y1)=>[{positions:Float32Array.from([0,y0,0, 1,y0,0, 1,y1,0, 0,y1,0]),indices:Uint32Array.from([0,1,2,0,2,3])}];
+    const small=quad(0,1),tall=quad(0,40);
+    A.setModel(small,{demo:false});B.setModel(tall,{demo:false});
+    assert.notEqual(A.box.scale,B.box.scale,"fit-each normalizes each model independently");
+    const frame=sharedScaleFrame([meshSpaceBounds(small),meshSpaceBounds(tall)],{aspect:envA.canvas.clientWidth/envA.canvas.clientHeight});
+    assert.equal(frame.groundY,SHARED_GROUND_Y);
+    A.yaw=1;B.yaw=1;A.distance=A.fitDistance()*1.25;B.distance=B.fitDistance()*1.25;
+    const a=A.setSharedFrame(frame),b=B.setSharedFrame(frame);
+    assert.deepEqual(A.box,B.box,"one common center, scale and radius");
+    assert.equal(A.box.center[1],20,"ground reference Y=0 is inside the vertical extent");
+    assert.equal(A.box.scale,2/40);
+    assert.equal(A.fitDistance(),frame.distance);
+    assert.equal(A.distance,B.distance,"equal bounded distance");
+    assert.equal(a.fit,b.fit);
+    assert.equal(A.fitDenominator,B.fitDenominator);
+    A.reset();B.reset();
+    assert.equal(A.distance,A.fitDistance());assert.equal(B.distance,B.fitDistance());
+    assert.deepEqual(A.box,B.box,"reset keeps the shared box");
+    A.setModel(small,{demo:false});
+    assert.deepEqual(A.box,B.box,"a shared-frame pane keeps the common box on model replacement");
+    const oldFit=B.fitDistance();
+    const restore=B.setSharedFrame(null);
+    assert.equal(B.sharedFrame,null);
+    assert.deepEqual(B.box,B.fullBox,"disabling shared scale restores per-model fit-each");
+    assert.equal(restore.fit,oldFit);
+    assert.equal(B.distance,oldFit);
+    A.dispose();B.dispose();
+  } finally {envA.restore();envB.restore();}
 });

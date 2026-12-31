@@ -507,16 +507,16 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[0,0,255,255]);
   // Material 1 points at the unsupported G1T entry, so it stays unresolved.
   assert.match(await evaluate('document.querySelectorAll("#stage-list li")[1].textContent'),/Unresolved/);
-  // Stage rows are keyboard-focusable buttons that preview that material.
-  await evaluate('document.querySelector("#inspector-tab-model").click();document.querySelector("#stage-list button").focus()');
+  // Stage rows are keyboard-focusable buttons in the Textures tab that preview that material.
+  await evaluate('document.querySelector("#inspector-tab-textures").click();document.querySelector("#stage-list button").focus()');
   assert.equal(await evaluate('document.activeElement.className'),"stage-row");
   assert.match(await evaluate('document.activeElement.textContent'),/Normal map · verified/);
   await evaluate('document.activeElement.click()');
   if(graphics.supported)assert.deepEqual(await evaluate('window.testSurface'),[255,0,0,255]);
   assert.equal(await evaluate('document.querySelector("#surface-entry").value'),"0");
   assert.equal(await evaluate('document.querySelector("#stage-list button").getAttribute("aria-current")'),"true");
-  // The glTF export button shares the inspector's keyboard-reachable style.
-  await evaluate('document.querySelector("[data-group=export]").open=true');
+  // Export controls live in the More tab's export section and remain keyboard-reachable.
+  await evaluate('document.querySelector("#inspector-tab-more").click()');
   assert.equal(await evaluate('document.querySelector("#gltf-export").disabled'),false);
   await evaluate('document.querySelector("#gltf-export").focus()');
   assert.equal(await evaluate('document.activeElement.id'),"gltf-export");
@@ -524,6 +524,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#dae-export").disabled'),false);
   await evaluate('document.querySelector("#dae-export").focus()');
   assert.equal(await evaluate('document.activeElement.id'),"dae-export");
+  // Return to Appearance, where the surface warning is presented.
+  await evaluate('document.querySelector("#inspector-tab-model").click()');
 
   // Surface warnings survive rerenders and mobile navigation without replacing
   // the model's other notices. Mixed UVs follow the actual export assignments.

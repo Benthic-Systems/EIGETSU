@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ComparisonController,cameraState,applyCameraState,compareIdentity,compareGeometryBytes,COMPARE_GEOMETRY_BUDGET,COMPARE_SLOTS} from "../src/compare.js";
+import {ComparisonController,cameraState,applyCameraState,compareIdentity,compareGeometryBytes,COMPARE_GEOMETRY_BUDGET,COMPARE_SLOTS,meshSpaceBounds,unionBounds,sharedScaleFrame,SHARED_GROUND_Y,SHARED_FOV,COMPARE_CAMERA_LIMITS} from "../src/compare.js";
 import {ModelViewport} from "../src/renderer.js";
 
 function fakeViewport(fit=2,label="vp"){
   return {
     label,disposed:false,wire:false,yaw:0,pitch:0,distance:fit,pan:[0,0,0],hidden:[],
-    fit,fitDenominator:fit,preserveFitOnResize:true,
+    fit,fitDenominator:fit,preserveFitOnResize:true,sharedFrame:null,
+    fullBox:{center:[0,0,0],scale:2/fit,radius:fit/2},box:null,
     fitDistance(){return this.fit;},
     // Simulate a real ResizeObserver callback using the explicit denominator,
     // never a read of fitDistance() as a mutation side effect.
@@ -23,7 +24,26 @@ function fakeViewport(fit=2,label="vp"){
     resize(nextFit){this.fit=nextFit;this.rescaleForResize();this.request();},
     request(){this.requests=(this.requests??0)+1;},
     reset(){this.yaw=.65;this.pitch=.32;this.fitDenominator=this.fitDistance();this.distance=this.fitDenominator;this.pan=[0,0,0];this.request();},
-    setModel(meshes){this.meshes=meshes;this.reset();},
+    setModel(meshes){
+      this.meshes=meshes;
+      const b=meshSpaceBounds(meshes);
+      this.fullBox=b?{center:b.min.map((v,i)=>(v+b.max[i])/2),scale:2/Math.max(...b.max.map((v,i)=>v-b.min[i])||1),
+        radius:Math.hypot(...b.max.map((v,i)=>v-b.min[i]))/2}:{center:[0,0,0],scale:1,radius:1};
+      this.box=this.sharedFrame?{center:[...this.sharedFrame.center],scale:this.sharedFrame.scale,radius:this.sharedFrame.radius}:this.fullBox;
+      if(this.sharedFrame)this.fit=this.box.radius*this.box.scale;
+      this.reset();
+    },
+    setSharedFrame(frame){
+      this.sharedFrame=frame;
+      const denom=this.fitDenominator>0?this.fitDenominator:this.fitDistance();
+      const zoom=this.distance>0&&denom>0?this.distance/denom:1;
+      this.box=frame?{center:[...frame.center],scale:frame.scale,radius:frame.radius}:this.fullBox;
+      this.fit=this.box.radius*this.box.scale;
+      this.fitDenominator=this.fit;
+      this.distance=Math.max(.35,Math.min(35,this.fit*zoom));
+      this.request();
+      return {fit:this.fit,zoom:this.distance/this.fit};
+    },
     setHidden(indices){this.hidden=[...indices];this.request();},
     setCameraChangeListener(fn){this.listener=fn;},
     notifyCameraChange(){this.rescaleForResize();this.listener?.();},
@@ -968,5 +988,127 @@ test("enabling sync before ResizeObserver preserves source logical zoom",async()
   A.rescaleForResize();B.rescaleForResize();
   assert.equal(cameraState(A).zoom,.8);
   assert.equal(cameraState(B).zoom,.8);
+  c.close();
+});
+
+test("shared scale frame pure numeric: raw union bounds, ground reference and determinism",()=>{
+  const small={min:[0,0,0],max:[1,1,0]};
+  const tall={min:[0,0,0],max:[2,40,2]};
+  const frame=sharedScaleFrame([small,tall],{aspect:1.5});
+  assert.deepEqual(frame.bounds,{min:[0,0,0],max:[2,40,2]});
+  assert.equal(frame.groundY,SHARED_GROUND_Y);
+  assert.equal(frame.fov,SHARED_FOV);
+  assert.deepEqual(frame.center,[1,20,1]);
+  assert.equal(frame.scale,2/40,"one common scale from the union of both models");
+  assert.equal(frame.radius,Math.hypot(1,20,1));
+  assert.ok(frame.distance>=COMPARE_CAMERA_LIMITS.distanceMin && frame.distance<=COMPARE_CAMERA_LIMITS.distanceMax);
+  assert.deepEqual(sharedScaleFrame([tall,small],{aspect:1.5}),frame,"order-independent");
+  // Ground reference is part of the vertical reset bound even when all geometry is above Y=0.
+  const above=sharedScaleFrame([{min:[0,2,0],max:[1,3,0]}]);
+  assert.equal(above.bounds.min[1],2,"raw union is preserved in the frame");
+  assert.equal(above.center[1],1.5,"ground reference Y=0 is included in the vertical extent");
+  assert.equal(above.center[1],1.5);
+  assert.equal(above.scale,2/3);
+  assert.equal(SHARED_FOV,Math.PI/4);
+  assert.deepEqual(meshSpaceBounds([{positions:Float32Array.from([0,0,0,NaN,500,0,1,2,0])}]),{min:[0,0,0],max:[1,2,0]});
+  assert.equal(meshSpaceBounds([]),null);
+  assert.equal(sharedScaleFrame([null,{min:[1,2],max:[0,0]}]),null);
+});
+
+test("optional shared scale: common projection, bounded synced/independent cameras, resize and fit-each restore",async()=>{
+  const quad=(y0,y1,index,label)=>({index,label,
+    positions:Float32Array.from([0,y0,0, 1,y0,0, 1,y1,0, 0,y1,0]),
+    indices:Uint32Array.from([0,1,2,0,2,3])});
+  const models=[
+    {id:"small",name:"Small",data:{submeshes:[quad(0,1,0,"Base")]}},
+    {id:"tall",name:"Tall",data:{submeshes:[quad(0,1,0,"Base"),quad(20,40,1,"Accessory")]}}
+  ];
+  const h=await harness({models,fits:{A:2,B:80}});
+  const c=h.controller;
+  assert.equal(c.sharedScale,false,"fit-each stays default");
+  await c.open();
+  const [A,B]=h.created;
+  const fitEach=c.debugCameraStates();
+  assert.notEqual(fitEach.A.box.scale,fitEach.B.box.scale);
+  assert.notEqual(fitEach.A.distance,fitEach.B.distance);
+  assert.equal(fitEach.A.frame,null);
+  assert.equal(c.state().sharedScale,false);
+
+  assert.equal(c.setSharedScale(true),true);
+  let cams=c.debugCameraStates();
+  assert.deepEqual(cams.A.box,cams.B.box,"identical center, scale and radius in both panes");
+  assert.deepEqual(cams.A.frame,cams.B.frame);
+  assert.equal(cams.A.distance,cams.B.distance,"identical model-space distance");
+  assert.equal(cams.A.fit,cams.B.fit);
+  assert.deepEqual(cams.A.pan,cams.B.pan);
+  assert.equal(c.state().frame.scale,2/40);
+  assert.equal(c.state().frame.groundY,0);
+
+  // Sync on: orbit, zoom and pan travel across the common frame.
+  A.yaw=1.1;A.pitch=-.3;A.distance=A.fit*1.4;A.pan=[.2,-.1,.05];A.notifyCameraChange();
+  assert.equal(B.yaw,1.1);assert.equal(B.pitch,-.3);
+  assert.equal(B.distance,A.distance);assert.deepEqual(B.pan,A.pan);
+  c.reset();
+  assert.equal(A.yaw,.65);assert.equal(B.yaw,.65);
+  assert.equal(A.distance,A.fit);assert.equal(B.distance,B.fit);
+
+  // Camera state is explicitly bounded.
+  applyCameraState(A,{pitch:9,zoom:1e6,pan:[50,-50,0]});
+  assert.equal(A.pitch,COMPARE_CAMERA_LIMITS.pitchMax);
+  assert.equal(A.distance,COMPARE_CAMERA_LIMITS.distanceMax);
+  assert.deepEqual(A.pan,[50,-50,0],"preserve existing synchronized pan semantics; no per-pane clipping");
+  c.reset();
+
+  // Resize keeps the common zoom ratio and equal distance.
+  A.resize(A.fit*1.2);B.resize(B.fit*1.2);
+  assert.equal(A.distance,B.distance);
+  assert.ok(Math.abs(cameraState(A).zoom-1)<1e-9 && Math.abs(cameraState(B).zoom-1)<1e-9);
+
+  // Sync off: independent angles and zoom, but the same projection.
+  c.setSync(false);
+  A.yaw=-1;A.distance=A.fit*.8;A.notifyCameraChange();
+  assert.equal(B.yaw,.65);assert.equal(B.distance,B.fit);
+  assert.deepEqual(c.debugCameraStates().A.box,c.debugCameraStates().B.box);
+  c.reset();
+  assert.equal(A.distance,A.fit);assert.equal(B.distance,B.fit);
+  assert.equal(c.setMeshVisibility("B","0"),true,"mesh visibility still works");
+  assert.equal(c.state().frame.scale,2/40,"mesh visibility does not alter the shared bound");
+
+  // Removing one model suspends shared scale and restores safe fit-each.
+  models.splice(1,1);
+  assert.equal(c.refreshModels(),true);
+  assert.equal(c.state().slots.B.status,"missing");
+  assert.equal(c.state().frame,null);
+  assert.equal(c.state().sharedScale,true);
+  assert.equal(c.debugCameraStates().B.frame,null);
+  assert.equal(c.debugCameraStates().A.box.scale,2);
+
+  // Disabling shared scale restores fit-each per pane.
+  assert.equal(c.setSharedScale(false),false);
+  cams=c.debugCameraStates();
+  assert.equal(cams.A.frame,null);
+  assert.equal(cams.A.box.scale,2);
+  assert.equal(c.state().frame,null);
+  assert.equal(c.close(),true);
+  assert.equal(c.state().sharedScale,false);
+});
+
+test("shared scale suspends through deselect, missing, pending and failed model replacement, then restores",async()=>{
+  const quad=(id,h)=>({id,name:id,data:{submeshes:[{positions:Float32Array.from([0,0,0,1,h,0,0,h,0]),indices:Uint32Array.from([0,1,2])}]}});
+  const models=[quad("small",1),quad("tall",10),{id:"broken",name:"broken",data:{submeshes:[]}}];
+  const h=harness({models,manual:true}),c=h.controller;
+  const open=c.open(); h.flush(); await open;
+  c.setSharedScale(true);
+  const shared=()=>{assert.equal(c.state().frame.scale,2/10);assert.ok(c.debugCameraStates().A.frame);};
+  const suspended=()=>{assert.equal(c.state().sharedScale,true);assert.equal(c.state().frame,null);assert.equal(c.debugCameraStates().A.frame,null);assert.equal(c.debugCameraStates().B.frame,null);assert.equal(c.debugCameraStates().A.zoom,1);};
+  const restore=async()=>{const p=c.select("B","tall"); h.flush(); await p; shared();};
+  shared(); c.slots.A.viewport.distance=.35;
+  await c.select("B",""); suspended(); await restore();
+  await c.select("B","nonexistent"); suspended(); await restore();
+  const failed=c.select("B","broken"); suspended(); assert.equal(c.state().slots.B.status,"loading"); h.flush(); await failed;
+  assert.equal(c.state().slots.B.status,"error"); suspended(); await restore();
+  models.push(quad("pending",4));
+  const pending=c.select("B","pending"); suspended();
+  models.pop(); h.flush(); await pending; assert.equal(c.state().slots.B.status,"missing"); suspended(); await restore();
   c.close();
 });
