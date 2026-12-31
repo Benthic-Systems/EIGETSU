@@ -304,7 +304,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .reader-section-head .evidence-chip { margin-left: 10px; }
 .reader-section-note { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
 .reader-speaker { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .02em; }
-/* Source nameplate (#162): the game's displayed name box for the primary
+/* Source nameplate (roadmap 162): the game's displayed name box for the primary
    language. The eyebrow keeps it distinct from a verified speaker line. */
 .reader-nameplate { margin: 0 0 5px; }
 .reader-nameplate .nameplate-eyebrow { display: block; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }

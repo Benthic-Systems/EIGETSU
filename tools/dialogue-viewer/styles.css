@@ -150,7 +150,7 @@ kbd { font: 12px var(--sans); color: var(--muted); border: 1px solid #d8d3c8; ba
 .line-header { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid #e9e5dd; background: #fcfaf5; }
 .line-number { color: #77747a; font: 600 11px/1.4 var(--sans); letter-spacing: .05em; flex: none; }
 .line-speaker { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
-/* Issue #162: the literal in-game name box, kept distinct from the verified
+/* Dialogue roadmap 162: the literal in-game name box, kept distinct from the verified
    speaker association. The chip is source evidence, not an identity claim. */
 .line-nameplate { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; padding: 1px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 13px; line-height: 1.5; }
 .line-nameplate .nameplate-kind { flex: none; font: 700 9px/1.5 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
