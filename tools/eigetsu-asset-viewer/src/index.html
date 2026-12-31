@@ -358,7 +358,7 @@
           <div class="compare-toolbar">
             <div class="compare-heading">
               <span class="view-badge"><span class="view-dot"></span> COMPARE</span>
-              <span class="compare-note">Local static models &middot; Uses current background and lighting &middot; 128 MiB comparison geometry estimate</span>
+              <span class="compare-note">Local static models &middot; Uses current background and lighting &middot; 128 MiB comparison geometry estimate &middot; 64 MiB dimensions-based texture admission estimate (not VRAM usage)</span>
             </div>
             <div class="compare-actions">
               <label class="compare-sync" for="compare-sync"><span>Sync views</span><input type="checkbox" id="compare-sync" checked></label>
@@ -383,6 +383,16 @@
                 <span class="compare-identity" id="compare-identity-a" hidden></span>
                 <label class="compare-mesh" for="compare-mesh-a"><span>Mesh</span><select id="compare-mesh-a" aria-label="Model A mesh visibility" disabled><option value="">All meshes</option></select></label>
               </div>
+              <details class="compare-appearance" id="compare-appearance-a">
+                <summary><span>Appearance</span><span class="compare-visibility-count" id="compare-visibility-count-a">0 groups</span></summary>
+                <div class="compare-visibility-tools"><button type="button" data-visibility-preset="default" data-slot="A">Default</button><button type="button" data-visibility-preset="all" data-slot="A">All</button><button type="button" data-visibility-preset="main" data-slot="A" title="Existing mesh-kind heuristic">Main · heuristic</button><span id="compare-visibility-mode-a" aria-live="polite">Default</span></div>
+                <div class="compare-group-list" id="compare-group-list-a"></div>
+              </details>
+              <div class="compare-texture-control">
+                <label for="compare-texture-source-a">Pane texture</label>
+                <select id="compare-texture-source-a" aria-label="Model A local texture source"><option value="">No texture</option></select>
+                <span id="compare-texture-status-a" class="compare-texture-status" role="status">No texture assigned. Choose a loaded local G1T entry; it is previewed across this pane.</span>
+              </div>
             </section>
             <section class="compare-pane" id="compare-pane-b" aria-label="Model B pane">
               <div class="compare-pane-head">
@@ -397,6 +407,16 @@
                 <span class="compare-pane-name" id="compare-name-b">No local model selected</span>
                 <span class="compare-identity" id="compare-identity-b" hidden></span>
                 <label class="compare-mesh" for="compare-mesh-b"><span>Mesh</span><select id="compare-mesh-b" aria-label="Model B mesh visibility" disabled><option value="">All meshes</option></select></label>
+              </div>
+              <details class="compare-appearance" id="compare-appearance-b">
+                <summary><span>Appearance</span><span class="compare-visibility-count" id="compare-visibility-count-b">0 groups</span></summary>
+                <div class="compare-visibility-tools"><button type="button" data-visibility-preset="default" data-slot="B">Default</button><button type="button" data-visibility-preset="all" data-slot="B">All</button><button type="button" data-visibility-preset="main" data-slot="B" title="Existing mesh-kind heuristic">Main · heuristic</button><span id="compare-visibility-mode-b" aria-live="polite">Default</span></div>
+                <div class="compare-group-list" id="compare-group-list-b"></div>
+              </details>
+              <div class="compare-texture-control">
+                <label for="compare-texture-source-b">Pane texture</label>
+                <select id="compare-texture-source-b" aria-label="Model B local texture source"><option value="">No texture</option></select>
+                <span id="compare-texture-status-b" class="compare-texture-status" role="status">No texture assigned. Choose a loaded local G1T entry; it is previewed across this pane.</span>
               </div>
             </section>
           </div>

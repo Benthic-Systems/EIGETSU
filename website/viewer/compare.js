@@ -5,6 +5,8 @@ import {fitFocusDistance} from "./explore-camera.js";
 // be unit-tested without a browser; app.js owns the compare panel markup.
 
 export const COMPARE_SLOTS = ["A", "B"];
+import {createSlotVisibility, drawableGroupRows, UNNAMED_GROUP_KEY_PREFIX, UNGROUPED_ROW_KEY} from "./compare-visibility.js";
+import {meshGroupRows,meshModelKey,geometryFingerprint} from "./mesh-groups.js";
 
 // Conservative additive estimate of the GL buffer bytes a comparison pane
 // uploads for static geometry (one GPU copy of the decoded typed arrays that
@@ -210,7 +212,7 @@ export class ComparisonController {
   emptySlot() {
     return {
       modelId: "", status: "missing", message: "No local model selected.", notice: "",
-      name: "", identity: null, meshes: [], visibleMesh: "",
+      name: "", identity: null, meshes: [], visibleMesh: "", visibility: null, groups: [],
       viewport: null, viewportError: "", geometryBytes: 0, pendingBytes: 0,
       wireReserved: false, currentMeshes: null, pendingMeshes: null, token: 0
     };
@@ -231,12 +233,14 @@ export class ComparisonController {
   state() {
     const slots = {};
     for (const slot of COMPARE_SLOTS) {
-      const s = this.slots[slot];
+      const s = this.slots[slot], visibility = s.visibility?.snapshot?.() ?? null;
       slots[slot] = {
         modelId: s.modelId, status: s.status, message: s.notice || s.message, name: s.name,
         identity: s.identity ? { ...s.identity } : null,
         meshes: s.meshes.map(mesh => ({ ...mesh })),
-        visibleMesh: s.visibleMesh, viewportError: s.viewportError
+        visibleMesh: s.visibleMesh, visibility,
+        groups: s.groups.map(group=>({key:group.key,label:group.label,count:group.count,
+          visible:visibility?.visibleGroupKeys.includes(group.key)??true})), viewportError: s.viewportError
       };
     }
     return { active: this.active, sync: this.sync, sharedScale: this.sharedScale,
@@ -484,10 +488,16 @@ export class ComparisonController {
       }
     }
     const token = ++s.token, generation = this.generation;
+    // A replacement keeps the old geometry in the viewport until the new
+    // model uploads. Clear its renderer-only hidden set now so those indices
+    // cannot be inherited by the replacement (renderer IDs may overlap).
+    // The candidate mask is installed and applied after the new model is
+    // ready below.
+    try { s.viewport?.setHidden?.([]); } catch {}
     s.notice = "";
     s.pendingBytes = preflightBytes;
     s.pendingMeshes = proposed;
-    s.visibleMesh = ""; s.identity = null; s.meshes = []; s.viewportError = "";
+    s.visibleMesh = ""; s.identity = null; s.meshes = []; s.groups = []; s.visibility = null; s.viewportError = "";
     s.modelId = id;
     if (!id) {
       s.status = "missing"; s.name = "";
@@ -559,13 +569,26 @@ export class ComparisonController {
       s.currentMeshes = meshes;
       s.meshes = meshes.map((mesh, index) => ({
         index: mesh.index ?? index,
+        sourceIndex: mesh.sourceIndex ?? mesh.index ?? index,
         label: mesh.label ?? ("Submesh " + (mesh.index ?? index))
       }));
+      const rows=drawableGroupRows(s.meshes, meshGroupRows(current.data?.meshGroups ?? []).map(row=>({
+        key:row.key,label:row.tag||"Unnamed group",kinds:[...row.kinds],indices:[...row.indices],members:row.members
+      }))).map(row=>({...row,label:row.key.startsWith(UNNAMED_GROUP_KEY_PREFIX)?"Unnamed group":row.label,kinds:[...row.kinds],indices:[...row.indices]}));
+      s.visibility=createSlotVisibility({slot,modelKey:meshModelKey(current),geometryFingerprint:geometryFingerprint(current.data),meshes:s.meshes,groups:rows});
+      s.groups=rows.map(row=>({key:row.key,label:row.label,count:row.indices.length,kinds:row.kinds}));
+      if(s.visibility.snapshot().visibleGroupKeys.includes(UNGROUPED_ROW_KEY)){
+        const grouped=new Set(rows.flatMap(row=>row.indices));
+        const count=s.meshes.filter(mesh=>!grouped.has(mesh.sourceIndex??mesh.index)).length;
+        s.groups.push({key:UNGROUPED_ROW_KEY,label:"Ungrouped",count,kinds:[]});
+      }
       s.visibleMesh = "";
-      vp.setHidden?.([]);
       s.name = String(current.name ?? id);
       s.identity = this.describeIdentity(current) ?? s.identity;
       s.status = "ready"; s.message = ""; s.notice = "";
+      // Apply only after ready: applyVisibility deliberately ignores loading
+      // panes, and the renderer needs the new geometry before accepting IDs.
+      this.applyVisibility(slot);
       if (this.sharedScale) this.applySharedFrame(false);
       if (this.sync) {
         if (this.snapshot) applyCameraState(vp, this.snapshot);
@@ -659,21 +682,37 @@ export class ComparisonController {
     this.emit();
     return true;
   }
+  setGroupVisibility(slot, key, visible) {
+    const s=this.slots[slot];if(!s?.visibility)return false;
+    s.visibility.setGroupVisible(key,!!visible);
+    s.visibleMesh="";
+    this.applyVisibility(slot);
+    this.emit();
+    return true;
+  }
+  applyVisibilityPreset(slot, name) {
+    const s=this.slots[slot];if(!s?.visibility)return false;
+    if(name==="default")s.visibility.resetToDefault();else s.visibility.applyPreset(name);
+    s.visibleMesh="";
+    this.applyVisibility(slot);
+    this.emit();
+    return true;
+  }
   setMeshVisibility(slot, value) {
     const s = this.slots[slot];
     if (!s) return false;
     const next = value == null ? "" : String(value);
     if (next !== "" && !s.meshes.some(mesh => String(mesh.index) === next)) return false;
     s.visibleMesh = next;
-    this.applyVisibility(slot);
+    this.applyVisibility(slot, next === "" ? null : Number(next));
     this.emit();
     return true;
   }
-  applyVisibility(slot) {
-    const s = this.slots[slot], vp = s.viewport;
-    if (!vp || vp.disposed) return;
-    if (s.visibleMesh === "") { vp.setHidden?.([]); return; }
-    vp.setHidden?.(s.meshes.filter(mesh => String(mesh.index) !== s.visibleMesh).map(mesh => mesh.index));
+  applyVisibility(slot, meshIndex = null) {
+    const s=this.slots[slot],vp=s?.viewport;
+    if(!s||!vp||vp.disposed||s.status!=="ready"||!s.visibility)return false;
+    vp.setHidden?.(s.visibility.rendererHiddenIndices(meshIndex));
+    return true;
   }
   // Appearance changes can enable wireframe after admission, which makes each
   // viewport upload a second line-index buffer on its next draw. Re-estimate
@@ -748,7 +787,7 @@ export class ComparisonController {
         s.token++;
         s.modelId = ""; s.status = "missing";
         s.message = "This local model is no longer in the session.";
-        s.name = ""; s.identity = null; s.meshes = []; s.visibleMesh = ""; s.viewportError = "";
+        s.name = ""; s.identity = null; s.meshes = []; s.visibleMesh = ""; s.groups = []; s.visibility = null; s.viewportError = "";
         s.notice = "";
         this.clearViewport(slot);
         changed = true;

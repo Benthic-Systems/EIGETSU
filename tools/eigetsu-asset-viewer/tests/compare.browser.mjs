@@ -14,7 +14,7 @@ import {g1m,g1t} from "./fixtures.mjs";
 const quad = coords => Buffer.from(g1m({positions:coords,textureStages:1,materials:[[0]],submeshes:[
   {paletteIndex:0,materialIndex:0,primitives:[{indexStart:0,indexCount:3,vertexStart:0,vertexCount:4}]},
   {paletteIndex:0,materialIndex:0,primitives:[{indexStart:3,indexCount:3,vertexStart:0,vertexCount:4}]}
-]}));
+],meshGroups:[{name:"Body",indices:[0,1]}]}));
 const smallG1M = () => quad([[0,0,0],[1,0,0],[1,1,0],[0,1,0]]);
 const tallG1M = () => quad([[0,0,0],[2,0,0],[2,40,0],[0,40,0]]);
 // Six static submeshes of the same synthetic quad: 840 estimated bytes vs 280
@@ -144,7 +144,8 @@ test("static two-model compare: independent selection, normalized sync, sync-off
   assert.equal(await evaluate('document.querySelector("#compare-panel").hidden'), true);
 
   // Two synthetic local models of very different bounds, via the real file input.
-  const files = [["11111111.g1m", smallG1M().toString("base64")], ["22222222.g1m", tallG1M().toString("base64")]];
+  const files = [["11111111.g1m", smallG1M().toString("base64")], ["22222222.g1m", tallG1M().toString("base64")],
+    ["33333333.g1t", g1t().toString("base64")], ["44444444.g1t", g1t({blocks:Buffer.from([0x1f,0x00,0xe0,0x07,0,0,0,0])}).toString("base64")]];
   await evaluate(`(() => {
     const dt = new DataTransfer();
     for (const [name, b64] of ${JSON.stringify(files)}) dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name, {lastModified: 1700000000000}));
@@ -152,6 +153,12 @@ test("static two-model compare: independent selection, normalized sync, sync-off
     input.dispatchEvent(new Event("change")); return true;
   })()`);
   await wait('["11111111.g1m","22222222.g1m"].every(name => [...document.querySelectorAll("#library-list .asset-row")].some(b => b.textContent.includes(name)))', "both synthetic models");
+  await wait('["33333333.g1t","44444444.g1t"].every(name => [...document.querySelectorAll("#library-list .asset-row")].some(b => b.textContent.includes(name)))', "two synthetic local textures");
+  // Importing G1T files shows the last texture in the single preview, which
+  // hides #model-canvas. Restore a synthetic model so baseline and post-compare
+  // single-preview canvas screenshots compare the same 3D view.
+  await evaluate('(() => { const row=[...document.querySelectorAll("#library-list .asset-row")].find(b => b.textContent.includes("11111111.g1m")); row.click(); return true; })()');
+  await wait('document.querySelector("#model-canvas").hidden === false && document.querySelector("#asset-title").textContent === "11111111.g1m"', "synthetic model restored in single preview");
 
   // Keyboard activation of the Compare button.
   await new Promise(r => setTimeout(r, 400));
@@ -160,6 +167,19 @@ test("static two-model compare: independent selection, normalized sync, sync-off
   await evaluate('document.querySelector("#compare-toggle").focus(); true');
   await key("Enter", "Enter", 13, "\r");
   await wait('window.__EIGETSU_COMPARE__.active() && window.__EIGETSU_COMPARE__.state().slots.A.status === "ready" && window.__EIGETSU_COMPARE__.state().slots.B.status === "ready"', "both compare panes ready");
+  await wait('document.querySelector("#compare-texture-source-a").options.length >= 3', "pane texture controls show loaded local sources");
+  await evaluate('(() => { const a=document.querySelector("#compare-texture-source-a"),b=document.querySelector("#compare-texture-source-b"); a.value=a.options[2].value; b.value=b.options[3].value; a.dispatchEvent(new Event("change")); b.dispatchEvent(new Event("change")); return true; })()');
+  await wait('__EIGETSU_COMPARE__.textureState("A").status === "complete" && __EIGETSU_COMPARE__.textureState("B").status === "complete"', "independent local texture uploads");
+  const textureStates=await evaluate('({A:__EIGETSU_COMPARE__.textureState("A"),B:__EIGETSU_COMPARE__.textureState("B"),gl:__GL_STATS__()})');
+  assert.notEqual(textureStates.A.identity,textureStates.B.identity,"panes own different local texture identities");
+  assert.equal(textureStates.A.retained,true);assert.equal(textureStates.B.retained,true);
+  assert.equal(textureStates.gl.live.Texture,glBeforeOpen.live.Texture+2,"one pane-owned texture is uploaded for each slot");
+  const textureLiveBeforeReject=textureStates.gl.live.Texture;
+  await evaluate('__EIGETSU_COMPARE__.setTextureBudget(1); document.querySelector("#compare-texture-source-a").value=document.querySelector("#compare-texture-source-a").options[3].value; document.querySelector("#compare-texture-source-a").dispatchEvent(new Event("change")); true');
+  await wait('__EIGETSU_COMPARE__.textureState("A").status === "retained" && /capacity budget/i.test(__EIGETSU_COMPARE__.textureState("A").detail)', "low texture budget rejected before upload");
+  assert.equal((await evaluate("__GL_STATS__()")).live.Texture,textureLiveBeforeReject,"budget rejection keeps the previous live texture");
+  assert.equal(await evaluate('__EIGETSU_COMPARE__.textureState("A").currentStatus'),"complete","old pane texture remains committed after rejection");
+  await evaluate('__EIGETSU_COMPARE__.setTextureBudget(64*1024*1024); true');
   const opened = await evaluate(`(() => {
     const q = s => document.querySelector(s), s = __EIGETSU_COMPARE__.state();
     return {
@@ -201,6 +221,17 @@ test("static two-model compare: independent selection, normalized sync, sync-off
   const hidden = await evaluate("__EIGETSU_COMPARE__.cameras()");
   assert.equal(hidden.A.hidden.length, 1);
   assert.equal(hidden.B.hidden.length, 0);
+
+  // Group checkbox updates retain the active keyed control for real keyboard
+  // Space use; rendering a visibility change must not steal focus.
+  await evaluate('document.querySelector("#compare-appearance-a").open = true; true');
+  await wait('document.querySelector("#compare-group-list-a input[type=checkbox]")', "comparison group checkbox");
+  const groupKey = await evaluate(`(() => {const box=document.querySelector("#compare-group-list-a input[type=checkbox]");box.focus();return box.dataset.groupKey;})()`);
+  await key(" ", "Space", 32, " ");
+  const groupKeyboard = await evaluate(`(() => {const box=document.querySelector("#compare-group-list-a input[type=checkbox]");return {focused:document.activeElement===box,key:box.dataset.groupKey,checked:box.checked};})()`);
+  assert.equal(groupKeyboard.focused,true,"the active group checkbox remains focused after its state update");
+  assert.equal(groupKeyboard.key,groupKey,"focus remains on the same group in pane A");
+  assert.equal(groupKeyboard.checked,false,"Space toggles group visibility");
 
   // Keyboard toggles sync off; orbit A and Reset views must not touch B's state.
   await evaluate('document.querySelector("#compare-sync").focus(); true');
@@ -1240,6 +1271,56 @@ test("shared scale option: one model-space projection aligns equal model-unit le
   assert.equal(await evaluate("__EIGETSU_COMPARE__.state().sharedScale"), false);
   assert.notEqual(restored.A.box.scale, restored.B.box.scale);
   assert.notEqual(restored.A.distance, restored.B.distance);
+  await evaluate('document.querySelector("#compare-exit").click(); true');
+  await wait('!window.__EIGETSU_COMPARE__.active()', "compare closed");
+});
+
+test("compare group visibility handles ordinary, kind-1 cloth, skipped, empty and unnamed groups", {timeout: 240000}, async t => {
+  const {send, evaluate, wait, key, port} = await setup(t);
+  await send("Emulation.setDeviceMetricsOverride", {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
+  await send("Page.navigate", {url: "http://127.0.0.1:" + port});
+  await wait('!!window.__EIGETSU_COMPARE__ && !!document.querySelector("#compare-toggle")', "viewer ready");
+  const quad={materialIndex:0,primitives:[{primitive:3,vertexStart:0,vertexCount:4,indexStart:0,indexCount:3}]};
+  const mixed=Buffer.from(g1m({
+    indices:[0,1,2],positions:[[0,0,0],[1,0,0],[1,1,0],[0,1,0]],materials:[[0]],
+    submeshes:[quad,
+      {materialIndex:0,primitives:[{primitive:0,vertexStart:0,vertexCount:4,indexStart:0,indexCount:3}]},
+      quad,quad,quad,quad],
+    meshGroups:[
+      {name:"Body",kind:0x20000,indices:[0]},
+      {name:"Empty",kind:0,indices:[1]},
+      {name:"Cloth",kind:1,indices:[2]},
+      {name:"",kind:0x20000,indices:[3]},
+      {name:"@ungrouped",kind:0,indices:[5]}
+    ]
+  }));
+  await evaluate(`(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(mixed.toString("base64"))}), c => c.charCodeAt(0))], "mixed-groups.g1m", {lastModified: 1700000000000}));
+    const input = document.querySelector("#file-input"); input.files = dt.files;
+    input.dispatchEvent(new Event("change")); return true;
+  })()`);
+  await wait('[...document.querySelectorAll("#library-list .asset-row")].some(b => b.textContent.includes("mixed-groups.g1m"))', "mixed synthetic model");
+  await new Promise(r => setTimeout(r, 300));
+  await evaluate('document.querySelector("#compare-toggle").focus(); true');
+  await key("Enter", "Enter", 13, "\r");
+  await wait('window.__EIGETSU_COMPARE__.active() && __EIGETSU_COMPARE__.state().slots.A.status === "ready"', "pane ready");
+  await evaluate('document.querySelector("#compare-appearance-a").open = true; true');
+  const groups = await evaluate('__EIGETSU_COMPARE__.state().slots.A.groups');
+  const keys = groups.map(group => group.key);
+  assert.equal(keys.length, 4, "cloth, skipped and empty rows dropped; four safe rows remain: " + JSON.stringify(keys));
+  assert.equal(groups.find(group => group.label === "Unnamed group").key.startsWith("\uE000unnamed:"), true, "unnamed group has internal key");
+  assert.equal(groups.some(group => group.key === "@ungrouped"), false, "literal @ungrouped does not collide with internal keys");
+  await wait('document.querySelectorAll("#compare-group-list-a input[type=checkbox]").length === 4', "four group checkboxes");
+  await evaluate(`(() => {
+    const box=[...document.querySelectorAll("#compare-group-list-a input[type=checkbox]")].find(b => b.getAttribute("aria-label").startsWith("Unnamed group"));
+    box.focus(); box.click(); return true;
+  })()`);
+  const hidden = await evaluate('__EIGETSU_COMPARE__.cameras().A.hidden');
+  assert.deepEqual(hidden, [3], "unnamed group toggles only its drawable submesh");
+  await evaluate('document.querySelector(\'[data-visibility-preset="main"][data-slot="A"]\').click(); true');
+  const afterMain = await evaluate('__EIGETSU_COMPARE__.cameras().A.hidden');
+  assert.deepEqual(afterMain, [4, 5], "Main preset hides ungrouped and non-main literal @ungrouped");
   await evaluate('document.querySelector("#compare-exit").click(); true');
   await wait('!window.__EIGETSU_COMPARE__.active()', "compare closed");
 });
