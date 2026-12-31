@@ -44,6 +44,92 @@
     // navigation state, never filters.
     readerChapter: null, reveal: null, navTarget: null
   };
+  // The latest local-folder message, kept separately from the active source
+  // so a hosted dataset never reports "No game folder selected".
+  let localFolderNote = "No game folder selected.";
+  // Explicit kind of the active dataset: "hosted", "folder", "file" or "none".
+  let activeSourceKind = "none";
+  // Persistent local-folder environment detail (saved index, denied access),
+  // kept separate from the current selection's pending/failure status so a
+  // hosted dataset never hides a blocked local folder.
+  let localFolderDetail = "";
+
+  // ---- Transactional source selection -----------------------------------
+  // ONE generation token governs every source intent: file, drop, folder
+  // discovery/reconnect, hosted import and cancel/empty picker. Candidate
+  // metadata stays isolated in pending; only a successful parse or hosted
+  // validation of the still-current token commits corpus and metadata
+  // together. Stale workers, discovery results and hosted awaits are ignored
+  // and can never overwrite the committed source or its durable error.
+  const selection = {
+    token: 0,
+    committed: null,
+    pending: null,
+    failure: ""
+  };
+
+  function isCurrentSelection(token) {
+    return token != null && token === selection.token;
+  }
+
+  function isPendingSelection(token) {
+    return isCurrentSelection(token) && !!(selection.pending && selection.pending.token === token);
+  }
+
+  // Folder persistence is coupled to the committed token and candidate: only a
+  // validated parse that is still current at commit may remember a folder.
+  function isCommittedFolder(token, candidate) {
+    const committed = selection.committed;
+    return isCurrentSelection(token) && !!committed && committed.token === token &&
+      committed.kind === "folder" && (!candidate || (
+        committed.name === candidate.file.name &&
+        committed.size === candidate.file.size &&
+        committed.path === (candidate.path || "")
+      ));
+  }
+
+  function beginSelection(kind, descriptor = {}) {
+    // A superseded hosted fetch must not leave "Fetching…" in the hosted
+    // status channel while another source is being selected.
+    if (kind !== "hosted" && !hosted.manifest && selection.pending && selection.pending.kind === "hosted") {
+      hostedStatus("No hosted dataset loaded.");
+    }
+    const token = ++selection.token;
+    selection.pending = { token, kind, ...descriptor };
+    selection.failure = "";
+    // A superseded attempt's progress belongs to no committed source;
+    // persistent local-folder detail survives a hosted selection.
+    hideProgress();
+    stopWorker();
+    return token;
+  }
+
+  function failSelection(token, message) {
+    if (!isCurrentSelection(token)) return;
+    selection.pending = null;
+    selection.failure = message || "";
+    hideProgress(token);
+    stopWorker();
+    attemptStatus(message, token);
+  }
+
+  function showProgress(token) {
+    if (!isCurrentSelection(token)) return;
+    if ($("progress")) $("progress").hidden = false;
+    if ($("progress-fill")) $("progress-fill").style.width = "0%";
+  }
+
+  function updateProgress(token, fraction) {
+    if (!isPendingSelection(token)) return;
+    if ($("progress")) $("progress").hidden = false;
+    if ($("progress-fill")) $("progress-fill").style.width = Math.round(Math.max(0, Math.min(1, fraction)) * 100) + "%";
+  }
+
+  function hideProgress(token) {
+    if (token !== undefined && !isCurrentSelection(token)) return;
+    if ($("progress")) $("progress").hidden = true;
+    if ($("progress-fill")) $("progress-fill").style.width = "0%";
+  }
 
   // ---- Preferences -------------------------------------------------------
   function readPreference(key) {
@@ -180,7 +266,7 @@
     const note = $("mode-note");
     if (note) note.textContent = MODE_NOTES[mode];
     if (!options || options.persist !== false) writePreference(PREFERENCES.mode, mode);
-    setSourceLabel(!!(hosted && hosted.manifest));
+    setSourceLabel(activeSourceKind);
     if ($("mobile-filter-label")) $("mobile-filter-label").textContent = mode === "reader" ? "Contents and Settings" : "Filters and Settings";
     if ($("results-heading")) $("results-heading").textContent = mode === "reader" ? "Reading" : "Dialogue lines";
     if (previous !== mode) {
@@ -262,7 +348,11 @@
         const entry = {
           value: key, label: verified ? association.label : association.id + " (candidate)",
           count: counts.get(key) || 0,
-          note: verified ? "Verified chapter from the association mapping." : "Candidate chapter - strongly supported, not verified."
+          note: verified
+            ? (association.kind === "chapter"
+              ? "Verified chapter from the association mapping."
+              : "Verified " + association.kind + " from the association mapping - not a chapter.")
+            : "Candidate chapter - strongly supported, not verified."
         };
         (verified ? entries.chapters : entries.candidates).push(entry);
       }
@@ -587,7 +677,11 @@
       const button = element("button", "reader-toc-entry");
       button.type = "button";
       button.dataset.value = entry.value;
-      button.append(element("span", "reader-toc-label", entry.label), evidenceChip(entry.chip), element("span", "reader-toc-count", number(entry.count)));
+      // Group the evidence badge and its count so they reflow together instead
+      // of splitting across two rows when the label needs the whole line.
+      const meta = element("span", "reader-toc-meta");
+      meta.append(evidenceChip(entry.chip), element("span", "reader-toc-count", number(entry.count)));
+      button.append(element("span", "reader-toc-label", entry.label), meta);
       button.addEventListener("click", () => selectReaderChapter(entry.value));
       readerTocButtons.set(entry.value, button);
       root.append(button);
@@ -684,9 +778,32 @@
   }
 
   function narrativeLabel() {
-    return associations.mapping
+    const verifiedChapters = !!(associations.mapping && associations.mapping.associations.some(a =>
+      a.status === "verified" && a.label && a.kind === "chapter"));
+    return verifiedChapters
       ? "verified narrative: chapter labels only - not measured"
       : "verified narrative: none loaded";
+  }
+
+  // The local percentage names exactly what it measures. Only a verified,
+  // labelled chapter association is a chapter; Unclassified, provisional
+  // event groups, candidates and other unverified groupings are sections.
+  // No speaker or verified narrative identity is inferred from the label.
+  function isVerifiedChapterKey(key) {
+    if (!key) return false;
+    const entry = readerSectionCatalog().find(item => item.value === key);
+    if (!entry || entry.chip !== "verified") return false;
+    // A verified route or category is a verified association, not a chapter:
+    // only an explicit, labelled, verified chapter association may be named
+    // "% chapter" or used as verified narrative completion.
+    const mapping = associations.mapping;
+    return !!(mapping && mapping.associations.some(a =>
+      a.status === "verified" && a.label && a.kind === "chapter" && (a.kind + ":" + a.id) === key));
+  }
+
+  function readerScopeSuffix() {
+    if (!state.readerChapter) return "% corpus";
+    return isVerifiedChapterKey(state.readerChapter) ? "% chapter" : "% section";
   }
 
   function updateReaderPosition(fixedPosition) {
@@ -694,14 +811,14 @@
     const position = fixedPosition === undefined ? readingLinePosition() : fixedPosition;
     if (position < 0) {
       $("reader-position-label").textContent = "No lines";
-      $("reader-position-percent").textContent = state.readerChapter ? "0% chapter" : "0% corpus";
+      $("reader-position-percent").textContent = "0" + readerScopeSuffix();
       $("reader-position-line").textContent = "Line 0 of 0";
       $("reader-narrative").textContent = narrativeLabel();
       return;
     }
     const index = state.filtered[position];
     const section = primarySection(index);
-    // The bar measures the chapter being read; the corpus position stays in
+    // The bar measures the current section; the corpus position stays in
     // lastLinePercent for the shared reading state.
     const chapterLocal = state.mode === "reader" && !!state.readerChapter;
     const percent = chapterLocal && state.filtered.length
@@ -712,7 +829,7 @@
     chip.className = "evidence-chip " + section.chip;
     chip.textContent = section.chip === "unknown" ? "unclassified" : section.chip;
     $("reader-progress-fill").style.width = Math.min(100, percent).toFixed(2) + "%";
-    $("reader-position-percent").textContent = Math.round(percent) + (chapterLocal ? "% chapter" : "% corpus");
+    $("reader-position-percent").textContent = Math.round(percent) + (chapterLocal ? readerScopeSuffix() : "% corpus");
     $("reader-position-line").textContent = "Line " + number(position + 1) + " of " + number(state.filtered.length);
     $("reader-narrative").textContent = narrativeLabel();
     updateReaderTocCurrent(section.key);
@@ -1104,58 +1221,112 @@
   }
 
   // ---- Worker ------------------------------------------------------------
-  // A new load terminates the previous worker, so an in-flight parse is
-  // cancelled and no stale "done" message can overwrite newer results.
+  // A new selection terminates the previous worker, and every message is
+  // additionally gated by the selection token so an obsolete parse can never
+  // commit corpus or metadata over a newer selection.
   let worker = null;
-  function startWorker() {
-    if (worker) worker.terminate();
+  function stopWorker() {
+    if (worker) { worker.terminate(); worker = null; }
+  }
+
+  function startWorker(token, candidate) {
+    if (!isPendingSelection(token)) return null;
+    stopWorker();
     let current;
     try {
       current = new Worker("fatesr-worker.js");
     } catch (error) {
-      $("progress").hidden = true;
-      toast("Worker could not start: " + (error && error.message ? error.message : error));
+      if (isCurrentSelection(token)) {
+        toast("Worker could not start: " + (error && error.message ? error.message : error));
+        failSelection(token, "Worker could not start: " + (error && error.message ? error.message : error));
+      }
       return null;
     }
     worker = current;
-    // Messages from an older, terminated worker are ignored.
+    // Messages from an older, terminated worker or superseded token are ignored.
     current.addEventListener("message", event => {
-      if (worker !== current) return;
+      if (worker !== current || !isPendingSelection(token)) return;
       const data = event.data || {};
+      if (data.token !== undefined && data.token !== token) return;
       if (data.type === "progress") {
-        $("progress-fill").style.width = Math.round((data.read / data.total) * 100) + "%";
+        updateProgress(token, data.total ? data.read / data.total : 0);
       } else if (data.type === "done") {
-        Object.assign(state, {
-          ids: data.ids, groupStarts: data.groupStarts, lineNumbers: data.lineNumbers, eventIds: data.eventIds,
-          texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages,
-          nameplates: Array.isArray(data.nameplates) ? data.nameplates : [],
-          nameplateTable: data.nameplateTable || null,
-          nameplateInfo: data.nameplateInfo || null
-        });
-        // Chapter positions belong to this dataset now.
-        reloadChapterPositions();
-        $("progress").hidden = true;
-        renderStats(data.stats, data.timings);
-        rebuildProvisional();
-        applyFilters();
-        updateReaderMeta();
-        updateReaderLanguageOptions();
-        if (state.mode === "reader") renderReaderToc();
-        restoreReadingState();
-        updateReaderPosition();
-        if ($("drop-zone")) $("drop-zone").hidden = true; // the source area collapses after loading
-        toast("Loaded " + number(data.stats.lines) + " lines from " + number(data.stats.entries) + " resources");
+        commitLocalSource(token, data, candidate);
       } else if (data.type === "error") {
-        $("progress").hidden = true;
         toast("Could not read the container: " + data.message);
+        failSelection(token, "Could not read the container: " + data.message);
       }
     });
     current.addEventListener("error", event => {
-      if (worker !== current) return;
-      $("progress").hidden = true;
-      toast("Worker error: " + (event.message || "the worker could not start"));
+      if (worker !== current || !isPendingSelection(token)) return;
+      const message = "Worker error: " + (event.message || "the worker could not start");
+      toast(message);
+      failSelection(token, message);
     });
     return current;
+  }
+
+  // Atomic commit: corpus, source identity, framing, status and reading state
+  // change together only after a valid parse of the still-current token.
+  function commitLocalSource(token, data, candidate) {
+    if (!isPendingSelection(token)) return;
+    const file = candidate.file;
+    const path = candidate.path || "";
+    const kind = candidate.kind;
+    const mappingChanged = !!(associations.mapping &&
+      (file.size !== state.sourceSize || file.name !== state.sourceName));
+    if (hosted.manifest) clearHosted();
+    Object.assign(state, {
+      ids: data.ids, groupStarts: data.groupStarts, lineNumbers: data.lineNumbers, eventIds: data.eventIds,
+      texts: data.texts, keys: data.keys, plainKeys: data.plainKeys || [], languages: data.languages,
+      nameplates: Array.isArray(data.nameplates) ? data.nameplates : [],
+      nameplateTable: data.nameplateTable || null,
+      nameplateInfo: data.nameplateInfo || null,
+      sourceSize: file.size, sourceName: file.name
+    });
+    if (mappingChanged) applyAssociations(null);
+    activeSourceKind = kind;
+    localFolderNote = candidate.note || (kind === "file"
+      ? "Single container: " + (path || file.name) +
+        " loaded. It is not remembered after a refresh; open the local game folder to restore automatically."
+      : "Dialogue container loaded from the folder.");
+    selection.committed = { token, kind, name: file.name, size: file.size, path };
+    selection.pending = null;
+    selection.failure = "";
+    localFolderDetail = "";
+    setSourceLabel(kind);
+    renderSourceStatus();
+    // Chapter positions belong to this dataset now.
+    reloadChapterPositions();
+    clearReveal();
+    resetModePositions();
+    if ($("source-name")) $("source-name").textContent = path || file.name;
+    if ($("source-size")) $("source-size").textContent = (file.size / 1048576).toFixed(1) + " MB · read locally";
+    hideProgress(token);
+    renderStats(data.stats, data.timings);
+    rebuildProvisional();
+    applyFilters();
+    updateReaderMeta();
+    updateReaderLanguageOptions();
+    if (state.mode === "reader") renderReaderToc();
+    restoreReadingState();
+    updateReaderPosition();
+    if ($("drop-zone")) $("drop-zone").hidden = true; // the source area collapses after loading
+    toast("Loaded " + number(data.stats.lines) + " lines from " + number(data.stats.entries) + " resources");
+    // Folder persistence is a post-commit consequence of a validated parse.
+    // Malformed, canceled, stale or newer selections never reach this point.
+    if (candidate.persistence) applyFolderPersistence(token, candidate);
+  }
+
+  // Every folder route (picker, remembered shortcut, reconnect, file-list
+  // fallback, drop) attaches its persistence intent to the pending parse.
+  // It is invoked only after commitLocalSource commits that exact candidate.
+  function applyFolderPersistence(token, candidate) {
+    const intent = candidate.persistence;
+    if (!intent || !isCommittedFolder(token, candidate)) return;
+    if (intent.mode === "folder") void saveFolder(intent.handle, intent.container, token, candidate);
+    else if (intent.mode === "index") void saveIndexOnly(intent.container, intent.folderName, token, candidate);
+    else if (intent.note && isCurrentSelection(token)) attemptStatus(intent.note, token);
   }
 
   function element(tag, className, text) {
@@ -1320,23 +1491,20 @@
     toastTimer = setTimeout(() => node.classList.remove("visible"), 3200);
   }
 
-  function loadFile(file, path) {
+  // Requests a local parse for an existing selection token (or starts one).
+  // Nothing on the active source changes until the worker commits successfully.
+  function loadFile(file, path, sourceKind, token, note, persistence = null) {
     if (!file) return;
-    // A different container invalidates any loaded association mapping.
-    if (associations.mapping && (file.size !== state.sourceSize || file.name !== state.sourceName)) applyAssociations(null);
-    if (hosted.manifest) clearHosted();
-    state.sourceSize = file.size;
-    state.sourceName = file.name;
-    // The dataset is known now: never write one container's chapter
-    // positions under another's key.
-    reloadChapterPositions();
-    clearReveal();
-    resetModePositions();
-    $("progress").hidden = false;
-    $("progress-fill").style.width = "0%";
-    $("source-name").textContent = path || file.name;
-    $("source-size").textContent = (file.size / 1048576).toFixed(1) + " MB · read locally";
-    if (startWorker()) worker.postMessage({ type: "load", file });
+    const activeToken = token === undefined ? beginSelection(sourceKind || (path ? "folder" : "file")) : token;
+    if (!isCurrentSelection(activeToken)) return;
+    const kind = sourceKind || (path ? "folder" : "file");
+    const candidate = { file, path: path || "", kind, note, persistence };
+    selection.pending = { token: activeToken, ...candidate };
+    selection.failure = "";
+    attemptStatus("Reading " + (path || file.name) + "…", activeToken);
+    showProgress(activeToken);
+    const current = startWorker(activeToken, candidate);
+    if (current) current.postMessage({ type: "load", file, token: activeToken });
   }
 
   function renderStats(stats, timings) {
@@ -1444,7 +1612,7 @@
     if (status) {
       status.hidden = !mapping;
       if (mapping) {
-        const verified = mapping.associations.filter(a => a.status === "verified" && a.label && NAVIGATION_KINDS.includes(a.kind)).length;
+        const verified = mapping.associations.filter(a => a.status === "verified" && a.label && a.kind === "chapter").length;
         status.textContent = mapping.associations.length + " associations · " + verified +
           " verified chapter labels · everything else stays Unclassified";
       }
@@ -1544,8 +1712,8 @@
     const list = lineAssociations(index);
     const fields = [];
     const verified = list.filter(a => a.status === "verified" && a.label);
-    const chapters = verified.filter(a => NAVIGATION_KINDS.includes(a.kind));
-    const context = verified.filter(a => !NAVIGATION_KINDS.includes(a.kind));
+    const chapters = verified.filter(a => a.kind === "chapter");
+    const context = verified.filter(a => a.kind !== "chapter");
     const candidates = list.filter(a => a.status === "strongly-supported");
     const raw = list.filter(a => a.status !== "strongly-supported" && (!a.label || a.status === "hypothesis" || a.status === "unknown"));
     fields.push(["Chapter", chapters.length ? chapters.map(a => a.label).join(", ") : "Unclassified"]);
@@ -1602,15 +1770,49 @@
     field.value = resolveHostedBase(value);
   }
 
-  function setSourceLabel(isHosted) {
+  // Framing follows the explicit kind of the committed active source:
+  // "none", "file", "folder" or "hosted". Never infer a game folder from a
+  // standalone file, and never claim a source before an accepted load.
+  function setSourceLabel(kind) {
+    const active = kind || "none";
+    const isHosted = active === "hosted";
+    const synthetic = isHosted && !!(hosted.manifest && hosted.manifest.source && hosted.manifest.source.kind === "synthetic");
+    const copy = {
+      none: {
+        heading: "Choose a source",
+        title: "Dialogue source viewer",
+        intro: "No source loaded. Open your local game folder, load a single .bin container, or read a public hosted dataset. Read locally; nothing is uploaded."
+      },
+      folder: {
+        heading: "Game folder",
+        title: "Dialogue from the game folder",
+        intro: "Open your installation once and read every language side by side, without extracting or converting anything."
+      },
+      file: {
+        heading: "Local file",
+        title: "Dialogue from the local file",
+        intro: "Reading a single .bin container directly. It is not remembered after a refresh; open the local game folder separately to restore automatically. Text only, read locally, nothing is uploaded."
+      },
+      hosted: {
+        heading: synthetic ? "Hosted synthetic dataset" : "Hosted dataset",
+        title: "Dialogue from the hosted dataset",
+        intro: synthetic
+          ? "Read a hosted dataset that its manifest declares synthetic. Text only, read-only; nothing is uploaded."
+          : "Read a hosted dataset without game files. Text only, read-only; nothing is uploaded."
+      }
+    }[active];
     const eyebrow = $("source-eyebrow");
-    const title = $("source-title");
     // The eyebrow keeps its decorative dot; only the trailing text changes.
     if (eyebrow && eyebrow.lastChild && typeof eyebrow.lastChild.textContent === "string") {
       const mode = { story: "Story", reader: "Reader", research: "Research" }[state.mode] || "Research";
       eyebrow.lastChild.textContent = " " + mode + " Mode · " + (isHosted ? "Hosted source" : "Local source");
     }
-    if (title) title.textContent = isHosted ? "Dialogue from the hosted dataset" : "Dialogue from the game folder";
+    const title = $("source-title");
+    if (title) title.textContent = copy.title;
+    const heading = $("source-heading");
+    if (heading) heading.textContent = copy.heading;
+    const intro = $("source-intro");
+    if (intro) intro.textContent = copy.intro;
   }
 
   function clearHosted() {
@@ -1622,8 +1824,11 @@
     hosted.shardsLoaded = 0;
     hosted.shardsTotal = 0;
     hosted.complete = true;
-    setSourceLabel(false);
+    activeSourceKind = "none";
+    localFolderNote = "No game folder selected.";
+    setSourceLabel("none");
     hostedStatus("No hosted dataset loaded.");
+    renderSourceStatus();
   }
 
   // Hosted associations are keyed by group:line, exactly like the local
@@ -1653,7 +1858,7 @@
     if (status) {
       status.hidden = !associations.mapping;
       if (associations.mapping) {
-        const verified = [...distinct.values()].filter(a => a.status === "verified" && a.label && NAVIGATION_KINDS.includes(a.kind)).length;
+        const verified = [...distinct.values()].filter(a => a.status === "verified" && a.label && a.kind === "chapter").length;
         status.textContent = "Hosted metadata · " + distinct.size + " associations · " + verified +
           " verified chapter labels · everything else stays Unclassified";
       }
@@ -1787,9 +1992,85 @@
     updateMemory();
   }
 
+  // Atomic hosted commit: runs only after fetchDataset validation succeeds
+  // for the still-current token, swapping corpus, identity and framing together.
+  function commitHostedSource(token, result, lines, started, range) {
+    if (!isPendingSelection(token)) return;
+    // Hosted text replaces the current line set; a local folder mapping is
+    // bound to a different container and must not leak onto it.
+    associations.mapping = null;
+    associations.byLine = new Map();
+    clearReveal();
+    resetModePositions();
+    Object.assign(state, {
+      ids: lines.ids,
+      groupStarts: lines.groupStarts,
+      lineNumbers: lines.lineNumbers,
+      eventIds: lines.eventIds,
+      texts: lines.texts,
+      keys: lines.keys,
+      plainKeys: plainKeysFor(lines.texts),
+      languages: lines.languages,
+      // Hosted records carry no local ARCH name tables; the hosted speaker
+      // metadata stays a separate, explicitly unverified channel.
+      nameplates: [],
+      nameplateTable: null,
+      nameplateInfo: null,
+      sourceSize: 0,
+      sourceName: ""
+    });
+    hosted.manifest = result.manifest;
+    // Chapter positions are per dataset: swap in the hosted dataset's own.
+    reloadChapterPositions();
+    hosted.requests = result.requests;
+    hosted.bytes = result.bytes;
+    hosted.hashesVerified = result.hashesVerified;
+    hosted.droppedLanguages = lines.droppedLanguages;
+    hosted.shardsLoaded = result.shardsLoaded;
+    hosted.shardsTotal = result.shardsTotal;
+    hosted.complete = result.complete;
+    activeSourceKind = "hosted";
+    localFolderNote = "No game folder selected.";
+    selection.committed = { token, kind: "hosted", name: result.manifest.dataset, size: 0, path: "" };
+    selection.pending = null;
+    selection.failure = "";
+    setSourceLabel("hosted");
+    renderSourceStatus();
+    if ($("source-name")) $("source-name").textContent = "Hosted · " + result.manifest.dataset;
+    if ($("source-size")) $("source-size").textContent = result.manifest.version + " · " + result.records.length + " lines · read-only API";
+    hideProgress(token);
+    renderHostedStats(started);
+    rebuildProvisional();
+    // Container-bound mapping files use the same evidence-graded format as
+    // the local viewer, so they take precedence over unbound inline metadata.
+    let mapped = false;
+    for (const item of result.mappings || []) {
+      for (const container of result.manifest.containers || []) {
+        const mapping = readAssociations(item.data, container.bytes, container.id);
+        if (mapping && applyAssociations(mapping)) { mapped = true; break; }
+      }
+      if (mapped) break;
+    }
+    if (!mapped) applyHostedAssociations(lines.associations);
+    updateReaderMeta();
+    updateReaderLanguageOptions();
+    if (state.mode === "reader") renderReaderToc();
+    restoreReadingState();
+    updateReaderPosition();
+    if ($("drop-zone")) $("drop-zone").hidden = true;
+    hostedStatus("Hosted dataset loaded · " + result.manifest.dataset + " " + result.manifest.version +
+      " · " + result.records.length + " lines · " + result.shardsLoaded + " of " + result.shardsTotal + " shards" +
+      (result.manifest.source && result.manifest.source.kind === "synthetic" ? " · synthetic demo data" : "") +
+      (result.hashesVerified ? " · hashes verified" : " · hashes not verified (no SubtleCrypto)") +
+      (lines.droppedLanguages.length ? " · languages not shown: " + lines.droppedLanguages.join(", ") : "") +
+      (!result.complete ? " · group range " + range.from + "-" + range.to + " · search covers loaded lines only" : ""));
+    toast("Loaded hosted dialogue");
+  }
+
   async function loadHosted() {
     const api = hostedApi();
     if (!api) { toast("Hosted dialogue is unavailable: the client module did not load."); return; }
+    const token = beginSelection("hosted");
     const started = performance.now();
     // An optional group range streams only the shards covering it; global
     // search then honestly covers the loaded lines only.
@@ -1800,13 +2081,16 @@
       const from = match ? Number(match[1]) : NaN;
       const to = match && match[2] ? Number(match[2]) : from;
       if (!match || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to < from) {
-        hostedStatus("Group range must be a number or from-to, for example 19436-19440.");
+        const message = "Group range must be a number or from-to, for example 19436-19440.";
+        hostedStatus(message);
+        failSelection(token, message);
         return;
       }
       range = { from, to };
     }
     hostedStatus("Fetching the hosted dataset…");
-    if ($("progress")) { $("progress").hidden = false; $("progress-fill").style.width = "10%"; }
+    attemptStatus("Fetching the hosted dataset…", token);
+    updateProgress(token, 0.1);
     // A bounded wait: a hung API must not leave the viewer loading forever.
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 60000) : null;
@@ -1817,78 +2101,27 @@
         verify: true,
         signal: controller ? controller.signal : undefined,
         groups: range,
-        onShard: progress => hostedStatus("Reading shard " + (progress.index + 1) + " of " + progress.total + "…")
-      });
-      const lines = api.toViewerLines(result.records, result.manifest);
-      // Hosted text replaces the current line set; a local folder mapping is
-      // bound to a different container and must not leak onto it.
-      associations.mapping = null;
-      associations.byLine = new Map();
-      clearReveal();
-      resetModePositions();
-      state.ids = lines.ids;
-      state.groupStarts = lines.groupStarts;
-      state.lineNumbers = lines.lineNumbers;
-      state.eventIds = lines.eventIds;
-      state.texts = lines.texts;
-      state.keys = lines.keys;
-      state.plainKeys = plainKeysFor(lines.texts);
-      state.languages = lines.languages;
-      // Hosted records carry no local ARCH name tables; the hosted speaker
-      // metadata stays a separate, explicitly unverified channel.
-      state.nameplates = [];
-      state.nameplateTable = null;
-      state.nameplateInfo = null;
-      state.sourceSize = 0;
-      state.sourceName = "";
-      hosted.manifest = result.manifest;
-      // Chapter positions are per dataset: swap in the hosted dataset's own.
-      reloadChapterPositions();
-      hosted.requests = result.requests;
-      hosted.bytes = result.bytes;
-      hosted.hashesVerified = result.hashesVerified;
-      hosted.droppedLanguages = lines.droppedLanguages;
-      hosted.shardsLoaded = result.shardsLoaded;
-      hosted.shardsTotal = result.shardsTotal;
-      hosted.complete = result.complete;
-      setSourceLabel(true);
-      if ($("source-name")) $("source-name").textContent = "Hosted · " + result.manifest.dataset;
-      if ($("source-size")) $("source-size").textContent = result.manifest.version + " · " + result.records.length + " lines · read-only API";
-      renderHostedStats(started);
-      rebuildProvisional();
-      // Container-bound mapping files use the same evidence-graded format as
-      // the local viewer, so they take precedence over unbound inline metadata.
-      let mapped = false;
-      for (const item of result.mappings || []) {
-        for (const container of result.manifest.containers || []) {
-          const mapping = readAssociations(item.data, container.bytes, container.id);
-          if (mapping && applyAssociations(mapping)) { mapped = true; break; }
+        onShard: progress => {
+          if (!isCurrentSelection(token)) return;
+          const message = "Reading shard " + (progress.index + 1) + " of " + progress.total + "…";
+          hostedStatus(message);
+          attemptStatus(message, token);
         }
-        if (mapped) break;
-      }
-      if (!mapped) applyHostedAssociations(lines.associations);
-      updateReaderMeta();
-      updateReaderLanguageOptions();
-      if (state.mode === "reader") renderReaderToc();
-      restoreReadingState();
-      updateReaderPosition();
-      if ($("drop-zone")) $("drop-zone").hidden = true;
-      hostedStatus("Hosted dataset loaded · " + result.manifest.dataset + " " + result.manifest.version +
-        " · " + result.records.length + " lines · " + result.shardsLoaded + " of " + result.shardsTotal + " shards" +
-        (result.manifest.source && result.manifest.source.kind === "synthetic" ? " · synthetic demo data" : "") +
-        (result.hashesVerified ? " · hashes verified" : " · hashes not verified (no SubtleCrypto)") +
-        (lines.droppedLanguages.length ? " · languages not shown: " + lines.droppedLanguages.join(", ") : "") +
-        (!result.complete ? " · group range " + range.from + "-" + range.to + " · search covers loaded lines only" : ""));
-      toast("Loaded hosted dialogue");
+      });
+      if (!isCurrentSelection(token)) return;
+      const lines = api.toViewerLines(result.records, result.manifest);
+      commitHostedSource(token, result, lines, started, range);
     } catch (error) {
+      if (!isCurrentSelection(token)) return;
       const message = error && error.name === "AbortError"
         ? "the hosted API did not answer within 60 seconds"
         : error && error.message ? error.message : String(error);
       hostedStatus("Could not load the hosted dataset: " + message);
       toast("Hosted dialogue failed: " + message);
+      failSelection(token, "Could not load the hosted dataset: " + message);
     } finally {
       if (timer) clearTimeout(timer);
-      if ($("progress")) $("progress").hidden = true;
+      hideProgress(token);
     }
   }
 
@@ -2454,13 +2687,50 @@
   let folderStore = null;
   let savedFolder = null;
   let storageVersion = null;
-  let connectAttempt = 0;
 
   const folderApi = () => globalThis.DialogueGameFolder || null;
 
-  function folderStatus(message) {
+  // The source status reports the committed dataset actually in use. A hosted
+  // dataset, a local game folder and a standalone local file are separate
+  // selections: a pending or rejected attempt never claims another is loaded.
+  function renderSourceStatus() {
     const node = $("folder-status");
-    if (node) node.textContent = message;
+    const attempt = $("local-attempt-status");
+    if (!node) return;
+    if (activeSourceKind === "hosted" && hosted.manifest) {
+      const manifest = hosted.manifest;
+      const kind = manifest.source && manifest.source.kind === "synthetic"
+        ? "Hosted synthetic dataset" : "Hosted dataset";
+      node.textContent = kind + " selected · " + manifest.dataset + " " + manifest.version +
+        " · " + number(state.ids.length) + " lines · read-only API, text only, nothing is uploaded." +
+        (savedFolder
+          ? " No local game folder is selected."
+          : " Select a local game folder separately to read from your installation.");
+    } else if (activeSourceKind === "folder" && state.sourceName) {
+      node.textContent = "Local game folder selected · " + localFolderNote + " Read locally, never uploaded.";
+    } else if (activeSourceKind === "file" && state.sourceName) {
+      node.textContent = "Local file loaded · " + localFolderNote + " Read locally, never uploaded.";
+    } else {
+      node.textContent = selection.failure || localFolderDetail || localFolderNote;
+    }
+    // Pending, failed and canceled attempts use a separate durable channel:
+    // they never rewrite the active source's descriptor or status.
+    if (attempt) {
+      const detail = selection.failure || localFolderDetail;
+      const show = !!(detail && detail !== "No game folder selected." && detail !== node.textContent);
+      attempt.textContent = show ? detail : "";
+      attempt.hidden = !show;
+    }
+  }
+
+  // Only the current generation's pending/failure attempt may be shown.
+  // Persistent saved-folder details (persist = true) survive a hosted dataset
+  // but are cleared when a local source commits.
+  function attemptStatus(message, token, persist = false) {
+    if (token !== undefined && !isCurrentSelection(token)) return;
+    selection.failure = message || "";
+    if (persist) localFolderDetail = message || "";
+    renderSourceStatus();
   }
 
   // The banner names the action it can actually perform: re-selecting is not
@@ -2489,47 +2759,55 @@
   async function initFolder() {
     const api = folderApi();
     if (!api) return;
+    // Startup persistence check inherits the current generation; a user
+    // selection made before it finishes supersedes every message below.
+    const attempt = selection.token;
     try {
       folderStore = api.openFolderStore();
       const saved = await folderStore.state();
+      if (!isCurrentSelection(attempt)) return;
       storageVersion = saved.revision;
       savedFolder = saved.saved;
       if (!savedFolder) return;
       if ($("forget-folder")) $("forget-folder").hidden = false;
-      folderStatus("Saved folder: " + savedFolder.index.folderName);
+      attemptStatus("Saved folder: " + savedFolder.index.folderName, attempt, true);
       if (!savedFolder.dir) {
-        folderStatus("Saved folder index found. Choose the game folder again to open it.");
+        attemptStatus("Saved folder index found. Choose the game folder again to open it.", attempt, true);
         showRestore(savedFolder.index, "This browser did not keep folder access. Choose the game folder once - the saved index reopens the container without rescanning.");
         return;
       }
       // Query only: a permission request needs a user gesture, so startup
       // never prompts.
       const permission = await api.accessState(savedFolder.dir);
+      if (!isCurrentSelection(attempt)) return;
       if (permission === "granted") {
-        folderStatus("Saved folder found. Reconnecting…");
-        await reconnectFolder(true);
+        attemptStatus("Saved folder found. Reconnecting…", attempt, true);
+        await reconnectFolder(true, attempt);
       } else if (permission === "prompt") {
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
-        folderStatus("Saved folder found. Reconnect to allow access.");
+        attemptStatus("Saved folder found. Reconnect to allow access.", attempt, true);
         showRestore(savedFolder.index, "The browser needs your permission again. Reconnect to restore the folder.");
       } else if (permission === "denied") {
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
-        folderStatus("Saved folder access is blocked. Choose the game folder again.");
+        attemptStatus("Saved folder access is blocked. Choose the game folder again.", attempt, true);
         showRestore(savedFolder.index, "Access is blocked. Choose the game folder again, or Forget the saved entry.");
       } else {
         if ($("reconnect-folder")) $("reconnect-folder").hidden = false;
-        folderStatus("This browser cannot restore folder access by itself. Choose the game folder again.");
+        attemptStatus("This browser cannot restore folder access by itself. Choose the game folder again.", attempt, true);
         showRestore(savedFolder.index, "Choose the game folder again - the saved index reopens it without rescanning.");
       }
     } catch (error) {
-      folderStatus("Folder persistence unavailable: " + (error && error.message ? error.message : error));
+      attemptStatus("Folder persistence unavailable: " + (error && error.message ? error.message : error), attempt, true);
     }
   }
 
-  async function saveFolder(handle, container) {
-    if (!folderStore) return;
+  async function saveFolder(handle, container, token, candidate) {
+    if (!folderStore || !container || !container.file) return;
+    const attempt = token === undefined ? selection.token : token;
+    if (!isCommittedFolder(attempt, candidate)) return;
+    if (candidate && (container.file !== candidate.file || (container.path || "") !== (candidate.path || ""))) return;
     if ($("folder-remember") && !$("folder-remember").checked) {
-      folderStatus("The folder was opened but not remembered (Remember is off).");
+      attemptStatus("The folder was opened but not remembered (Remember is off).", attempt);
       return;
     }
     const record = {
@@ -2541,102 +2819,125 @@
       const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
       if (!result.ok) {
         storageVersion = result.revision;
-        toast("Another tab changed the saved folder. Choose the folder again.");
+        if (isCommittedFolder(attempt, candidate)) {
+          toast("Another tab changed the saved folder. Choose the folder again.");
+          attemptStatus("Another tab changed the saved folder. Choose the folder again.", attempt);
+        }
         return;
       }
       storageVersion = result.revision;
+      // A stale or superseded save may persist its record but never updates
+      // the active UI or masks the newer selection / its durable error.
+      if (!isCommittedFolder(attempt, candidate)) return;
       savedFolder = { index: record, dir: result.keptHandle ? handle : null };
       folderReselect = false;
       if ($("forget-folder")) $("forget-folder").hidden = false;
-      folderStatus(result.keptHandle
+      attemptStatus(result.keptHandle
         ? "Game folder remembered. Access may need confirmation after a refresh."
-        : "Folder remembered for this session; this browser cannot keep folder access across refreshes.");
+        : "Folder remembered for this session; this browser cannot keep folder access across refreshes.", attempt);
     } catch (error) {
-      folderStatus("Could not save the folder: " + (error && error.message ? error.message : error));
+      if (isCommittedFolder(attempt, candidate)) {
+        attemptStatus("Could not save the folder: " + (error && error.message ? error.message : error), attempt);
+      }
     }
   }
 
-  async function connectHandle(handle, { persist = true } = {}) {
+  async function connectHandle(handle, { persist = true, token } = {}) {
     const api = folderApi();
-    const attempt = ++connectAttempt;
-    if ($("progress")) $("progress").hidden = false;
-    folderStatus("Reading " + (handle.name || "the folder") + "…");
+    const attempt = token === undefined ? beginSelection("folder", { handleName: handle.name || "the folder" }) : token;
+    if (!isCurrentSelection(attempt)) return;
+    attemptStatus("Reading " + (handle.name || "the folder") + "…", attempt);
+    showProgress(attempt);
     try {
       // Saved-index reuse (the Asset Viewer's mechanism): a remembered
       // container is reopened directly instead of walking the whole folder.
       if (savedFolder && savedFolder.index) {
         try {
           const found = await api.locateInFolder(handle, savedFolder.index);
-          if (attempt === connectAttempt && found && found.file) {
-            if ($("progress")) $("progress").hidden = true;
+          if (isPendingSelection(attempt) && found && found.file) {
             hideRestore();
-            folderStatus("Reopened the saved dialogue container: " + savedFolder.index.containerPath);
-            loadFile(found.file, savedFolder.index.containerPath);
-            if (found.changed && persist) await saveFolder(handle, { path: savedFolder.index.containerPath, file: found.file });
+            loadFile(found.file, savedFolder.index.containerPath, "folder", attempt,
+              "Reopened the saved dialogue container: " + savedFolder.index.containerPath,
+              (found.changed && persist)
+                ? { mode: "folder", handle, container: { path: savedFolder.index.containerPath, file: found.file } }
+                : null);
             return;
           }
         } catch { /* a moved or unreadable file falls back to discovery */ }
       }
+      if (!isCurrentSelection(attempt)) return;
       const result = await api.discoverContainer(handle, {
-        shouldContinue: () => attempt === connectAttempt,
+        shouldContinue: () => isCurrentSelection(attempt),
         onProgress: p => {
-          if (attempt !== connectAttempt || !$("progress-fill")) return;
           const fraction = p.phase === "header" ? (p.total ? p.done / p.total : 0) * 0.7 : 0.7 + (p.total ? p.done / p.total : 0) * 0.3;
-          $("progress-fill").style.width = Math.round(fraction * 100) + "%";
+          updateProgress(attempt, fraction);
         }
       });
-      if (attempt !== connectAttempt) return;
-      if ($("progress")) $("progress").hidden = true;
+      if (!isCurrentSelection(attempt)) return;
+      hideProgress(attempt);
       if (!result.container) {
-        folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + ".");
+        failSelection(attempt, "No dialogue container was found" + (result.reason ? ": " + result.reason : "") + ".");
         toast("No dialogue text container found in this folder");
         return;
       }
       if ($("reconnect-folder")) $("reconnect-folder").hidden = true;
       hideRestore();
-      folderStatus("Found the dialogue container: " + result.container.path);
-      loadFile(result.container.file, result.container.path);
-      if (persist && typeof handle.getFileHandle === "function") await saveFolder(handle, result.container);
-      else if (persist) folderStatus("Dialogue container loaded. This browser cannot keep folder access across refreshes.");
+      attemptStatus("Found the dialogue container: " + result.container.path, attempt);
+      const persistence = !persist ? null
+        : typeof handle.getFileHandle === "function"
+          ? { mode: "folder", handle, container: result.container }
+          : { note: "Dialogue container loaded. This browser cannot keep folder access across refreshes." };
+      loadFile(result.container.file, result.container.path, "folder", attempt, undefined, persistence);
     } catch (error) {
-      if ($("progress")) $("progress").hidden = true;
-      if (attempt !== connectAttempt) return;
-      folderStatus("Could not read the folder: " + (error && error.message ? error.message : error));
+      if (!isCurrentSelection(attempt)) return;
+      failSelection(attempt, "Could not read the folder: " + (error && error.message ? error.message : error));
     }
   }
 
-  async function reconnectFolder(automatic = false) {
+  async function reconnectFolder(automatic = false, parentToken) {
     const api = folderApi();
     // No usable handle (or a reconnect that already failed): re-selecting the
     // folder is the recovery action, and the saved index makes it fast.
     if (folderReselect || !savedFolder || !savedFolder.dir) { await pickFolder(); return; }
+    const attempt = automatic ? parentToken : beginSelection("folder");
+    if (!isCurrentSelection(attempt)) return;
     const handle = savedFolder.dir;
     // A blocked permission cannot be re-prompted usefully; select again.
     const permission = await api.accessState(handle, !automatic);
+    if (!isCurrentSelection(attempt)) return;
     if (permission !== "granted") {
       folderReselect = true;
       updateRestoreAction();
-      folderStatus(permission === "denied"
+      const message = permission === "denied"
         ? "Folder access is blocked. Choose the game folder again."
-        : "Folder access was not granted. Choose the game folder again.");
+        : "Folder access was not granted. Choose the game folder again.";
+      failSelection(attempt, message);
+      localFolderDetail = message;
+      renderSourceStatus();
       return;
     }
+    attemptStatus("Reading " + (handle.name || "the saved folder") + "…", attempt);
+    showProgress(attempt);
     try {
       const found = await api.locateInFolder(handle, savedFolder.index);
+      if (!isCurrentSelection(attempt)) return;
       if (found.file) {
-        loadFile(found.file, savedFolder.index.containerPath);
+        hideProgress(attempt);
+        // A moved or updated file is re-indexed under its new identity only
+        // after the worker validates it and commits this folder selection.
+        loadFile(found.file, savedFolder.index.containerPath, "folder", attempt,
+          "Reconnected to the saved game folder.",
+          { mode: "folder", handle, container: { path: savedFolder.index.containerPath, file: found.file } });
         hideRestore();
-        folderStatus("Reconnected to the saved game folder.");
-        // A moved or updated file is re-indexed under its new identity.
-        if (found.changed) await saveFolder(handle, { path: savedFolder.index.containerPath, file: found.file });
         return;
       }
-      folderStatus("The saved container is no longer at its old path. Searching the folder again…");
-      await connectHandle(handle);
+      attemptStatus("The saved container is no longer at its old path. Searching the folder again…", attempt);
+      await connectHandle(handle, { token: attempt });
     } catch (error) {
+      if (!isCurrentSelection(attempt)) return;
       folderReselect = true;
       updateRestoreAction();
-      folderStatus("The saved folder is no longer available. Choose the game folder again.");
+      failSelection(attempt, "The saved folder is no longer available. Choose the game folder again.");
     }
   }
 
@@ -2647,7 +2948,11 @@
         await connectHandle(handle);
         return;
       } catch (error) {
-        if (error && error.name === "AbortError") return;
+        if (error && error.name === "AbortError") {
+          const token = beginSelection("cancel");
+          failSelection(token, "Local folder selection was canceled.");
+          return;
+        }
       }
     }
     const input = $("folder-input");
@@ -2655,7 +2960,11 @@
   }
 
   function folderInputChanged(files) {
-    if (!files || !files.length) return;
+    if (!files || !files.length) {
+      const token = beginSelection("cancel");
+      failSelection(token, "Local folder selection was canceled.");
+      return;
+    }
     return connectFiles([...files].map(file => ({ path: file.webkitRelativePath || file.name, name: file.name, file })));
   }
 
@@ -2676,8 +2985,10 @@
   // Records the container identity even when the browser kept no directory
   // handle (Brave without File System Access), so the next visit can offer a
   // one-click re-selection instead of a full folder scan.
-  async function saveIndexOnly(container, folderName) {
+  async function saveIndexOnly(container, folderName, token, candidate) {
     if (!folderStore || !container || !container.file) return;
+    if (!isCommittedFolder(token, candidate)) return;
+    if (candidate && (container.file !== candidate.file || (container.path || "") !== (candidate.path || ""))) return;
     if ($("folder-remember") && !$("folder-remember").checked) return;
     // A handle belongs to the folder it was chosen for: never pair it with a
     // different selection (the Asset Viewer requires the folder name to match).
@@ -2692,62 +3003,75 @@
     };
     try {
       const result = await folderStore.save(record, handle, storageVersion === null ? 0 : storageVersion);
-      if (!result.ok) { storageVersion = result.revision; return; }
+      if (!result.ok) {
+        storageVersion = result.revision;
+        if (isCommittedFolder(token, candidate)) attemptStatus("Another tab changed the saved folder. Choose the folder again.", token);
+        return;
+      }
       storageVersion = result.revision;
+      if (!isCommittedFolder(token, candidate)) return;
       savedFolder = { index: record, dir: result.keptHandle ? handle : null };
       folderReselect = false;
       if ($("forget-folder")) $("forget-folder").hidden = false;
       updateRestoreAction();
-    } catch { /* remembering is a convenience; loading already succeeded */ }
+    } catch (error) {
+      // The accepted corpus stays active; storage failure is recorded honestly.
+      if (isCommittedFolder(token, candidate)) {
+        attemptStatus("Could not remember the folder: " + (error && error.message ? error.message : error), token);
+      }
+    }
   }
 
-  async function connectFiles(listing) {
+  async function connectFiles(listing, token) {
     const api = folderApi();
     if (!api || !listing || !listing.length) return;
-    const attempt = ++connectAttempt;
-    if ($("progress")) $("progress").hidden = false;
+    const attempt = token === undefined ? beginSelection("folder") : token;
+    if (!isCurrentSelection(attempt)) return;
+    attemptStatus("Reading " + (listing[0].path || "the selected folder") + "…", attempt);
+    showProgress(attempt);
     try {
       const firstPath = listing[0].path || "";
       const folderName = firstPath.includes("/") ? firstPath.split("/")[0] : "Game folder";
       const reused = findSavedContainer(listing);
       if (reused) {
-        if ($("progress")) $("progress").hidden = true;
         hideRestore();
-        folderStatus("Reopened the saved dialogue container: " + reused.path);
-        loadFile(reused.file, reused.path);
-        await saveIndexOnly(reused, folderName);
+        loadFile(reused.file, reused.path, "folder", attempt,
+          "Reopened the saved dialogue container: " + reused.path,
+          { mode: "index", container: reused, folderName });
         return;
       }
-      const result = await api.discoverFromFiles(listing, { shouldContinue: () => attempt === connectAttempt });
-      if (attempt !== connectAttempt) return;
-      if ($("progress")) $("progress").hidden = true;
+      const result = await api.discoverFromFiles(listing, { shouldContinue: () => isCurrentSelection(attempt) });
+      if (!isCurrentSelection(attempt)) return;
+      hideProgress(attempt);
       if (!result.container) {
-        folderStatus("No dialogue container was found" + (result.reason ? ": " + result.reason : "") + ".");
+        failSelection(attempt, "No dialogue container was found" + (result.reason ? ": " + result.reason : "") + ".");
         toast("No dialogue container was found in that folder");
         return;
       }
       hideRestore();
-      folderStatus("Found the dialogue container: " + result.container.path);
-      loadFile(result.container.file, result.container.path);
-      await saveIndexOnly(result.container, folderName);
-      if ($("folder-remember") && !$("folder-remember").checked) folderStatus("Loaded from the folder. Remembering is off, so it will not be restored next time.");
-      else if (savedFolder && savedFolder.dir) folderStatus("Loaded from the folder.");
-      else folderStatus("Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.");
+      attemptStatus("Found the dialogue container: " + result.container.path, attempt);
+      const note = ($("folder-remember") && !$("folder-remember").checked)
+        ? "Loaded from the folder. Remembering is off, so it will not be restored next time."
+        : (savedFolder && savedFolder.dir)
+          ? "Loaded from the folder."
+          : "Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.";
+      loadFile(result.container.file, result.container.path, "folder", attempt, note,
+        { mode: "index", container: result.container, folderName });
     } catch (error) {
-      if ($("progress")) $("progress").hidden = true;
-      if (attempt !== connectAttempt) return;
-      folderStatus("Could not read the folder: " + (error && error.message ? error.message : error));
+      if (!isCurrentSelection(attempt)) return;
+      failSelection(attempt, "Could not read the folder: " + (error && error.message ? error.message : error));
       toast("Could not read the folder");
     }
   }
 
   async function forgetFolder() {
     if (!folderStore) return;
+    const attempt = selection.token;
     try {
       const result = await folderStore.forget(storageVersion);
       if (!result.ok) {
         storageVersion = result.revision;
-        toast("The saved folder changed in another tab. Review it and try again.");
+        if (isCurrentSelection(attempt)) toast("The saved folder changed in another tab. Review it and try again.");
         return;
       }
       storageVersion = result.revision;
@@ -2759,17 +3083,18 @@
         writePreference(PREFERENCES.remember, "off");
       }
       hideRestore();
-      folderStatus("Saved folder information was removed from this browser.");
+      attemptStatus("Saved folder information was removed from this browser.", attempt, true);
     } catch (error) {
-      folderStatus("Could not remove the saved folder: " + (error && error.message ? error.message : error));
+      attemptStatus("Could not remove the saved folder: " + (error && error.message ? error.message : error), attempt, true);
     }
   }
 
   // Dropped items are read synchronously up to the first await: the browser
-  // empties a DataTransfer after the event handler yields. Three shapes are
-  // accepted: a directory handle (Chromium), a legacy directory entry
-  // (Firefox/Safari), or a plain file list.
+  // empties a DataTransfer after the event handler yields. The token is
+  // allocated here so a newer intent immediately supersedes this drop even
+  // while its handle/file promises are pending.
   async function droppedItem(event) {
+    const token = beginSelection("drop");
     const data = event.dataTransfer || {};
     const items = [...(data.items || [])];
     const files = [...(data.files || [])];
@@ -2778,38 +3103,47 @@
     if (api && first && typeof first.getAsFileSystemHandle === "function") {
       try {
         const handle = await first.getAsFileSystemHandle();
-        if (handle && handle.kind === "directory") return connectHandle(handle);
-        if (handle && handle.kind === "file") return loadFile(await handle.getFile());
+        if (!isCurrentSelection(token)) return;
+        if (handle && handle.kind === "directory") return connectHandle(handle, { token });
+        if (handle && handle.kind === "file") return loadFile(await handle.getFile(), "", "file", token);
       } catch { /* fall through to the other shapes */ }
     }
     if (api && first && typeof first.webkitGetAsEntry === "function") {
       const entry = first.webkitGetAsEntry();
-      if (entry && entry.isDirectory) return connectHandle(api.legacyHandle(entry), { persist: false });
+      if (entry && entry.isDirectory) return connectHandle(api.legacyHandle(entry), { persist: false, token });
       if (entry && entry.isFile) {
         const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-        return loadFile(file);
+        if (!isCurrentSelection(token)) return;
+        return loadFile(file, "", "file", token);
       }
     }
+    if (!isCurrentSelection(token)) return;
     // A folder dropped as a flat file list is searched like a folder instead
     // of guessing the first file.
     if (files.length > 1 && api) {
-      return connectFiles(files.map(file => ({ path: file.webkitRelativePath || file.name, name: file.name, file })));
+      return connectFiles(files.map(file => ({ path: file.webkitRelativePath || file.name, name: file.name, file })), token);
     }
     const bin = files.find(file => /\.bin$/i.test(file.name)) || files[0];
-    if (bin) return loadFile(bin);
-    toast("Drop the game folder or a .bin container");
+    if (bin) return loadFile(bin, "", "file", token);
+    const message = "Drop the game folder or a .bin container";
+    failSelection(token, message);
+    toast(message);
   }
 
   // ---- Events ------------------------------------------------------------
   function bindEvents() {
     $("choose-file").addEventListener("click", () => $("file-input").click());
     $("file-input").addEventListener("change", event => {
-      const file = event.target.files[0];
-      if (!file) return;
-      loadFile(file);
-      folderStatus("Single container loaded. It is not remembered after a refresh; open the game folder to restore automatically.");
+      const file = event.target.files && event.target.files[0];
+      if (!file) {
+        const token = beginSelection("cancel");
+        failSelection(token, "Local file selection was canceled.");
+        return;
+      }
+      loadFile(file, "", "file");
     });
     if ($("open-folder")) $("open-folder").addEventListener("click", () => void pickFolder());
+    if ($("open-local-folder")) $("open-local-folder").addEventListener("click", () => void pickFolder());
     if ($("reconnect-folder")) $("reconnect-folder").addEventListener("click", () => void reconnectFolder(false));
     if ($("forget-folder")) $("forget-folder").addEventListener("click", () => void forgetFolder());
     if ($("folder-input")) $("folder-input").addEventListener("change", event => { const files = [...event.target.files]; event.target.value = ""; void folderInputChanged(files); });
@@ -2851,7 +3185,7 @@
       $("folder-remember").addEventListener("change", event => {
         writePreference(PREFERENCES.remember, event.target.checked ? "on" : "off");
         if (!event.target.checked) void forgetFolder();
-        else folderStatus("The folder will be remembered the next time you open it.");
+        else attemptStatus("The folder will be remembered the next time you open it.");
       });
     }
     if ($("mobile-filter-toggle") && $("sidebar")) {
@@ -3109,6 +3443,7 @@
   setMode(readPreference(PREFERENCES.mode) || "research", { persist: false });
   renderStoryOutline(chapterEntries());
   renderWindow();
+  renderSourceStatus();
   void initFolder();
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
@@ -3125,6 +3460,8 @@
     readInContext, openInStory, inspectInResearch, selectReaderChapter, stepReaderChapter,
     readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW,
-    rowGap, saveChapterPositions, sectionKeysAt
+    rowGap, saveChapterPositions, sectionKeysAt,
+    sourceSelection: () => ({ ...selection, pending: selection.pending ? { ...selection.pending } : null }),
+    connectHandle
   };
 })();
