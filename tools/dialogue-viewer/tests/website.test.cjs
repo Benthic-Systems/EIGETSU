@@ -20,8 +20,8 @@ test("the website page joins the EIGETSU navigation", () => {
   assert.match(html, /<main class="main-content" id="main"/);
   assert.match(html, /<nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">/);
   assert.match(html, /class="eigetsu-nav-group is-current"[^>]*>\s*<button[^>]*aria-controls="eigetsu-nav-explore"/);
-  assert.match(html, /href="\.\.\/dialogue\/" aria-current="page"><span[^>]*>[^<]*<\/span><span[^>]*>Dialogue Viewer<\/span>/);
-  assert.match(html, /href="\.\.\/research\/"><span[^>]*>[^<]*<\/span><span[^>]*>Research overview<\/span>/);
+  assert.match(html, /href="\.\.\/dialogue\/" aria-current="page"><span class="eigetsu-nav-link-label">Dialogue Viewer<\/span>/);
+  assert.match(html, /href="\.\.\/research\/"><span class="eigetsu-nav-link-label">Research overview<\/span>/);
   assert.match(html, /<li><a href="\.\.\/about\/">About<\/a><\/li>/);
   assert.match(html, /<li><a href="\.\.\/">Explore<\/a><\/li>\s*<li aria-current="page">Dialogue Viewer<\/li>/);
   assert.match(html, /<footer class="eigetsu-site-footer">/);

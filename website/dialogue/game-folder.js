@@ -71,6 +71,13 @@
           for (const child of batch) yield [child.name, legacyHandle(child)];
         }
       };
+      // Exact-name lookup, so one known file can be opened without a walk.
+      const open = (method, name) => new Promise((resolve, reject) => {
+        if (typeof entry[method] !== "function") { reject(new Error("This browser cannot open files by name in a dropped folder.")); return; }
+        entry[method](name, { create: false }, child => resolve(legacyHandle(child)), reject);
+      });
+      adapted.getDirectoryHandle = name => open("getDirectory", name);
+      adapted.getFileHandle = name => open("getFile", name);
     }
     return adapted;
   }

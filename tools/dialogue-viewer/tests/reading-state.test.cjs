@@ -80,3 +80,15 @@ test("mode switches preserve the line and filters for hand-off", () => {
   assert.equal(reader.mode, "reader");
   assert.throws(() => state.switchMode(reader, "cinema"), /Unknown viewer mode/);
 });
+
+test("Reader deep links encode stable line and section identifiers safely", () => {
+  const line = "fixture/1000/0001";
+  const hash = state.deepLinkHash({ type: "line", value: line });
+  assert.equal(hash, "#reader/line/fixture%2F1000%2F0001");
+  assert.deepEqual(state.parseDeepLink(hash), { type: "line", value: line });
+  assert.deepEqual(state.parseDeepLink(state.deepLinkHash({ type: "section", value: "chapter:c1" })), { type: "section", value: "chapter:c1" });
+  assert.equal(state.parseDeepLink("#reader/line/%E0%A4%A"), null);
+  assert.equal(state.parseDeepLink("#reader/line/" + "x".repeat(201)), null);
+  assert.equal(state.parseDeepLink("#main"), null);
+  assert.equal(state.deepLinkHash({ type: "story", value: line }), "");
+});

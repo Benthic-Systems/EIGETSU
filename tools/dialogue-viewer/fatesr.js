@@ -29,6 +29,9 @@
   const MISSING_TEXT = "(no text in this language)";
   const state = {
     ids: [], groupStarts: [], lineNumbers: [], eventIds: [], texts: [[], [], [], [], []], keys: [], plainKeys: [], languages: [],
+    // Verified anchor lines of the committed catalogue. Only that catalogue's
+    // lifecycle writes them; the corpus parsers never do.
+    nativeAnchorRows: [],
     // Browser-local source nameplate channel (#162): per-line row states and
     // the localized name-table bundle. Empty for hosted data and old payloads.
     nameplates: [], nameplateTable: null, nameplateInfo: null,
@@ -44,6 +47,17 @@
     // navigation state, never filters.
     readerChapter: null, reveal: null, navTarget: null
   };
+  // Preserve a Reader link from the original page URL until the selected
+  // corpus is ready to resolve it. Startup mode changes must not replace it.
+  let pendingReaderDeepLinkHash = (() => {
+    try {
+      const hash = globalThis.location && globalThis.location.hash;
+      return typeof hash === "string" && hash.startsWith("#reader/") ? hash : "";
+    } catch { return ""; }
+  })();
+  let readerDeepLinkNotice = "";
+  let readerDeepLinkFailed = false;
+  let explicitReaderDeepLinkId = null;
   // The latest local-folder message, kept separately from the active source
   // so a hosted dataset never reports "No game folder selected".
   let localFolderNote = "No game folder selected.";
@@ -101,6 +115,9 @@
     // persistent local-folder detail survives a hosted selection.
     hideProgress();
     stopWorker();
+    // A selection attempt may only pause a catalogue read still in progress.
+    // The committed catalogue belongs to the committed source and stays.
+    pauseCatalogueAttempt();
     return token;
   }
 
@@ -111,6 +128,8 @@
     hideProgress(token);
     stopWorker();
     attemptStatus(message, token);
+    // The previous source is still the active one: pick up where it was.
+    resumeCatalogueAttempt();
   }
 
   function showProgress(token) {
@@ -184,13 +203,18 @@
 
   function captureModeState(mode) {
     if (!MODES.includes(mode)) return;
+    const explicitReaderIndex = mode === "reader" && state.navTarget ? state.ids.indexOf(state.navTarget) : -1;
+    const liveReaderPosition = mode === "reader" ? readingLinePosition() : -1;
     savedModes[mode] = {
       query: state.query, chapter: state.chapter, coverage: state.coverage,
       enabled: state.enabled.slice(), groupFilter: state.groupFilter,
       languageFilter: state.languageFilter, sort: state.sort, rendered: state.rendered,
-      scrollTop: $("result-list") ? ($("result-list").scrollTop || 0) : 0,
+      scrollTop: listScrollTop(),
+      // The first visible line and its offset: the exact view, even though the
+      // unmeasured heights around it start again from an estimate.
+      view: captureListView(),
       // The live reading line, not only the last value the scroll handler stored.
-      anchor: mode === "reader" && readingLinePosition() >= 0 ? state.filtered[readingLinePosition()] : state.readerAnchor
+      anchor: explicitReaderIndex >= 0 ? explicitReaderIndex : liveReaderPosition >= 0 ? state.filtered[liveReaderPosition] : state.readerAnchor
     };
   }
 
@@ -213,6 +237,7 @@
       if (mode === state.mode) continue;
       snapshot.scrollTop = 0;
       snapshot.anchor = null;
+      snapshot.view = null;
     }
   }
 
@@ -254,6 +279,9 @@
       flushPendingSearch();
       captureModeState(previous);
     }
+    // The snapshot above already holds the reading position behind the anchor
+    // view, so leaving the mode closes that view without another restore.
+    if (mode !== "reader") closeAnchorView({ restore: false });
     state.mode = mode;
     document.documentElement.dataset.mode = mode;
     for (const name of MODES) {
@@ -284,11 +312,15 @@
       // The exact offset is restored for every mode: re-anchoring a line can
       // clamp to the end of a short chapter and lose the position.
       if ($("result-list")) {
-        $("result-list").scrollTop = saved.scrollTop || 0;
-        renderWindow();
+        if (!restoreListView(saved.view)) {
+          $("result-list").scrollTop = saved.scrollTop || 0;
+          renderWindow();
+        }
       }
       if (mode === "reader") {
         const anchorPosition = saved.anchor === null || saved.anchor === undefined ? -1 : state.filtered.indexOf(saved.anchor);
+        // The window changed size meanwhile: the line matters, not the offset.
+        if (anchorPosition >= 0 && saved.view && !sameViewport(saved.view)) scrollToReaderPosition(anchorPosition);
         updateReaderPosition(anchorPosition >= 0 ? anchorPosition : undefined);
       }
       if (!options || !options.silent) saveReadingState();
@@ -486,6 +518,52 @@
     return lineAssociations(index)
       .filter(a => a.kind === "speaker" && a.status === "verified" && a.label)
       .map(a => a.label);
+  }
+
+  // Compact, keyboard-operable Research-only disclosure. Keep source facts
+  // beside the line that owns them and never guess a missing locator/variant.
+  function researchEvidenceInspector(index) {
+    const associationsForLine = lineAssociations(index);
+    const panel = element("details", "research-evidence");
+    panel.dataset.evidenceIndex = String(index);
+    const summary = element("summary", "research-evidence-summary");
+    const primary = primarySection(index);
+    summary.append(evidenceChip(primary.chip), element("span", "research-evidence-label", "Evidence"));
+    panel.append(summary);
+    const body = element("div", "research-evidence-body");
+    const add = (label, value) => {
+      const row = element("div", "research-evidence-row");
+      row.append(element("strong", "", label), element("span", "", value));
+      body.append(row);
+    };
+    add("Grade", primary.chip === "unknown" ? "unknown · Unclassified" : primary.chip);
+    const raw = element("details", "research-evidence-raw");
+    raw.append(element("summary", "research-evidence-raw-summary", "Raw source identifiers"));
+    const rawBody = element("div", "research-evidence-raw-body");
+    const addRaw = (label, value) => {
+      const row = element("div", "research-evidence-row");
+      row.append(element("strong", "", label), element("span", "", value));
+      rawBody.append(row);
+    };
+    addRaw("Raw locator", "group " + state.groupStarts[index] + ", row " + state.lineNumbers[index]);
+    addRaw("Line ID", state.ids[index] || "unknown");
+    addRaw("Event ID", state.eventIds[index] || "unknown");
+    addRaw("Variant", "unknown · not supplied by this source");
+    raw.append(rawBody);
+    body.append(raw);
+    if (associationsForLine.length) {
+      for (const association of associationsForLine) {
+        const label = association.label ? " · " + association.label : "";
+        add(association.kind + " ID", (association.id || "unknown") + label);
+        add(association.kind + " grade", association.status === "conflicting" ? "conflicting" : association.status);
+        const evidence = Array.isArray(association.evidence) ? association.evidence : [];
+        add(association.kind + " evidence", evidence.length ? evidence.join("; ") : "unknown · no evidence locator supplied");
+      }
+    } else {
+      add("Association", "unknown · no association supplied");
+    }
+    panel.append(body);
+    return panel;
   }
 
   // ---- Source nameplate labels (browser-local ARCH evidence, #162) -------
@@ -695,8 +773,11 @@
   function goToReaderSection(value) {
     const position = state.filtered.findIndex(index => primarySection(index).key === value);
     if (position < 0) { toast("That section is not among the current lines."); return; }
+    closeAnchorView({ restore: false });
+    pendingReaderDeepLinkHash = "";
     scrollToRowTop(position);
     updateReaderPosition();
+    updateReaderDeepLink({ type: "section", value });
   }
 
   // ---- Reading position ---------------------------------------------------
@@ -712,6 +793,9 @@
   function readingLinePosition() {
     const total = state.filtered.length;
     if (!total) return -1;
+    // The list is hidden behind the anchor view, so its geometry is zero. The
+    // reading line is the one that was current when the view opened.
+    if (anchorView) return state.filtered.indexOf(anchorView.index);
     const scroller = $("result-list");
     const scrollTop = scroller.scrollTop || 0;
     const height = metricPrefix(metrics.count);
@@ -722,11 +806,51 @@
   }
 
   function captureReaderAnchor() {
+    if (anchorView) return anchorView.index === null ? null : { index: anchorView.index, atEnd: anchorView.atEnd };
     const position = readingLinePosition();
     if (position < 0) return null;
     const scroller = $("result-list");
     const max = Math.max(0, metricPrefix(metrics.count) - (scroller.clientHeight || 0));
     return { index: state.filtered[position], atEnd: max <= 0 || (scroller.scrollTop || 0) >= max - 2 };
+  }
+
+  function listScrollTop() {
+    if (anchorView) return anchorView.view ? anchorView.view.scrollTop : 0;
+    return $("result-list") ? ($("result-list").scrollTop || 0) : 0;
+  }
+
+  function captureListView() {
+    if (anchorView) return anchorView.view;
+    const scroller = $("result-list");
+    if (!scroller || !state.filtered.length) return null;
+    const scrollTop = scroller.scrollTop || 0;
+    const position = metricIndexAt(scrollTop);
+    return {
+      index: state.filtered[position], offset: scrollTop - metricPrefix(position), scrollTop,
+      width: scroller.clientWidth || 0, height: scroller.clientHeight || 0
+    };
+  }
+
+  function sameViewport(view) {
+    const scroller = $("result-list");
+    return !!scroller && view.width === (scroller.clientWidth || 0) && view.height === (scroller.clientHeight || 0);
+  }
+
+  // Puts the captured line back at the same offset. Heights are measured as
+  // rows render, so a few passes converge on the exact view.
+  function restoreListView(view) {
+    if (!view) return false;
+    const position = state.filtered.indexOf(view.index);
+    if (position < 0) return false;
+    const scroller = $("result-list");
+    for (let pass = 0; pass < 8; pass++) {
+      const offset = Math.min(view.offset, Math.max(0, (metrics.values[position] || 0) - 1));
+      const target = metricPrefix(position) + offset;
+      if (pass && Math.abs((scroller.scrollTop || 0) - target) < 1) break;
+      scroller.scrollTop = target;
+      renderWindow();
+    }
+    return true;
   }
 
   // Sets scrollTop so a filtered position sits at the reading anchor. Row
@@ -770,6 +894,14 @@
   // whole list and keep the Reader's reading line in place, instead of
   // trusting a mix of old and new heights.
   function invalidateMetrics(anchor = undefined) {
+    if (anchorView) {
+      // The hidden list cannot be measured. It is laid out again on return;
+      // the visible anchor lines take the new presentation now.
+      anchorView.stale = true;
+      metricReset(state.filtered.length);
+      refreshAnchorView();
+      return;
+    }
     const keep = anchor !== undefined ? anchor : state.mode === "reader" ? captureReaderAnchor() : null;
     metricReset(state.filtered.length);
     renderWindow();
@@ -807,7 +939,8 @@
   }
 
   function updateReaderPosition(fixedPosition) {
-    if (state.mode !== "reader") return;
+    // Anchor lines are a side view: they never move the reading position.
+    if (state.mode !== "reader" || anchorView) return;
     const position = fixedPosition === undefined ? readingLinePosition() : fixedPosition;
     if (position < 0) {
       $("reader-position-label").textContent = "No lines";
@@ -816,7 +949,8 @@
       $("reader-narrative").textContent = narrativeLabel();
       return;
     }
-    const index = state.filtered[position];
+    const index = explicitReaderDeepLinkId && state.ids.includes(explicitReaderDeepLinkId)
+      ? state.ids.indexOf(explicitReaderDeepLinkId) : state.filtered[position];
     const section = primarySection(index);
     // The bar measures the current section; the corpus position stays in
     // lastLinePercent for the shared reading state.
@@ -836,11 +970,92 @@
     if (state.readerChapter) chapterPositions[state.readerChapter] = state.ids[index];
     state.readerAnchor = index;
     state.lastLineId = state.ids[index];
+    if (state.navTarget && state.navTarget !== state.lastLineId && !explicitReaderDeepLinkId) state.navTarget = null;
     state.lastLinePercent = state.ids.length ? Math.min(1, Math.max(0, (index + 1) / state.ids.length)) : 0;
+    updateReaderDeepLink({ type: "line", value: state.lastLineId });
     scheduleReadingSave();
   }
 
+  function updateReaderDeepLink(target) {
+    const api = readerApi();
+    if (!api || !globalThis.location || !globalThis.history || typeof globalThis.history.replaceState !== "function") return;
+    if (pendingReaderDeepLinkHash) return;
+    const hash = api.deepLinkHash(target);
+    if (!hash || globalThis.location.hash === hash) return;
+    try {
+      const url = new URL(globalThis.location.href);
+      url.hash = hash;
+      globalThis.history.replaceState(null, "", url.href);
+    } catch { /* deep links are optional in restricted browser contexts */ }
+  }
+
+  function clearPendingReaderDeepLink() {
+    pendingReaderDeepLinkHash = "";
+    readerDeepLinkFailed = false;
+    explicitReaderDeepLinkId = null;
+  }
+
+  // The user moved the list. The position now follows the list again instead
+  // of the linked line, and a link that could not be resolved stops holding
+  // back saves. A link still waiting for its source is left alone.
+  function releaseReaderLink() {
+    if (state.mode !== "reader" || anchorView) return;
+    explicitReaderDeepLinkId = null;
+    if (readerDeepLinkFailed && state.ids.length) clearPendingReaderDeepLink();
+  }
+
+  // Keys the browser itself turns into scrolling of the focused list.
+  function isNativeScrollKey(event, tag) {
+    const { key } = event;
+    if (event.altKey) return false;
+    if (event.ctrlKey || event.metaKey) return ["Home", "End", "ArrowUp", "ArrowDown"].includes(key);
+    if (key === " ") return !["BUTTON", "SUMMARY"].includes(tag); // Space presses those
+    return ["PageDown", "PageUp", "Home", "End"].includes(key);
+  }
+
+  function restoreReaderDeepLink() {
+    const api = readerApi();
+    if (!pendingReaderDeepLinkHash) return null;
+    const fail = message => {
+      if (readingSaveTimer) { clearTimeout(readingSaveTimer); readingSaveTimer = null; }
+      if (state.mode === "reader") setMode("research", { persist: false, silent: true });
+      readerDeepLinkFailed = true;
+      readerDeepLinkNotice = message;
+      toast(message);
+      return false;
+    };
+    let target;
+    try { target = api ? api.parseDeepLink(pendingReaderDeepLinkHash) : null; } catch { target = null; }
+    if (!target) return fail("This Reader link is invalid. No record was selected.");
+    if (!state.ids.length) return false;
+    const index = target.type === "line"
+      ? state.ids.indexOf(target.value)
+      : state.ids.findIndex((_, i) => sectionKeysAt(i).includes(target.value));
+    if (index < 0) return fail("This Reader link target is not present in the loaded dataset. No record was selected.");
+    closeAnchorView({ restore: false });
+    setMode("reader", { persist: true, silent: true });
+    state.readerChapter = primarySection(index).key;
+    // A deep link is an explicit navigation request, so filters from a prior
+    // session must not hide its stable target.
+    state.query = ""; state.coverage = ""; state.groupFilter = "";
+    state.languageFilter = ""; state.chapter = ""; state.sort = "resource";
+    applyFilters();
+    const position = state.filtered.indexOf(index);
+    if (position < 0) return false;
+    scrollToReaderPosition(position);
+    state.navTarget = state.ids[index];
+    explicitReaderDeepLinkId = state.ids[index];
+    updateReaderPosition(position);
+    pendingReaderDeepLinkHash = "";
+    updateReaderDeepLink({ type: "line", value: state.ids[index] });
+    renderReaderToc();
+    updateChapterNav();
+    renderWindow();
+    return true;
+  }
+
   function scheduleReadingSave() {
+    if (readerDeepLinkFailed) return;
     if (readingSaveTimer) clearTimeout(readingSaveTimer);
     readingSaveTimer = setTimeout(() => { readingSaveTimer = null; saveReadingState(); saveChapterPositions(); }, 350);
   }
@@ -850,6 +1065,7 @@
     const position = readingLinePosition();
     if (position < 0) return;
     const next = Math.max(0, Math.min(state.filtered.length - 1, position + delta));
+    clearPendingReaderDeepLink();
     scrollToReaderPosition(next);
     updateReaderPosition();
   }
@@ -918,6 +1134,14 @@
     const target = event.target || {};
     const tag = (target.tagName || "").toUpperCase();
     if (["INPUT", "SELECT", "TEXTAREA"].includes(tag) || target.isContentEditable) return;
+    if (isNativeScrollKey(event, tag)) {
+      releaseReaderLink();
+      // The scroll itself reports the new position. At either end there is
+      // none, so the position is read once more here.
+      requestAnimationFrame(() => updateReaderPosition());
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return; // browser shortcuts
     const prevent = () => { if (event.preventDefault) event.preventDefault(); };
     const key = event.key;
     if (key === "j" || key === "ArrowDown") { prevent(); stepReading(1); }
@@ -955,6 +1179,8 @@
 
   function readInContext(index) {
     if (index < 0 || index >= state.ids.length) return false;
+    closeAnchorView({ restore: false });
+    clearPendingReaderDeepLink();
     const lineId = state.ids[index];
     const chapter = primarySection(index).key;
     setMode("reader");
@@ -1114,7 +1340,10 @@
   function selectReaderChapter(value, options = {}) {
     const entries = readerChapterEntries();
     if (!entries.some(entry => entry.value === value)) return false;
-    if (state.readerChapter === value && !options.line) return true;
+    // Choosing the current section while anchors are open means "back to it".
+    if (state.readerChapter === value && !options.line) { closeAnchorView(); return true; }
+    closeAnchorView({ restore: false });
+    clearPendingReaderDeepLink();
     // Read the remembered position before applyFilters updates the map for
     // the chapter being entered.
     const remembered = options.line || chapterPositions[value] || null;
@@ -1126,6 +1355,7 @@
     const position = index >= 0 ? state.filtered.indexOf(index) : 0;
     if (position >= 0) scrollToReaderPosition(position);
     updateReaderPosition();
+    if (!options.line) updateReaderDeepLink({ type: "section", value });
     saveChapterPositions();
     renderReaderToc();
     updateChapterNav();
@@ -1152,7 +1382,7 @@
     const total = $("reader-line-total");
     if (total) total.textContent = number(state.ids.length) + " lines";
     const order = $("reader-order-note");
-    if (order) order.textContent = state.sort === "event" ? "Event ID order (display only) - no verified story sequence" : "Resource order - no verified story sequence";
+    if (order) order.textContent = anchorView ? ANCHOR_NOTE : state.sort === "event" ? "Event ID order (display only) · no verified story sequence" : "Resource order · no verified story sequence";
   }
 
   function renderReaderRow(index, position) {
@@ -1273,6 +1503,7 @@
     const file = candidate.file;
     const path = candidate.path || "";
     const kind = candidate.kind;
+    closeAnchorView({ restore: false });
     const mappingChanged = !!(associations.mapping &&
       (file.size !== state.sourceSize || file.name !== state.sourceName));
     if (hosted.manifest) clearHosted();
@@ -1294,6 +1525,8 @@
     selection.pending = null;
     selection.failure = "";
     localFolderDetail = "";
+    bindCatalogueToSource(token, kind === "folder" ? "" :
+      "No catalogue for this file. A local ARCH archive can be selected here; Story and Reader contents work without one.");
     setSourceLabel(kind);
     renderSourceStatus();
     // Chapter positions belong to this dataset now.
@@ -1313,9 +1546,13 @@
     updateReaderPosition();
     if ($("drop-zone")) $("drop-zone").hidden = true; // the source area collapses after loading
     toast("Loaded " + number(data.stats.lines) + " lines from " + number(data.stats.entries) + " resources");
+    if (readerDeepLinkNotice) { toast(readerDeepLinkNotice); readerDeepLinkNotice = ""; }
     // Folder persistence is a post-commit consequence of a validated parse.
     // Malformed, canceled, stale or newer selections never reach this point.
     if (candidate.persistence) applyFolderPersistence(token, candidate);
+    // The catalogue of this same folder. It is validated on its own, and a
+    // failure never disturbs the dialogue that was just committed.
+    if (kind === "folder") void autoLoadCatalogue(token, candidate);
   }
 
   // Every folder route (picker, remembered shortcut, reconnect, file-list
@@ -1493,12 +1730,14 @@
 
   // Requests a local parse for an existing selection token (or starts one).
   // Nothing on the active source changes until the worker commits successfully.
-  function loadFile(file, path, sourceKind, token, note, persistence = null) {
+  // `folder` is what this selection itself was given - a directory handle or a
+  // file listing - so later reads never borrow another folder's access.
+  function loadFile(file, path, sourceKind, token, note, persistence = null, folder = null) {
     if (!file) return;
     const activeToken = token === undefined ? beginSelection(sourceKind || (path ? "folder" : "file")) : token;
     if (!isCurrentSelection(activeToken)) return;
     const kind = sourceKind || (path ? "folder" : "file");
-    const candidate = { file, path: path || "", kind, note, persistence };
+    const candidate = { file, path: path || "", kind, note, persistence, folder };
     selection.pending = { token: activeToken, ...candidate };
     selection.failure = "";
     attemptStatus("Reading " + (path || file.name) + "…", activeToken);
@@ -1544,7 +1783,7 @@
   // else stays reachable under Unclassified; no chapter name is ever invented.
   const associations = { mapping: null, byLine: new Map() };
   const ASSOCIATION_KINDS = ["conversation", "scene", "chapter", "route", "category", "speaker"];
-  const ASSOCIATION_STATUSES = ["verified", "strongly-supported", "hypothesis", "unknown"];
+  const ASSOCIATION_STATUSES = ["verified", "strongly-supported", "hypothesis", "unknown", "conflicting"];
   const NAVIGATION_KINDS = ["chapter", "route", "category"];
 
   function readAssociations(value, containerSize, containerName) {
@@ -1927,6 +2166,11 @@
     const api = readerApi();
     const dataset = datasetIdentity();
     if (!api || !dataset) return false;
+    const deepLink = restoreReaderDeepLink();
+    if (deepLink !== null) {
+      if (deepLink) saveReadingState();
+      return deepLink;
+    }
     let storage;
     try { storage = globalThis.localStorage; } catch { return false; }
     const saved = api.load(storage, dataset);
@@ -1996,6 +2240,7 @@
   // for the still-current token, swapping corpus, identity and framing together.
   function commitHostedSource(token, result, lines, started, range) {
     if (!isPendingSelection(token)) return;
+    closeAnchorView({ restore: false });
     // Hosted text replaces the current line set; a local folder mapping is
     // bound to a different container and must not leak onto it.
     associations.mapping = null;
@@ -2034,6 +2279,7 @@
     selection.committed = { token, kind: "hosted", name: result.manifest.dataset, size: 0, path: "" };
     selection.pending = null;
     selection.failure = "";
+    bindCatalogueToSource(token, "The hosted dataset has no catalogue. A local ARCH archive can be selected here; Story and Reader contents work without one.");
     setSourceLabel("hosted");
     renderSourceStatus();
     if ($("source-name")) $("source-name").textContent = "Hosted · " + result.manifest.dataset;
@@ -2065,6 +2311,7 @@
       (lines.droppedLanguages.length ? " · languages not shown: " + lines.droppedLanguages.join(", ") : "") +
       (!result.complete ? " · group range " + range.from + "-" + range.to + " · search covers loaded lines only" : ""));
     toast("Loaded hosted dialogue");
+    if (readerDeepLinkNotice) { toast(readerDeepLinkNotice); readerDeepLinkNotice = ""; }
   }
 
   async function loadHosted() {
@@ -2190,6 +2437,14 @@
     }
     state.filtered = filtered;
     $("result-count").textContent = number(filtered.length);
+    const readerSearch = $("reader-search-input");
+    const readerSearchStatus = $("reader-search-status");
+    if (readerSearch && state.mode === "reader" && readerSearch !== document.activeElement) readerSearch.value = state.query;
+    if (readerSearchStatus) {
+      readerSearchStatus.textContent = state.mode !== "reader" ? "" : filtered.length
+        ? number(filtered.length) + (filtered.length === 1 ? " matching line" : " matching lines")
+        : "No matching lines. Clear the search or adjust filters.";
+    }
     $("result-list").scrollTop = 0;
     metricReset(filtered.length);
     renderWindow();
@@ -2197,6 +2452,9 @@
     // Time the whole change: filtering, the height index and rendering.
     state.searchMs = performance.now() - started;
     $("search-time").textContent = state.searchMs.toFixed(1) + " ms filter + render";
+    // The list behind the anchor view was filtered too; the anchors follow the
+    // same filters and own the visible counts.
+    if (anchorView) { anchorView.stale = true; refreshAnchorView(); }
   }
 
   // Normalizes like the search keys (NFKC then lowercase) while remembering
@@ -2347,15 +2605,22 @@
   const OVERSCAN_PX = 360;
   const MAX_OVERSCAN = 12;
 
+  function catalogueDetailActive() {
+    return state.mode === "reader" && !!anchorView;
+  }
+
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
     const spacer = $("virtual-spacer");
     const windowNode = $("virtual-window");
-    if (!total) {
+    const detailActive = catalogueDetailActive();
+    if (detailActive) document.documentElement.dataset.catalogueReader = "true";
+    else delete document.documentElement.dataset.catalogueReader;
+    if (detailActive || !total) {
       spacer.style.height = "0px";
       windowNode.replaceChildren();
-      $("empty-state").hidden = false;
+      $("empty-state").hidden = detailActive || total > 0;
       scroller.hidden = true;
       return;
     }
@@ -2448,6 +2713,7 @@
     if (state.mode === "research") {
       const nameplate = researchNameplateNode(index);
       if (nameplate) header.append(nameplate);
+      header.append(researchEvidenceInspector(index));
     }
     if (state.tech) {
       header.append(
@@ -2860,7 +3126,7 @@
               "Reopened the saved dialogue container: " + savedFolder.index.containerPath,
               (found.changed && persist)
                 ? { mode: "folder", handle, container: { path: savedFolder.index.containerPath, file: found.file } }
-                : null);
+                : null, { handle });
             return;
           }
         } catch { /* a moved or unreadable file falls back to discovery */ }
@@ -2887,7 +3153,7 @@
         : typeof handle.getFileHandle === "function"
           ? { mode: "folder", handle, container: result.container }
           : { note: "Dialogue container loaded. This browser cannot keep folder access across refreshes." };
-      loadFile(result.container.file, result.container.path, "folder", attempt, undefined, persistence);
+      loadFile(result.container.file, result.container.path, "folder", attempt, undefined, persistence, { handle });
     } catch (error) {
       if (!isCurrentSelection(attempt)) return;
       failSelection(attempt, "Could not read the folder: " + (error && error.message ? error.message : error));
@@ -2927,7 +3193,7 @@
         // after the worker validates it and commits this folder selection.
         loadFile(found.file, savedFolder.index.containerPath, "folder", attempt,
           "Reconnected to the saved game folder.",
-          { mode: "folder", handle, container: { path: savedFolder.index.containerPath, file: found.file } });
+          { mode: "folder", handle, container: { path: savedFolder.index.containerPath, file: found.file } }, { handle });
         hideRestore();
         return;
       }
@@ -3024,7 +3290,10 @@
 
   async function connectFiles(listing, token) {
     const api = folderApi();
-    if (!api || !listing || !listing.length) return;
+    if (!api || !listing || !listing.length) {
+      if (token !== undefined) failSelection(token, "The selected folder could not be read in this browser.");
+      return;
+    }
     const attempt = token === undefined ? beginSelection("folder") : token;
     if (!isCurrentSelection(attempt)) return;
     attemptStatus("Reading " + (listing[0].path || "the selected folder") + "…", attempt);
@@ -3037,7 +3306,7 @@
         hideRestore();
         loadFile(reused.file, reused.path, "folder", attempt,
           "Reopened the saved dialogue container: " + reused.path,
-          { mode: "index", container: reused, folderName });
+          { mode: "index", container: reused, folderName }, { listing });
         return;
       }
       const result = await api.discoverFromFiles(listing, { shouldContinue: () => isCurrentSelection(attempt) });
@@ -3056,7 +3325,7 @@
           ? "Loaded from the folder."
           : "Loaded from the folder. This browser cannot remember folder access itself; choose the same folder again to restore it next time.";
       loadFile(result.container.file, result.container.path, "folder", attempt, note,
-        { mode: "index", container: result.container, folderName });
+        { mode: "index", container: result.container, folderName }, { listing });
     } catch (error) {
       if (!isCurrentSelection(attempt)) return;
       failSelection(attempt, "Could not read the folder: " + (error && error.message ? error.message : error));
@@ -3112,9 +3381,14 @@
       const entry = first.webkitGetAsEntry();
       if (entry && entry.isDirectory) return connectHandle(api.legacyHandle(entry), { persist: false, token });
       if (entry && entry.isFile) {
-        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-        if (!isCurrentSelection(token)) return;
-        return loadFile(file, "", "file", token);
+        try {
+          const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+          if (!isCurrentSelection(token)) return;
+          return loadFile(file, "", "file", token);
+        } catch (error) {
+          failSelection(token, "Could not read the dropped file: " + (error && error.message ? error.message : error));
+          return;
+        }
       }
     }
     if (!isCurrentSelection(token)) return;
@@ -3135,6 +3409,8 @@
     $("choose-file").addEventListener("click", () => $("file-input").click());
     $("file-input").addEventListener("change", event => {
       const file = event.target.files && event.target.files[0];
+      // Cleared so the same file can be chosen again after a failure.
+      event.target.value = "";
       if (!file) {
         const token = beginSelection("cancel");
         failSelection(token, "Local file selection was canceled.");
@@ -3250,6 +3526,7 @@
       });
     }
     // ---- Reader controls -------------------------------------------------
+    if ($("catalogue-reader-return")) $("catalogue-reader-return").addEventListener("click", returnToReader);
     if ($("reader-language")) $("reader-language").addEventListener("change", event => {
       const value = Number(event.target.value);
       state.readerLanguage = Number.isInteger(value) && value >= 0 && value < LANGUAGE_ORDER.length ? value : 1;
@@ -3346,7 +3623,7 @@
       // reading state too.
       for (const key of Object.keys(chapterPositions)) delete chapterPositions[key];
       saveChapterPositions();
-      for (const snapshot of Object.values(savedModes)) { snapshot.scrollTop = 0; snapshot.anchor = null; }
+      for (const snapshot of Object.values(savedModes)) { snapshot.scrollTop = 0; snapshot.anchor = null; snapshot.view = null; }
       toast("Reading state cleared");
     });
     if ($("hosted-base")) {
@@ -3370,6 +3647,29 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { state.query = value; clearReveal(); applyFilters(); saveReadingState(); }, 120);
     });
+    if ($("reader-search-input")) {
+      $("reader-search-input").addEventListener("input", event => {
+        const value = event.target.value;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          state.query = value;
+          if ($("search")) $("search").value = value;
+          clearReveal();
+          applyFilters();
+          saveReadingState();
+        }, 120);
+      });
+    }
+    if ($("reader-search-clear")) $("reader-search-clear").addEventListener("click", () => {
+      clearTimeout(searchTimer);
+      state.query = "";
+      if ($("reader-search-input")) $("reader-search-input").value = "";
+      if ($("search")) $("search").value = "";
+      clearReveal();
+      applyFilters();
+      saveReadingState();
+      $("reader-search-input")?.focus();
+    });
     document.querySelectorAll("[data-language]").forEach(box => {
       box.checked = !!state.enabled[Number(box.dataset.language)];
       box.addEventListener("change", () => {
@@ -3384,9 +3684,23 @@
     let scrollFrame = 0;
     $("result-list").addEventListener("scroll", () => {
       if (scrollFrame) return;
-      scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; renderWindow(); updateReaderPosition(); });
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        renderWindow(); updateReaderPosition();
+      });
     }, { passive: true });
+    for (const type of ["wheel", "touchstart", "pointerdown"]) {
+      $("result-list").addEventListener(type, releaseReaderLink, { passive: true });
+    }
+    if (globalThis.addEventListener) globalThis.addEventListener("hashchange", () => {
+      const hash = globalThis.location && globalThis.location.hash;
+      pendingReaderDeepLinkHash = typeof hash === "string" && hash.startsWith("#reader/") ? hash : "";
+      readerDeepLinkFailed = false;
+      explicitReaderDeepLinkId = null;
+      if (pendingReaderDeepLinkHash && state.ids.length) restoreReaderDeepLink();
+    });
     $("result-list").addEventListener("keydown", readerKeydown);
+    if ($("catalogue-reader-detail")) $("catalogue-reader-detail").addEventListener("keydown", catalogueReaderKeydown);
     $("result-list").addEventListener("click", event => {
       const nav = event.target.closest("[data-nav]");
       if (nav) {
@@ -3416,6 +3730,601 @@
     setInterval(updateMemory, 2000);
   }
 
+  // ---- Verified anchor view ---------------------------------------------
+  // A side view over the Reader for one observed menu entry. While it is open
+  // the list is hidden and unmeasurable, so everything needed to come back is
+  // captured first: the reading line, the exact view and the saved position
+  // stay untouched until the view closes.
+  let anchorView = null;
+  const ANCHOR_NOTE = "Verified anchor lines · not a complete scene";
+
+  function openAnchorView(entry) {
+    if (!entry) return false;
+    if (state.mode !== "reader") setMode("reader");
+    const reopened = anchorView && anchorView.entryId === entry.id;
+    if (!anchorView) {
+      const anchor = captureReaderAnchor();
+      // An explicitly linked or navigated line outranks the geometric one.
+      const linked = explicitReaderDeepLinkId || state.navTarget;
+      const linkedIndex = linked ? state.ids.indexOf(linked) : -1;
+      const view = captureListView();
+      const index = linkedIndex >= 0 ? linkedIndex : anchor ? anchor.index : state.readerAnchor;
+      anchorView = { entryId: entry.id, index, atEnd: linkedIndex < 0 && !!anchor && anchor.atEnd, view, stale: false };
+    }
+    anchorView.entryId = entry.id;
+    globalThis.EIGETSU_CATALOGUE_READER_SELECTION = entry.id;
+    setCatalogueCurrent(entry.id);
+    updateReaderTocCurrent(null);
+    if ($("catalogue-reader-detail")) $("catalogue-reader-detail").hidden = false;
+    if ($("reader-position")) $("reader-position").hidden = true;
+    renderWindow();
+    renderAnchorView(entry, { keepScroll: reopened });
+    updateReaderMeta();
+    return true;
+  }
+
+  function closeAnchorView({ restore = true } = {}) {
+    if (!anchorView) return false;
+    const { index, atEnd, view, stale } = anchorView;
+    anchorView = null;
+    globalThis.EIGETSU_CATALOGUE_READER_SELECTION = null;
+    setCatalogueCurrent("");
+    if ($("catalogue-reader-detail")) $("catalogue-reader-detail").hidden = true;
+    if ($("catalogue-reader-detail-body")) $("catalogue-reader-detail-body").replaceChildren();
+    if ($("reader-position")) $("reader-position").hidden = false;
+    const status = $("catalogue-reader-status");
+    if (status) { status.hidden = true; status.textContent = ""; }
+    renderWindow();
+    syncListCounts();
+    updateReaderMeta();
+    if (restore) {
+      const position = index === null || index === undefined ? -1 : state.filtered.indexOf(index);
+      // Unchanged layout returns to the exact pixel; otherwise the same line
+      // returns to the reading position.
+      if (!stale && view && sameViewport(view)) restoreListView(view);
+      else if (position >= 0) restoreReaderAnchor({ index, atEnd });
+      updateReaderPosition(position >= 0 ? position : undefined);
+    }
+    return true;
+  }
+
+  function returnToReader() {
+    closeAnchorView();
+    const list = $("result-list");
+    if (list && typeof list.focus === "function") list.focus({ preventScroll: true });
+  }
+
+  function syncListCounts() {
+    if ($("result-count")) $("result-count").textContent = number(state.filtered.length);
+    const searchStatus = $("reader-search-status");
+    if (searchStatus) searchStatus.textContent = state.mode !== "reader" ? "" : state.filtered.length
+      ? number(state.filtered.length) + (state.filtered.length === 1 ? " matching line" : " matching lines")
+      : "No matching lines. Clear the search or adjust filters.";
+  }
+
+  function setCatalogueCurrent(entryId) {
+    globalThis.EIGETSU_CATALOGUE_ACTIVE_ID = entryId || "";
+    for (const item of document.querySelectorAll("button.catalogue-tree-entry")) {
+      item.setAttribute("aria-current", String(!!entryId && item.dataset.entryId === entryId));
+    }
+  }
+
+  function catalogueEntry(entryId) {
+    const shared = globalThis.EIGETSU_SHARED_CATALOGUE;
+    return shared && shared.entries.find(item => item.id === entryId) || null;
+  }
+
+  function refreshAnchorView() {
+    const entry = anchorView && catalogueEntry(anchorView.entryId);
+    if (entry) renderAnchorView(entry, { keepScroll: true });
+  }
+
+  // Native dialogue row ordinals are physical positions inside one ARCH table;
+  // global corpus positions are produced by the worker across all groups. They
+  // must never be compared directly. An anchor is aligned only when its exact
+  // event ID and all five locale texts identify one unique corpus row whose
+  // approved stable ID matches the verified native row identity.
+  function anchorCorpusIndex(line) {
+    if (!line || typeof line.eventId !== "string" || !Array.isArray(line.texts) || line.texts.length !== 5) return -1;
+    const profile = globalThis.DialogueNativeCatalogue && globalThis.DialogueNativeCatalogue.PROFILE;
+    const integration = globalThis.DialogueNativeCatalogueIntegration;
+    const dialogueStart = integration && integration.dialogueProfile && integration.dialogueProfile.start;
+    if (!profile || !Number.isInteger(dialogueStart) || !Number.isInteger(line.lineIndex) || line.lineIndex < 0) return -1;
+    if (line.nativeRowIdentity !== profile.id + "/dialogue/" + line.lineIndex) return -1;
+    if (!state.texts || state.texts.length < 5) return -1;
+    const matches = [];
+    for (let index = 0; index < state.ids.length; index++) {
+      if (state.eventIds[index] !== line.eventId) continue;
+      let same = true;
+      for (let language = 0; language < 5; language++) {
+        if (state.texts[language][index] !== line.texts[language]) { same = false; break; }
+      }
+      if (same) matches.push(index);
+    }
+    if (matches.length !== 1) return -1;
+    const rowMatch = /^fatesr\/.+\/(\d+)\/(\d{4,})$/.exec(state.ids[matches[0]] || "");
+    if (!rowMatch || Number(rowMatch[1]) !== dialogueStart || Number(rowMatch[2]) !== line.lineIndex) return -1;
+    return matches[0];
+  }
+  function entryAnchors(entry) {
+    const matcher = globalThis.DialogueNativeCatalogueIntegration;
+    return matcher && entry && entry.kind === "dialogue-title-key"
+      ? matcher.matchLocalAnchor("D" + entry.nativeKey, state.nativeAnchorRows) : null;
+  }
+  function catalogueAnchorMatches(line, query, groups, languageIndex, coverage) {
+    const corpusIndex = anchorCorpusIndex(line);
+    if (groups && (corpusIndex < 0 || !groups.has(state.groupStarts[corpusIndex]))) return false;
+    if (languageIndex >= 0 && isPlaceholderText(line.texts[languageIndex] || "")) return false;
+    if (languageIndex < -1) return false;
+    if (coverage === "untranslated" && (isPlaceholderText(line.texts[0] || "") || !isPlaceholderText(line.texts[1] || ""))) return false;
+    if (coverage === "translated" && isPlaceholderText(line.texts[1] || "")) return false;
+    if (!query) return true;
+    const needle = query;
+    return [line.eventId, ...(line.texts || [])].some(value => typeof value === "string" && value.normalize("NFKC").toLowerCase().includes(needle));
+  }
+  function renderCatalogueAnchorLine(line, position, query) {
+    const index = anchorCorpusIndex(line);
+    const primary = readerPrimary();
+    const card = element("article", "reader-line catalogue-reader-line");
+    card.dataset.anchorPosition = String(position);
+    card.dataset.anchorAligned = String(index >= 0);
+    card.dataset.eventId = line.eventId || "";
+    if (index >= 0) {
+      card.dataset.corpusIndex = String(index);
+      // Source nameplates only: literal localized name-table strings, never
+      // inferred speaker names. A missing or ambiguous nameplate stays empty.
+      const nameplate = readerNameplateNode(index);
+      if (nameplate) card.append(nameplate);
+    }
+    const tables = (line.languageRows || []).map(row => row.index);
+    const source = element("p", "catalogue-line-source");
+    source.append(element("span", "", "Row " + line.lineIndex + (tables.length ? " · tables " + tables[0] + "–" + tables[tables.length - 1] : "")));
+    if (index >= 0) {
+      const context = element("button", "text-button catalogue-line-context", "Read in context");
+      context.type = "button";
+      context.setAttribute("aria-label", "Read row " + line.lineIndex + " in context");
+      context.addEventListener("click", () => {
+        readInContext(index);
+        $("result-list").focus({ preventScroll: true });
+      });
+      source.append(context);
+    }
+    card.append(source);
+    const text = line.texts && line.texts[primary] || "";
+    const main = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
+    if (isPlaceholderText(text)) { main.classList.add("missing"); main.textContent = MISSING_TEXT; }
+    else appendFormatted(main, text, query, true);
+    card.append(main);
+    if (state.readerReveal === "hidden") return card;
+    const order = state.readerTranslation === "auto" ? [1, 0, 2, 3, 4] : [Number(state.readerTranslation)];
+    const alternate = order.find(language => language !== primary && !isPlaceholderText(line.texts && line.texts[language] || ""));
+    if (alternate === undefined) return card;
+    const key = index >= 0 ? index : -(position + 1);
+    let expanded = state.readerReveal === "always" || revealedTranslations.has(key);
+    const translationId = "catalogue-reader-translation-" + position;
+    const toggle = element("button", "reader-reveal");
+    toggle.type = "button"; toggle.setAttribute("aria-expanded", String(expanded)); toggle.setAttribute("aria-controls", translationId);
+    const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[alternate]];
+    toggle.textContent = label();
+    const translated = element("p", "reader-secondary" + (alternate === 0 ? " ja" : ""));
+    translated.id = translationId; appendFormatted(translated, line.texts[alternate], query, true);
+    if (expanded) card.classList.add("revealed");
+    toggle.addEventListener("click", () => {
+      expanded = !expanded; toggle.setAttribute("aria-expanded", String(expanded)); toggle.textContent = label();
+      card.classList.toggle("revealed", expanded);
+      if (expanded) revealedTranslations.add(key); else revealedTranslations.delete(key);
+    });
+    card.append(toggle, translated);
+    return card;
+  }
+  // Says what is missing between two shown anchors instead of closing the gap.
+  function anchorGap(before, after, hidden) {
+    if (hidden) return number(hidden) + (hidden === 1 ? " verified anchor" : " verified anchors") + " hidden by the current filters";
+    if (!before || !after || after.lineIndex - before.lineIndex === 1) return "";
+    const from = before.lineIndex + 1, to = after.lineIndex - 1;
+    return "Gap · " + (to < from ? "the rows are not adjacent" : from === to ? "row " + from + " is not a verified anchor" : "rows " + from + "–" + to + " are not verified anchors");
+  }
+
+  function renderAnchorView(entry, { keepScroll = false } = {}) {
+    const shared = globalThis.EIGETSU_SHARED_CATALOGUE;
+    const run = shared && shared.runs.find(item => item.entryIds.includes(entry.id));
+    const match = entryAnchors(entry);
+    const found = match && match.state === "verified-lines" ? match.lines : [];
+    const expected = match ? match.expected : 0;
+    const query = searchQuery();
+    const groups = groupFilterSet();
+    const languageIndex = LANGUAGE_ORDER.indexOf(state.languageFilter);
+    const languageUnknown = !!state.languageFilter && languageIndex < 0;
+    const shown = line => !languageUnknown && catalogueAnchorMatches(line, query, groups, languageIndex, state.coverage);
+    const set = (id, value) => { const node = $(id); if (node) node.textContent = value; };
+    set("catalogue-reader-detail-title", entry.label || entry.title || entry.id);
+    set("catalogue-reader-detail-context", run
+      ? [run.chapterLabel, run.label].filter(Boolean).join(" · ") + " · partial menu observation"
+      : "Observed entry · menu heading unknown");
+
+    const body = $("catalogue-reader-detail-body");
+    // The first visible anchor keeps its place when only the presentation or
+    // the filter changed; another entry starts at the top.
+    const held = keepScroll && body ? heldAnchor(body) : null;
+    let count = 0, hidden = 0, previous = null;
+    if (body) {
+      body.replaceChildren();
+      found.forEach((line, position) => {
+        if (!shown(line)) { hidden++; return; }
+        const gap = anchorGap(previous, line, hidden);
+        if (gap) body.append(element("p", "catalogue-line-gap", gap));
+        hidden = 0;
+        previous = line;
+        count++;
+        body.append(renderCatalogueAnchorLine(line, position, query));
+      });
+      if (count && hidden) body.append(element("p", "catalogue-line-gap", anchorGap(previous, null, hidden)));
+      if (!count) body.append(element("p", "catalogue-reader-empty", found.length
+        ? "No verified anchors match the current search or filters."
+        : match && match.state === "ambiguous" ? "The expected rows are ambiguous in this archive, so none are shown."
+          : "No verified lines are known for this entry."));
+      else body.append(element("p", "catalogue-line-gap", "End of the verified anchors. What comes before or after them is not established."));
+      if (held) restoreHeldAnchor(body, held); else body.scrollTop = 0;
+    }
+    const missing = match ? match.missing.length : 0;
+    const summary = number(count) + " of " + number(found.length) + " verified anchors shown · " + number(expected) + " expected" +
+      (missing ? " · " + number(missing) + " missing from this archive" : "");
+    set("catalogue-reader-detail-evidence", ANCHOR_NOTE + " · " + summary);
+    const source = globalThis.EIGETSU_NATIVE_CATALOGUE_SOURCE;
+    set("catalogue-reader-detail-raw", [
+      "Archive: " + (source ? source.name + " (" + (source.automatic ? "found in the open game folder" : "selected by hand") + ")" : "unknown"),
+      "Profile: " + (source && source.profileId || "unknown"),
+      ...found.map(line => {
+        const corpusIndex = anchorCorpusIndex(line);
+        return line.eventId + " · menu token D" + entry.nativeKey + " · script file " + line.scriptOrdinal + " · row " + line.lineIndex +
+          ((line.languageRows || []).length ? " in tables " + line.languageRows.map(row => row.index).join(", ") : "") +
+          (corpusIndex >= 0 ? " · open source line " + state.ids[corpusIndex] : " · not matched to a line of the open source");
+      }),
+      ...(match ? match.missing.map(anchor => anchor.eventId + " · expected, not found in this archive") : []),
+      "Only these single rows are verified. No scene extent, order or link between title and script contents is implied."
+    ].join("\n"));
+    const status = $("catalogue-reader-status");
+    if (status) { status.hidden = false; status.textContent = summary + "."; }
+    set("result-count", number(count));
+    set("reader-search-status", count ? number(count) + (count === 1 ? " matching verified anchor" : " matching verified anchors")
+      : "No verified anchors match. Clear the search or adjust filters.");
+  }
+
+  function heldAnchor(body) {
+    if (typeof body.getBoundingClientRect !== "function" || !body.scrollTop) return null;
+    const top = body.getBoundingClientRect().top;
+    for (const card of body.querySelectorAll(".catalogue-reader-line")) {
+      const box = card.getBoundingClientRect();
+      if (box.bottom > top + 1) return { position: card.dataset.anchorPosition, offset: top - box.top, scrollTop: body.scrollTop };
+    }
+    return { position: null, offset: 0, scrollTop: body.scrollTop };
+  }
+
+  function restoreHeldAnchor(body, held) {
+    const card = held.position === null ? null
+      : [...body.querySelectorAll(".catalogue-reader-line")].find(item => item.dataset.anchorPosition === held.position);
+    if (!card) { body.scrollTop = held.scrollTop; return; }
+    const box = card.getBoundingClientRect();
+    body.scrollTop += box.top - body.getBoundingClientRect().top + Math.min(held.offset, Math.max(0, box.height - 1));
+  }
+
+  // Keyboard scrolling for the independent anchor document. Wheel and touch
+  // scrolling are native to the overflow container.
+  function catalogueReaderKeydown(event) {
+    if (!catalogueDetailActive()) return;
+    const body = $("catalogue-reader-detail-body");
+    const target = event.target || {};
+    const tag = (target.tagName || "").toUpperCase();
+    if (!body || ["INPUT", "SELECT", "TEXTAREA"].includes(tag) || target.isContentEditable) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return; // browser shortcuts
+    const prevent = () => { if (event.preventDefault) event.preventDefault(); };
+    const key = event.key;
+    // Reader commands work anywhere in the view.
+    if (key === "Escape") { prevent(); returnToReader(); return; }
+    if (key === "g") { prevent(); showReaderContents(); return; }
+    if (key === "]" || key === "[") {
+      prevent();
+      if (stepReaderChapter(key === "]" ? 1 : -1)) $("result-list").focus({ preventScroll: true });
+      return;
+    }
+    // Space and Enter belong to a focused control.
+    if (["BUTTON", "SUMMARY", "A"].includes(tag)) return;
+    const step = 56;
+    const page = Math.max(120, body.clientHeight - step);
+    if (key === "ArrowDown" || key === "j") { prevent(); body.scrollTop += step; }
+    else if (key === "ArrowUp" || key === "k") { prevent(); body.scrollTop -= step; }
+    else if (key === "PageDown" || (key === " " && !event.shiftKey)) { prevent(); body.scrollTop += page; }
+    else if (key === "PageUp" || key === " ") { prevent(); body.scrollTop -= page; }
+    else if (key === "Home") { prevent(); body.scrollTop = 0; }
+    else if (key === "End") { prevent(); body.scrollTop = body.scrollHeight; }
+    else if (key === "t") {
+      prevent();
+      const box = body.getBoundingClientRect();
+      const card = [...body.querySelectorAll(".catalogue-reader-line")].find(item => {
+        const rect = item.getBoundingClientRect();
+        return rect.bottom > box.top + 8 && rect.top < box.bottom - 8;
+      });
+      const toggle = card && card.querySelector(".reader-reveal");
+      if (toggle) toggle.click();
+    }
+  }
+
+  // Optional shared catalogue. It adds the observed menu runs beside the Story
+  // outline and the Reader contents and never replaces either of them.
+  function chooseCatalogueEntry(entry) {
+    if (!openAnchorView(entry)) return;
+    // The drawer covers the document on narrow screens.
+    if (typeof innerWidth === "number" && innerWidth < 901) closeDrawer();
+    const body = $("catalogue-reader-detail-body");
+    if (body && typeof body.focus === "function") body.focus({ preventScroll: true });
+    const panel = $("catalogue-reader-detail");
+    if (panel && typeof panel.scrollIntoView === "function") panel.scrollIntoView({ block: "nearest" });
+  }
+
+  function closeDrawer() {
+    if ($("sidebar")) $("sidebar").classList.remove("is-open");
+    for (const id of ["mobile-filter-toggle", "reader-contents"]) if ($(id)) $(id).setAttribute("aria-expanded", "false");
+  }
+
+  // The one action an entry really has in a view, or null. An entry without
+  // verified lines is information, not a control.
+  function catalogueAction(view, entry) {
+    const match = entryAnchors(entry);
+    if (!match || match.state !== "verified-lines") return null;
+    const count = match.lines.length;
+    const lines = number(count) + (count === 1 ? " verified line" : " verified lines");
+    if (view !== "research") return { label: lines, hint: "Read " + lines + " in the Reader", run: () => chooseCatalogueEntry(entry) };
+    const index = match.lines.map(anchorCorpusIndex).find(value => value >= 0);
+    // Research inspects lines of the open source, so it links only to those.
+    return index === undefined ? null
+      : { label: "inspect first verified line", hint: "Open " + state.ids[index] + " in the Research list", run: () => inspectInResearch(index) };
+  }
+
+  function renderSharedCatalogue() {
+    const shared = globalThis.EIGETSU_SHARED_CATALOGUE;
+    const available = !!(shared && globalThis.DialogueCatalogueNavigation);
+    const raw = $("catalogue-raw-order") && $("catalogue-raw-order").checked;
+    const nativeOrder = $("catalogue-native-order") && $("catalogue-native-order").checked;
+    if ($("catalogue-research-options")) $("catalogue-research-options").hidden = !available;
+    for (const view of ["story", "reader", "research"]) {
+      const container = $("catalogue-" + view + "-nav");
+      if (!container) continue;
+      container.hidden = !available;
+      if (!available) { container.replaceChildren(); continue; }
+      globalThis.DialogueCatalogueNavigation.render(container, shared, {
+        view, raw: view === "research" && raw, nativeOrder: view === "research" && nativeOrder,
+        activeId: anchorView ? anchorView.entryId : "",
+        actionFor: entry => catalogueAction(view, entry),
+        onSelect: (entryId, entry, action) => {
+          action.run();
+          globalThis.dispatchEvent(new CustomEvent("eigetsu-catalogue-entry", { detail: { entryId, view } }));
+        }
+      });
+    }
+    // An open anchor view follows its catalogue, or closes with it.
+    if (anchorView) {
+      if (available && catalogueEntry(anchorView.entryId)) refreshAnchorView();
+      else closeAnchorView();
+    }
+  }
+  const rawOrderControl = $("catalogue-raw-order");
+  const nativeOrderControl = $("catalogue-native-order");
+  if (rawOrderControl) rawOrderControl.addEventListener("change", () => {
+    if (rawOrderControl.checked && nativeOrderControl) nativeOrderControl.checked = false;
+    renderSharedCatalogue();
+  });
+  if (nativeOrderControl) nativeOrderControl.addEventListener("change", () => {
+    if (nativeOrderControl.checked && rawOrderControl) rawOrderControl.checked = false;
+    renderSharedCatalogue();
+  });
+  if (globalThis.addEventListener) globalThis.addEventListener("eigetsu-catalogue-change", renderSharedCatalogue);
+  // ---- Catalogue lifecycle ----------------------------------------------
+  // A committed catalogue lives exactly as long as the source it was committed
+  // with. One attempt at a time may replace it: a newer attempt, or a newly
+  // committed source, ends the old one by identity, so a late result has
+  // nowhere to land. An attempt that fails changes nothing but the status.
+  let catalogueRecord = null;  // { manual, generation, name }
+  let catalogueAttempt = null; // { spec, manual, generation, fallback, worker, abandon }
+  let cataloguePaused = null;  // the attempt a source selection paused
+
+  function catalogueStatus(message, tone = "info") {
+    for (const id of ["catalogue-archive-status", "catalogue-reader-source", "catalogue-research-source"]) {
+      const node = $(id);
+      if (!node) continue;
+      node.textContent = message;
+      node.dataset.tone = tone;
+    }
+  }
+
+  function stopCatalogueAttempt() {
+    const attempt = catalogueAttempt;
+    catalogueAttempt = null;
+    if (attempt && attempt.worker) attempt.worker.terminate();
+    if (attempt && attempt.abandon) attempt.abandon();
+    return attempt;
+  }
+
+  function describeCommittedCatalogue() {
+    const source = globalThis.EIGETSU_NATIVE_CATALOGUE_SOURCE;
+    return source ? "The catalogue from " + source.name + " stays active." : "";
+  }
+
+  function pauseCatalogueAttempt() {
+    const attempt = stopCatalogueAttempt();
+    if (!attempt) return;
+    cataloguePaused = { ...attempt.spec, fallback: attempt.fallback };
+    catalogueStatus("Catalogue check paused while another source is selected. " + describeCommittedCatalogue());
+  }
+
+  function resumeCatalogueAttempt() {
+    const paused = cataloguePaused;
+    cataloguePaused = null;
+    if (paused) void runCatalogueAttempt(paused);
+  }
+
+  // Ends the previous source's catalogue when a new source is committed. An
+  // archive picked by hand while that source was still loading was picked for
+  // it, so it stays.
+  function bindCatalogueToSource(token, message) {
+    cataloguePaused = null;
+    const current = catalogueAttempt || catalogueRecord;
+    if (current && current.manual && current.generation === token) {
+      if (catalogueRecord && catalogueRecord.generation !== token) dropCatalogue();
+      else renderSharedCatalogue(); // Research links depend on the new lines
+      return;
+    }
+    stopCatalogueAttempt();
+    dropCatalogue();
+    catalogueStatus(message || "Looking for the catalogue in this folder…");
+  }
+
+  function dropCatalogue() {
+    catalogueRecord = null;
+    state.nativeAnchorRows = [];
+    delete globalThis.EIGETSU_SHARED_CATALOGUE;
+    delete globalThis.EIGETSU_NATIVE_CATALOGUE_SOURCE;
+    renderSharedCatalogue();
+  }
+
+  // The archive is read and validated in its own worker, which opens only the
+  // tables it needs. Terminating the worker abandons the read.
+  function readCatalogueFile(attempt, file) {
+    return new Promise((resolve, reject) => {
+      attempt.abandon = () => resolve(null);
+      const reader = new Worker("native-catalogue-worker.js");
+      attempt.worker = reader;
+      reader.addEventListener("message", event => {
+        const data = event.data || {};
+        if (data.type === "done") resolve(data);
+        else if (data.type === "error") reject(Object.assign(new Error(data.message || "The archive could not be read."), { name: data.name || "Error" }));
+      });
+      reader.addEventListener("error", event => reject(new Error(event.message || "The catalogue reader could not start.")));
+      reader.addEventListener("messageerror", () => reject(new Error("The catalogue reader returned unreadable data.")));
+      reader.postMessage({ type: "load", file });
+    });
+  }
+
+  function catalogueFailure(error) {
+    if (error && ["NotAllowedError", "SecurityError", "NotReadableError"].includes(error.name)) {
+      return "The browser was not allowed to read the archive. Reconnect the game folder or select the archive again.";
+    }
+    if (error && error.name === "NotFoundError") return "The archive is no longer at that location.";
+    const reason = String(error && error.message || "unsupported local profile").replace(/\.$/, "");
+    return "This archive cannot be used: " + reason + ".";
+  }
+
+  // `locate` yields { file, label } or { message }. Every await is followed by
+  // the one check that matters: is this still the current attempt?
+  // A hand-picked archive always wins over the automatic check. The check it
+  // displaced is kept as the fallback and runs again if the pick fails.
+  async function runCatalogueAttempt({ manual, locate, lead = "", fallback = null }) {
+    const spec = { manual, locate };
+    if (!manual && catalogueRecord && catalogueRecord.manual) return false;
+    if (!manual && catalogueAttempt && catalogueAttempt.manual) { catalogueAttempt.fallback = spec; return false; }
+    const paused = manual ? cataloguePaused : null;
+    // A new pick retires whatever a source selection had paused: canceling that
+    // selection must not bring an older pick back over this one.
+    if (manual) cataloguePaused = null;
+    const interrupted = stopCatalogueAttempt() || (paused && { manual: paused.manual, fallback: paused.fallback, spec: paused });
+    if (manual && interrupted && !fallback) fallback = interrupted.manual ? interrupted.fallback : interrupted.spec;
+    const attempt = { spec, manual, generation: selection.token, fallback, worker: null, abandon: null };
+    catalogueAttempt = attempt;
+    const current = () => catalogueAttempt === attempt;
+    const finish = (message, tone) => {
+      if (attempt.worker) attempt.worker.terminate();
+      catalogueAttempt = null;
+      catalogueStatus((lead ? lead + " " : "") + message, tone);
+    };
+    catalogueStatus((lead ? lead + " " : "") + (manual ? "Checking the selected archive…" : "Checking this folder's catalogue…"), "busy");
+    try {
+      const found = await locate();
+      if (!current()) return false;
+      if (!found.file) { finish(found.message, "warn"); return false; }
+      const data = await readCatalogueFile(attempt, found.file);
+      if (!current() || !data) return false;
+      const integration = catalogueIntegration();
+      const expected = integration.confirmedAnchors.length;
+      if (!data.parsed || !Array.isArray(data.lines)) throw new Error("the catalogue reader returned an incomplete result");
+      // Built and checked before anything is replaced.
+      const shared = integration.makeCatalogue(data.parsed);
+      globalThis.EIGETSU_SHARED_CATALOGUE = shared;
+      globalThis.EIGETSU_NATIVE_CATALOGUE_SOURCE = { name: found.label, profileId: data.parsed.profileId, automatic: !manual };
+      state.nativeAnchorRows = data.lines;
+      catalogueRecord = { manual, generation: attempt.generation, name: found.label };
+      finish((manual ? "Catalogue loaded from the selected archive " : "Catalogue loaded from ") + found.label + ". " +
+        number(shared.entries.length) + " observed menu entries; " + number(data.lines.length) + " of " + number(expected) +
+        " expected dialogue lines verified. Read locally, never uploaded.", "ok");
+      renderSharedCatalogue();
+      return true;
+    } catch (error) {
+      if (!current()) return false;
+      const kept = describeCommittedCatalogue();
+      const message = catalogueFailure(error) + " " + (kept || "Story and Reader contents still work.");
+      finish(message, "warn");
+      if (attempt.fallback && !kept) void runCatalogueAttempt({ ...attempt.fallback, lead: message });
+      return false;
+    }
+  }
+
+  function loadNativeCatalogueFromFile(file, label) {
+    if (!file) return Promise.resolve(false);
+    return runCatalogueAttempt({ manual: true, locate: async () => ({ file, label: label || file.name }) });
+  }
+
+  function catalogueIntegration() {
+    const integration = globalThis.DialogueNativeCatalogueIntegration;
+    if (!integration || !globalThis.DialogueNativeCatalogue) throw new Error("the catalogue modules did not load");
+    return integration;
+  }
+
+  // The archive belonging to the folder this very selection was given. Another
+  // folder's saved handle is never consulted, whatever the two are called.
+  async function locateFolderCatalogue(candidate) {
+    const integration = catalogueIntegration();
+    const label = integration.CATALOGUE_PATH;
+    if (integration.isVerifiedCataloguePath(candidate.path)) return { file: candidate.file, label };
+    const missing = { message: label + " is not in this folder. Story and Reader contents still work, or select an archive by hand." };
+    const folder = candidate.folder || {};
+    // The archive sits beside the dialogue container's own directory.
+    const segments = String(candidate.path || "").split("/").filter(Boolean);
+    if (Array.isArray(folder.listing)) {
+      const matches = folder.listing.filter(item => item.file && integration.isVerifiedCataloguePath(item.path));
+      const beside = matches.filter(item => String(item.path).toLowerCase() ===
+        [...segments.slice(0, -2), label].join("/").toLowerCase());
+      const chosen = beside.length === 1 ? beside : matches;
+      if (chosen.length > 1) return { message: "This folder holds " + number(chosen.length) + " copies of " + label + ", so none was chosen. Select one by hand." };
+      return chosen.length ? { file: chosen[0].file, label } : missing;
+    }
+    const api = folderApi();
+    if (!api || !folder.handle || typeof folder.handle.getDirectoryHandle !== "function") return missing;
+    // Paths start with the folder's own name, which is not a step inside it.
+    const root = segments[0] || "folder";
+    const sibling = [...segments.slice(0, -1), label.split("/").pop()].join("/");
+    const paths = new Set([[root, ...segments.slice(1, -2), label].join("/"), root + "/" + label]);
+    if (integration.isVerifiedCataloguePath(sibling)) paths.add(sibling);
+    for (const containerPath of paths) {
+      const found = await api.locateInFolder(folder.handle, { containerPath, size: -1, lastModified: -1 });
+      if (found && found.file) return { file: found.file, label };
+    }
+    return missing;
+  }
+
+  function autoLoadCatalogue(token, candidate) {
+    const committed = selection.committed;
+    if (!committed || committed.token !== token || committed.kind !== "folder") return Promise.resolve(false);
+    return runCatalogueAttempt({ manual: false, locate: () => locateFolderCatalogue(candidate) });
+  }
+
+  const nativeArchiveInput = $("catalogue-archive-input");
+  if (nativeArchiveInput) nativeArchiveInput.addEventListener("change", event => {
+    const file = event.target.files && event.target.files[0];
+    // Closing the picker without a choice is not a decision about the archive.
+    if (!file) { toast("No archive selected. Nothing changed."); return; }
+    void loadNativeCatalogueFromFile(file, file.name);
+    // Cleared so the same archive can be tried again.
+    event.target.value = "";
+  });
+
   state.enabled = savedLanguages() || state.enabled;
   startupEnabled = state.enabled.slice();
   const storedCoverage = readPreference(PREFERENCES.coverage);
@@ -3438,6 +4347,7 @@
   prefillHostedBase();
   metricReset(0);
   bindEvents();
+  renderSharedCatalogue();
   applyReaderPreferences();
   updateReaderMeta();
   setMode(readPreference(PREFERENCES.mode) || "research", { persist: false });
@@ -3448,7 +4358,7 @@
   // Small surface for the automated tests.
   globalThis.DialogueFatesr = {
     normalizeWithMap, highlight, state, renderWindow, applyFilters, openDetail, droppedItem, rebuildProvisional, forgetFolder,
-    readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState,
+    readAssociations, applyAssociations, loadHosted, applyHostedAssociations, hosted, prefillHostedBase, resolveHostedBase, restoreReadingState, saveReadingState, restoreReaderDeepLink, updateReaderDeepLink, readerDeepLinkPending: () => pendingReaderDeepLinkHash,
     setMode, chapterEntries, renderStoryOutline, selectStory, syncStorySelection, connectFiles,
     appendFormatted, detailText, storedRawText, copyDetail, plainKeysFor,
     readerPrimary, translationFor, primarySection, verifiedSpeakers,
@@ -3461,7 +4371,8 @@
     readerChapterEntries, readerChapterIndex, storyEntryFor, ensureReaderChapter, updateChapterNav, chapterPositions,
     metricReset, metricSet, metricPrefix, metricIndexAt, ESTIMATED_ROW,
     rowGap, saveChapterPositions, sectionKeysAt,
-    sourceSelection: () => ({ ...selection, pending: selection.pending ? { ...selection.pending } : null }),
-    connectHandle
+    sourceSelection: () => ({ ...selection, pending: selection.pending ? { ...selection.pending } : null }), renderSharedCatalogue,
+    connectHandle, reconnectFolder, anchorCorpusIndex, catalogueDetailActive, autoLoadCatalogue, loadNativeCatalogueFromFile,
+    catalogueState: () => ({ record: catalogueRecord && { ...catalogueRecord }, loading: !!catalogueAttempt, manualLoading: !!(catalogueAttempt && catalogueAttempt.manual) }),
   };
 })();
