@@ -147,5 +147,24 @@
     return validate({ ...clean, filters: merged });
   }
 
-  return { SCHEMA, MODES, COVERAGES, storageKey, empty, validate, load, save, clear, switchMode, selectLine, setFilters };
+  // Shareable navigation contains only a stable record ID or an evidence
+  // association key. It never includes dialogue text or a derived ordering.
+  function deepLinkHash(target) {
+    if (!isObject(target) || !["line", "section"].includes(target.type) ||
+        typeof target.value !== "string" || !target.value || target.value.length > MAX_LINE_ID) return "";
+    return "#reader/" + target.type + "/" + encodeURIComponent(target.value);
+  }
+
+  function parseDeepLink(hash) {
+    if (typeof hash !== "string" || !hash.startsWith("#reader/")) return null;
+    const match = /^#reader\/(line|section)\/([^/?#]+)$/.exec(hash);
+    if (!match) return null;
+    try {
+      const value = decodeURIComponent(match[2]);
+      if (!value || value.length > MAX_LINE_ID) return null;
+      return { type: match[1], value };
+    } catch { return null; }
+  }
+
+  return { SCHEMA, MODES, COVERAGES, storageKey, empty, validate, load, save, clear, switchMode, selectLine, setFilters, deepLinkHash, parseDeepLink };
 });

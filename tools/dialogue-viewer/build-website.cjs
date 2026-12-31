@@ -241,12 +241,17 @@ function outputs(shell = { renderFooter: () => "", renderHeader: () => "", rende
     "fatesr.css": read("fatesr.css").replaceAll('url("fonts/', 'url("../fonts/'),
     "site.css": read("site.css"),
     "arch-core.js": read("arch-core.js"),
+    "catalogue-core.js": read("catalogue-core.js"),
+    "native-catalogue.js": read("native-catalogue.js"),
+    "native-catalogue-integration.js": read("native-catalogue-integration.js"),
+    "native-catalogue-worker.js": read("native-catalogue-worker.js"),
     "game-folder.js": read("game-folder.js"),
     "fatesr.js": read("fatesr.js"),
     "fatesr-worker.js": read("fatesr-worker.js"),
     "hosted-client.js": read("hosted-client.js"),
     "reading-state.js": read("reading-state.js"),
     "reading-theme.js": read("reading-theme.js"),
+    "catalogue-navigation.js": read("catalogue-navigation.js"),
     "text-format.js": read("text-format.js"),
   };
   for (const [name, content] of Object.entries(demo.files)) viewerFiles["demo-api/" + name] = content;

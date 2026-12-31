@@ -80,6 +80,7 @@ function createViewer(options = {}) {
     ...(options.storage ? { localStorage: options.storage } : {}),
     navigator: { clipboard: { writeText: async () => {} } },
     ...(options.location ? { location: options.location } : {}),
+    ...(options.history ? { history: options.history } : {}),
     performance: { now: () => 0 },
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); if (timer.unref) timer.unref(); return timer; },
     clearTimeout, setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0,
@@ -128,6 +129,29 @@ test("hosted mode loads through the real viewer and keeps all features working",
   assert.ok(detail.includes("fixture 0.1.0"));
   assert.ok(detail.includes("eigetsu-dialogue/1"));
   assert.ok(detail.some(text => /hypothesis/.test(text)));
+});
+
+test("Reader search scopes results to the current section and exposes clear and empty states", async () => {
+  const { sandbox, get } = createViewer();
+  const viewer = sandbox.DialogueFatesr;
+  get("hosted-base").value = "https://api.example";
+  await viewer.loadHosted();
+  viewer.setMode("reader");
+  viewer.state.readerChapter = viewer.readerChapterEntries()[0].value;
+  viewer.applyFilters();
+  const visibleLine = viewer.state.filtered[0];
+  viewer.state.query = viewer.state.texts[1][visibleLine];
+  viewer.applyFilters();
+  assert.equal(viewer.state.filtered.length, 1);
+  assert.equal(get("reader-search-status").textContent, "1 matching line");
+  viewer.state.query = "no-synthetic-line-987654";
+  viewer.applyFilters();
+  assert.equal(viewer.state.filtered.length, 0);
+  assert.match(get("reader-search-status").textContent, /No matching lines/);
+  viewer.state.query = "";
+  viewer.applyFilters();
+  assert.ok(viewer.state.filtered.length > 0);
+  assert.match(get("reader-search-status").textContent, /matching lines?$/);
 });
 
 test("a container-bound mapping takes precedence over inline metadata", async () => {
@@ -182,6 +206,59 @@ test("reading state restores the chapter and saves the opened line", async () =>
   assert.equal(saved.lineId, "fixture/1000/0000");
   assert.equal(saved.mode, "research");
   assert.equal(saved.schema, "eigetsu-reader-state/1");
+});
+
+test("a stable Reader URL opens its synthetic record despite stale saved filters", async () => {
+  const location = { href: "https://example.test/dialogue/#reader/line/fixture%2F1000%2F0001", hash: "#reader/line/fixture%2F1000%2F0001" };
+  const history = { replaceState(_state, _title, href) { const url = new URL(href); location.href = url.href; location.hash = url.hash; } };
+  const store = storage({
+    "eigetsu-reader-state/fixture@0.1.0": JSON.stringify({
+      schema: "eigetsu-reader-state/1", dataset: { name: "fixture", version: "0.1.0" }, mode: "research",
+      lineId: "fixture/1000/0000", sceneId: null,
+      filters: { query: "never matches", chapter: "chapter:c1", coverage: "", languages: ["ja", "en"] }, progress: null
+    })
+  });
+  const { sandbox, get } = createViewer({ storage: store, location, history });
+  get("hosted-base").value = "https://api.example";
+  await sandbox.DialogueFatesr.loadHosted();
+  assert.equal(sandbox.DialogueFatesr.state.mode, "reader");
+  assert.equal(sandbox.DialogueFatesr.state.lastLineId, "fixture/1000/0001");
+  assert.equal(sandbox.DialogueFatesr.state.readerChapter, "chapter:c2");
+  assert.equal(get("result-count").textContent, "1");
+  assert.equal(location.hash, "#reader/line/fixture%2F1000%2F0001");
+});
+
+test("a stable section URL resolves the first line carrying that association", async () => {
+  const location = { href: "https://example.test/dialogue/#reader/section/chapter%3Ac1", hash: "#reader/section/chapter%3Ac1" };
+  const history = { replaceState(_state, _title, href) { const url = new URL(href); location.href = url.href; location.hash = url.hash; } };
+  const { sandbox, get } = createViewer({ location, history });
+  get("hosted-base").value = "https://api.example";
+  await sandbox.DialogueFatesr.loadHosted();
+  assert.equal(sandbox.DialogueFatesr.state.mode, "reader");
+  assert.equal(sandbox.DialogueFatesr.state.lastLineId, "fixture/1000/0000");
+  assert.equal(sandbox.DialogueFatesr.state.readerChapter, "chapter:c1");
+  assert.equal(get("result-count").textContent, "1");
+  assert.equal(location.hash, "#reader/line/fixture%2F1000%2F0000");
+});
+
+test("a missing Reader target fails visibly without restoring or guessing another saved line", async () => {
+  const location = { href: "https://example.test/dialogue/#reader/line/fixture%2F404%2F0000", hash: "#reader/line/fixture%2F404%2F0000" };
+  const history = { replaceState(_state, _title, href) { const url = new URL(href); location.href = url.href; location.hash = url.hash; } };
+  const store = storage({
+    "eigetsu-reader-state/fixture@0.1.0": JSON.stringify({
+      schema: "eigetsu-reader-state/1", dataset: { name: "fixture", version: "0.1.0" }, mode: "reader",
+      lineId: "fixture/1000/0001", sceneId: null, filters: { query: "", chapter: "", coverage: "", languages: ["ja", "en"] },
+      progress: { lineId: "fixture/1000/0001", percent: 0.5, updated: "2026-12-22T00:00:00.000Z" }
+    })
+  });
+  const { sandbox, get } = createViewer({ storage: store, location, history });
+  get("hosted-base").value = "https://api.example";
+  await sandbox.DialogueFatesr.loadHosted();
+  assert.equal(sandbox.DialogueFatesr.state.mode, "research");
+  assert.equal(sandbox.DialogueFatesr.state.lastLineId, null);
+  assert.equal(location.hash, "#reader/line/fixture%2F404%2F0000");
+  assert.match(get("toast").textContent, /not present in the loaded dataset.*No record was selected/);
+  assert.equal(JSON.parse(store.getItem("eigetsu-reader-state/fixture@0.1.0")).lineId, "fixture/1000/0001");
 });
 
 test("a relative hosted base from the published site is resolved against the page", async () => {

@@ -96,6 +96,13 @@
           <div class="section-kicker">Story</div>
           <h2 class="sidebar-title">Outline</h2>
           <div id="story-outline" class="story-outline" aria-label="Story groupings"></div>
+          <div class="sidebar-rule"></div>
+          <h3 class="catalogue-heading">Observed menu runs</h3>
+          <p class="field-note" id="catalogue-archive-status" role="status">No catalogue loaded. It is read from an open game folder, or from an archive selected here.</p>
+          <label class="catalogue-archive-picker" for="catalogue-archive-input">Select a local ARCH archive (optional)
+            <input id="catalogue-archive-input" type="file" accept=".bin,.arch,application/octet-stream">
+          </label>
+          <div id="catalogue-story-nav" class="catalogue-tree" hidden></div>
         </div>
 
         <div class="mode-panel" data-mode="reader">
@@ -104,6 +111,11 @@
           <h2 class="sidebar-title">Contents</h2>
           <nav id="reader-toc" class="reader-toc" aria-label="Reader contents" tabindex="-1"></nav>
           <p class="field-note">Sections mirror the evidence: verified chapters, candidates, provisional event groups and Unclassified.</p>
+          <div class="sidebar-rule"></div>
+          <h3 class="catalogue-heading">Observed menu runs</h3>
+          <p class="field-note" id="catalogue-reader-source" role="status">No catalogue loaded. It is read from an open game folder, or from an archive selected in Story.</p>
+          <p class="field-note" id="catalogue-reader-status" role="status" hidden></p>
+          <div id="catalogue-reader-nav" class="catalogue-tree" hidden></div>
         </div>
 
         <div class="mode-panel" data-mode="research">
@@ -238,6 +250,13 @@
             </div>
           </header>
           <div class="reader-settings" role="group" aria-label="Reading settings">
+            <div class="reader-search">
+              <label class="reader-field" for="reader-search-input">Search Reader content
+                <input id="reader-search-input" type="search" autocomplete="off" maxlength="200" aria-controls="result-list" placeholder="Text or event ID…">
+              </label>
+              <button type="button" class="reader-contents-button" id="reader-search-clear">Clear</button>
+              <span id="reader-search-status" class="reader-search-status" role="status" aria-live="polite"></span>
+            </div>
             <label class="reader-field" for="reader-language">Reading language
               <select id="reader-language" class="compact">
                 <option value="0">Japanese · 原文</option>
@@ -315,6 +334,16 @@
               </div>
             </div>
           </section>
+          <section class="research-card" aria-labelledby="catalogue-research-heading">
+            <div class="section-kicker">Local catalogue</div>
+            <h2 id="catalogue-research-heading">Observed menu runs</h2>
+            <p class="field-note" id="catalogue-research-source" role="status">No catalogue loaded. It is read from an open game folder, or from an archive selected in Story.</p>
+            <div id="catalogue-research-options" hidden>
+              <label class="check-row"><span>Show evidence by observed run</span><input type="checkbox" id="catalogue-raw-order"></label>
+              <label class="check-row"><span>Show native table rows by type (provisional)</span><input type="checkbox" id="catalogue-native-order"></label>
+            </div>
+            <div id="catalogue-research-nav" class="catalogue-tree" hidden></div>
+          </section>
         </div>
 
         <section class="results" aria-labelledby="results-heading">
@@ -322,10 +351,22 @@
             <div class="results-title"><h2 id="results-heading">Dialogue lines</h2><span id="result-count" class="count-badge" aria-live="polite">0</span></div>
             <div class="search-meta"><span id="search-time">0 ms filter + render</span></div>
           </div>
+          <section id="catalogue-reader-detail" class="catalogue-reader-detail" hidden aria-labelledby="catalogue-reader-detail-title">
+            <div class="catalogue-reader-head">
+              <div>
+                <h3 id="catalogue-reader-detail-title"></h3>
+                <p id="catalogue-reader-detail-context" class="catalogue-reader-detail-context"></p>
+              </div>
+              <button type="button" id="catalogue-reader-return" class="catalogue-reader-return">Back to reading position</button>
+            </div>
+            <p id="catalogue-reader-detail-evidence" class="catalogue-reader-detail-evidence"></p>
+            <details class="catalogue-reader-evidence"><summary>Source and row IDs</summary><p id="catalogue-reader-detail-raw"></p></details>
+            <div id="catalogue-reader-detail-body" class="catalogue-reader-detail-body" tabindex="0" role="region" aria-label="Verified anchor lines"></div>
+          </section>
           <div id="result-list" class="result-list virtual" tabindex="0" role="region" aria-label="Dialogue lines">
             <div id="virtual-spacer" class="virtual-spacer"><div id="virtual-window" class="virtual-window"></div></div>
           </div>
-          <div class="reader-position">
+          <div class="reader-position" id="reader-position">
             <button type="button" class="chapter-step" id="reader-prev-chapter" aria-label="Previous section">‹</button>
             <span class="reader-position-section"><span id="reader-position-label">All lines</span><span id="reader-position-chip" class="evidence-chip unknown">unclassified</span></span>
             <button type="button" class="chapter-step" id="reader-next-chapter" aria-label="Next section">›</button>
@@ -364,10 +405,14 @@
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="arch-core.js"></script>
+  <script src="catalogue-core.js"></script>
+  <script src="native-catalogue.js"></script>
+  <script src="native-catalogue-integration.js"></script>
   <script src="game-folder.js"></script>
   <script src="hosted-client.js"></script>
   <script src="reading-state.js"></script>
   <script src="reading-theme.js"></script>
+  <script src="catalogue-navigation.js"></script>
   <script src="text-format.js"></script>
   <script src="fatesr.js"></script>
 </body>
