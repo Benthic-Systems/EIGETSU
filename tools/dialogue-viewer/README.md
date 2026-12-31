@@ -124,6 +124,14 @@ The page groups its tools into three modes that share one loaded container, one 
 - **Reader** is the continuous reading document, chapter-scoped: it shows one evidence-graded chapter at a time (verified chapters, candidates, provisional event groups or Unclassified) with previous/next chapter navigation, its own remembered position per chapter, and a chapter-local progress bar. It keeps one primary language (English by default), a translation preference (Automatic, or one explicit language), and translations shown on demand, always or hidden. Its settings bar keeps the reading language, translation mode, text size (15-21px) and measure (58/68/74ch) adjustable while scrolling, and a distraction-free view hides the contents rail. The contents rail mirrors the evidence (verified chapters, candidates, provisional event groups, Unclassified), and the position bar derives the section label, the contents highlight and the chapter-local percentage from one reading line - the line at 35% of the viewport, clamped to the last line at the end. The percentage is reading progress within the chapter, never verified narrative completion (which needs a verified story sequence and is shown separately). Verified speaker labels appear above their lines; nothing is shown when no speaker association is verified. Keys: J/K or arrows step, [ and ] move between chapters, T toggles the line's translation, G shows the contents. Reader rows go through the same variable-height virtual list, so only the visible window is in the DOM.
 - **Research** keeps the complete multilingual viewer: the search box, five parallel language columns, language toggles, coverage, resource-group, language and chapter filters, the resource/event sort, technical identifiers, container statistics and the mapping status, plus the association-mapping import and the single-container source option.
 
+### Source nameplates (issue #162)
+
+The local container also carries the game's **source nameplate** - the literal text drawn in the in-game name box - and the viewer shows it in Reader and Research without turning it into a speaker identity. In the verified PC layout the TEV/BT dialogue group is resources **20077-20081** (24-byte rows, six words): record word 2 is the KT name hash of the event id and the low 16 bits of word 3 are a slot into the aligned five-language name tables **21247-21251** (Japanese 21247, English 21248, and so on; 751 slots each). The worker resolves the slot in the selected language column and ships the localized name matrix once; switching the Reader language re-reads the same slot from the aligned column.
+
+A nameplate is **not** the canonical audible speaker. It is source text: a generic or collective label such as a crowd or soldiers, punctuation such as "???", or a repeated display name across several slots is still a valid nameplate and is shown verbatim. The channel is deliberately separate from the optional verified speaker associations, which remain empty unless a verified mapping is loaded.
+
+Resolution fails closed. Slot **0** is an empty name row shared by many narration lines, so it is treated as ambiguous and never labelled; a slot outside the 751-row table, a disagreement between the five parallel language records, or a missing/malformed name or dialogue table disables the label for that line or the whole channel. Rows outside the verified dialogue group receive no nameplate. Research rows show the label as a chip and the detail dialog's Technical details list the table index, slot, event id, profile and evidence codes. The structural mapping was matched against local screenshot observations (15 unique prologue lines); that verification and the real container stay on this machine - no game dialogue or name labels are committed in fixtures, the demo API or the website output.
+
 ### Text formatting
 
 Stored lines carry inline control codes (`^` followed by two hex digits). The
@@ -232,3 +240,13 @@ Run the dependency-free tests from the repository root with Node.js 18 or later.
 ~~~powershell
 node --test tools/dialogue-viewer/tests/*.test.cjs
 ~~~
+
+The nameplate feature adds three dependency-free files: `nameplate.test.cjs` (the pure resolver against synthetic ARCH tables: language columns, collective/duplicate labels, ambiguous slot 0, out-of-range and cross-language collisions, missing/malformed tables and provenance), `nameplate-worker.test.cjs` (the real worker source in a VM, asserting the per-line array stays aligned after placeholder rows are skipped), and `nameplate-fixtures.cjs` (the shared synthetic archive builder; every label is an invented `NP ...` token).
+
+The real-browser entry drives the actual page in headless Edge/Chrome/Chromium through the asset viewer's CDP harness (no Playwright or network install), injects a synthetic `.bin` as a local File, and checks Research chips, the detail provenance, Reader labels and a live Japanese language switch on both the source page and the parity-built website copy:
+
+~~~powershell
+node --test tools/dialogue-viewer/tests/nameplate.browser.mjs
+~~~
+
+Set `CHROMIUM_PATH` if the browser is not found automatically; the entry skips cleanly when no supported browser is installed. It serves only loopback and removes its temporary profile.
