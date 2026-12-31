@@ -266,6 +266,7 @@
             <button id="lighting-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="lighting-popover" title="Preview lighting" aria-label="Preview lighting"><span class="light-glyph" aria-hidden="true">☼</span><span>Lighting</span></button>
             <button id="grid-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
             <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
+            <button id="compare-toggle" class="view-button" type="button" aria-pressed="false" aria-controls="compare-panel" aria-label="Compare two local models" title="Compare two local models"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Compare</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
@@ -353,6 +354,52 @@
           <span class="camera-preview-label">Camera motion · no model selected</span>
         </div>
         <canvas id="model-canvas" tabindex="0" aria-label="Interactive 3D model. Drag to orbit. Scroll or pinch to zoom. Shift-drag or use two fingers to pan. F resets the view."></canvas>
+        <section id="compare-panel" class="compare-panel" aria-label="Two-model comparison" hidden>
+          <div class="compare-toolbar">
+            <div class="compare-heading">
+              <span class="view-badge"><span class="view-dot"></span> COMPARE</span>
+              <span class="compare-note">Local static models &middot; Uses current background and lighting &middot; 128 MiB comparison geometry estimate</span>
+            </div>
+            <div class="compare-actions">
+              <label class="compare-sync" for="compare-sync"><span>Sync views</span><input type="checkbox" id="compare-sync" checked></label>
+              <button id="compare-reset" class="view-button" type="button" aria-label="Reset both views"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset views</span></button>
+              <button id="compare-exit" class="view-button" type="button" aria-label="Exit comparison and return to single preview">Exit compare</button>
+            </div>
+          </div>
+          <div class="compare-grid" role="group" aria-label="Model comparison panes">
+            <section class="compare-pane" id="compare-pane-a" aria-label="Model A pane">
+              <div class="compare-pane-head">
+                <span class="compare-slot-badge" aria-hidden="true">A</span>
+                <label class="compare-select-label" for="compare-model-a">Model A</label>
+                <select id="compare-model-a" aria-label="Model A local model"></select>
+              </div>
+              <div class="compare-canvas-wrap" id="compare-canvas-wrap-a">
+                <div class="compare-state" id="compare-state-a" role="status" aria-live="polite">Model unavailable</div>
+              </div>
+              <div class="compare-pane-foot">
+                <span class="compare-pane-name" id="compare-name-a">No local model selected</span>
+                <span class="compare-identity" id="compare-identity-a" hidden></span>
+                <label class="compare-mesh" for="compare-mesh-a"><span>Mesh</span><select id="compare-mesh-a" aria-label="Model A mesh visibility" disabled><option value="">All meshes</option></select></label>
+              </div>
+            </section>
+            <section class="compare-pane" id="compare-pane-b" aria-label="Model B pane">
+              <div class="compare-pane-head">
+                <span class="compare-slot-badge" aria-hidden="true">B</span>
+                <label class="compare-select-label" for="compare-model-b">Model B</label>
+                <select id="compare-model-b" aria-label="Model B local model"></select>
+              </div>
+              <div class="compare-canvas-wrap" id="compare-canvas-wrap-b">
+                <div class="compare-state" id="compare-state-b" role="status" aria-live="polite">Model unavailable</div>
+              </div>
+              <div class="compare-pane-foot">
+                <span class="compare-pane-name" id="compare-name-b">No local model selected</span>
+                <span class="compare-identity" id="compare-identity-b" hidden></span>
+                <label class="compare-mesh" for="compare-mesh-b"><span>Mesh</span><select id="compare-mesh-b" aria-label="Model B mesh visibility" disabled><option value="">All meshes</option></select></label>
+              </div>
+            </section>
+          </div>
+        </section>
+
         <div class="texture-wrap" id="texture-wrap" hidden><canvas id="texture-canvas" aria-label="Texture preview"></canvas></div>
         <div class="bind-wrap" id="bind-wrap" hidden>
           <p id="bind-summary" class="bind-summary"></p>
@@ -1456,7 +1503,7 @@
         <div id="g1co-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Collision shapes</h3><p id="g1co-summary" class="field-note"></p></div>
           <button type="button" class="text-button stage-research-link" id="stage-research-g1co" data-research-family="g1co" data-research-domain="research-physics">Research</button>
-          <div id="g1co-scroll" data-raw-fields="g1co" class="bind-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
+          <div id="g1co-scroll" data-raw-fields="g1co" class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="G1CO collision shapes">
             <table class="bind-table">
               <thead><tr><th scope="col">Shape</th><th scope="col">Details</th></tr></thead>
               <tbody id="g1co-rows"></tbody>
@@ -1466,7 +1513,7 @@
         <div id="coll-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>COLL collision</h3><p id="coll-summary" class="field-note"></p></div>
           <button type="button" class="text-button stage-research-link" id="stage-research-coll" data-research-family="coll" data-research-domain="research-physics">Research</button>
-          <div id="coll-scroll" data-raw-fields="coll" class="bind-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
+          <div id="coll-scroll" data-raw-fields="coll" class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="COLL collision sets">
             <table class="bind-table">
               <thead><tr><th scope="col">Set</th><th scope="col">Usage</th><th scope="col">Primitives</th><th scope="col">Types</th><th scope="col">Bones</th></tr></thead>
               <tbody id="coll-rows"></tbody>
@@ -1475,7 +1522,7 @@
         </div>
         <div id="nuno-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>NUNO cloth</h3><p id="nuno-summary" class="field-note"></p></div>
-          <div id="nuno-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
+          <div id="nuno-scroll" class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="NUNO cloth sections">
             <table class="bind-table">
               <thead><tr><th scope="col">Section</th><th scope="col">Fields</th></tr></thead>
               <tbody id="nuno-rows"></tbody>
@@ -1485,7 +1532,7 @@
         <div id="cloth-mesh-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Cloth solver meshes</h3><p id="cloth-mesh-summary" class="field-note"></p></div>
           <p class="field-note">NUN mesh-group submeshes store solver reconstruction inputs, not ordinary vertex positions: 95.4% of 474,984 sampled vertices are control-point weights and 4.6% are position-like, so no kind-1 submesh forms a coherent ordinary mesh. The type-5 index-layer count is not fixed (of 1,134 records: 4 layers in 911, 5 in 184, 1 in 14, none in 25). Their attachment needs the cloth solver, so they are listed here, never exported, and not drawn as model geometry by default. A cloth-only asset can preview its raw streams with Cloth solver streams, and Cloth surface draws an approximate rest-pose reconstruction where the NUNO5 control points support one.</p>
-          <div id="cloth-mesh-scroll" class="bind-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
+          <div id="cloth-mesh-scroll" class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="Cloth solver submeshes">
             <table class="bind-table">
               <thead><tr><th scope="col">Submesh</th><th scope="col">Vertices</th><th scope="col">Triangles</th><th scope="col">Attachment</th></tr></thead>
               <tbody id="cloth-mesh-rows"></tbody>
@@ -1495,6 +1542,8 @@
         </div>
         <div id="joints-panel" class="joints-panel" hidden>
           <div class="joints-head"><h3>Joints</h3><p id="joints-summary" class="field-note"></p></div>
+          <label class="field">Find joint by ID<input id="joints-search" class="joints-search" type="search" autocomplete="off" spellcheck="false" placeholder="12, #12, G40, parent 3, root" aria-controls="joints-list" aria-describedby="joints-match"></label>
+          <p id="joints-match" class="field-note joints-match" role="status" hidden></p>
           <ol id="joints-list" class="joints-list" tabindex="0" aria-label="Skeleton joints"></ol>
           <p id="joints-detail" class="joints-detail" role="status"></p>
         </div>
@@ -1627,27 +1676,33 @@
               <summary>Per-node records (read-only)</summary>
               <p class="field-note" id="dynamics-records-summary"></p>
               <div id="dynamics-records-note"></div>
-              <table class="bind-table">
-                <thead><tr><th scope="col">Node</th><th scope="col">Weights</th><th scope="col">Count field</th><th scope="col">Index bytes</th></tr></thead>
-                <tbody id="dynamics-record-rows"></tbody>
-              </table>
+              <div class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="Per-node cloth records">
+                <table class="bind-table">
+                  <thead><tr><th scope="col">Node</th><th scope="col">Weights</th><th scope="col">Count field</th><th scope="col">Index bytes</th></tr></thead>
+                  <tbody id="dynamics-record-rows"></tbody>
+                </table>
+              </div>
             </details>
             <details class="advanced-settings" id="dynamics-distances">
               <summary>Stored distance records (read-only)</summary>
               <p class="field-note" id="dynamics-distances-summary"></p>
               <div id="dynamics-distances-note"></div>
-              <table class="bind-table">
-                <thead><tr><th scope="col">#</th><th scope="col">Node</th><th scope="col">Anchor</th><th scope="col">Stored d</th><th scope="col">d / L*</th></tr></thead>
-                <tbody id="dynamics-distance-rows"></tbody>
-              </table>
+              <div class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="Stored cloth distance records">
+                <table class="bind-table">
+                  <thead><tr><th scope="col">#</th><th scope="col">Node</th><th scope="col">Anchor</th><th scope="col">Stored d</th><th scope="col">d / L*</th></tr></thead>
+                  <tbody id="dynamics-distance-rows"></tbody>
+                </table>
+              </div>
             </details>
             <details class="advanced-settings" id="dynamics-raw">
               <summary>Raw solver data (stored words, meaning Unknown)</summary>
               <p class="field-note">Unnamed stored words of the selected grid's NUNO5 sub-section, with their chunk offsets. They are read-only and never feed the preview.</p>
-              <table class="bind-table">
-                <thead><tr><th scope="col">Offset</th><th scope="col">Raw</th><th scope="col">Float32</th><th scope="col">Uint32</th><th scope="col">Meaning</th></tr></thead>
-                <tbody id="dynamics-raw-rows"></tbody>
-              </table>
+              <div class="bind-scroll tech-scroll" tabindex="0" role="region" aria-label="Raw cloth solver words">
+                <table class="bind-table">
+                  <thead><tr><th scope="col">Offset</th><th scope="col">Raw</th><th scope="col">Float32</th><th scope="col">Uint32</th><th scope="col">Meaning</th></tr></thead>
+                  <tbody id="dynamics-raw-rows"></tbody>
+                </table>
+              </div>
             </details>
           </div>
         </div>

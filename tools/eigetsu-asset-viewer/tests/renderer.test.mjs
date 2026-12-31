@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {ModelViewport,computeWorlds,alphaClass,collisionOverlayGeometry} from "../src/renderer.js";
 import {ROLES} from "../src/sampler-policy.js";
+import {cameraState,applyCameraState} from "../src/compare.js";
 
 test("collision geometry rejects coordinates overflowing GPU floats",()=>{
   assert.throws(()=>collisionOverlayGeometry([{type:"capsule",position:[3e38,0,0],
@@ -152,6 +153,135 @@ test("demo framing resets independently of local models",()=>{
   view.distance=10;view.reset();assert.equal(view.distance,view.fitDistance()/1.2);
   view.setModel(meshes);assert.equal(view.distance,view.fitDistance());assert.equal(view.demoFrame,false);
   view.selectSubmesh(-1);assert.equal(view.distance,view.fitDistance());
+});
+
+// Shared WebGL2 stub for constructor-level resize tests.
+function mockResizeCanvas() {
+  const noop=()=>{},gl={
+    VERTEX_SHADER:1,FRAGMENT_SHADER:2,COMPILE_STATUS:3,LINK_STATUS:4,ACTIVE_ATTRIBUTES:5,
+    ARRAY_BUFFER:6,FLOAT:7,LINES:8,NO_ERROR:0,STATIC_DRAW:9,
+    createShader:()=>({}),shaderSource:noop,compileShader:noop,getShaderParameter:()=>true,
+    getShaderInfoLog:()=>"",deleteShader:noop,createProgram:()=>({}),attachShader:noop,
+    linkProgram:noop,getProgramParameter:(_,key)=>key===4?true:0,getProgramInfoLog:()=>"",
+    useProgram:noop,getUniformLocation:()=>({}),getAttribLocation:()=>0,deleteProgram:noop,
+    createBuffer:()=>({}),bindBuffer:noop,bufferData:noop,createVertexArray:()=>({}),
+    bindVertexArray:noop,enableVertexAttribArray:noop,vertexAttribPointer:noop,getError:()=>0,
+    deleteBuffer:noop,deleteVertexArray:noop,deleteTexture:noop,deleteSampler:noop
+  };
+  const handlers={};
+  const canvas={clientWidth:400,clientHeight:300,width:400,height:300,getContext:()=>gl,addEventListener:(name,fn)=>{handlers[name]=fn;},setPointerCapture:noop};
+  let resizeCallback=null,requests=0;
+  const originalObserver=globalThis.ResizeObserver,originalRaf=globalThis.requestAnimationFrame;
+  globalThis.ResizeObserver=class{constructor(fn){resizeCallback=fn;}observe(){}disconnect(){this.disconnected=true;}};
+  globalThis.requestAnimationFrame=()=>0;
+  return {
+    canvas,gl,handlers,
+    get callback(){return resizeCallback;},
+    get requests(){return requests;},
+    bumpRequests(){requests++;},
+    restore(){
+      if(originalObserver===undefined)delete globalThis.ResizeObserver;
+      else globalThis.ResizeObserver=originalObserver;
+      if(originalRaf===undefined)delete globalThis.requestAnimationFrame;
+      else globalThis.requestAnimationFrame=originalRaf;
+    }
+  };
+}
+
+test("fitDistance is pure and non-Compare viewport resize stays request-only",()=>{
+  const env=mockResizeCanvas();
+  try {
+    const view=new ModelViewport(env.canvas);
+    view.request=()=>{env.bumpRequests();};
+    const wideFit=view.fitDistance();
+    assert.equal(view.distance,wideFit,"single-view opens at its original fit");
+    const before=view.fitDenominator;
+    assert.equal(before,0,"non-Compare viewports do not track a normalized denominator");
+    env.canvas.clientWidth=200;env.canvas.clientHeight=600;
+    const portraitFit=view.fitDistance();
+    assert.ok(portraitFit>wideFit);
+    assert.equal(view.fitDistance(),portraitFit);
+    assert.equal(view.fitDenominator,before,"pure reads never write the denominator");
+    assert.equal(view.lastFitDistance,undefined,"no legacy mutable fit cache");
+    env.callback();
+    assert.equal(env.requests,1,"resize only requests a redraw");
+    assert.equal(view.distance,wideFit,"single-view distance is unchanged by aspect resize");
+    assert.equal(view.fitDenominator,before);
+    view.dispose();
+    assert.equal(view.resizeObserver,null);
+  } finally {env.restore();}
+});
+
+test("opt-in Compare resize preserves full fit and manual zoom despite pure queries and input races",()=>{
+  const env=mockResizeCanvas();
+  try {
+    const view=new ModelViewport(env.canvas,null,{preserveFitOnResize:true});
+    view.request=()=>{env.bumpRequests();};
+    const wideFit=view.fitDistance();
+    assert.equal(view.distance,wideFit,"orbit opens at full fit");
+    assert.equal(view.fitDenominator,wideFit,"reset records the explicit denominator");
+    view.yaw=.65;view.pitch=.32;view.pan=[.2,0,0];
+
+    // Layout changes before the observer fires. Read-only camera normalization
+    // queries (cameraState / debugCameraStates / applyCameraState's fit read)
+    // must not erase the denominator that the observer needs.
+    env.canvas.clientWidth=200;env.canvas.clientHeight=600;
+    const portraitFit=view.fitDistance();
+    assert.equal(cameraState(view).zoom,1,"query preserves logical zoom without mutating state");
+    assert.equal(Number(view.fitDistance()),portraitFit);
+    assert.equal(view.fitDenominator,wideFit,"denominator survives pure queries");
+    env.callback();
+    assert.ok(portraitFit>wideFit,"portrait canvas needs a larger fit distance");
+    assert.equal(view.distance,portraitFit,"full fit survives aspect resize");
+    assert.equal(view.fitDenominator,portraitFit);
+    assert.equal(view.yaw,.65);assert.equal(view.pitch,.32);assert.deepEqual(view.pan,[.2,0,0]);
+
+    view.distance=portraitFit*1.4;
+    env.canvas.clientWidth=600;env.canvas.clientHeight=200;
+    const landscapeFit=view.fitDistance();
+    assert.ok(Math.abs(cameraState(view).zoom-1.4)<1e-9);
+    env.callback();
+    assert.ok(Math.abs(view.distance/view.fitDistance()-1.4)<1e-9,"manual zoom ratio survives resize");
+    assert.equal(view.fitDenominator,landscapeFit);
+
+    // Applying a shared snapshot records the denominator it used, so a
+    // pending observer cannot double-rescale against the old denominator.
+    assert.equal(applyCameraState(view,{yaw:.9,pitch:.2,zoom:.75,pan:[0,0,0]}),true);
+    assert.equal(view.fitDenominator,landscapeFit);
+    assert.ok(Math.abs(cameraState(view).zoom-.75)<1e-9);
+    env.callback();
+    assert.ok(Math.abs(cameraState(view).zoom-.75)<1e-9,"observer does not double-rescale after snapshot");
+
+    // Input arriving between a layout change and the observer also updates the
+    // denominator once, avoiding a second rescale when sync is off.
+    env.canvas.clientWidth=200;env.canvas.clientHeight=600;
+    const tallFit=view.fitDistance();
+    view.notifyCameraChange();
+    assert.equal(view.fitDenominator,tallFit);
+    assert.ok(Math.abs(cameraState(view).zoom-.75)<1e-9,"input settles the pending refit before sync");
+    env.callback();
+    assert.ok(Math.abs(cameraState(view).zoom-.75)<1e-9,"manual zoom ratio survives sync-off input race");
+
+    // Zero-sized layout is ignored without erasing the denominator.
+    view.distance=tallFit*.6;
+    env.canvas.clientWidth=0;env.canvas.clientHeight=0;
+    env.callback();
+    assert.equal(view.fitDenominator,tallFit);
+    assert.ok(Math.abs(view.distance-tallFit*.6)<1e-9);
+    env.canvas.clientWidth=400;env.canvas.clientHeight=300;
+    env.callback();
+    const wideAgainFit=view.fitDistance();
+    assert.ok(Math.abs(view.distance/wideAgainFit-.6)<1e-9,"zero-size layout does not defeat refit");
+
+    view.setCameraOverride({eye:[0,0,5],at:[0,0,0],fov:Math.PI/4});
+    const saved=view.distance,savedOrbit=view.cameraSaved.distance;
+    env.canvas.clientWidth=200;env.canvas.clientHeight=600;
+    env.callback();
+    assert.equal(view.distance,saved,"authored cameras do not rescale orbit distance");
+    assert.ok(view.cameraSaved.distance>savedOrbit,"saved orbit denominator stays consistent");
+    view.dispose();
+    assert.equal(view.resizeObserver,null);
+  } finally {env.restore();}
 });
 
 test("portrait demo framing and lighting do not alter imported model rendering",()=>{
@@ -962,4 +1092,39 @@ test("the free camera draws from its own eye and leaves the orbit state alone",(
     "drawing in free-fly never writes the orbit state");
   assert.deepEqual(view.fly,{position:[5,6,7],yaw:.1,pitch:-.2,velocity:[0,0,0]});
   assert.notDeepEqual(matrices[0],matrices[1]);
+});
+
+test("bound Compare wheel, orbit and pan use the pending layout before input",()=>{
+  const env=mockResizeCanvas();
+  try {
+    const view=new ModelViewport(env.canvas,null,{preserveFitOnResize:true});
+    // Wheel zoom-in must clamp against the resized distance first.
+    view.distance=34;
+    env.canvas.clientWidth=200;env.canvas.clientHeight=600;
+    const portraitFit=view.fitDistance();
+    env.handlers.wheel({preventDefault(){},deltaY:Math.log(.9)/.001});
+    assert.ok(Math.abs(view.distance-31.5)<1e-9);
+    assert.equal(view.fitDenominator,portraitFit);
+    env.callback();assert.ok(Math.abs(view.distance-31.5)<1e-9);
+    view.reset();
+    env.handlers.wheel({preventDefault(){},deltaY:Math.log(1.2)/.001});
+    assert.ok(Math.abs(cameraState(view).zoom-1.2)<1e-9);
+    const yaw=view.yaw,pitch=view.pitch;
+    env.handlers.pointerdown({pointerId:1,pointerType:"mouse",clientX:0,clientY:0,button:0});
+    env.canvas.clientWidth=400;env.canvas.clientHeight=300;
+    env.handlers.pointermove({pointerId:1,clientX:20,clientY:10});
+    assert.ok(Math.abs(view.yaw-(yaw-.18))<1e-9);
+    assert.ok(Math.abs(view.pitch-(pitch+.09))<1e-9);
+    assert.ok(Math.abs(cameraState(view).zoom-1.2)<1e-9);
+    env.callback();
+    env.handlers.pointerup({pointerId:1});
+    env.handlers.pointerdown({pointerId:2,pointerType:"mouse",clientX:0,clientY:0,button:2});
+    env.canvas.clientWidth=200;env.canvas.clientHeight=600;
+    const before=view.pan.slice();
+    env.handlers.pointermove({pointerId:2,clientX:10,clientY:0});
+    assert.ok(Math.abs(view.pan[0]-(before[0]-Math.cos(view.yaw)*10*portraitFit*1.2*.0015))<1e-9);
+    assert.ok(Math.abs(cameraState(view).zoom-1.2)<1e-9);
+    env.callback();assert.ok(Math.abs(cameraState(view).zoom-1.2)<1e-9);
+    view.dispose();
+  } finally {env.restore();}
 });
