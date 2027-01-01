@@ -201,7 +201,7 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   const send = (method, params) => cdp.call(method, params, sessionId);
   const evaluate = async expression => {
     const response = await send("Runtime.evaluate", {expression, returnByValue:true, awaitPromise:true});
-    if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description??response.exceptionDetails.text);
     return response.result.value;
   };
   let downloads=0;
@@ -266,9 +266,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
 
   // Keep headings and a labeled help action easy to find on the opening screen.
+  // Round two names the disclosure "Folder settings" and groups the card under "Source".
   assert.equal(await evaluate('document.querySelector(".library h2").textContent'),"Asset library");
-  assert.equal(await evaluate('document.querySelector("#folder-management > summary").textContent'),"Folder settings and advanced options");
-  assert.equal(await evaluate('document.querySelector("#folder-management h2").textContent'),"Choose a source");
+  assert.equal(await evaluate('document.querySelector("#folder-management > summary").textContent'),"Folder settings");
+  assert.equal(await evaluate('document.querySelector("#folder-management h2").textContent'),"Source");
   assert.equal(await evaluate('document.querySelector("#folder-choose").textContent'),"Choose game folder");
   assert.equal(await evaluate('document.querySelector("#help .help-text").textContent'),"Help");
   await evaluate('document.querySelector("#help").click()');
@@ -1027,8 +1028,8 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
       labels:rows.map(r=>r.querySelector(".asset-kind").textContent)};})()`);
   assert.equal(phoneRows.scroll,phoneRows.width,"Session rows must not scroll horizontally");
   assert.equal(phoneRows.rects.length,2);
-  assert.equal(phoneRows.rects[0].y,phoneRows.rects[1].y,"Session cards align at the top of their mobile grid row");
-  assert.ok(phoneRows.rects[0].x<phoneRows.rects[1].x,"Session cards occupy the two mobile grid columns");
+  assert.ok(phoneRows.rects[0].y<phoneRows.rects[1].y,"Session rows stack on a phone");
+  assert.ok(phoneRows.rects.every(r=>r.x===phoneRows.rects[0].x&&r.w>=300),"Session rows use the phone width, so names are not squeezed");
   assert.deepEqual(phoneRows.labels,["Synthetic · G1 model","Synthetic · G1 texture"]);
   await evaluate(`(()=>{const input=document.querySelector("#file-input"),files=new DataTransfer();
     files.items.add(new File(["invalid"],"unsupported.txt"));input.files=files.files;
@@ -1260,12 +1261,12 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/partial index/);
   assert.equal(await evaluate('document.querySelector("#folder-remember").checked'),true);
   await evaluate('document.querySelector(".asset-row").click();document.querySelector("#folder-selection-open").click()');
-  assert.equal(await evaluate('document.activeElement.id'),"folder-reconnect");
+  assert.equal(await evaluate('document.activeElement.id'),"viewer-start-reconnect","focus moves to the visible reconnect action");
   // The saved record has no handle, so the action is re-selection, not reconnection.
   assert.match(await evaluate('document.querySelector("#folder-status").textContent'),/Re-select/);
   await evaluate(`window.showDirectoryPicker=undefined;
     document.querySelector("#folder-input").click=()=>{window.standardPickerUsed=true;};
-    document.querySelector("#folder-reconnect").click(); true`);
+    document.querySelector("#viewer-start-reconnect").click(); true`);
   assert.equal(await evaluate("window.standardPickerUsed"),true);
   // Simulate a directory picker. Its non-cloneable handle exercises metadata-only storage.
   await evaluate(`window.showDirectoryPicker=async()=>({
@@ -2268,6 +2269,14 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await evaluate('document.querySelector("#model-canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:120,cancelable:true}));true');
   await waitFor(async()=>{try{return (await readSession()).camera.distance!==distanceBefore;}catch{return false;}},"camera captured after zoom");
   // A pending motion identity does not leak into a different folder's session.
+  await evaluate(`(() => {
+    document.querySelector("#folder-tab").click();
+    const search=document.querySelector("#search");
+    search.value="previous folder only";
+    search.dispatchEvent(new Event("input",{bubbles:true}));
+    document.querySelector("#preview-shortcut").click();
+    return true;
+  })()`);
   await evaluate(`(async()=>{
     const root=await navigator.storage.getDirectory();
     const dir=await root.getDirectoryHandle("Leak game",{create:true});
@@ -2286,7 +2295,10 @@ test("Catalog accepts pointer and keyboard input across viewport sizes", {timeou
   await waitFor(async()=>{try{return (await readSession())?.folderName==="Leak game";}catch{return false;}},"session saved for the second folder");
   assert.equal((await readSession()).motion,null,"A pending motion identity does not leak into another folder");
   // Switching between opened assets persists the latest selection.
-  await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other.g1m")).click();document.querySelector("#folder-selection-open").click()');
+  await evaluate('document.querySelector("#folder-tab").click();true');
+  assert.equal(await evaluate('document.querySelector("#search").value'),"","the replacement folder does not inherit the old search");
+  await waitFor(()=>evaluate('[...document.querySelectorAll("#library-list .asset-row")].some(x=>x.textContent.includes("other.g1m"))'),"replacement folder result");
+  await evaluate('[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other.g1m")).click();document.querySelector("#folder-selection-open").click()');
   await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="other.g1m"'),"first asset opened");
   await waitFor(async()=>{try{return (await readSession())?.asset?.name==="other.g1m";}catch{return false;}},"first asset saved");
   await evaluate('document.querySelector("#folder-tab").click();[...document.querySelectorAll("#library-list .asset-row")].find(x=>x.textContent.includes("other2.g1m")).click();document.querySelector("#folder-selection-open").click()');

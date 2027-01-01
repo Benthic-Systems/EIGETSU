@@ -24,15 +24,19 @@ test("#223 app toggles grid/cull aria-pressed from actual viewport state", () =>
 
 test("#223 active toggle styling is clear and token-based for both themes", () => {
   const css = read("src/style.css");
-  assert.ok(css.includes('.view-button[aria-pressed="true"]{color:var(--eigetsu-action-text);background:var(--action);border-color:var(--accent);'));
+  assert.match(css, /\.view-button\[aria-pressed="true"\][^{]*\{background:var\(--selected\);color:var\(--eigetsu-selected-text\)\}/);
+  assert.match(css, /@media\(forced-colors:active\)\{[\s\S]*\.view-button[^{]*\[aria-pressed="true"\][^{]*\{outline:2px solid Highlight/, "pressed state survives forced colors");
   // ensure no weak-only active styling remains
   assert.ok(!css.includes('.view-button[aria-pressed="true"]{color:var(--focus)}'));
 });
 
 test("#223 orbit/zoom/pan hints are bright and readable", () => {
   const css = read("src/style.css");
-  assert.ok(css.includes('.view-bottom{color:var(--text);background:var(--viewer-overlay-panel-solid);border:1px solid var(--line);'));
-  assert.ok(css.includes('font-weight:600;line-height:1.35;'));
+  // Full-strength text on a near-opaque panel, never muted text over the scene.
+  const hint = css.match(/^\.view-bottom\{([^}]*)\}/m)[1];
+  assert.match(hint, /background:var\(--viewer-overlay-panel\)/);
+  assert.match(hint, /font-size:12px/);
+  assert.doesNotMatch(hint, /opacity|color:var\(--(?:muted|dim)\)/);
 });
 
 test("#224 motion empty state is compact one-line and load shortcut is present", () => {
@@ -40,8 +44,7 @@ test("#224 motion empty state is compact one-line and load shortcut is present",
   assert.ok(html.includes('<span class="motion-empty-label">No motion loaded.</span>'));
   assert.ok(html.includes('<button id="motion-load-shortcut" class="secondary" type="button">Load motion</button>'));
   const css = read("src/style.css");
-  assert.ok(css.includes('.motion-empty .motion-empty-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'));
-  assert.ok(css.includes('#timeline[data-motion-available="false"] .motion-empty{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;'));
+  assert.match(css, /#timeline\[data-motion-available="false"\] \.motion-empty\{display:flex;[^}]*white-space:nowrap\}/);
 });
 
 test("#224 motion controls hide non-applicable kinds (texture/movie) but keep model flow", () => {
@@ -50,8 +53,8 @@ test("#224 motion controls hide non-applicable kinds (texture/movie) but keep mo
   assert.ok(js.includes('timeline.dataset.motionApplicable=String(applicable);'));
   assert.ok(js.includes('$("motion-load-shortcut").hidden=!applicable||studioMode;'));
   const css = read("src/style.css");
-  assert.ok(css.includes('#timeline[data-motion-applicable="false"]{display:none}'));
-  assert.ok(css.includes('.stage:has(>#timeline[data-motion-applicable="false"])>#splitter-timeline{display:none}'));
+  const hidden = css.split("\n").find(line => line.endsWith("{display:none}") && line.includes('#timeline[data-motion-applicable="false"],')) ?? "";
+  assert.ok(/\.stage:has\(>#timeline:is\(\[data-motion-applicable="false"\][^)]*\)\)>#splitter-timeline/.test(hidden), "strip and its splitter both disappear");
 });
 
 test("#224 procedural synthetic model hides nonapplicable Version/Size rows", () => {

@@ -117,7 +117,7 @@ test("fresh Preview is a truthful no-selection state with saved lighting",{timeo
     assert.equal(s.light,"-30","saved light direction is shown before any asset at "+at);
     assert.equal(await evaluate('document.querySelector("#light-intensity").value'),"150");
     const actions=await evaluate(`[...document.querySelectorAll("[data-empty-preview-action]")].map(b=>{const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {text:b.textContent.trim(),height:r.height,hit:hit===b};})`);
-    assert.deepEqual(actions.map(a=>a.text),["Open files","Try demo"]);
+    assert.deepEqual(actions.map(a=>a.text),["Connect game folder","Open files","Try demo"]);
     assert.ok(actions.every(a=>a.hit&&a.height>=44),"start actions are reachable "+JSON.stringify(actions));
     assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth"),"no horizontal overflow at "+at);
     await shot("fresh-preview-"+width);
@@ -226,21 +226,36 @@ test("welcome contrast, headline and toolbar fit in both themes",{timeout:120000
   for(const mode of ["dark","light"])for(const [width,height] of [[1400,900],[390,844]]){
     await fresh({width,height});await theme(mode);
     const at=mode+" "+width+"px";
-    for(const selector of ["#viewer-start>.eyebrow","#viewer-start>h1","#viewer-start>.subtitle","#viewer-start .viewer-entry-tile-action","#viewer-start .viewer-entry-tile-action-secondary","#viewer-start .viewer-start-local-note"]){
+    for(const selector of ["#viewer-start .viewer-entry-tile-action","#viewer-start .viewer-entry-tile-action-secondary"]){
       const ratio=await contrast(selector);assert.ok(ratio>=4.5,at+" "+selector+" text contrast "+ratio.toFixed(2));
     }
-    for(const selector of ["#viewer-start-choose .viewer-entry-tile-kicker","#viewer-start-open .viewer-entry-tile-kicker","#viewer-start .viewer-start-local-note span"]){
+    for(const selector of ["#viewer-start-choose .viewer-entry-tile-kicker","#viewer-start-open .viewer-entry-tile-kicker"]){
       const ratio=await contrast(selector);assert.ok(ratio>=3,at+" "+selector+" icon contrast "+ratio.toFixed(2));
+    }
+    // The hero sits on a gradient, so compare its text with the pixels really drawn behind it.
+    for(const selector of [".viewer-start-hero>h1",".viewer-start-hero>.subtitle",".viewer-start-hero>.viewer-start-local-note"]){
+      const box=await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};})()`);
+      const text=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)}),color=getComputedStyle(e).color;e.style.color="transparent";return color;})()`);
+      const png=(await send("Page.captureScreenshot",{format:"png",clip:box})).data;
+      await evaluate(`document.querySelector(${JSON.stringify(selector)}).style.color="";true`);
+      const ratio=await evaluate(`(async()=>{const img=new Image();img.src="data:image/png;base64,${png}";await img.decode();
+        const c=document.createElement("canvas");c.width=img.width;c.height=img.height;const x=c.getContext("2d");x.drawImage(img,0,0);const d=x.getImageData(0,0,c.width,c.height).data;
+        const lum=(r,g,b)=>[r,g,b].map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+        const text=lum(...${JSON.stringify(text)}.match(/[0-9.]+/g).slice(0,3).map(Number));
+        // The glyphs are transparent in this capture, so every pixel is background.
+        let worst=99;for(let i=0;i<d.length;i+=4){const under=lum(d[i],d[i+1],d[i+2]);worst=Math.min(worst,(Math.max(text,under)+.05)/(Math.min(text,under)+.05));}
+        return worst;})()`);
+      assert.ok(ratio>=4.5,at+" "+selector+" drawn contrast "+ratio.toFixed(2));
     }
     const fill=await contrast("#viewer-start-choose .viewer-entry-tile-action","backgroundColor");
     assert.ok(fill>=3,at+" primary action stands out from its card "+fill.toFixed(2));
     const headline=await evaluate(`(()=>{
-      const h=document.querySelector("#viewer-start>h1"),cs=getComputedStyle(h),r=h.getBoundingClientRect(),size=parseFloat(cs.fontSize);
+      const h=document.querySelector("#viewer-start .viewer-start-hero>h1"),cs=getComputedStyle(h),r=h.getBoundingClientRect(),size=parseFloat(cs.fontSize);
       const probe=document.createElement("span");probe.style.cssText="display:inline-block;width:0;height:0";h.append(probe);const baseline=probe.getBoundingClientRect().bottom;probe.remove();
       const x=document.createElement("canvas").getContext("2d");x.font=cs.fontSize+" "+cs.fontFamily;const ink=x.measureText("Open your game assets.");
       return {family:cs.fontFamily,loaded:document.fonts.check("16px 'Cormorant Garamond'"),overflow:cs.overflow,line:parseFloat(cs.lineHeight)/size,
         below:r.bottom-(baseline+ink.actualBoundingBoxDescent),fits:h.scrollWidth<=h.clientWidth&&h.scrollHeight<=h.clientHeight,
-        next:document.querySelector("#viewer-start>.subtitle").getBoundingClientRect().top-(baseline+ink.actualBoundingBoxDescent)};})()`);
+        next:document.querySelector("#viewer-start .viewer-start-hero>.subtitle").getBoundingClientRect().top-(baseline+ink.actualBoundingBoxDescent)};})()`);
     assert.match(headline.family,/^"?Cormorant Garamond/,"headline uses the shared display font "+JSON.stringify(headline));
     assert.ok(headline.loaded&&headline.overflow==="visible"&&headline.line>=1.1&&headline.below>=0&&headline.fits&&headline.next>=0,at+" descenders are not clipped "+JSON.stringify(headline));
     await shot("welcome-"+mode+"-"+width);
@@ -249,12 +264,46 @@ test("welcome contrast, headline and toolbar fit in both themes",{timeout:120000
   }
   for(const width of [1400,1100,900,850,768,720]){
     await send("Emulation.setDeviceMetricsOverride",{width,height:800,deviceScaleFactor:1,mobile:false});
-    const bar=await evaluate(`(()=>{const r=document.querySelector(".viewer-toolbar").getBoundingClientRect();return {height:r.height,tops:new Set([...document.querySelectorAll(".header-actions>button")].map(b=>Math.round(b.getBoundingClientRect().top))).size,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
-    assert.ok(bar.height<=52&&bar.tops===1&&!bar.overflow,"toolbar stays one row at "+width+"px "+JSON.stringify(bar));
+    const bar=await evaluate(`(()=>{const r=document.querySelector(".viewer-toolbar").getBoundingClientRect(),all=[...document.querySelectorAll(".header-actions>button,.viewer-tools>summary")].map(b=>b.getBoundingClientRect());return {width:r.width,lefts:new Set(all.map(b=>Math.round(b.left))).size,reachable:all.every(b=>b.height>=36&&b.top>=r.top&&b.bottom<=innerHeight),overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+    assert.ok(bar.width<=80&&bar.lefts===1&&bar.reachable&&!bar.overflow,"workspace rail stays one narrow column at "+width+"px "+JSON.stringify(bar));
   }
   await fresh({width:390,height:844});
   const phone=await evaluate(`({footer:document.querySelector(".workspace").getBoundingClientRect().bottom,demo:document.querySelector(".viewer-start-sample").getBoundingClientRect().bottom,
     targets:[...document.querySelectorAll(".header-actions>button,.header-actions summary,#viewer-start .viewer-entry-tile-action,#viewer-start-sample")].filter(e=>e.offsetParent).map(e=>({text:e.textContent.trim(),height:e.getBoundingClientRect().height})).filter(x=>x.height<44)})`);
   assert.deepEqual(phone.targets,[],"phone targets are at least 44px");
   assert.ok(phone.demo<=phone.footer,"both sources and the demo fit above the fold "+JSON.stringify(phone));
+});
+
+test("the canvas owns the space: docks, motion strip, fullscreen and saved sizes",{timeout:120000},async t=>{
+  const {evaluate,fresh,click}=await harness(t);
+  const settle=()=>evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+  const layout=()=>evaluate(`(()=>{const q=s=>document.querySelector(s),w=s=>q(s).getBoundingClientRect();
+    return {canvas:w("#model-canvas").width,canvasBottom:w("#model-canvas").bottom,stage:w(".stage").width,stageBottom:w(".stage").bottom,library:w(".library").width,
+      inspector:w(".inspector").width,strip:getComputedStyle(q("#timeline")).display,focus:document.activeElement.id,label:q("#viewer-workspace-label").textContent,
+      chrome:w(".eigetsu-viewer-bar").height+w(".viewer-toolbar").height,view:innerWidth};})()`);
+  await fresh();await click("#viewer-start-sample");
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"demo model");await settle();
+  const docked=await layout();
+  assert.equal(docked.label,"Preview","the header names the workspace");
+  assert.ok(docked.canvas>=docked.view*.5,"the canvas is the largest area with both docks open "+JSON.stringify(docked));
+  assert.ok(docked.stageBottom-docked.canvasBottom<=1,"a model without motion gives the strip no row "+JSON.stringify(docked));
+  await click("#collapse-library");await click("#collapse-inspector");await settle();
+  const open=await layout();
+  assert.equal(open.library+open.inspector,0);assert.ok(Math.abs(open.canvas-docked.canvas-docked.library-docked.inspector)<=1,"collapsed docks return all of their width "+JSON.stringify({docked,open}));
+  await click("#expand-library");await click("#expand-inspector");
+  // Size the library with the keyboard, then reload: the size is remembered.
+  await evaluate('(()=>{const s=document.querySelector("#splitter-library");s.focus();s.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));return true;})()');await settle();
+  const sized=await layout();assert.ok(sized.library>docked.library,"arrow keys resize the library");
+  await click("#stage-fullscreen");
+  await waitFor(async()=>(await layout()).focus==="exit-fullscreen","focus moves to the way out");
+  const full=await layout();assert.equal(full.chrome,0,"only the canvas remains "+JSON.stringify(full));assert.equal(full.canvas,full.view);
+  await click("#exit-fullscreen");
+  await waitFor(async()=>(await layout()).focus==="stage-fullscreen","focus returns to the button that was used");
+  await click('[data-session-id="demo-texture"] .asset-row');await settle();
+  assert.equal((await layout()).strip,"none","textures have no motion strip");
+  await fresh();await click("#viewer-start-sample");await settle();
+  assert.equal((await layout()).library,sized.library,"the library size survives a reload");
+  await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1",JSON.stringify({preset:"balanced",inspector:420}));true');
+  await fresh();await click("#viewer-start-sample");await settle();
+  assert.equal((await layout()).inspector,420,"migration preserves a saved size that differs from the selected preset's old default");
 });

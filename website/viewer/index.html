@@ -37,6 +37,20 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></symbol>
     <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="i-catalog" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4 9.5 4 12 5.5v14C9.5 18 6.5 18 4 19.5zM12 5.5C14.5 4 17.5 4 20 5.5v14C17.5 18 14.5 18 12 19.5"/></symbol>
+    <symbol id="i-preview" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4"/><path d="m12 7.5 4 2.200v4.600l-4 2.2-4-2.200V9.700zM8 9.700l4 2.2 4-2.200M12 11.900v4.6"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M12 3v18M10 6H4v12h6m4-12h6v12h-6"/></symbol>
+    <symbol id="i-studio" viewBox="0 0 24 24"><path d="m5 19 9.5-9.500M4 16l4 4M14.5 9.5 20 4l-1 6-4 4z"/><path d="M5 5h5M5 9h3"/></symbol>
+    <symbol id="i-options" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-dock-left" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 4.500v15"/></symbol>
+    <symbol id="i-dock-right" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M15 4.500v15"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M20 10h-6V4m0 6 6-6M4 14h6v6m0-6-6 6"/></symbol>
+    <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.7 5.700l1.4 1.400m9.8 9.8 1.4 1.400m0-12.6-1.4 1.400m-9.8 9.8-1.4 1.4"/></symbol>
+    <symbol id="i-cull" viewBox="0 0 24 24"><path d="M12 3 3.5 7.500v9L12 21M12 12 3.5 7.500M12 3v18"/><path d="m12 3 8.5 4.500v9L12 21" stroke-dasharray="2 2.6"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><path d="M4 4h6.500v6.500H4zm9.5 0H20v6.500h-6.500zM4 13.500h6.500V20H4zm9.5 0H20V20h-6.500z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
     <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></symbol>
   </svg>
   <header class="topbar eigetsu-site-header eigetsu-on-chrome">
@@ -46,6 +60,7 @@
         <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
         <span class="eigetsu-wordmark">EIGETSU</span>
       </a>
+      <p class="viewer-tool-label"><span class="viewer-tool-name">Asset Viewer</span><span id="viewer-workspace-label" class="viewer-workspace-label">Game folder</span></p>
       <div class="eigetsu-theme-slot">
         <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
           <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
@@ -108,14 +123,14 @@
     </div>
     <div class="viewer-toolbar" role="group" aria-label="Asset Viewer tools">
       <div class="header-actions">
-        <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
-        <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
-        <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" aria-pressed="true">Preview</button>
-        <button id="compare-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="compare-panel" aria-label="Compare two local models" title="Compare two local models"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Compare</span></button>
-        <button id="studio-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="studio-panel" aria-label="Iori Mounting Studio"><span class="studio-toggle-long">Iori Mounting Studio</span><span class="studio-toggle-short" aria-hidden="true">Studio</span></button>
-        <button id="open" class="secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg> Open files</button>
+        <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace" title="Game folder"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span class="rail-label"><span class="rail-long">Game </span>folder</span></button>
+        <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace" title="Catalog"><svg class="icon" aria-hidden="true"><use href="#i-catalog"/></svg><span class="rail-label">Catalog</span></button>
+        <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" title="Preview" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-preview"/></svg><span class="rail-label">Preview</span></button>
+        <button id="compare-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="compare-panel" aria-label="Compare two local models" title="Compare two local models"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span class="rail-label">Compare</span></button>
+        <button id="studio-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="studio-panel" aria-label="Iori Mounting Studio"><svg class="icon" aria-hidden="true"><use href="#i-studio"/></svg><span class="rail-label studio-toggle-short" aria-hidden="true">Studio</span></button>
+        <button id="open" class="secondary" type="button" title="Open files"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span class="rail-label">Open<span class="rail-long"> files</span></span></button>
         <details id="viewer-tools" class="viewer-tools">
-          <summary aria-label="Workspace options"><span class="workspace-options-long">Workspace options</span><span class="workspace-options-short" aria-hidden="true">Options</span></summary>
+          <summary aria-label="Workspace options" title="Workspace options"><svg class="icon" aria-hidden="true"><use href="#i-options"/></svg><span class="rail-label workspace-options-short" aria-hidden="true">Options</span></summary>
           <div class="viewer-tool-controls">
             <section class="viewer-tool-group" aria-labelledby="viewer-layout-heading">
               <h2 id="viewer-layout-heading">Layout</h2>
@@ -188,8 +203,7 @@
   <div id="notice" class="notice" role="status" hidden></div>
   <div class="workspace" data-library-view="folder" data-mobile-panel="library" data-mobile-inspector="closed">
     <aside class="library" aria-label="Asset library">
-      <div class="section-heading library-heading"><div class="library-heading-title"><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library">‹</button></div>
-      <button id="expand-library" class="rail-expand" type="button" aria-label="Expand asset library" title="Expand library">›</button>
+      <div class="section-heading library-heading"><div class="library-heading-title"><h2>Asset library</h2></div><span class="library-count-label"><span id="library-count" class="count" title="Matching results">2</span> results</span><button id="collapse-library" class="icon-button panel-collapse" type="button" aria-label="Collapse asset library" title="Collapse library"><svg class="icon" aria-hidden="true"><use href="#i-dock-left"/></svg></button></div>
       <div class="library-tabs" aria-label="Library view">
         <button id="files-tab" type="button" aria-pressed="true" aria-label="Session files" title="Session files"><span class="tab-full">Session files</span><span class="tab-short" aria-hidden="true">Files</span></button>
         <button id="favorites-tab" type="button" aria-pressed="false" aria-label="Favorites" title="Favorites"><span class="tab-full">Favorites</span><span class="tab-short" aria-hidden="true">Fav</span></button>
@@ -249,11 +263,12 @@
       <button id="folder-more" class="secondary folder-more" type="button" hidden>Show more</button>
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
-    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="280" aria-valuemax="420" aria-valuenow="280"></div>
+    <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="260" aria-valuemax="420" aria-valuenow="300"></div>
     <main class="stage" id="main" data-asset-kind="none" tabindex="-1">
 
       <div id="preview-panel">
       <div class="stage-heading">
+        <button id="expand-library" class="rail-expand icon-button" type="button" aria-label="Expand asset library" title="Show library"><svg class="icon" aria-hidden="true"><use href="#i-dock-left"/></svg></button>
         <div class="stage-title-line">
           <h1 id="asset-title" tabindex="-1">No asset selected</h1>
           <span id="kind-label" class="stage-kind" hidden></span>
@@ -263,29 +278,33 @@
         <div class="stage-heading-actions">
           <button id="stage-warnings" class="stage-warnings" type="button" aria-expanded="false" aria-controls="diagnostics-popover" hidden>⚠ Warnings <span id="stage-warnings-count">0</span> <span aria-hidden="true">⌄</span></button>
           <button id="tablet-inspector-jump" class="secondary tablet-only" type="button" aria-controls="preview-inspector">Inspector</button>
+          <button id="stage-fullscreen" class="icon-button" type="button" aria-label="Enter fullscreen workspace" title="Fullscreen (Esc exits)"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></button>
+          <button id="expand-inspector" class="rail-expand icon-button" type="button" aria-label="Expand inspector" title="Show inspector"><svg class="icon" aria-hidden="true"><use href="#i-dock-right"/></svg></button>
         </div>
       </div>
       <div id="preview-notice" class="notice" role="status" hidden></div>
       <div class="preview-mobile-actions">
-        <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
+        <button id="preview-back" class="mobile-jump" type="button"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Back to library</button>
         <button id="mobile-appearance" class="mobile-jump" type="button" aria-controls="preview-inspector" hidden>Appearance</button>
       </div>
       <section class="viewport" id="viewport" data-asset-kind="none" aria-label="Asset preview">
         <div class="preview-empty">
+          <span class="preview-empty-moon" aria-hidden="true"></span>
           <p class="preview-empty-title">Nothing to preview yet</p>
           <p class="preview-empty-note">Your files stay on this device. Nothing is uploaded.</p>
           <div class="preview-empty-actions">
+            <button class="secondary" type="button" data-empty-preview-action="folder">Connect game folder</button>
             <button class="primary" type="button" data-empty-preview-action="open">Open files</button>
-            <button class="secondary" type="button" data-empty-preview-action="demo">Try demo</button>
+            <button class="tertiary" type="button" data-empty-preview-action="demo">Try demo</button>
           </div>
         </div>
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
           <div class="view-actions">
             <button id="background-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="background-popover" title="Viewport background" aria-label="Viewport background"><span class="appearance-swatch" aria-hidden="true"></span><span>Background</span></button>
-            <button id="lighting-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="lighting-popover" title="Preview lighting" aria-label="Preview lighting"><span class="light-glyph" aria-hidden="true">☼</span><span>Lighting</span></button>
+            <button id="lighting-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="lighting-popover" title="Preview lighting" aria-label="Preview lighting"><svg class="icon" aria-hidden="true"><use href="#i-light"/></svg><span>Lighting</span></button>
             <button id="grid-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
-            <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
+            <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cull"/></svg><span>Cull faces</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
@@ -313,15 +332,7 @@
         </section>
         <section id="lighting-popover" class="viewport-popover lighting-popover" aria-label="Preview lighting" hidden>
           <div class="popover-heading"><strong>Lighting</strong><button class="popover-close" type="button" aria-label="Close lighting controls">×</button></div>
-          <p class="popover-note">Viewer lighting approximation. Changes preview light only; model and texture colors are unchanged.</p>
-          <div id="light-dial" class="light-dial" role="slider" tabindex="0" aria-label="Model-relative light direction" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="51" aria-valuetext="51 degrees">
-            <span class="dial-model" aria-hidden="true">●</span><span class="dial-orbit" aria-hidden="true"></span><span class="dial-source" aria-hidden="true"></span>
-          </div>
-          <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span class="unit">°</span></label>
-          <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
-          <p class="popover-label" id="quick-intensity-label">Quick key intensity (0.5× / 1× / 1.5×)</p>
-          <div class="intensity-steps" role="group" aria-labelledby="quick-intensity-label"><button type="button" data-light-intensity="0.5" aria-pressed="false">Soft</button><button type="button" data-light-intensity="1" aria-pressed="true">Studio</button><button type="button" data-light-intensity="1.5" aria-pressed="false">Bright</button></div>
-          <p class="popover-label" id="studio-preset-label">Studio preset (light balance, separate from intensity)</p>
+          <p class="popover-label" id="studio-preset-label">Preset</p>
           <div class="lighting-presets" role="group" aria-labelledby="studio-preset-label">
             <button type="button" data-lighting-preset="neutral-studio" data-light-preset="neutral" data-preview-light-preset="neutral-studio" data-studio-lighting="neutral-studio" data-preset="neutral-studio" aria-pressed="true">Neutral Studio</button>
             <button type="button" data-lighting-preset="three-point-studio" data-light-preset="three-point" data-preview-light-preset="three-point-studio" data-studio-lighting="three-point-studio" data-preset="three-point-studio" aria-pressed="false">Three-Point Studio</button>
@@ -336,12 +347,23 @@
             <button type="button" data-lighting-preset="texture-inspection">Unlit/Texture Inspection</button>
             <button type="button" data-lighting-preset="texture">Unlit/Texture Inspection</button>
           </div>
-          <details class="advanced-lighting">
-            <summary>Advanced lights</summary>
+          <div class="px-dial">
+            <div id="light-dial" class="light-dial" role="slider" tabindex="0" aria-label="Model-relative light direction" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="51" aria-valuetext="51 degrees">
+              <span class="dial-model" aria-hidden="true">●</span><span class="dial-orbit" aria-hidden="true"></span><span class="dial-source" aria-hidden="true"></span>
+            </div>
+            <label class="numeric-angle">Direction <input id="light-direction-number" type="number" min="-180" max="180" step="0.1" value="50.7" inputmode="decimal"> <span class="unit">°</span></label>
+          </div>
+          <label class="light-control" for="light-intensity">Intensity <input id="light-intensity" type="range" min="0" max="200" step="1" value="100"><output id="light-intensity-value" class="light-value" for="light-intensity">100%</output></label>
+          <p class="popover-label" id="quick-intensity-label">Key intensity</p>
+          <div class="intensity-steps" role="group" aria-labelledby="quick-intensity-label"><button type="button" data-light-intensity="0.5" aria-pressed="false">Soft</button><button type="button" data-light-intensity="1" aria-pressed="true">Studio</button><button type="button" data-light-intensity="1.5" aria-pressed="false">Bright</button></div>
+          <details class="advanced-lighting px-disc">
+            <summary>Fill, rim and ambient</summary>
             <label class="light-control" for="light-fill">Fill <input id="light-fill" type="range" min="0" max="200" step="1" value="38"><output id="light-fill-value" class="light-value" for="light-fill">38%</output></label>
             <label class="light-control" for="light-rim">Rim <input id="light-rim" type="range" min="0" max="200" step="1" value="25"><output id="light-rim-value" class="light-value" for="light-rim">25%</output></label>
             <label class="light-control" for="light-ambient">Ambient <input id="light-ambient" type="range" min="0" max="200" step="1" value="100"><output id="light-ambient-value" class="light-value" for="light-ambient">100%</output></label>
           </details>
+          <details id="point-light-disclosure" class="px-disc">
+          <summary>Artist point light <span class="px-tag">Preview only</span></summary>
           <div class="point-light" id="point-light">
             <label class="point-light-toggle" for="point-light-enabled">
               <span class="point-light-toggle-text">Movable artist point light <span class="point-light-tag">Preview only</span></span>
@@ -360,13 +382,18 @@
               <p class="point-light-note" id="point-light-note">Adds one movable source to this approximate viewer shader for artist preview. It is not a reconstruction of an in-game light and not native shader fidelity; color and range affect only this optional point light. Key/fill/rim/ambient, studio presets, textures and inferred materials are unchanged.</p>
             </div>
           </div>
+          </details>
+          <details id="material-finish-disclosure" class="px-disc">
+          <summary>Material finish <span class="px-tag">Viewer only</span></summary>
           <p class="popover-label" id="matte-preview-label">Material finish (viewer only)</p>
           <label class="light-control" for="gloss-intensity">Gloss <input id="gloss-intensity" type="range" min="0" max="200" step="1" value="100" aria-label="Generic specular gloss intensity"><output id="gloss-intensity-value" class="light-value" for="gloss-intensity">100%</output></label>
           <div class="matte-controls" role="group" aria-labelledby="matte-preview-label">
             <button id="matte-preview" type="button" aria-pressed="false">Matte preview</button>
             <span class="matte-note">0% removes the generic highlight; textures and native materials stay unchanged.</span>
           </div>
+          </details>
           <button id="light-reset" class="popover-reset" type="button" aria-label="Reset preview lighting and material finish to default">Reset lighting</button>
+          <p class="popover-note">Viewer lighting approximation. Changes preview light only; model and texture colors are unchanged.</p>
         </section>
         <div id="camera-preview" class="camera-preview" hidden>
           <canvas id="camera-preview-canvas" aria-label="Camera motion preview grid"></canvas>
@@ -943,83 +970,104 @@
       </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
-              <div id="viewer-start" class="viewer-start">
-        <p class="eyebrow">Local workspace</p>
-        <h1>Open your game assets.</h1>
-        <p class="subtitle">Browse models, textures and their details directly from your own files.</p>
-        <div class="viewer-start-tiles" aria-label="Choose a local source">
-          <button id="viewer-start-choose" class="viewer-entry-tile viewer-entry-tile-primary" type="button">
-            <span class="viewer-entry-tile-kicker" aria-hidden="true">▣</span>
-            <span class="viewer-entry-tile-title">Open game folder</span>
-            <span class="viewer-entry-tile-desc">Connect your installed game to organize its assets and discover related files.</span>
-            <span class="viewer-entry-tile-action">Choose folder</span>
-          </button>
-          <button id="viewer-start-open" class="viewer-entry-tile" type="button">
-            <span class="viewer-entry-tile-kicker" aria-hidden="true">↑</span>
-            <span class="viewer-entry-tile-title">Open individual files</span>
-            <span class="viewer-entry-tile-desc">Browse a model, texture or supported asset directly, without connecting a full game folder.</span>
-            <span class="viewer-entry-tile-action viewer-entry-tile-action-secondary">Choose files</span>
-          </button>
-        </div>
-        <p class="field-note viewer-start-local-note"><span aria-hidden="true">●</span> Your files stay on this device. Nothing is uploaded.</p>
-        <div class="viewer-start-sample">
-          <div><strong>Just looking around?</strong><span>Try the viewer with a synthetic sample. No game files needed.</span></div>
-          <button id="viewer-start-sample" class="secondary" type="button">Try demo <span aria-hidden="true">→</span></button>
+      <div id="viewer-start" class="viewer-start">
+        <div class="viewer-start-hero">
+          <h1>Open your game assets.</h1>
+          <p class="subtitle">Browse models, textures and their details directly from your own files.</p>
+          <p class="field-note viewer-start-local-note"><span aria-hidden="true">●</span> Your files stay on this device. Nothing is uploaded.</p>
         </div>
         <div id="viewer-start-saved" class="viewer-start-saved" hidden>
           <p id="viewer-start-saved-status" class="viewer-start-saved-status" role="status" aria-live="polite"></p>
           <button id="viewer-start-reconnect" class="secondary" type="button" hidden></button>
         </div>
+        <div class="viewer-start-tiles" role="group" aria-label="Choose a local source">
+          <button id="viewer-start-choose" class="viewer-entry-tile viewer-entry-tile-primary" type="button">
+            <span class="viewer-entry-tile-kicker" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>
+            <span class="viewer-entry-tile-title">Open game folder</span>
+            <span class="viewer-entry-tile-desc">Connect your installed game to organize its assets and discover related files.</span>
+            <span class="viewer-entry-tile-action">Choose folder</span>
+          </button>
+          <button id="viewer-start-open" class="viewer-entry-tile" type="button">
+            <span class="viewer-entry-tile-kicker" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg></span>
+            <span class="viewer-entry-tile-title">Open individual files</span>
+            <span class="viewer-entry-tile-desc">Browse a model, texture or supported asset directly, without connecting a full game folder.</span>
+            <span class="viewer-entry-tile-action viewer-entry-tile-action-secondary">Choose files</span>
+          </button>
+        </div>
+        <div class="viewer-start-sample">
+          <div><strong>Just looking around?</strong> <span>A synthetic sample needs no game files.</span></div>
+          <button id="viewer-start-sample" class="tertiary" type="button">Try demo <span aria-hidden="true">→</span></button>
+        </div>
         <details id="folder-management" class="folder-management-compact">
-        <summary>Folder settings and advanced options</summary>
+        <summary>Folder settings</summary>
         <div class="catalog-card folder-management-card">
-          <h2 class="folder-management-title">Choose a source</h2>
-          <p class="field-note viewer-start-advanced-note">Local only. Files stay on this device. Selected files are read on this device; game data is not uploaded and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p>
-          <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
-          <div id="folder-progress" class="folder-progress" hidden aria-live="polite">
-            <div class="folder-progress-head">
-              <span id="folder-progress-label" class="folder-progress-label">Indexing</span>
-              <span id="folder-progress-text" class="folder-progress-text"></span>
+          <section class="px-group" aria-labelledby="folder-source-heading">
+            <h2 id="folder-source-heading" class="folder-management-title px-group-title">Source</h2>
+            <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
+            <div id="folder-progress" class="folder-progress" hidden aria-live="polite">
+              <div class="folder-progress-head">
+                <span id="folder-progress-label" class="folder-progress-label">Indexing</span>
+                <span id="folder-progress-text" class="folder-progress-text"></span>
+              </div>
+              <div class="folder-progress-track" role="progressbar" aria-label="Folder indexing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="folder-progress-bar" class="folder-progress-bar progress-fill" style="width:0%"></div>
+              </div>
+              <p id="folder-progress-note" class="field-note folder-progress-note">You can keep browsing assets that are already indexed.</p>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-label="Folder indexing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-              <div id="folder-progress-bar" class="folder-progress-bar progress-fill" style="width:0%"></div>
+            <div class="folder-actions folder-management-actions">
+              <button id="folder-choose" class="primary" type="button">Choose game folder</button>
+              <button id="try-sample" class="tertiary" type="button" aria-describedby="sample-note">Try sample model</button>
+              <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
+              <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
+              <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
+              <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
             </div>
-            <p id="folder-progress-note" class="field-note folder-progress-note">You can keep browsing assets that are already indexed.</p>
-          </div>
-          <div class="folder-actions folder-management-actions">
-            <button id="folder-choose" class="primary" type="button">Choose game folder</button>
-            <button id="try-sample" class="tertiary" type="button" aria-describedby="sample-note">Try sample model</button>
-            <button id="folder-cancel" class="secondary" type="button" hidden>Cancel indexing</button>
-            <button id="folder-clear" class="secondary" type="button" hidden>Clear session folder</button>
-            <button id="folder-reconnect" class="secondary" type="button" hidden>Reconnect folder</button>
-            <button id="folder-forget" class="secondary" type="button" hidden>Forget saved folder</button>
-          </div>
-          <details id="folder-picker-help" class="folder-why" hidden>
-            <summary>Folder access help</summary>
-            <p class="field-note">If the main folder picker does not work, try the standard picker.</p>
-            <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
-          </details>
-          <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
-          <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status" checked disabled></label>
-          <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
-          <details id="folder-why" class="folder-why">
-            <summary>Why?</summary>
-            <p id="folder-why-text" class="field-note"></p>
-          </details>
-          <label class="check-row folder-remember"><span>Restore the last session (asset, camera, motion)</span><input id="session-restore" type="checkbox" aria-describedby="session-status" checked></label>
-          <div class="folder-actions"><button id="session-reset" class="secondary" type="button">Reset session</button></div>
-          <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
+            <details id="folder-picker-help" class="folder-why" hidden>
+              <summary>Folder access help</summary>
+              <p class="field-note">If the main folder picker does not work, try the standard picker.</p>
+              <button id="folder-standard" class="secondary" type="button" hidden>Use standard folder picker</button>
+            </details>
+            <p id="sample-note" class="field-note">Explore the original procedural sample without opening files or granting folder access.</p>
+          </section>
+          <section class="px-group" aria-labelledby="folder-device-heading">
+            <h3 id="folder-device-heading" class="px-group-title">On this device</h3>
+            <label class="check-row folder-remember"><span>Remember folder and index on this device</span><input id="folder-remember" type="checkbox" aria-describedby="folder-storage-status" checked disabled></label>
+            <p id="folder-storage-status" class="field-note" role="status" aria-live="polite"></p>
+            <details id="folder-why" class="folder-why">
+              <summary>What is saved?</summary>
+              <p id="folder-why-text" class="field-note"></p>
+            </details>
+          </section>
+          <section class="px-group" aria-labelledby="folder-session-heading">
+            <h3 id="folder-session-heading" class="px-group-title">Session</h3>
+            <label class="check-row folder-remember"><span>Restore the last session (asset, camera, motion)</span><input id="session-restore" type="checkbox" aria-describedby="session-status" checked></label>
+            <div class="folder-actions"><button id="session-reset" class="secondary" type="button">Reset session</button></div>
+            <p id="session-status" class="field-note" role="status" aria-live="polite"></p>
+          </section>
+          <p class="field-note viewer-start-advanced-note px-privacy">Local only. Files stay on this device. Selected files are read on this device; game data is not uploaded and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p>
         </div>
         </details>
         </div>
+        <div id="connected-browser" hidden>
+          <div class="connected-browser-compact">
+            <div class="connected-browser-heading">
+              <h1 id="folder-connected-title">Browse assets</h1>
+              <p id="folder-connected-identity" class="connected-folder-identity">Local folder connected.</p>
+            </div>
+            <p class="subtitle connected-browser-subtitle">Search by name or ID. Results update as indexing continues.</p>
+          </div>
+          <section id="folder-recent-section" class="folder-recent-section" aria-label="Recent assets" hidden>
+            <h2 class="folder-recent-heading">Recent assets</h2>
+            <div id="folder-recent-list" class="library-list"></div>
+          </section>
+        </div>
         <div id="folder-browser-layout" class="folder-browser-layout">
           <nav id="folder-category-rail" class="folder-category-rail" aria-label="Asset types">
-            <p class="eyebrow">Browse by type</p>
-            <button class="folder-category" type="button" data-folder-category="all" aria-pressed="true"><span>All assets</span><span id="folder-category-all-count" class="folder-category-count">0</span></button>
-            <button class="folder-category" type="button" data-folder-category="model" aria-pressed="false"><span>Models</span><span id="folder-category-model-count" class="folder-category-count">0</span></button>
-            <button class="folder-category" type="button" data-folder-category="texture" aria-pressed="false"><span>Textures</span><span id="folder-category-texture-count" class="folder-category-count">0</span></button>
-            <button class="folder-category" type="button" data-folder-category="movie" aria-pressed="false"><span>Movies</span><span id="folder-category-movie-count" class="folder-category-count">0</span></button>
-            <button class="folder-category" type="button" data-folder-category="other" aria-pressed="false"><span>Other files</span><span id="folder-category-other-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="all" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg><span>All assets</span><span id="folder-category-all-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="model" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Models</span><span id="folder-category-model-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="texture" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>Textures</span><span id="folder-category-texture-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="movie" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg><span>Movies</span><span id="folder-category-movie-count" class="folder-category-count">0</span></button>
+            <button class="folder-category" type="button" data-folder-category="other" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span>Other files</span><span id="folder-category-other-count" class="folder-category-count">0</span></button>
           </nav>
           <section class="folder-results-column" aria-label="Game folder results">
             <div class="folder-results-toolbar">
@@ -1027,7 +1075,7 @@
                 <span id="folder-results-count" class="folder-results-count">0 results</span>
                 <span id="folder-results-browse-state" class="folder-results-browse-state"></span>
               </div>
-              <div id="folder-view-toggle" role="group" aria-label="Result layout"><button class="secondary" type="button" data-folder-layout="grid" aria-pressed="true">Grid</button><button class="secondary" type="button" data-folder-layout="list" aria-pressed="false">List</button></div>
+              <div id="folder-view-toggle" role="group" aria-label="Result layout"><button class="secondary" type="button" data-folder-layout="grid" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg><span>Grid</span></button><button class="secondary" type="button" data-folder-layout="list" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span>List</span></button></div>
             </div>
             <div id="folder-list-header" class="folder-list-header" aria-hidden="true">
               <span class="folder-list-header-name">Name</span>
@@ -1036,7 +1084,7 @@
             <div id="folder-browse-mount" class="browse-mount"></div>
           </section>
           <aside id="folder-selection-inspector" class="folder-selection-inspector" aria-label="Selected game folder asset" aria-live="polite">
-            <p class="eyebrow">Selected asset</p>
+            <span id="folder-selection-tile" class="selection-tile" data-kind="none" aria-hidden="true"></span>
             <h2 id="folder-selection-title">Choose an asset</h2>
             <p id="folder-selection-summary" class="field-note">Select a result to see its local file details here.</p>
             <dl class="folder-selection-facts">
@@ -1049,39 +1097,32 @@
             <p class="field-note">Files are read locally. Opening an asset keeps the current viewer route.</p>
           </aside>
         </div>
-        <div id="connected-browser" hidden>
-          <div class="connected-browser-compact">
-            <div class="connected-browser-heading">
-              <p class="eyebrow">Connected folder</p>
-              <h1 id="folder-connected-title">Browse assets</h1>
-              <p id="folder-connected-identity" class="connected-folder-identity">Local folder connected.</p>
-            </div>
-            <p class="subtitle connected-browser-subtitle">Search by name or ID. Results update as indexing continues.</p>
-          </div>
-          <section id="folder-recent-section" class="folder-recent-section" aria-label="Recent assets" hidden>
-            <h2 class="folder-recent-heading">Recent assets</h2>
-            <div id="folder-recent-list" class="library-list"></div>
-          </section>
-        </div>
       </section>
       <section id="catalog-panel" class="catalog-panel" aria-label="Catalog workspace" hidden>
         <div class="browse-workspace-header">
           <div>
-            <p class="eyebrow">Catalog workspace</p>
             <h1>Catalog</h1>
-            <p class="subtitle">Search and browse the catalog in a full workspace. Select an entry to inspect details.</p>
+            <p class="subtitle">Named references for known files. Select an entry to inspect its evidence and open your local copy.</p>
           </div>
           <div class="catalog-view-toggle" role="group" aria-label="Catalog layout">
-            <button id="catalog-list-view" type="button" aria-pressed="true">List</button>
-            <button id="catalog-grid-view" type="button" aria-pressed="false">Grid</button>
+            <button id="catalog-list-view" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span>List</span></button>
+            <button id="catalog-grid-view" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg><span>Grid</span></button>
           </div>
         </div>
-        <div class="catalog-browser-layout" data-catalog-panel="list">
+        <div class="catalog-browser-layout" data-catalog-panel="list" data-catalog-view="grid">
+          <nav id="catalog-category-rail" class="folder-category-rail" aria-label="Catalog categories">
+            <button class="folder-category" type="button" data-catalog-category="" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-cards"/></svg><span>All entries</span></button>
+            <button class="folder-category" type="button" data-catalog-category="models" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Models</span></button>
+            <button class="folder-category" type="button" data-catalog-category="movies" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg><span>Movies</span></button>
+            <button class="folder-category" type="button" data-catalog-category="textures" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>Textures</span></button>
+            <button class="folder-category" type="button" data-catalog-category="other-supported" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><span>Other supported</span></button>
+          </nav>
           <section class="catalog-results-pane" aria-label="Catalog results">
             <div id="catalog-browse-mount" class="browse-mount"></div>
           </section>
           <section class="catalog-detail-pane" aria-label="Selected catalog entry" aria-live="polite">
             <button id="catalog-back" class="secondary catalog-back" type="button" hidden>Back to catalog</button>
+            <span id="catalog-tile" class="selection-tile" data-kind="none" aria-hidden="true"></span>
             <h2 id="catalog-title">Select an entry</h2>
             <p id="catalog-subtitle" class="subtitle"></p>
         <details id="catalog-guide-disclosure" class="folder-guide-disclosure">
@@ -1154,7 +1195,7 @@
           </section>
         </div>
       </section>
-      <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="80" aria-valuemax="260" aria-valuenow="150"></div>
+      <div id="splitter-timeline" class="splitter horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize animation timeline" tabindex="0" aria-valuemin="48" aria-valuemax="260" aria-valuenow="56"></div>
       <section id="timeline" class="timeline" aria-label="Animation timeline" data-motion-available="false">
         <div id="motion-empty" class="motion-empty">
           <span class="motion-empty-label">No motion loaded.</span>
@@ -1175,13 +1216,12 @@
         </div>
       </section>
     </main>
-    <div id="splitter-inspector" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0" aria-valuemin="220" aria-valuemax="480" aria-valuenow="274"></div>
+    <div id="splitter-inspector" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0" aria-valuemin="280" aria-valuemax="520" aria-valuenow="320"></div>
     <aside class="inspector" aria-label="Asset inspector">
-      <button id="expand-inspector" class="rail-expand" type="button" aria-label="Expand inspector" title="Expand inspector">‹</button>
       <div id="preview-inspector" tabindex="-1">
       <button id="tablet-inspector-back" class="secondary inspector-back" type="button" aria-label="Back to preview" aria-controls="preview-panel" hidden>Back to preview</button>
       <div class="inspector-top">
-      <div class="section-heading"><div><p class="eyebrow">Properties</p><h2>Inspector</h2></div><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
+      <div class="section-heading"><h2>Inspector</h2><button id="collapse-inspector" class="icon-button panel-collapse" type="button" aria-label="Collapse inspector" title="Collapse inspector"><svg class="icon" aria-hidden="true"><use href="#i-dock-right"/></svg></button></div>
       <div id="mode-switch" class="mode-switch">
         <button type="button" id="mode-research" aria-pressed="false" aria-controls="research-area">Show Research</button>
       </div>
@@ -1199,8 +1239,10 @@
         <section role="tabpanel" id="inspector-panel-model" aria-labelledby="inspector-tab-model" tabindex="0" hidden></section>
         <section role="tabpanel" id="inspector-panel-textures" aria-labelledby="inspector-tab-textures" tabindex="0" hidden>
           <div class="inspector-section" id="texture-assignment">
-            <h3>Automatic texture assignment</h3>
-            <p class="assignment-state-line"><span id="texture-assignment-state" class="chip" data-status="idle">Not run</span></p>
+            <div class="px-headrow">
+              <h3>Automatic texture assignment</h3>
+              <p class="assignment-state-line"><span id="texture-assignment-state" class="chip" data-status="idle">Not run</span></p>
+            </div>
             <div class="assignment-counts">
               <div class="stat"><span class="stat-label">Required</span><strong id="assignment-required" class="stat-value">-</strong></div>
               <div class="stat"><span class="stat-label">Linked</span><strong id="assignment-linked" class="stat-value">-</strong></div>
@@ -1260,31 +1302,36 @@
             <div class="more-nav-group">
               <h3>Model</h3>
               <div class="more-nav-links">
-                <button type="button" class="more-nav-link" data-more-target="stage-assignment-panel" data-more-tab="textures">Materials</button>
-                <button type="button" class="more-nav-link" data-more-target="motion-actions-group" data-more-tab="model">Animation</button>
-                <button type="button" class="more-nav-link" data-more-target="cloth-coll-controls" data-more-tab="more">Cloth / physics</button>
-                <button type="button" class="more-nav-link" data-more-target="joints-panel" data-more-tab="model">Skeleton</button>
-                <button type="button" class="more-nav-link" data-more-target="params-panel" data-more-tab="model">Material parameters</button>
+                <button type="button" class="more-nav-link" data-more-target="stage-assignment-panel" data-more-tab="textures"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Materials</button>
+                <button type="button" class="more-nav-link" data-more-target="motion-actions-group" data-more-tab="model"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>Animation</button>
+                <button type="button" class="more-nav-link" data-more-target="cloth-coll-controls" data-more-tab="more"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Cloth / physics</button>
+                <button type="button" class="more-nav-link" data-more-target="joints-panel" data-more-tab="model"><svg class="icon" aria-hidden="true"><use href="#i-orbit"/></svg>Skeleton</button>
+                <button type="button" class="more-nav-link" data-more-target="params-panel" data-more-tab="model"><svg class="icon" aria-hidden="true"><use href="#i-options"/></svg>Material parameters</button>
               </div>
             </div>
             <div class="more-nav-group">
               <h3>Files & evidence</h3>
               <div class="more-nav-links">
-                <button type="button" class="more-nav-link" data-more-target="export-controls" data-more-tab="more">Export / model labels</button>
-                <button type="button" class="more-nav-link" data-more-target="research-disclosure" data-more-tab="more">Technical evidence</button>
+                <button type="button" class="more-nav-link" data-more-target="export-controls" data-more-tab="more"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export / model labels</button>
+                <button type="button" class="more-nav-link" data-more-target="research-disclosure" data-more-tab="more"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Technical evidence</button>
               </div>
             </div>
           </nav>
         </section>
         <div class="inspector-section" id="export-controls">
           <h3>Exports &amp; labels</h3>
-        <p class="field-note">Exports include all supported geometry regardless of preview visibility. glTF, DAE and FBX capture a static pose. OBJ uses raw geometry. Cloth simulation and game shader effects are excluded.</p>
         <p id="model-export-availability" class="field-note" role="status" aria-live="polite">Select a model to enable OBJ, glTF, DAE and FBX exports.</p>
-        <button id="obj-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export OBJ</button>
-        <button id="gltf-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export glTF</button>
-        <button id="dae-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export DAE</button>
-        <button id="fbx-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export FBX</button>
+        <div class="px-export">
+          <button id="obj-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export OBJ<small>Raw geometry</small></button>
+          <button id="gltf-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export glTF<small>Static pose</small></button>
+          <button id="dae-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export DAE<small>Static pose</small></button>
+          <button id="fbx-export" class="secondary" type="button" disabled><svg class="icon"><use href="#i-download"/></svg> Export FBX<small>Static pose</small></button>
+        </div>
         <button id="label-model" class="secondary catalog-label" type="button" hidden>Label this model</button>
+        <details class="px-disc">
+          <summary>What exports include</summary>
+          <p class="field-note">Exports include all supported geometry regardless of preview visibility. glTF, DAE and FBX capture a static pose. OBJ uses raw geometry. Cloth simulation and game shader effects are excluded.</p>
+        </details>
         </div>
         <div class="inspector-section" id="standard-shaders">
           <h3>Shaders &amp; effects</h3>
@@ -1694,13 +1741,13 @@
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
         <p id="submesh-note" class="field-note visually-hidden">Selecting a submesh frames its geometry in the preview.</p>
         <div id="mesh-groups" hidden>
+          <div id="mesh-group-list"></div>
           <details class="inspector-disclosure">
             <summary>How presets work</summary>
             <p class="field-note">Choose which mesh groups to display, or expand a group to control its submeshes. Selecting a submesh frames its geometry in the preview.</p>
             <p class="field-note">Default uses a matching approved reference when available, or shared folder parts (Inferred). Resolved GRP membership is Verified; the actual game default is Unknown.</p>
             <p class="field-note">Display only: presets, filters and saved sets change the preview, not exports or source files. <strong>Common:</strong> Default uses a matching approved neutral reference or folder parts when available; All shows every group; Custom restores your manual selection; Reset re-applies Default. <strong>Advanced (inferred):</strong> Main groups, Coherent and Reference appearance are viewer heuristics/reference aids. The game default is unknown and these selections may include shared accessories.</p>
           </details>
-          <div id="mesh-group-list"></div>
         </div>
         <label class="check-row"><span>Wireframe</span><input type="checkbox" id="wire"></label>
 
@@ -1758,20 +1805,29 @@
       </div>
       <div class="inspector-section" id="cloth-coll-controls" hidden>
         <h3>Cloth &amp; collision</h3>
-        <label class="check-row"><span>COLL primitives</span><input type="checkbox" id="coll-overlay"></label>
-        <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay"></label>
-        <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay"></label>
-        <label class="check-row"><span>Cloth solver streams (raw preview)</span><input type="checkbox" id="cloth-mesh-overlay"></label>
-<label class="check-row"><span>Cloth surface (reconstructed, approximate)</span><input type="checkbox" id="cloth-reconstruct-overlay" checked></label>
-<p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. NUNO3 point-pair records are read-only distance limits between control points, not colliders, and they are never drawn as spheres. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. Cloth solver streams previews the raw NUN solver data only for assets with no ordinary geometry; it is off by default because those streams are solver inputs (95.4% weight-like, 4.6% position-like), not positions. Cloth surface reconstructs the NUN solver submeshes from their stored weight and index streams against the NUNO5 control points (rest pose only, parent-bone placed; the index base and parent placement are Strongly supported, the blend formula is a Hypothesis - per-submesh evidence is listed in the Cloth solver meshes panel). These overlays do not follow animation and are excluded from exports.</p>
+        <section class="px-group">
+          <h3 class="px-group-title">Overlays</h3>
+          <label class="check-row"><span>COLL primitives</span><input type="checkbox" id="coll-overlay"></label>
+          <label class="check-row"><span>NUNO cloth points</span><input type="checkbox" id="nuno-overlay"></label>
+          <label class="check-row"><span>Cloth topology</span><input type="checkbox" id="topology-overlay"></label>
+          <label class="check-row"><span>Cloth solver streams (raw preview)</span><input type="checkbox" id="cloth-mesh-overlay"></label>
+          <label class="check-row"><span>Cloth surface (reconstructed, approximate)</span><input type="checkbox" id="cloth-reconstruct-overlay" checked></label>
+        </section>
+        <details class="px-disc">
+          <summary>About these overlays</summary>
+          <p class="field-note">COLL uses the bind pose and NUNO points are drawn as stored. NUNO3 point-pair records are read-only distance limits between control points, not colliders, and they are never drawn as spheres. Cloth topology draws the solver grid's links and nodes only - it is a topology preview, not a simulation. Cloth solver streams previews the raw NUN solver data only for assets with no ordinary geometry; it is off by default because those streams are solver inputs (95.4% weight-like, 4.6% position-like), not positions. Cloth surface reconstructs the NUN solver submeshes from their stored weight and index streams against the NUNO5 control points (rest pose only, parent-bone placed; the index base and parent placement are Strongly supported, the blend formula is a Hypothesis - per-submesh evidence is listed in the Cloth solver meshes panel). These overlays do not follow animation and are excluded from exports.</p>
+        </details>
         <div id="dynamics-section" hidden>
           <label class="check-row"><span>Cloth dynamics (approximation)</span><input type="checkbox" id="dynamics-overlay"></label>
           <div id="dynamics-panel" hidden>
-            <div id="dynamics-labels"></div>
-            <div class="motion-actions">
+            <div class="motion-actions px-actions">
               <button id="dynamics-play" class="secondary" type="button" aria-pressed="false">Play</button>
               <button id="dynamics-reset" class="secondary" type="button">Reset</button>
             </div>
+            <details class="px-disc">
+              <summary>What this approximation is</summary>
+              <div id="dynamics-labels"></div>
+            </details>
             <label class="field">Grid<select id="dynamics-grid"></select></label>
             <label class="field">Anchoring<select id="dynamics-anchoring">
               <option value="static">Static pins (default)</option>
@@ -1780,17 +1836,23 @@
             </select></label>
             <p class="field-note" id="dynamics-anchoring-note">Anchoring: static pins. Pins stay at the stored rest positions.</p>
             <label class="check-row"><span>All grids at rest</span><input type="checkbox" id="dynamics-all-grids"></label>
-            <label class="field"><span id="dynamics-gravity-label">Gravity (viewer units)</span><input id="dynamics-gravity" type="range" min="0" max="4" step="0.05" value="1"></label>
-            <label class="field"><span id="dynamics-compliance-label">Compliance</span><input id="dynamics-compliance" type="range" min="0" max="100" step="1" value="40"></label>
-            <label class="field"><span id="dynamics-damping-label">Velocity half-life</span><input id="dynamics-damping" type="range" min="0.1" max="2" step="0.05" value="0.5"></label>
-            <label class="check-row"><span>Pinned rows (Hypothesis)</span><input id="dynamics-pins" type="checkbox" checked></label>
-            <label class="check-row"><span>Derived shear constraints (Viewer-defined)</span><input id="dynamics-shear" type="checkbox"></label>
-            <label class="check-row"><span>Derived bend constraints (Viewer-defined)</span><input id="dynamics-bend" type="checkbox"></label>
-            <label class="check-row"><span>Stored-distance tethers (experimental)</span><input id="dynamics-tethers" type="checkbox"></label>
-            <label class="check-row"><span>Collide with COLL primitives (experimental · Viewer-defined)</span><input id="dynamics-collision" type="checkbox"></label>
-            <p class="field-note" id="dynamics-collision-summary"></p>
-            <div id="dynamics-collision-note"></div>
-            <div id="dynamics-derived-note"></div>
+            <section class="px-group">
+              <h3 class="px-group-title">Forces</h3>
+              <label class="field"><span id="dynamics-gravity-label">Gravity (viewer units)</span><input id="dynamics-gravity" type="range" min="0" max="4" step="0.05" value="1"></label>
+              <label class="field"><span id="dynamics-compliance-label">Compliance</span><input id="dynamics-compliance" type="range" min="0" max="100" step="1" value="40"></label>
+              <label class="field"><span id="dynamics-damping-label">Velocity half-life</span><input id="dynamics-damping" type="range" min="0.1" max="2" step="0.05" value="0.5"></label>
+            </section>
+            <section class="px-group">
+              <h3 class="px-group-title">Constraints</h3>
+              <label class="check-row"><span>Pinned rows (Hypothesis)</span><input id="dynamics-pins" type="checkbox" checked></label>
+              <label class="check-row"><span>Derived shear constraints (Viewer-defined)</span><input id="dynamics-shear" type="checkbox"></label>
+              <label class="check-row"><span>Derived bend constraints (Viewer-defined)</span><input id="dynamics-bend" type="checkbox"></label>
+              <label class="check-row"><span>Stored-distance tethers (experimental)</span><input id="dynamics-tethers" type="checkbox"></label>
+              <label class="check-row"><span>Collide with COLL primitives (experimental · Viewer-defined)</span><input id="dynamics-collision" type="checkbox"></label>
+              <p class="field-note" id="dynamics-collision-summary"></p>
+              <div id="dynamics-collision-note"></div>
+              <div id="dynamics-derived-note"></div>
+            </section>
             <details class="advanced-settings">
               <summary>Advanced solver settings</summary>
               <label class="field"><span id="dynamics-substeps-label">Substeps per update</span><input id="dynamics-substeps" type="range" min="1" max="8" step="1" value="4"></label>
@@ -1846,8 +1908,10 @@
         <label id="texture-slice-label" class="field" hidden>Face/slice<select id="texture-slice"></select></label>
         <p id="texture-slice-note" class="field-note" hidden></p>
         <label class="field">Zoom<select id="texture-zoom"><option value="fit">Fit to view</option><option value="1">100%</option><option value="2">200%</option></select></label>
-        <button id="png-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export PNG</button>
-        <button id="ramp-use" class="secondary" type="button">Use as toon ramp (experimental)</button>
+        <div class="px-actions">
+          <button id="png-export" class="secondary" type="button"><svg class="icon"><use href="#i-download"/></svg> Export PNG</button>
+          <button id="ramp-use" class="secondary" type="button">Use as toon ramp (experimental)</button>
+        </div>
         <p class="field-note">Reuses this G1T entry as the toon ramp for the 3D preview. The row mapping is unverified.</p>
       </div>
 
@@ -1891,6 +1955,7 @@
     <p id="diagnostics-empty" class="field-note">No diagnostics for the current asset.</p>
     <ol id="diagnostics-list" class="diagnostics-list"></ol>
   </div>
+  <button id="exit-fullscreen" class="exit-fullscreen" type="button" aria-label="Exit fullscreen workspace" title="Exit fullscreen (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-shrink"/></svg></button>
   <input id="movie-link-reopen-input" type="file" accept=".webm,.mp4,.bin,video/webm,video/mp4" hidden>
   <dialog id="movie-link-dialog" aria-labelledby="movie-link-title">
     <div class="dialog-head"><div><p class="eyebrow">Local movie</p><h2 id="movie-link-title">Link a movie</h2></div>
@@ -1902,7 +1967,7 @@
       <p id="movie-link-file" class="field-note" role="status">No movie selected.</p>
       <label class="field">Bookmark name <input id="movie-link-name" maxlength="120" required></label>
       <p class="field-note">Link saves the selected name, file details and a read-only file reference when supported. Media is never saved by the viewer. The link follows the chosen file independently of the game folder. Without a file reference, choose the same file again to open it. Its folder cannot be verified.</p>
-      <button id="movie-link-save" class="primary" type="submit" disabled>Link movie</button>
+      <div class="px-dialogfoot"><button id="movie-link-cancel" class="secondary" type="button">Cancel</button><button id="movie-link-save" class="primary" type="submit" disabled>Link movie</button></div>
     </form>
   </dialog>
   <dialog id="label-dialog" aria-labelledby="label-title">
@@ -1913,8 +1978,13 @@
       <label class="field">Costume or variant<input id="label-variant" maxlength="80" placeholder="e.g. Default"></label>
       <label class="field">How did you identify it?<input id="label-evidence" required maxlength="240" placeholder="e.g. Compared with official character art"></label>
       <p class="field-note">Only the label and file hash are saved in this browser.</p>
-      <button class="primary" type="submit">Save personal label</button>
+      <div class="px-dialogfoot"><button id="label-cancel" class="secondary" type="button">Cancel</button><button class="primary" type="submit">Save personal label</button></div>
     </form>
+  </dialog>
+  <dialog id="label-remove-dialog" aria-labelledby="label-remove-title">
+    <h2 id="label-remove-title">Remove this label?</h2>
+    <p class="field-note">This removes your personal label from this browser. The model file is not changed.</p>
+    <div class="px-dialogfoot"><button id="label-remove-keep" class="secondary" type="button">Keep label</button><button id="label-remove-confirm" class="primary" type="button">Remove label</button></div>
   </dialog>
   <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
     <div class="dialog-head dialog-head-sticky">
@@ -1959,7 +2029,7 @@
       </div>
     </div>
   </dialog>
-  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop individual asset files</strong><span>.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file) and one-off FSR families (.2a7f3f74, .g1n, .1a6300fd, .sclshape, .6dbd6ea6)</span></div></div>
+  <div id="drop-overlay" class="drop-overlay" hidden><div><svg class="icon"><use href="#i-open"/></svg><strong>Drop files to open them here</strong><span class="px-formats">.g1m, .g1t, .g1s, .g1e, .efpl, .g1mx, .g1p, .g1cox, .grp, .133d2c3b, .swg, .g1em, .ktid, .kidsobjdb, .oid, .texinfo, .mtl, .g1co, .kts, .kscl and KTSR sound banks (.ktsr, .srsa, .sgcbin, .file) and one-off FSR families (.2a7f3f74, .g1n, .1a6300fd, .sclshape, .6dbd6ea6)</span></div></div>
 <script type="module" src="../shared/theme/theme.js"></script>
 <script src="../shared/site/site-menu.js"></script>
 </body>

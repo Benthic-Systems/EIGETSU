@@ -306,7 +306,7 @@ function mountBrowseControls(tab){
   if(target){
     const mounted=tab==="folder"?[countLabel,searchBox,typeLabel,catalogFilters,viewToggle,railHeading,list,toasts,more,railNote].filter(Boolean):nodes;
     for(const n of mounted){ if(n.parentElement!==target) target.append(n); }
-    if(tab==="folder"&&viewToggle&&railHeading?.parentElement===target)railHeading.before(viewToggle);
+    if(tab==="folder"&&viewToggle&&railHeading?.parentElement===target)railHeading.before(viewToggle,document.querySelector(".folder-results-toolbar"));
   } else {
     // restore to sidebar in original-ish order
     const anchor = $("preview-shortcut-sidebar-anchor");
@@ -318,13 +318,10 @@ function mountBrowseControls(tab){
     }
   }
 }
-function libraryScrollEl(tab,workspace=document.querySelector(".workspace")){
+function libraryScrollEl(workspace=document.querySelector(".workspace")){
   const narrow=window.matchMedia("(max-width: 600px)").matches;
-  if(tab==="catalog"||tab==="folder"){
-    if(narrow) return workspace;
-    return $(tab==="catalog"?"catalog-panel":"folder-panel");
-  }
-  return narrow?workspace:document.querySelector(".library");
+  // Wide workspaces scroll only the results, so search and filters stay put.
+  return narrow?workspace:$("library-list");
 }
 let timelineCollapsedBeforeBrowse = null;
 function setLibraryTab(tab, opts={}){
@@ -334,7 +331,7 @@ function setLibraryTab(tab, opts={}){
   const narrow=window.matchMedia("(max-width: 600px)").matches;
   const prevTab=libraryTab;
   const browse = tab==="catalog"||tab==="folder";
-  if(tab!==libraryTab){const scrollEl=libraryScrollEl(libraryTab,workspace);libraryViewScroll.set(libraryTab,scrollEl?scrollEl.scrollTop:0);}
+  if(tab!==libraryTab){const scrollEl=libraryScrollEl(workspace);libraryViewScroll.set(libraryTab,scrollEl?scrollEl.scrollTop:0);}
   libraryViewSearch.set(libraryTab,$("search").value);
   if(tab!=="files" && typeof releaseMovieUrl==="function"){releaseMovieUrl();$("movie-wrap").hidden=true;}
   if(tab!=="files")stopMotion();
@@ -405,7 +402,12 @@ function setLibraryTab(tab, opts={}){
   syncStudioRoute();
   syncStatusCounts();
   const restoreScroll=libraryViewScroll.get(tab)??0;
-  requestAnimationFrame(()=>{const el=libraryScrollEl(tab,workspace); if(el) el.scrollTop=restoreScroll;});
+  // The rows already exist here. A second pass next frame is only for content that was still too short.
+  const scrollEl=libraryScrollEl(workspace);
+  if(scrollEl){
+    scrollEl.scrollTop=restoreScroll;
+    if(scrollEl.scrollTop!==restoreScroll)requestAnimationFrame(()=>{if(libraryTab===tab)scrollEl.scrollTop=restoreScroll;});
+  }
 }
 async function openWishFromConnectedFolder(){
   const request=++catalogMovieOpenRequest, generation=folderGeneration, authority=sessionAuthority;
@@ -521,7 +523,12 @@ function openAppearance(){
 $("mobile-appearance").addEventListener("click",openAppearance);
 $("preview-shortcut").addEventListener("click",()=>{if(studioMode){leaveStudio({history:"push"});return;}if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});closeCompare({focus:false});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}if(closeCompare({focus:false}))$("asset-title").focus({preventScroll:true});focusPreview();});
 for(const button of document.querySelectorAll("[data-empty-preview-action]"))button.addEventListener("click",()=>{
-  if(button.dataset.emptyPreviewAction==="demo")openSampleModel();else $("open").click();
+  const action=button.dataset.emptyPreviewAction;
+  if(action==="demo")openSampleModel();
+  else if(action==="folder"){
+    setLibraryTab("folder");
+    if(!folder.connected)$("viewer-start-choose").click();
+  }else $("open").click();
 });
 $("preview-back").addEventListener("click",()=>{
   notice("");
@@ -550,6 +557,8 @@ function renderCatalog(){
   const entry=catalogEntries().find(e=>e.id===catalogSelection);
   $("catalog-content").hidden=!entry;
   $("catalog-title").textContent=entry?entry.name:"Character catalog";
+  const tileKind=entry?catalogTileKind(entry):"none";
+  syncSelectionTile("catalog-tile",tileKind,CATEGORY_ICONS[tileKind]??"catalog",entry&&catalogEntryPriority(entry)<2?catalogInitial(entry.name):"");
   $("catalog-subtitle").textContent=entry?entry.variant:"Search by character, variant or file ID.";
   if(!entry)return;
   const cinematic=entry.id===localCinematicLabel.id;
@@ -633,6 +642,10 @@ function catalogEntryPriority(entry){
   // scene reference / unknown / research
   return 2;
 }
+function catalogTileKind(entry){
+  const category=catalogEntryCategory(entry);
+  return category==="models"?"model":category==="movies"?"movie":category==="textures"?"texture":"other";
+}
 function listCatalog(){
   if(inventory){listInventory();return;}
   $("folder-more").hidden=true;
@@ -658,7 +671,7 @@ function listCatalog(){
       root.append(sep);
     }
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(entry.id===catalogSelection));
-    const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.id===localCinematicLabel.id?"film":"cube"));
+    const tileKind=catalogTileKind(entry),ico=assetTile(tileKind,CATEGORY_ICONS[tileKind],unverified?"":catalogInitial(entry.name));
     const text=node("span",undefined,"asset-text");
     const categoryLabel=categoryNames[catalogEntryCategory(entry)]||"Asset";
     const showCategoryLabel=!catalogFilters.category && !(filtered.length && filtered.every(e=>catalogEntryCategory(e)===catalogEntryCategory(filtered[0])));
@@ -669,11 +682,13 @@ function listCatalog(){
       cancelWishOpen();
       wishManualFallback=false;
       catalogSelection=entry.id;
+      // Read before the list gives way to the details, which resets the scroll position.
+      const listScroll=document.querySelector(".workspace").scrollTop;
       document.querySelector(".catalog-browser-layout").dataset.catalogPanel="detail";
       markCatalogSelection(root.children,b);
       renderCatalog();
       if(window.matchMedia("(max-width: 600px)").matches){
-        catalogListScroll=document.querySelector(".workspace").scrollTop;
+        catalogListScroll=listScroll;
         document.querySelector(".workspace").dataset.mobilePanel="catalog-detail";
         requestAnimationFrame(()=>{$("catalog-back").focus({preventScroll:true});document.querySelector(".workspace").scrollTop=0;});
       }
@@ -689,6 +704,7 @@ function visibleAssets(){
   const searched=searchAssets(model.entries,$("search").value,model.identityFor,model.namesFor);
   return filterAssets(searched,catalogFilters,{identityFor:model.identityFor,duplicateGroups:model.duplicateGroups});
 }
+const inventoryTileKind=asset=>asset.ext==="g1m"?"model":asset.ext==="g1t"||asset.ext==="ktid"?"texture":"other";
 function listInventory(){
   const model=inventory.model,root=$("library-list"),matches=visibleAssets(),page=pageSlice(matches,catalogLimit);
   if(restoredCatalogSelection&&assetSelection&&matches.includes(assetSelection)&&!page.items.includes(assetSelection))
@@ -700,16 +716,18 @@ function listInventory(){
   for(const asset of page.items){
     const identity=model.identityFor(asset),name=(!identity.hint&&identity.entry?.name)||"0x"+asset.fileId+"."+asset.ext;
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(asset===assetSelection));
-    const ico=node("span",undefined,"asset-icon");ico.append(icon(asset.ext==="g1m"?"cube":asset.ext==="g1t"||asset.ext==="ktid"?"image":"folder"));
+    const tileKind=inventoryTileKind(asset),ico=assetTile(tileKind,CATEGORY_ICONS[tileKind]);
     const text=node("span",undefined,"asset-text");
     text.append(node("span",name,"asset-name"),node("span",["0x"+asset.fileId,asset.ext.toUpperCase(),
       Number.isFinite(asset.size)?size(asset.size):null].filter(Boolean).join(" · "),"asset-kind"));
     b.title=asset.archive+" · 0x"+asset.fileId+"."+asset.ext;
     b.append(ico,text);b.addEventListener("click",()=>{
       assetSelection=asset;markCatalogSelection(root.children,b);renderAsset();
+      // Read before the list gives way to the details, which resets the scroll position.
+      const listScroll=document.querySelector(".workspace").scrollTop;
       document.querySelector(".catalog-browser-layout").dataset.catalogPanel="detail";
       if(window.matchMedia("(max-width: 600px)").matches){
-        catalogListScroll=document.querySelector(".workspace").scrollTop;
+        catalogListScroll=listScroll;
         document.querySelector(".workspace").dataset.mobilePanel="catalog-detail";
         requestAnimationFrame(()=>{$("catalog-back").focus({preventScroll:true});document.querySelector(".workspace").scrollTop=0;});
       }
@@ -731,6 +749,7 @@ function renderAsset(){
   const duplicate=model.duplicateGroups.get(asset.sha256),collision=model.fileIdGroups.get(asset.fileId);
   const archive=inventory.meta.archives.get(asset.archive);
   $("catalog-title").textContent=(!identity.hint&&identity.entry?.name)||"0x"+asset.fileId+"."+asset.ext;
+  syncSelectionTile("catalog-tile",inventoryTileKind(asset),CATEGORY_ICONS[inventoryTileKind(asset)]);
   $("catalog-subtitle").textContent=identity.hint?"File ID hint · "+identity.entry.name:identity.entry?.variant??"Inventory asset";
   const identityConfidence=identity.entry?.confidence;
   const identitySummary=identityLabel(identity)+(identityConfidence?" · "+identityConfidence+" confidence":"");
@@ -822,10 +841,56 @@ function setLibraryCount(count){
   badge.textContent=fmt(count);
   badge.title=fmt(count)+" matching results";
   badge.setAttribute("aria-label",badge.title);
+  // Empty states say what to try next; the search glyph adds a way to clear.
+  const empty=$("library-list")?.querySelector(".empty-list");
+  if(empty)decorateEmptyState(empty);
+}
+function clearSearchAndFilters(){
+  const search=$("search");
+  search.value="";
+  if(libraryTab==="catalog")resetCatalogFilters();
+  else if(libraryTab==="files"||libraryTab==="folder"){
+    $("type-filter").value="all";
+    typeFilters[libraryTab]="all";
+    if(libraryTab==="folder")folderBrowserCategory="all";
+  }
+  search.dispatchEvent(new Event("input",{bubbles:true}));
+  search.focus();
+}
+function decorateEmptyState(p){
+  if(p.dataset.emptyDecorated)return;
+  p.dataset.emptyDecorated="1";
+  const text=p.textContent||"";
+  let glyph="folder",hint="";
+  if(/^No matching|^No assets/i.test(text)){glyph="search";hint="Try a shorter name or ID, or clear the filters.";}
+  else if(/^No favorites/i.test(text)){glyph="cards";hint="Use the star on an asset in Game folder to keep it here.";}
+  else if(/^No recent/i.test(text)){glyph="back";hint="Assets you open appear here on this device.";}
+  p.replaceChildren(icon(glyph),node("span",text,"px-empty-message"));
+  if(hint)p.append(node("span",hint,"px-hint"));
+  if(glyph==="search"){
+    const clear=node("button","Clear search and filters","secondary");clear.type="button";
+    clear.addEventListener("click",clearSearchAndFilters);
+    p.append(clear);
+  }
 }
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function icon(name){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("class","icon");s.setAttribute("aria-hidden","true");
   const u=document.createElementNS("http://www.w3.org/2000/svg","use");u.setAttribute("href","#i-"+name);s.append(u);return s;}
+// Type tile shared by every list and details pane. The kind only tints the tile;
+// the initial comes from a catalog name and never stands in for a thumbnail.
+function assetTile(kind,iconName,initial=""){
+  const tile=node("span",undefined,"asset-icon");tile.dataset.kind=kind;
+  if(initial)tile.dataset.initial=initial;
+  tile.append(icon(iconName));
+  return tile;
+}
+function syncSelectionTile(id,kind,iconName,initial=""){
+  const tile=$(id),next=assetTile(kind,iconName,initial);
+  tile.dataset.kind=kind;
+  if(initial)tile.dataset.initial=initial;else delete tile.dataset.initial;
+  tile.replaceChildren(...next.childNodes);
+}
+const catalogInitial=name=>[...String(name??"").trim()][0]?.toUpperCase()??"";
 function selected(){return library.find(x=>x.id===current);}
 function revealCurrent(){
   const item=selected();
@@ -865,7 +930,8 @@ function list(){
   for(const item of entries){
     const row=node("div",undefined,"asset-row-wrap");row.dataset.sessionId=item.id;row.classList.toggle("is-current",item.id===current);
     const b=node("button",undefined,"asset-row");b.type="button";b.setAttribute("aria-current",String(item.id===current));
-    const ico=node("span",undefined,"asset-icon");ico.append(icon(item.kind==="model"||item.kind==="model-pack"?"cube":item.kind==="movie"?"film":"image"));
+    const isModel=item.kind==="model"||item.kind==="model-pack";
+    const ico=assetTile(isModel?"model":item.kind==="movie"?"movie":item.kind==="texture"?"texture":"other",isModel?"cube":item.kind==="movie"?"film":item.kind==="texture"?"image":"list");
     const text=node("span",undefined,"asset-text");text.append(node("span",item.name,"asset-name"),node("span",(item.demo?"Synthetic · ":"")+(item.kind==="model"?"G1 model":item.kind==="model-pack"?"G1MX model pack":item.kind==="physics"?"G1P physics parameters":item.kind==="g1cox"?"G1COX compound collision":item.kind==="shader-set"?"G1S shader set":item.kind==="effect"?"G1E effect container":item.kind==="efpl"?"EFPL parameter payload":item.kind==="grp"?"GRP group descriptors":item.kind==="sid"?"SID shader bind table":item.kind==="shader-params"?"SWG shader parameters":item.kind==="effect-meta"?"G1EM effect metadata":item.kind==="rig-table"?"RIGBIN rig table":item.kind==="kids-records"?"KIDS object records":item.kind==="ktf2"?"KTF2 container":item.kind==="texinfo"?"TEXINFO table":item.kind==="texture-slots"?"KTS texture slots":item.kind==="g1co"?"G1CO collision":item.kind==="ktsr"?"KTSR sound bank":item.kind==="movie"?"Movie":item.kind==="ktid"?"KTID bind table":item.kind==="kidsobjdb"?"kidsobjdb records":item.kind==="oid"?"OID object table":item.kind==="mtl"?"MTL material list":item.kind==="kscl"?"KSCL node tree":item.kind==="oneoff"?"one-off FSR family":"G1 texture"),"asset-kind"));
     b.append(ico,text);b.addEventListener("click",()=>{
       sessionSelectionRevision++;
@@ -1225,11 +1291,9 @@ function folderStatus(){
       action.className="primary";
       action.textContent=next;
       $("viewer-start-choose").classList.toggle("viewer-entry-tile-primary", false);
-      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="↻";
       $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Choose a different folder or reconnect your saved local index.";
     } else {
       $("viewer-start-choose").classList.toggle("viewer-entry-tile-primary", true);
-      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="▣";
       $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Connect your installed game to organize its assets and discover related files.";
     }
   }
@@ -1364,7 +1428,7 @@ function listFolder(restoreFocus){
     for(const entry of entries){
       const b=node("button",undefined,"asset-row");b.type="button";
       b.dataset.folderKey=entry.key;
-      const ico=node("span",undefined,"asset-icon");ico.append(icon(entry.ext==="g1m"?"cube":entry.movie?"film":"image"));
+      const category=folderCategoryForEntry(entry),ico=assetTile(category,CATEGORY_ICONS[category]);
       const text=node("span",undefined,"asset-text");
       const label=entry.catalogMatch??entry.reference,summary=movieSummary(entry.movie);
       const evidence=entry.catalogMatch?"SHA-256 match":entry.reference?"ID hint":null;
@@ -1409,6 +1473,7 @@ function folderCategoryForEntry(entry){
   if(entry.ext==="g1t"||entry.ext==="texinfo")return "texture";
   return "other";
 }
+const CATEGORY_ICONS={model:"cube",texture:"image",movie:"film",other:"list"};
 function syncFolderCategoryRail(matches){
   const counts={all:matches.length,model:0,texture:0,movie:0,other:0};
   for(const entry of matches)counts[folderCategoryForEntry(entry)]++;
@@ -1429,6 +1494,8 @@ function selectFolderBrowserEntry(entry){
 function updateFolderSelectionInspector(){
   const entry=folder.entries.find(item=>item.key===folderBrowserSelectionKey);
   const button=$("folder-selection-open");
+  const tileKind=entry?folderCategoryForEntry(entry):"none";
+  syncSelectionTile("folder-selection-tile",tileKind,CATEGORY_ICONS[tileKind]??"folder");
   if(!entry){
     $("folder-selection-title").textContent="Choose an asset";
     $("folder-selection-summary").textContent="Select a result to see its local file details here.";
@@ -1483,7 +1550,7 @@ function listFavorites(restoreFocus){
       if(rec.kind==="folder"){ available=favoritesRecent.validateFolderIdentity(rec, folder.name, folder.entries); }
       if(!available){
         const b=document.createElement("button");b.type="button";b.className="asset-row";b.disabled=true;
-        const ico=document.createElement("span");ico.className="asset-icon";ico.textContent="★";
+        const ico=document.createElement("span");ico.className="asset-icon";ico.dataset.kind="saved";ico.textContent="★";
         const text=document.createElement("span");text.className="asset-text";
         const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
         const kind=document.createElement("span");kind.className="asset-kind";kind.textContent="Unavailable";
@@ -1493,7 +1560,7 @@ function listFavorites(restoreFocus){
         continue;
       }
       const b=document.createElement("button");b.type="button";b.className="asset-row";
-      const ico=document.createElement("span");ico.className="asset-icon";ico.textContent="★";
+      const ico=document.createElement("span");ico.className="asset-icon";ico.dataset.kind="saved";ico.textContent="★";
       const text=document.createElement("span");text.className="asset-text";
       const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
       text.append(name);b.append(ico,text);
@@ -1525,7 +1592,7 @@ function listRecent(){
     let count=0;
     for(const rec of matches){
       const b=document.createElement("button");b.type="button";b.className="asset-row";
-      const ico=document.createElement("span");ico.className="asset-icon";ico.textContent=" ";
+      const ico=document.createElement("span");ico.className="asset-icon";ico.dataset.kind="other";ico.append(icon(rec.ext==="g1m"||rec.kind==="model"||rec.kind==="demo"?"cube":rec.kind==="movie"||rec.ext==="bin"?"film":"image"));
       const text=document.createElement("span");text.className="asset-text";
       const name=document.createElement("span");name.className="asset-name";name.textContent=rec.name;
       text.append(name);
@@ -2064,6 +2131,7 @@ async function enableRemembering(){
 async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=storageVersion}={}){
   if(!files.length){folder.status="No supported files were selected.";folderStatus();return;}
   ++persistenceRevision;
+  const previousName=folder.name;
   // A re-selection of the same folder relinks the open model (see the reuse
   // branch); keep the selected surface identity to reapply it afterwards.
   const keptSurface=surface?textureItem(surface):null;
@@ -2090,6 +2158,18 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   currentHandle=handle;
   for(let i=0;i<files.length;i++)if(paths[i])folderPaths.set(files[i],paths[i]);
   folder.name=name||localPath(files[0]).split("/")[0]||"Selected folder";
+  if(previousName&&folder.name!==previousName){
+    folderQuery="";
+    libraryViewSearch.set("folder","");
+    typeFilters.folder="all";
+    folderBrowserCategory="all";
+    folderBrowserSelectionKey=null;
+    if(libraryTab==="folder"){
+      $("search").value="";
+      $("type-filter").value="all";
+    }
+    try{localStorage.setItem("eigetsu-folder-query-v1","");}catch{}
+  }
   folder.connected=true;
   pendingFolderMessage(folder.name);
   const relevant=[];
@@ -2315,9 +2395,12 @@ async function openFolderEntry(entry,{save=true,navigation=null,view="files"}={}
   const live=()=>request===navigationGeneration&&(!navigation||navigation.live());
   if(!live())return;
   if(!folder.connected){
+    if(libraryTab!=="folder")setLibraryTab("folder");
     folder.status=savedRecord&&!savedRecord.handle?"Re-select the saved folder before opening an asset.":
       savedRecord?"Reconnect the saved folder before opening an asset.":"Choose the game folder before opening an asset.";
-    folderStatus();$("folder-reconnect").focus();return;
+    folderStatus();
+    ($("viewer-start-saved").hidden?$("viewer-start-choose"):$("viewer-start-reconnect")).focus();
+    return;
   }
   if((folderOpening&&!navigation)||loading)return;
   const noteRecent=()=>void favoritesRecentStore.recordRecent({identity:"folder:"+folder.name+"|"+folderEntryIdentity(entry),kind:"folder",name:entry.name,folderName:folder.name,ext:entry.ext,path:entry.path,fileId:entry.fileId,descriptor:entry.descriptor,size:entry.size,lastModified:entry.lastModified,openedAt:Date.now()}).then(()=>{if(libraryTab==="folder"&&folder.connected)void refreshFolderRecent();}).catch(()=>{});
@@ -2417,7 +2500,8 @@ function getTexture(item,index,slice=0){
 }
 function ensureViewport(){
   if(!viewport){
-    viewport=new ModelViewport($("model-canvas"));
+    // Docks and Compare change the canvas shape, and the framing follows at the same zoom.
+    viewport=new ModelViewport($("model-canvas"),null,{preserveFitOnResize:true});
     viewport.setPreviewLight(persistedPreviewLight);
     viewport.setPreviewGloss(persistedPreviewGloss);
     viewport.setPreviewPointLight(persistedPreviewPointLight);
@@ -2698,6 +2782,7 @@ function setSurface(itemId,index,usage=null,mode="manual"){
   applySurface();return true;
 }
 let stageRows=[],stageModelId=null,autoSurfaces=[];
+let selectObjectDatabaseView=null;
 const STAGE_LIST_LIMIT=200;
 // One row per material stage. Stage indices address the loaded G1T entries in
 // load order, and out-of-range entries stay unresolved.
@@ -4654,11 +4739,26 @@ function stageFileId(value){
   const id=typeof value==="number"?value>>>0:parseInt(value,16);
   return Number.isFinite(id)?id>>>0:null;
 }
+// The placement canvas follows the theme surface. Pale yellow placement boxes
+// fall to about 1.1:1 on the light surface, so a deep amber (3.5:1 there, and
+// bright on the dark surface through the unchanged default) takes over where
+// the computed background is light. Display colour only; no geometry changes.
+function stageInstanceOverlayColor(){
+  const canvas=$("stage-placement-canvas");
+  if(!canvas||typeof getComputedStyle!=="function")return null;
+  const match=/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(getComputedStyle(canvas).backgroundColor||"");
+  if(!match)return null;
+  const channels=[1,2,3].map(i=>Number(match[i])/255)
+    .map(channel=>channel<=0.03928?channel/12.92:((channel+0.055)/1.055)**2.4);
+  const luminance=0.2126*channels[0]+0.7152*channels[1]+0.0722*channels[2];
+  return luminance>0.18?[0.561,0.416,0,1]:null;
+}
 function stagePlacementView(){
   if(stagePlacementViewport||stagePlacementFailure)return stagePlacementViewport;
   try{
     stagePlacementViewport=new ModelViewport($("stage-placement-canvas"));
     stagePlacementViewport.grid=false;
+    stagePlacementViewport.setStageInstanceOverlayColor(stageInstanceOverlayColor());
     // The free exploration camera is the standard navigation for the stage
     // view; the orbit camera stays available in the same viewport.
     stageExploreCamera=new ExploreCamera(stagePlacementViewport,{canvas:$("stage-placement-canvas"),
@@ -4795,6 +4895,7 @@ async function objdbStagePlacement(item,entry,namedProperties,objects,objectsByH
   if(view){
     try{
       view.setStageInstanceOverlay(placement.shapes);
+      view.setStageInstanceOverlayColor(stageInstanceOverlayColor());
       view.setStageInstanceVisible(!!$("stage-placement-toggle")?.checked);
       if(placement.shapes.length)view.frameLineOverlay("stageInstance");
     }catch(error){stagePlacementFailure=error?.message??String(error);}
@@ -6300,6 +6401,7 @@ function hideAssetPanels(){
 // stages or renders a demo item, and it does not create a WebGL context.
 function showNoSelection(){
   previewModelItem=null;stageModelId=null;autoSurfaces=[];
+  selectObjectDatabaseView?.(0);
   hideAssetPanels();
   releaseMovieUrl();stopKtsrAudio();ktsrCache=null;
   // Back can return here from a staged asset, so release what belonged to it.
@@ -6345,6 +6447,7 @@ function show(){
   previewModelItem=null;
   const changed=stageModelId!==item.id;
   if(changed){
+    selectObjectDatabaseView?.(0);
     $("cloth-mesh-overlay").checked=false;
     $("cloth-reconstruct-overlay").checked=true;
     const previous=library.find(x=>x.id===stageModelId);
@@ -6677,7 +6780,7 @@ function syncInventoryControls(){
 function resetCatalogFilters(){
   catalogFilters.ext="";catalogFilters.identity="";catalogFilters.duplicatesOnly=false;catalogFilters.category="";
   $("filter-ext").value="";$("filter-identity").value="";$("filter-duplicates").checked=false;
-  $("filter-category").value="";
+  $("filter-category").value="";syncCatalogCategoryRail();
 }
 function refreshInventoryModel(){
   if(inventory)inventory.model=buildCatalogModel({entries:inventory.entries,meta:inventory.meta,references:allReferenceEntries,personal:mergePersonalLabels(personal),identities:inventory.identities});
@@ -6750,7 +6853,7 @@ $("filter-duplicates").addEventListener("change",()=>{
   catalogFilters.duplicatesOnly=$("filter-duplicates").checked;catalogLimit=CATALOG_PAGE_SIZE;listInventory();
 });
 $("filter-category").addEventListener("change",()=>{
-  catalogFilters.category=$("filter-category").value;
+  catalogFilters.category=$("filter-category").value;syncCatalogCategoryRail();
   catalogLimit=CATALOG_PAGE_SIZE;
   if(inventory)listInventory();else listCatalog();
 });
@@ -6862,6 +6965,15 @@ function setCatalogLayout(layout){
   $("catalog-list-view").setAttribute("aria-pressed",String(layout==="list"));
   $("catalog-grid-view").setAttribute("aria-pressed",String(layout==="grid"));
 }
+// The category rail drives the existing select, which stays the single source.
+function syncCatalogCategoryRail(){
+  for(const button of document.querySelectorAll("[data-catalog-category]"))
+    button.setAttribute("aria-pressed",String(button.dataset.catalogCategory===$("filter-category").value));
+}
+for(const button of document.querySelectorAll("[data-catalog-category]"))button.addEventListener("click",()=>{
+  $("filter-category").value=button.dataset.catalogCategory;
+  $("filter-category").dispatchEvent(new Event("change",{bubbles:true}));
+});
 $("catalog-list-view").addEventListener("click",()=>setCatalogLayout("list"));
 $("catalog-grid-view").addEventListener("click",()=>setCatalogLayout("grid"));
 $("catalog-open").addEventListener("click",async()=>{
@@ -6899,6 +7011,7 @@ $("label-model").addEventListener("click",()=>{
   $("label-dialog").showModal();
 });
 $("label-close").addEventListener("click",()=>$("label-dialog").close());
+$("label-cancel").addEventListener("click",()=>$("label-dialog").close());
 $("label-form").addEventListener("submit",e=>{
   e.preventDefault();const item=selected();if(!item||item.demo||!item.sha256)return;
   let label;
@@ -6913,11 +7026,23 @@ $("label-form").addEventListener("submit",e=>{
   if(!saved)$("catalog-message").textContent="Browser storage is unavailable. This label will last for this session only.";
 });
 $("label-form").addEventListener("input",()=>$("label-evidence").setCustomValidity(""));
-$("catalog-remove").addEventListener("click",()=>{
-  const entry=personal.find(x=>x.id===catalogSelection);if(!entry||!confirm("Remove this personal label from this browser?"))return;
+// Removing a personal label asks in-app; focus starts on Keep label.
+let labelRemoveTarget=null;
+function removePersonalLabelById(id){
+  const entry=personal.find(x=>x.id===id);if(!entry)return;
   personal=personal.filter(x=>x.id!==entry.id);const saved=savePersonal();catalogSelection=null;refreshInventoryModel();refreshFolderLabels();listCatalog();
   if(!saved)$("catalog-message").textContent="Browser storage is unavailable. The saved label may return after reload.";
+}
+$("catalog-remove").addEventListener("click",()=>{
+  const entry=personal.find(x=>x.id===catalogSelection);if(!entry)return;
+  labelRemoveTarget=entry.id;
+  $("label-remove-dialog").showModal();
+  $("label-remove-keep").focus();
 });
+$("label-remove-keep").addEventListener("click",()=>{labelRemoveTarget=null;$("label-remove-dialog").close();});
+$("label-remove-confirm").addEventListener("click",()=>{const id=labelRemoveTarget;labelRemoveTarget=null;$("label-remove-dialog").close();removePersonalLabelById(id);});
+// Escape, Keep and Remove all return focus to the trigger; a hidden trigger simply keeps it.
+$("label-remove-dialog").addEventListener("close",()=>$("catalog-remove").focus());
 $("file-input").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";await openFiles(files);});
 $("file-input").addEventListener("cancel",()=>{requestedCatalogHash=null;});
 $("type-filter").addEventListener("change",()=>{
@@ -7192,7 +7317,9 @@ function buildMeshGroups(item){
     renderGroups();syncListControls();applyMeshVisibilityAction();
     markModelStateCustom();
   });
-  const counter=node("span",undefined,"mesh-group-counter");counter.id="mesh-group-visible";toolbar.append(counter);
+  // The visible-group counter sits with the Show control below, not in the
+  // preset toolbar.
+  const counter=node("span",undefined,"mesh-group-counter");counter.id="mesh-group-visible";
 
   // Model state: Default resolves shared folder parts, All shows every
   // group, Custom keeps the manual selection and Reset re-applies Default.
@@ -7670,7 +7797,24 @@ function buildMeshGroups(item){
     }catch(error){if(generation===view.generation)reportStatus(error.message);}
   }
 
-  list.append(presetsLabel,toolbar,stateLabel,stateBar,stateBrief,advancedLabel,advancedBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
+  // Round-2 approved grouping: one Show control with the segmented model
+  // state, a More presets fold for the heuristic buttons, the group list and
+  // saved sets. Same nodes, ids and handlers as before.
+  stateBar.classList.add("px-segment");
+  const show=node("section",undefined,"px-group px-show");
+  show.append(node("h3","Show","px-group-title"),stateLabel,stateBar,counter,stateBrief);
+  const morePresets=node("details",undefined,"px-disc");
+  const moreSummary=node("summary");
+  moreSummary.append(node("span","More presets"),node("span","Viewer heuristics","px-tag"));
+  morePresets.append(moreSummary,presetsLabel,toolbar,advancedLabel,advancedBar);
+  show.append(morePresets);
+  const groups=node("section",undefined,"px-group px-groups");
+  groups.append(node("h3","Mesh groups","px-group-title"),filters,listsBar,content);
+  const setsFold=node("details",undefined,"px-disc");
+  const setsSummary=node("summary");
+  setsSummary.append(node("span","Saved visibility sets"));
+  setsFold.append(setsSummary,setsPanel);
+  list.append(show,stateStatus,coherentPreview,groups,setsFold);
   renderListControls();renderGroups();applyMeshGroups();
   const initialFolderGeneration=folderGeneration;
   // An inactive model's inspector was detached when the folder changed.
@@ -8346,25 +8490,38 @@ window.addEventListener("drop",async e=>{
 // Presets only set panel sizes and collapsed states; they never change what the
 // viewer can do. Standard/Research mode (Phase 4) stays independent of them.
 const LAYOUT_PRESETS={
-  balanced:{library:280,inspector:274,timeline:150,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false},
-  viewport:{library:280,inspector:274,timeline:150,libraryCollapsed:true,inspectorCollapsed:true,timelineCollapsed:true},
-  research:{library:300,inspector:420,timeline:170,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false}
+  balanced:{library:280,inspector:320,timeline:56,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false},
+  viewport:{library:280,inspector:320,timeline:56,libraryCollapsed:true,inspectorCollapsed:true,timelineCollapsed:true},
+  research:{library:300,inspector:440,timeline:56,libraryCollapsed:false,inspectorCollapsed:false,timelineCollapsed:false}
 };
+const LAYOUT_VERSION=2;
+const PANEL_LIMITS={library:[260,420],inspector:[280,520],timeline:[48,260]};
 function readWorkspaceLayout(){
   try{
     const saved=JSON.parse(localStorage.getItem(LAYOUT_KEY)||"null");
-    if(saved&&typeof saved==="object")
-      return {...LAYOUT_PRESETS.balanced,...saved,preset:LAYOUT_PRESETS[saved.preset]?saved.preset:"balanced"};
+    if(saved&&typeof saved==="object"){
+      // Carry the new defaults forward for values matching the saved preset.
+      if(saved.version!==LAYOUT_VERSION){
+        const technical=saved.preset==="research";
+        const preset=Object.hasOwn(LAYOUT_PRESETS,saved.preset)?LAYOUT_PRESETS[saved.preset]:LAYOUT_PRESETS.balanced;
+        if(saved.inspector==null||saved.inspector===(technical?420:274))saved.inspector=preset.inspector;
+        if(saved.timeline==null||saved.timeline===(technical?170:150))saved.timeline=preset.timeline;
+        saved.version=LAYOUT_VERSION;
+      }
+      for(const [key,[min,max]] of Object.entries(PANEL_LIMITS))
+        if(key in saved)saved[key]=Number.isFinite(saved[key])?Math.max(min,Math.min(max,saved[key])):LAYOUT_PRESETS.balanced[key];
+      return {...LAYOUT_PRESETS.balanced,...saved,preset:Object.hasOwn(LAYOUT_PRESETS,saved.preset)?saved.preset:"balanced"};
+    }
   }catch{}
-  return {...LAYOUT_PRESETS.balanced,preset:"balanced"};
+  return {...LAYOUT_PRESETS.balanced,preset:"balanced",version:LAYOUT_VERSION};
 }
 function saveWorkspaceLayout(){
   try{localStorage.setItem(LAYOUT_KEY,JSON.stringify(workspaceLayout));}catch{}
 }
 function applyWorkspaceLayout(){
   const layout=workspaceLayout;
-  document.documentElement.style.setProperty("--library-width",(layout.libraryCollapsed?34:layout.library)+"px");
-  document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
+  document.documentElement.style.setProperty("--library-width",(layout.libraryCollapsed?0:layout.library)+"px");
+  document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?0:layout.inspector)+"px");
   document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
   document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
   refreshPrimaryWorkspaceNav();
@@ -8385,22 +8542,18 @@ function applyWorkspaceLayout(){
   $("timeline-collapse").setAttribute("aria-pressed",String(layout.timelineCollapsed));
   $("timeline-collapse").textContent=layout.timelineCollapsed?"▸":"▾";
   $("timeline-collapse").setAttribute("aria-label",layout.timelineCollapsed?"Expand timeline":"Collapse timeline");
-  $("collapse-library").textContent="‹";
   $("collapse-library").setAttribute("aria-controls","library-list");
   $("collapse-library").setAttribute("aria-expanded",String(!layout.libraryCollapsed));
-  $("expand-library").textContent="›";
   $("expand-library").setAttribute("aria-controls","library-list");
   $("expand-library").setAttribute("aria-expanded",String(!layout.libraryCollapsed));
-  $("collapse-inspector").textContent="›";
   $("collapse-inspector").setAttribute("aria-controls","preview-inspector");
   $("collapse-inspector").setAttribute("aria-expanded",String(!layout.inspectorCollapsed));
-  $("expand-inspector").textContent="‹";
   $("expand-inspector").setAttribute("aria-controls","preview-inspector");
   $("expand-inspector").setAttribute("aria-expanded",String(!layout.inspectorCollapsed));
 }
 function applyPreset(name){
   const preset=LAYOUT_PRESETS[name]??LAYOUT_PRESETS.balanced;
-  workspaceLayout={...LAYOUT_PRESETS.balanced,...preset,preset:LAYOUT_PRESETS[name]?name:"balanced"};
+  workspaceLayout={...LAYOUT_PRESETS.balanced,...preset,preset:LAYOUT_PRESETS[name]?name:"balanced",version:LAYOUT_VERSION};
   applyWorkspaceLayout();saveWorkspaceLayout();
 }
 function setupSplitters(){
@@ -8435,16 +8588,20 @@ function setupSplitters(){
       else if(axis==="y"&&event.key==="ArrowDown")delta=-step;
       else if(event.key==="Enter"||event.key===" "){
         workspaceLayout[collapse]=!workspaceLayout[collapse];
-        applyWorkspaceLayout();saveWorkspaceLayout();event.preventDefault();return;
+        applyWorkspaceLayout();saveWorkspaceLayout();event.preventDefault();
+        // A collapsed dock takes its splitter with it, so hand focus to the
+        // control that brings the dock back.
+        if(axis==="x"&&workspaceLayout[collapse])$("expand-"+key).focus({preventScroll:true});
+        return;
       }else return;
       event.preventDefault();
       workspaceLayout[key]=Math.max(min,Math.min(max,workspaceLayout[key]+delta));
       workspaceLayout[collapse]=false;applyWorkspaceLayout();saveWorkspaceLayout();
     });
   };
-  setup($("splitter-library"),{key:"library",min:280,max:420,axis:"x",pointer:1,collapse:"libraryCollapsed"});
-  setup($("splitter-inspector"),{key:"inspector",min:220,max:480,axis:"x",pointer:-1,collapse:"inspectorCollapsed"});
-  setup($("splitter-timeline"),{key:"timeline",min:80,max:260,axis:"y",pointer:-1,collapse:"timelineCollapsed"});
+  setup($("splitter-library"),{key:"library",min:PANEL_LIMITS.library[0],max:PANEL_LIMITS.library[1],axis:"x",pointer:1,collapse:"libraryCollapsed"});
+  setup($("splitter-inspector"),{key:"inspector",min:PANEL_LIMITS.inspector[0],max:PANEL_LIMITS.inspector[1],axis:"x",pointer:-1,collapse:"inspectorCollapsed"});
+  setup($("splitter-timeline"),{key:"timeline",min:PANEL_LIMITS.timeline[0],max:PANEL_LIMITS.timeline[1],axis:"y",pointer:-1,collapse:"timelineCollapsed"});
   for(const [panel,key] of [["library","libraryCollapsed"],["inspector","inspectorCollapsed"]]){
     for(const collapsed of [true,false]){
       const button=$(`${collapsed?"collapse":"expand"}-${panel}`);
@@ -8709,11 +8866,16 @@ function setupDiagnostics(){
   renderDiagnostics();
 }
 function setDistractionFree(on){
+  const was=document.body.classList.contains("distraction-free");
   document.body.classList.toggle("distraction-free",on);
   const button=$("fullscreen-toggle");
   button.setAttribute("aria-pressed",String(on));
   button.setAttribute("aria-label",on?"Exit fullscreen workspace":"Enter fullscreen workspace");
   button.textContent=on?"Exit fullscreen":"Enter fullscreen";
+  if(was===on)return;
+  const active=document.activeElement;
+  if(on)$("exit-fullscreen").focus({preventScroll:true});
+  else if(active===$("exit-fullscreen")||active===document.body)$("stage-fullscreen").focus({preventScroll:true});
 }
 async function toggleFullscreen(){
   const on=!document.body.classList.contains("distraction-free");
@@ -8725,7 +8887,7 @@ async function toggleFullscreen(){
   }catch{}
 }
 function setupFullscreen(){
-  $("fullscreen-toggle").addEventListener("click",()=>void toggleFullscreen());
+  for(const id of ["fullscreen-toggle","stage-fullscreen","exit-fullscreen"])$(id).addEventListener("click",()=>void toggleFullscreen());
   document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)setDistractionFree(false);});
   document.addEventListener("keydown",event=>{
     if(event.key==="Escape"&&document.body.classList.contains("distraction-free")&&!document.fullscreenElement)
@@ -8813,6 +8975,10 @@ function updateWorkspaceStatus(){
     "Indexing"+(progress?" "+progress.percent+"% ("+fmt(progress.done)+" / "+fmt(progress.total)+")":"…"):
     looseProgress?"Preparing "+fmt(looseProgress.done)+" / "+fmt(looseProgress.total):
     folder.connected?"Indexing: idle":"Indexing: -";
+  $("status-indexing").dataset.idle=String(!folder.indexing&&!looseProgress);
+  $("status-cache").dataset.idle=String(!saved);
+  for(const button of document.querySelectorAll('[data-empty-preview-action="folder"]'))
+    button.textContent=folder.connected?"Browse game folder":"Connect game folder";
   // Saved entries may include motion and database files that are not browsable
   // in the folder rail. Count the same kinds as filterFolderAssets, once per snapshot.
   $("status-cache").textContent=saved?"Saved index · "+fmt(savedBrowsableCount(saved))+" browsable files":"Index not saved";
@@ -8827,11 +8993,14 @@ function organizeModelControls(){
   const controls=$("model-controls");
   if(!controls||controls.dataset.organized)return;
   controls.dataset.organized="1";
+  // Round-2 approved grouping: the pack entry and submesh stay first, the
+  // wireframe joins the shading fold, and the motion controls form their own
+  // Motion group. Same nodes, ids and handlers; only placement changes.
   const groupOfId={};
-  for(const id of ["g1mx-entry-label","g1mx-entry-note","submesh","submesh-note","mesh-groups","wire"])groupOfId[id]="meshes";
-  for(const id of ["surface","surface-entry-label","surface-warning","toon-toggle","toon-note","toon-status","sampler-panel"])groupOfId[id]="materials";
-  for(const id of ["motion-load","motion-clear","motion-input","motion-camera-panel","motion-unknown","motion-discover","motion-discovery-status","motion-discovery-list"])groupOfId[id]="animation";
-  const groups={meshes:"Meshes & visibility",materials:"Material preview & sampler",animation:"Animation & discovery"};
+  for(const id of ["g1mx-entry-label","g1mx-entry-note","submesh","submesh-note","mesh-groups"])groupOfId[id]="meshes";
+  for(const id of ["wire","surface","surface-entry-label","surface-warning","toon-toggle","toon-note","toon-status","sampler-panel"])groupOfId[id]="materials";
+  for(const id of ["motion-actions-group","motion-input","motion-camera-panel","motion-unknown","motion-discover","motion-discovery-status","motion-discovery-list"])groupOfId[id]="animation";
+  const groups={meshes:"Meshes & visibility",materials:"Shading and textures",animation:"Motion"};
   const runs=new Map(Object.keys(groups).map(key=>[key,[]]));
   let current=null;
   for(const child of [...controls.children]){
@@ -8850,6 +9019,25 @@ function organizeModelControls(){
     nodes[0].before(details);
     for(const node of nodes)details.append(node);
   }
+  // The toon ramp folds as Experimental and the sampler defaults note folds
+  // like every other disclosure; the tag says what a visitor is looking at.
+  const fold=(title,tag,nodes)=>{
+    nodes=nodes.filter(Boolean);
+    if(!nodes.length)return null;
+    const details=document.createElement("details");
+    details.className="px-disc";
+    const summary=document.createElement("summary");
+    const heading=document.createElement("span");
+    heading.textContent=title;
+    summary.append(heading);
+    if(tag){const tagNode=document.createElement("span");tagNode.className="px-tag";tagNode.textContent=tag;summary.append(tagNode);}
+    details.append(summary);
+    nodes[0].before(details);
+    for(const node of nodes)details.append(node);
+    return details;
+  };
+  fold("Toon ramp","Experimental",[$("toon-toggle")?.closest("label"),$("toon-note"),$("toon-status")]);
+  fold("About sampler defaults","",[$("sampler-panel")?.querySelector(":scope>.field-note:not([id])")]);
 }
 let inspectorTabSelect=null;
 function setupInspectorTabs(){
@@ -8865,6 +9053,9 @@ function setupInspectorTabs(){
       const element=$(id),panel=$("inspector-panel-"+name);
       if(element&&panel)panel.append(element);
     }
+  // The open texture comes first in the Textures tab (round-2 approved).
+  const texturesPanel=$("inspector-panel-textures");
+  if(texturesPanel&&$("texture-controls"))texturesPanel.prepend($("texture-controls"));
   const tabs=[...host.querySelectorAll('[role="tab"]')];
   const select=(name,focus=false)=>{
     for(const tab of tabs){
@@ -8968,6 +9159,8 @@ function setupMoreNav(){
       if(note){ note.textContent='That section is not available for the current asset.'; }
       return;
     }
+    // Folded targets open first (round-2 approved jump behaviour).
+    for(let fold=target?.closest("details");fold;fold=fold.parentElement?.closest("details"))fold.open=true;
     if(tab && inspectorTabSelect) inspectorTabSelect(tab,false);
     // allow layout to settle after tab switch/disclosure
     requestAnimationFrame(()=>{
@@ -8989,6 +9182,308 @@ function setupMoreNav(){
     new MutationObserver(()=>syncMoreNav()).observe(target,{attributes:true,attributeFilter:['hidden','style','class']});
   }
   syncMoreNav();
+}
+// Round-2 approved: record types the open file lacks fold into one line
+// instead of listing empty tables. Present types keep their place; the fold
+// re-sorts as the decoded counts arrive.
+function foldAbsentRecordTypes(){
+  const sections=["standard-bindings","standard-shaders","standard-physics","standard-sound"]
+    .map($).concat([...document.querySelectorAll("#inspector-panel-more>.inspector-section,#inspector-panel-more .inspector-section")])
+    .filter((x,i,l)=>x&&x.querySelector(":scope>.raw-disclosure")&&l.indexOf(x)===i);
+  for(const section of sections){
+    const rows=[...section.querySelectorAll(":scope>.raw-disclosure")];
+    if(!rows.length)continue;
+    const box=document.createElement("details");
+    box.className="px-disc px-absent";
+    const sum=document.createElement("summary");
+    box.append(sum);
+    section.append(box);
+    const markers=new Map(rows.map(r=>{const c=document.createComment("");r.before(c);return [r,c];}));
+    const sort=()=>{
+      let n=0;
+      for(const r of rows){
+        const chip=r.querySelector(".chip");
+        const none=/^0 /.test(chip?.textContent.trim()??"");
+        if(none){n++;if(r.parentElement!==box)box.append(r);}
+        else if(r.parentElement===box)markers.get(r).after(r);
+      }
+      sum.textContent=n+" record type"+(n===1?"":"s")+" not in this file";
+      box.hidden=!n;
+      section.dataset.pxEmpty=String(n===rows.length);
+    };
+    sort();
+    for(const r of rows){const c=r.querySelector(".chip");if(c)new MutationObserver(sort).observe(c,{childList:true,characterData:true,subtree:true});}
+  }
+}
+// ---- Round-2 approved layout: research, stage data views, movie, compare, studio ----
+// These regroup controls that already exist (same nodes, ids and handlers);
+// they add no data and change no playback, decoding or game semantics.
+function roundTwoDisc(title,tag,nodes,cls=""){
+  nodes=nodes.filter(Boolean);
+  if(!nodes.length)return null;
+  const d=document.createElement("details");
+  d.className="px-disc"+(cls?" "+cls:"");
+  const s=document.createElement("summary");
+  const heading=document.createElement("span");
+  heading.textContent=title;
+  s.append(heading);
+  if(tag){const t=document.createElement("span");t.className="px-tag";t.textContent=tag;s.append(t);}
+  d.append(s);
+  nodes[0].before(d);
+  for(const n of nodes)d.append(n);
+  return d;
+}
+function openResearchDomain(domain){
+  for(const pane of document.querySelectorAll("#research-area .research-domain"))pane.open=pane===domain;
+}
+// Research: one domain at a time, picked from the sticky list; record cards
+// keep their heading with the raw-fields switch and their links below.
+function setupResearchDomains(){
+  const area=$("research-area");
+  if(!area)return;
+  const doms=[...area.querySelectorAll(".research-domain")];
+  const links=[...area.querySelectorAll(".research-domain-list-items .research-crosslink")];
+  const sync=()=>links.forEach(l=>{l.setAttribute("aria-pressed",String(!!$(l.dataset.researchDomain)?.open));});
+  for(const d of doms){
+    d.querySelector("summary").addEventListener("click",event=>{
+      event.preventDefault();
+      d.open=!d.open;
+    });
+    d.addEventListener("toggle",()=>{
+      if(d.open)openResearchDomain(d);
+      sync();
+      area.dataset.pxOpen=String(doms.some(x=>x.open));
+    });
+  }
+  sync();
+  for(const r of area.querySelectorAll(".research-hub-row")){
+    const h=r.querySelector("h4"),t=r.querySelector(".raw-fields-toggle")?.closest("label");
+    if(h&&t){
+      const head=document.createElement("div");
+      head.className="px-headrow";
+      h.before(head);
+      head.append(h,t);
+    }
+    const buttons=[...r.querySelectorAll(":scope>.text-button")];
+    if(buttons.length){
+      const row=document.createElement("div");
+      row.className="px-links";
+      buttons[0].before(row);
+      for(const b of buttons)row.append(b);
+    }
+  }
+}
+// Stage data views: table first, evidence prose folded below; the object
+// database gets Records/Stages/Stage view tabs; the stage view gets one
+// camera bar and movement only when moving.
+function setupStageDataViews(){
+  for(const w of document.querySelectorAll(".bind-wrap")){
+    if(w.id==="movie-wrap"||w.id==="g1co-wrap")continue;
+    const s=w.querySelector(":scope>.bind-summary"),r=w.querySelector(":scope>.stage-research-link");
+    if(s&&r){
+      const head=document.createElement("div");
+      head.className="px-stagehead";
+      s.before(head);
+      head.append(s,r);
+    }
+    const notes=[...w.querySelectorAll(":scope>.field-note")].filter(n=>/^kscl-.*note$/.test(n.id)||!/status/.test(n.id)&&(!/note$/.test(n.id)||n.textContent.length>200));
+    for(const n of notes){
+      if(!/evidence|^kscl/.test(n.id)&&n.textContent.length<140&&n.id)continue;
+      const d=roundTwoDisc("Evidence and limits","",[n],"px-evidence");
+      if(!d)continue;
+      w.append(d);
+      if(/^kscl-preview/.test(n.id))d.querySelector("summary>span").textContent="About the layout preview";
+    }
+  }
+  const st=$("stage-block");
+  if(st&&$("stage-evidence")){
+    const d=roundTwoDisc("Evidence and limits","",[$("stage-evidence")],"px-evidence");
+    if(d)st.append(d);
+  }
+  // Reconstructed stage view.
+  const host=$("stage-placement"),mode=$("stage-camera-mode");
+  if(host&&mode){
+    window.addEventListener("eigetsu:themechange",()=>{
+      if(stagePlacementViewport)stagePlacementViewport.setStageInstanceOverlayColor(stageInstanceOverlayColor());
+    });
+    const title=document.createElement("h3");
+    title.className="px-group-title";
+    title.textContent="Reconstructed stage view";
+    const tag=document.createElement("span");
+    tag.className="px-tag";
+    tag.textContent="Inferred";
+    title.append(tag);
+    host.prepend(title);
+    const bar=document.createElement("div");
+    bar.className="px-stagebar";
+    const placementToggle=$("stage-placement-toggle")?.closest("label");
+    for(const n of [placementToggle,$("stage-camera")])if(n)bar.append(n);
+    $("stage-placement-canvas").before(bar);
+    const rows=[...$("stage-camera").querySelectorAll(".stage-camera-row")];
+    const movement=roundTwoDisc("Movement","",[rows[1],rows[2]]);
+    if(movement){
+      const sync=()=>{movement.open=mode.value!=="orbit";};
+      mode.addEventListener("change",sync);
+      sync();
+    }
+    $("stage-placement-canvas").after($("stage-camera-guide"));
+    roundTwoDisc("Placement evidence","",[$("stage-placement-evidence")],"px-evidence");
+    setupObjectDatabase(host);
+    roundTwoDisc("Real meshes","Large local load",[$("stage-real-mesh")]);
+    roundTwoDisc("Real mesh evidence","",[$("stage-real-mesh-evidence")],"px-evidence");
+  }
+}
+// Object database: records, stage list and stage view each get the full area.
+function setupObjectDatabase(view){
+  const wrap=$("objdb-wrap"),records=$("objdb-scroll"),block=$("stage-block");
+  if(!wrap||!records||!block)return;
+  const panels=[["Records",[records,$("objdb-detail")]],["Stages",[block]],["Stage view",[view]]];
+  const bar=document.createElement("div");
+  bar.className="px-tabs";
+  bar.setAttribute("role","group");
+  bar.setAttribute("aria-label","Object database view");
+  records.before(bar);
+  block.after(view);
+  const note=node("p","Select an object in Stages to see where it is placed.","field-note");
+  let current=0;
+  const buttons=panels.map(([name],i)=>{
+    const b=document.createElement("button");
+    b.type="button";
+    b.textContent=name;
+    b.addEventListener("click",()=>show(i));
+    bar.append(b);
+    return b;
+  });
+  bar.after(note);
+  const show=i=>{
+    current=i;
+    panels.forEach(([,nodes],k)=>{
+      buttons[k].setAttribute("aria-pressed",String(k===i));
+      for(const n of nodes)n.classList.toggle("px-off",k!==i);
+    });
+    note.hidden=!(i===2&&view.hidden);
+  };
+  const go=node("button","Show in Stage view","secondary px-go");
+  go.type="button";
+  go.addEventListener("click",()=>{show(2);buttons[2].focus();});
+  $("stage-detail-summary").after(go);
+  const watchView=()=>{go.hidden=view.hidden;note.hidden=!(current===2&&view.hidden);};
+  watchView();
+  new MutationObserver(watchView).observe(view,{attributes:true,attributeFilter:["hidden"]});
+  selectObjectDatabaseView=show;
+  show(0);
+}
+// Movie player: one icon transport row with the same names for screen
+// readers; settings grouped by purpose.
+function setupMovieTransport(){
+  const names={mute:"Mute",restart:"Restart",back:"Back 5 seconds",play:"Play",forward:"Forward 5 seconds","settings-button":"Settings",fullscreen:"Fullscreen"};
+  for(const [k,v] of Object.entries(names)){
+    const b=$("local-cinema-"+k);
+    if(!b)continue;
+    b.title=v;
+    const sync=()=>{
+      b.dataset.px=b.textContent.trim().toLowerCase();
+      if(!["back","forward"].includes(k))b.title=b.textContent.trim()||v;
+    };
+    sync();
+    new MutationObserver(sync).observe(b,{childList:true,characterData:true,subtree:true});
+  }
+  const c=document.querySelector(".local-cinema-controls");
+  if(c&&$("local-cinema-time"))c.prepend($("local-cinema-time"));
+  const s=$("local-cinema-settings");
+  if(!s)return;
+  const groupNodes=(title,nodes)=>{
+    nodes=nodes.filter(Boolean);
+    if(!nodes.length)return null;
+    const g=document.createElement("section");
+    g.className="px-group";
+    const h=document.createElement("h3");
+    h.className="px-group-title";
+    h.textContent=title;
+    nodes[0].before(g);
+    g.append(h,...nodes);
+    return g;
+  };
+  const tracks=[...s.querySelectorAll("[data-cinema-track]")].map(i=>i.closest("label"));
+  groupNodes("Sound",[$("local-cinema-volume")?.closest("label"),...tracks,$("local-cinema-tracks")]);
+  groupNodes("Captions",[$("local-cinema-caption-autolink")?.closest("label"),$("local-cinema-caption-file")?.closest("label")]);
+  const note=s.querySelector(":scope>p");
+  if(note){
+    s.append(note);
+    note.classList.add("px-privacy");
+  }
+}
+// Compare: one tool row per pane and a way out of the empty state.
+function setupCompareLayout(){
+  const d=document.querySelector(".compare-limits");
+  if(d)d.querySelector("summary").textContent="Limits";
+  for(const k of ["a","b"]){
+    const pane=$("compare-pane-"+k);
+    if(!pane)continue;
+    const tools=document.createElement("div");
+    tools.className="px-panetools";
+    const nodes=[$("compare-mesh-"+k)?.closest("label"),pane.querySelector(".compare-texture-control"),$("compare-appearance-"+k)].filter(Boolean);
+    if(nodes.length){
+      for(const n of nodes)tools.append(n);
+      pane.append(tools);
+    }
+    const state=$("compare-state-"+k);
+    if(!state)continue;
+    const open=document.createElement("button");
+    open.type="button";
+    open.className="secondary";
+    open.textContent="Open files";
+    open.addEventListener("click",()=>$("open").click());
+    const sync=()=>{
+      const none=/No local models/i.test(state.textContent);
+      if(none&&!state.contains(open))state.append(open);
+    };
+    sync();
+    new MutationObserver(sync).observe(state,{childList:true,characterData:true,subtree:true});
+  }
+}
+// Studio: pose, parts and view first; local files and physics after.
+function setupStudioLayout(){
+  const side=document.querySelector(".studio-inspector");
+  if(!side)return;
+  const cards=[...side.querySelectorAll(":scope>.studio-card")];
+  const [pose,charm,links,scene,credit]=cards;
+  if(!credit||!pose)return;
+  const poseNotes=[...pose.querySelectorAll(":scope>.field-note:not([id])")];
+  let filesGroup=null,partsGroup=null;
+  const fileNodes=[pose.querySelector('label[for="studio-approved-files"]'),$("studio-approved-files"),$("studio-loaded-state"),$("studio-use-synthetic"),...poseNotes].filter(Boolean);
+  if(fileNodes.length){
+    const g=document.createElement("section");
+    g.className="px-group studio-card";
+    const h=document.createElement("h3");
+    h.className="px-group-title";
+    h.textContent="Local files";
+    fileNodes[0].before(g);
+    g.append(h,...fileNodes);
+    if(poseNotes.length){
+      const d=roundTwoDisc("How files are checked","",poseNotes);
+      if(d)g.append(d);
+    }
+    filesGroup=g;
+  }
+  if($("studio-parts")){
+    const g=document.createElement("section");
+    g.className="px-group studio-card";
+    const h=document.createElement("h3");
+    h.className="px-group-title";
+    h.textContent="Parts";
+    $("studio-parts").before(g);
+    g.append(h,$("studio-parts"));
+    partsGroup=g;
+  }
+  side.prepend(pose);
+  pose.after(...[partsGroup,scene,filesGroup,charm,links,credit].filter(Boolean));
+  const charmNotes=[...charm.querySelectorAll(":scope>.field-note,.studio-charm-controls>.field-note:not([id])")];
+  charmNotes.forEach((n,i)=>roundTwoDisc(i?"About this motion":"Sidecar requirements","",[n]));
+  const sh=scene.querySelector("h3");
+  if(sh)sh.textContent="View";
+  const ln=links.querySelector(":scope>.field-note");
+  if(ln)roundTwoDisc("What the pin proves","",[ln]);
 }
 // ---- Inspector mode (Standard / Research) ----
 // Presentation only: the mode discloses the research area and its badge; it
@@ -9028,11 +9523,12 @@ function setupInspectorMode(){
   // Placeholder backlinks open the Standard counterpart and focus it.
   for(const link of document.querySelectorAll(".research-backlink"))
     link.addEventListener("click",()=>{
+      if(document.querySelector("#preview-inspector>.inspector-content")?.hidden)
+        setInspectorMode("standard",{save:false});
       inspectorTabSelect?.(link.dataset.standardTab||"overview",true);
       const target=link.dataset.standardTarget?$(link.dataset.standardTarget):null;
       if(!target)return;
-      const disclosure=target.closest("details");
-      if(disclosure)disclosure.open=true;
+      for(let fold=target.closest("details");fold;fold=fold.parentElement?.closest("details"))fold.open=true;
       target.scrollIntoView?.({block:"start"});
       const focusable=target.matches("summary,button,[href],[tabindex]")?target:
         target.querySelector("summary,button,[href],[tabindex]")??target;
@@ -9246,7 +9742,7 @@ function setupResearchFields(){
       // the link instead of leaving it on an unrelated control.
       if(!target||target.hidden)return;
       target.scrollIntoView?.({block:"start"});
-      const focusTarget=target.querySelector("[tabindex]")??target;
+      const focusTarget=[...target.querySelectorAll("[tabindex]")].find(node=>node.getClientRects().length)??target;
       if(!focusTarget.hasAttribute("tabindex"))focusTarget.setAttribute("tabindex","-1");
       focusTarget.focus?.({preventScroll:true});
     });
@@ -9256,7 +9752,7 @@ function setupResearchFields(){
     link.addEventListener("click",()=>{
       setInspectorMode("research");
       const domain=$(link.dataset.relatedDomain??link.dataset.researchDomain);
-      if(domain)domain.open=true;
+      if(domain)openResearchDomain(domain);
       const head=$("research-"+(link.dataset.relatedFamily??link.dataset.researchFamily)+"-head");
       if(!head)return;
       head.scrollIntoView?.({block:"center"});
@@ -9269,7 +9765,7 @@ function setupResearchFields(){
       setInspectorMode("research");
       const domain=$(link.dataset.researchDomain);
       if(!domain)return;
-      domain.open=true;
+      openResearchDomain(domain);
       domain.scrollIntoView?.({block:"start"});
       // A summary is focusable in current browsers, but tabindex="-1" makes the
       // programmatic focus explicit and observable in every engine.
@@ -9317,6 +9813,12 @@ function initWorkspaceShell(){
   setupFullscreen();
   setupViewportResize();
   setupInspectorTabs();
+  foldAbsentRecordTypes();
+  setupResearchDomains();
+  setupStageDataViews();
+  setupMovieTransport();
+  setupCompareLayout();
+  setupStudioLayout();
   setupInspectorMode();
   setupResearchFields();
   setupResearchResize();
@@ -9465,7 +9967,11 @@ function renderCompareState(state){
     }
     // Controller state is authoritative: never preserve a stale DOM value.
     ui.select.value=state.models.some(m=>m.id===s.modelId)?s.modelId:"";
-    ui.state.textContent=s.message||"";
+    const message=s.message||"";
+    if(ui.message!==message){
+      ui.state.textContent=message;
+      ui.message=message;
+    }
     ui.state.hidden=!s.message;
     ui.name.textContent=s.status==="ready"?s.name:"No local model selected";
     const identity=s.identity;
@@ -9844,6 +10350,8 @@ function refreshPrimaryWorkspaceNav(){
     button.setAttribute("aria-pressed",String(selected));
     if(selected)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");
   }
+  $("viewer-workspace-label").textContent=
+    {folder:"Game folder",catalog:"Catalog",preview:"Preview",compare:"Compare",studio:"Iori Mounting Studio"}[active];
 }
 function refreshStudioToggle(){
   const button=$("studio-toggle");if(!button)return;
@@ -10306,21 +10814,18 @@ function applyDeepLink({fromHistory=false}={}){
     if((state.view??"files")!==libraryTab)setLibraryTab(state.view??"files");
     else if(state.view==="catalog"&&state.catalog)listCatalog();
     inspectorTabSelect?.(state.tab||"overview");
+    const head=state.family?$("research-"+state.family+"-head"):null;
+    const activeDomain=head?.closest(".research-domain")?.id??"research-"+state.domains[0];
     for(const domain of DEEP_LINK_DOMAINS){
       const el=$("research-"+domain);
-      if(el)el.open=state.domains.includes(domain);
+      if(el)el.open=el.id===activeDomain;
     }
     deepLinkFamily=state.family;
     deepLinkDisclosure=state.disclosure;
-    if(state.family){
-      const head=$("research-"+state.family+"-head");
-      const domain=head?.closest(".research-domain");
-      if(domain)domain.open=true;
-      if(head){
-        head.scrollIntoView?.({block:"center"});
-        if(!head.hasAttribute("tabindex"))head.setAttribute("tabindex","-1");
-        head.focus?.({preventScroll:true});
-      }
+    if(head){
+      head.scrollIntoView?.({block:"center"});
+      if(!head.hasAttribute("tabindex"))head.setAttribute("tabindex","-1");
+      head.focus?.({preventScroll:true});
     }
     if(state.disclosure){
       const el=$(state.disclosure);
@@ -10328,6 +10833,7 @@ function applyDeepLink({fromHistory=false}={}){
         const panel=el.closest('[role="tabpanel"]');
         if(panel)inspectorTabSelect?.(panel.id.replace("inspector-panel-",""));
         if("open" in el)el.open=true;
+        for(let fold=el.parentElement?.closest("details");fold;fold=fold.parentElement?.closest("details"))fold.open=true;
         el.scrollIntoView?.({block:"start"});
       }
     }
@@ -10387,9 +10893,6 @@ function setupDeepLinks(){
     }
     pushDeepLink();
   });
-  // `toggle` on <details> neither bubbles nor reaches document capture.
-  for(const domain of DEEP_LINK_DOMAINS)
-    $("research-"+domain)?.addEventListener("toggle",()=>{if(!deepLinkApplying)pushDeepLink();});
   document.addEventListener("keydown",event=>{
     if(deepLinkApplying||!(event.target instanceof Element))return;
     if(event.target.closest('[role="tab"], #mode-switch')){

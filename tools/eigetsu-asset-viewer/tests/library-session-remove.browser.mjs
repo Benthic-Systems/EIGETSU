@@ -3,11 +3,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
-import {readFile,mkdtemp,realpath,rm} from "node:fs/promises";
+import {mkdtemp,realpath,rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {findChromium,launchChromium,waitFor} from "../tools/browser-harness.mjs";
 import {browserAssets} from "../tools/modules.mjs";
+import {readBrowserAsset} from "../tools/browser-assets.mjs";
 import {g1t} from "./fixtures.mjs";
 
 test("session file remove and undo stays local and usable at tablet width",{timeout:180000},async t=>{
@@ -15,7 +16,7 @@ test("session file remove and undo stays local and usable at tablet width",{time
   const server=createServer(async(req,res)=>{
     const name=new URL(req.url,"http://127.0.0.1").pathname.slice(1)||"index.html";
     if(req.method!=="GET"||!browserAssets.has(name)){res.writeHead(404).end();return;}
-    try{const bytes=name.startsWith("fonts/")?await readFile(new URL("../"+name,import.meta.url)):await readFile(new URL("../src/"+name,import.meta.url));
+    try{const bytes=await readBrowserAsset(name,import.meta.url);
       res.writeHead(200,{"Content-Type":browserAssets.get(name),"Cache-Control":"no-store"}).end(bytes);
     }catch{res.writeHead(500).end();}
   });
@@ -58,8 +59,8 @@ test("session file remove and undo stays local and usable at tablet width",{time
     assert.ok(fit.text<=fit.available,`session placeholder fits at ${width}px: ${JSON.stringify(fit)}`);
   }
   await send("Emulation.setDeviceMetricsOverride",{width:768,height:900,deviceScaleFactor:1,mobile:false});
-  const selectedRemove=await evaluate('(()=>{const row=document.querySelector("#library-list .asset-row-wrap.is-current"),button=row?.querySelector(".session-remove"),r=row?.getBoundingClientRect(),b=button?.getBoundingClientRect();return {label:button?.getAttribute("aria-label"),within:!!r&&!!b&&b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom,border:getComputedStyle(row).borderTopWidth,borderStyle:getComputedStyle(row).borderTopStyle,inline:row?.style.border,className:row?.className,width:r?.width}})()');
-  assert.equal(selectedRemove.label,"Remove second-session.g1t from session");assert.equal(selectedRemove.within,true,JSON.stringify(selectedRemove));assert.ok(Number.parseFloat(selectedRemove.border)>0,JSON.stringify(selectedRemove));
+  const selectedRemove=await evaluate('(()=>{const row=document.querySelector("#library-list .asset-row-wrap.is-current"),button=row?.querySelector(".session-remove"),r=row?.getBoundingClientRect(),b=button?.getBoundingClientRect();return {label:button?.getAttribute("aria-label"),within:!!r&&!!b&&b.left>=r.left&&b.right<=r.right&&b.top>=r.top&&b.bottom<=r.bottom,fill:getComputedStyle(row).backgroundColor,plain:getComputedStyle(document.querySelector("#library-list .asset-row-wrap:not(.is-current)")).backgroundColor,className:row?.className,width:r?.width}})()');
+  assert.equal(selectedRemove.label,"Remove second-session.g1t from session");assert.equal(selectedRemove.within,true,JSON.stringify(selectedRemove));assert.notEqual(selectedRemove.fill,selectedRemove.plain,"the selected row is filled "+JSON.stringify(selectedRemove));
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#files-tab")).overflowWrap'),"normal");
   await evaluate('document.querySelector("#type-filter").value="texture";document.querySelector("#type-filter").dispatchEvent(new Event("change",{bubbles:true}))');
   const first='document.querySelector("#library-list .asset-row-wrap:has(.asset-name[title=\"first-session.g1t\"])")';
@@ -115,6 +116,10 @@ test("session file remove and undo stays local and usable at tablet width",{time
   assert.equal(await evaluate('document.querySelector("#library-toasts").children.length'),0);
   assert.equal(await evaluate('document.querySelector("#type-filter").value'),"texture");
   await evaluate('document.querySelector("#search").value="no-such-session-file";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}))');
-  assert.equal(await evaluate('document.querySelector("#library-list .empty-list")?.textContent'),"No matching files.");
+  assert.equal(await evaluate('document.querySelector("#library-list .px-empty-message")?.textContent'),"No matching files.");
+  assert.match(await evaluate('document.querySelector("#library-list .px-hint").textContent'),/Try a shorter name or ID/);
+  await evaluate('document.querySelector("#library-list .empty-list button").click();true');
+  assert.equal(await evaluate('document.querySelector("#type-filter").value'),"all");
+  assert.equal(await evaluate('document.querySelector("#search").value'),"");
   await evaluate('document.querySelector("#search").value="session.g1t";document.querySelector("#search").dispatchEvent(new Event("input",{bubbles:true}))');
 });

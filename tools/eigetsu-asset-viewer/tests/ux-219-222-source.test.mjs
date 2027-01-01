@@ -44,8 +44,8 @@ test("#222 Preview control lives in toolbar, is accessible, and has no duplicate
   assert.equal(matches.length, 1, "preview-shortcut must exist exactly once");
 
   // In toolbar/header actions, named Preview, accessible label.
-  assert.match(html, /class="header-actions"[\s\S]*id="preview-shortcut"[\s\S]*>Preview<\/button>[\s\S]*id="open"/);
-  assert.match(html, /id="preview-shortcut"[^>]*aria-label="Return to model or movie preview"[^>]*>Preview<\/button>/);
+  assert.match(html, /class="header-actions"[\s\S]*id="preview-shortcut"[\s\S]*>Preview<\/span><\/button>[\s\S]*id="open"/);
+  assert.match(html, /id="preview-shortcut"[^>]*aria-label="Return to model or movie preview"[^>]*>(?:<svg[^>]*aria-hidden="true">.*?<\/svg>)<span class="rail-label">Preview<\/span><\/button>/);
   // No hidden leftover control in stage; toolbar control uses disabled state (not hidden).
   assert.doesNotMatch(html, /id="preview-shortcut"[^>]*hidden/);
   assert.doesNotMatch(html, /collapsed-preview-shortcut/);
@@ -69,12 +69,11 @@ test("#222 session rail tabs show full labels and subtitles wrap without midword
     assert.match(html, new RegExp(`id="${id}"[^>]*aria-label="${label}"`));
     assert.match(html, new RegExp(`id="${id}"[\\s\\S]*?<span class="tab-full">${label}<\\/span>`));
   }
-  // No ellipsis truncation on tab labels; compact padding.
-  assert.doesNotMatch(css, /\.library-tabs button\{[^}]*text-overflow:ellipsis/);
-  assert.match(css, /\.library-tabs button\{[^}]*padding:6px 3px/);
+  // No ellipsis truncation on tab labels.
+  assert.doesNotMatch(css, /\.library-tabs button[^{]*\{[^}]*text-overflow:ellipsis/);
   // Subtitles/names wrap readably (no ellipsis truncation / horizontal scroll).
-  assert.match(css, /\.asset-name,\.asset-kind\{[^}]*white-space:normal[^}]*overflow-wrap:break-word/);
-  assert.doesNotMatch(css, /\.asset-name,\.asset-kind\{[^}]*text-overflow:ellipsis/);
+  assert.match(css, /^\.asset-name\{[^}]*overflow-wrap:anywhere\}/m);
+  assert.match(css, /^\.asset-kind,[^{]*\{[^}]*overflow-wrap:anywhere\}/m);
 });
 
 test("Workspace options are grouped and actions have visible names", async () => {
@@ -85,8 +84,8 @@ test("Workspace options are grouped and actions have visible names", async () =>
   for (const heading of ["Layout", "Workspace", "Controls and help"]) assert.ok(tools.includes(`>${heading}</h2>`), heading);
   for (const text of ["Reset layout", "Enter fullscreen", "Diagnostics", "Help"]) assert.ok(tools.includes(`>${text}`), text);
   assert.doesNotMatch(tools, /(?:Reset layout|fullscreen workspace|Diagnostics)[^>]*>\?\s*</i);
-  assert.match(css, /\.viewer-tool-controls\{grid-template-columns:1fr;align-items:stretch/);
-  assert.match(css, /\.viewer-tool-group\+\.viewer-tool-group\{border-inline-start:0;border-block-start:1px solid var\(--line\)\}/, "Workspace options groups stack with horizontal separators");
-  assert.match(css, /@media\(max-width:600px\)[\s\S]*?\.viewer-tool-controls\{grid-template-columns:1fr/);
+  assert.match(css, /\.viewer-tool-group\{display:flex;flex-direction:column/);
+  assert.match(css, /\.viewer-tool-group\+\.viewer-tool-group\{[^}]*border-top:var\(--hairline\)\}/, "Workspace options groups stack with horizontal separators");
+  assert.match(css, /@media\(max-width:600px\)[\s\S]*?\.viewer-tool-controls\{position:fixed;[^}]*max-height:/, "the phone sheet stays inside the screen");
   assert.match(app, /button\.textContent=on\?"Exit fullscreen":"Enter fullscreen"/);
 });

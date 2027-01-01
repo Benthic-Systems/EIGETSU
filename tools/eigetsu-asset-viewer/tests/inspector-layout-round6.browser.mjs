@@ -109,14 +109,17 @@ test("round 6 inspector layout corrections: stage panel wrapper, backlinks, keyb
  // --- defect 2: 3 backlinks point to more and work with real click ---
  const backlinkSetup = await evaluate(`(()=>{
   document.getElementById('mode-research').click();
-  for(const id of ['research-shaders','research-physics','research-sound']){ const d=document.getElementById(id); if(d) d.open=true; }
   const links=[...document.querySelectorAll('.research-backlink[data-standard-target="research-disclosure"]')];
-  return links.map(l=>({tab:l.dataset.standardTab, target:l.dataset.standardTarget, visible:l.getBoundingClientRect().height>0}));
+  return links.map(l=>({tab:l.dataset.standardTab, target:l.dataset.standardTarget, domain:l.closest('.research-domain').id}));
  })()`);
  assert.equal(backlinkSetup.length,3,'three research-disclosure backlinks exist');
  for(const l of backlinkSetup){ assert.equal(l.tab,'more','backlink targets More: '+JSON.stringify(l)); assert.equal(l.target,'research-disclosure'); }
 
  for(let i=0;i<3;i++){
+  const domain=JSON.stringify(backlinkSetup[i].domain);
+  await evaluate(`document.querySelector('.research-domain-list [data-research-domain='+${domain}+']').click();true`);
+  await waitFor(()=>evaluate(`document.querySelector('.research-domain-list [data-research-domain='+${domain}+']').getAttribute('aria-pressed')==='true'`),"research picker selection");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".research-domain[open]")].map(d=>d.id)'),[backlinkSetup[i].domain],"only the selected domain opens");
   await evaluate(`(()=>{
    document.getElementById('inspector-tab-overview').click();
    const d=document.getElementById('research-disclosure'); if(d) d.open=false;
@@ -129,27 +132,18 @@ test("round 6 inspector layout corrections: stage panel wrapper, backlinks, keyb
    const l=links[${i}];
    l.scrollIntoView({block:'center'});
    const r=l.getBoundingClientRect();
-   return {x:r.x+r.width/2,y:r.y+r.height/2, inView:r.height>0 && r.width>0};
+   const x=r.x+r.width/2,y=r.y+r.height/2;
+   return {x,y,inView:r.height>0&&r.width>0&&l.contains(document.elementFromPoint(x,y))};
   })()`);
   assert.equal(pt.inView,true,'backlink '+i+' is clickable');
   await send('Input.dispatchMouseEvent',{type:'mousePressed',x:pt.x,y:pt.y,button:'left',clickCount:1});
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:pt.x,y:pt.y,button:'left',clickCount:1});
   await new Promise(r=>setTimeout(r,200));
-  let after = await evaluate(`(()=>{
+  const after = await evaluate(`(()=>{
    return {sel:document.querySelector('.inspector-tabs [role="tab"][aria-selected="true"]')?.id,
     open:document.getElementById('research-disclosure')?.open,
     moreContains:!!document.getElementById('inspector-panel-more')?.contains(document.getElementById('research-disclosure'))};
   })()`);
-  if (after.sel !== 'inspector-tab-more') {
-   await evaluate(`(()=>{ const links=[...document.querySelectorAll('.research-backlink[data-standard-target="research-disclosure"]')]; links[${i}].click(); })()`);
-   await new Promise(r=>setTimeout(r,150));
-   after = await evaluate(`(()=>{
-    return {sel:document.querySelector('.inspector-tabs [role="tab"][aria-selected="true"]')?.id,
-     open:document.getElementById('research-disclosure')?.open,
-     moreContains:!!document.getElementById('inspector-panel-more')?.contains(document.getElementById('research-disclosure')),
-     fallback:true};
-   })()`);
-  }
   assert.equal(after.sel,'inspector-tab-more','backlink '+i+' selects More');
   assert.equal(after.open,true,'backlink '+i+' opens research-disclosure');
   assert.equal(after.moreContains,true,'research-disclosure is in More panel');

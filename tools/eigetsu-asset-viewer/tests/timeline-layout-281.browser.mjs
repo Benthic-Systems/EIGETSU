@@ -74,7 +74,7 @@ test("#281 animation timeline transport is unclipped at desktop widths", {timeou
   const geometry = () => evaluate(`(() => {
     const t=document.querySelector("#timeline"),row=document.querySelector(".timeline-row"),empty=document.querySelector("#motion-empty");
     const tr=t.getBoundingClientRect();
-    const items = getComputedStyle(row).display === "none" ? [] : [...row.children].map(e => {
+    const items = getComputedStyle(row).display === "none" ? [] : [...row.children].filter(e => getComputedStyle(e).display !== "none").map(e => {
       const r=e.getBoundingClientRect(),s=getComputedStyle(e);
       return {id:e.id||e.className,label:(e.textContent||"").trim().slice(0,40),
         left:r.left,right:r.right,top:r.top,bottom:r.bottom,w:r.width,h:r.height,
@@ -106,7 +106,10 @@ test("#281 animation timeline transport is unclipped at desktop widths", {timeou
     assert.equal(g.playDisabled, false, "loaded: Play enabled at " + width);
     assert.equal(g.clearDisabled, false, "loaded: Clear enabled at " + width);
     assert.equal(g.discoverExists, true, "loaded: Discover control preserved at " + width);
-    assert.ok(g.items.length >= 10, "loaded: transport controls present at " + width);
+    for (const control of ["Motion", "Play", "Frame", "Loop", "Camera", "Blend"])
+      assert.ok(g.items.some(item => item.label.startsWith(control)), "loaded: " + control + " present at " + width + " " + JSON.stringify(g.items.map(item => item.label)));
+    assert.ok(g.items.some(item => / \/ 60 · /.test(item.label)), "loaded: frame readout present at " + width);
+    assert.ok(!g.items.some(item => item.label.startsWith("Blend 0%")), "loaded: blend amount waits for a second motion at " + width);
     const scrollable = g.timeline.overflowY === "auto" && g.timeline.scrollHeight > g.timeline.clientHeight;
     for (const item of g.items) {
       assert.ok(item.left >= g.timeline.left - 0.5 && item.right <= g.timeline.right + 0.5,
@@ -146,7 +149,7 @@ test("#281 animation timeline transport is unclipped at desktop widths", {timeou
   await waitFor(() => evaluate('Number(document.querySelector("#motion-time").value)>0'), "motion advances");
   await mouseClick("#motion-play");
   assert.equal(await evaluate('document.querySelector("#motion-play").getAttribute("aria-pressed")'), "false", "paused");
-  // Real keyboard splitter resize to the 80px minimum: scrolling must reveal every control.
+  // Real keyboard splitter resize to the 48px minimum: the strip wraps or scrolls, and every control stays reachable.
   const keyPress = async (key, code, vk) => {
     await send("Input.dispatchKeyEvent", {type:"keyDown", key, code, windowsVirtualKeyCode:vk, nativeVirtualKeyCode:vk});
     await send("Input.dispatchKeyEvent", {type:"keyUp", key, code, windowsVirtualKeyCode:vk, nativeVirtualKeyCode:vk});
@@ -168,11 +171,11 @@ test("#281 animation timeline transport is unclipped at desktop widths", {timeou
   for (const width of [1280, 1440, 1920, 900]) {
     await send("Emulation.setDeviceMetricsOverride", {width, height:900, deviceScaleFactor:1, mobile:false});
     await new Promise(r => setTimeout(r, 120));
-    await resizeSplitter("ArrowDown", "ArrowDown", 40, "80");
+    await resizeSplitter("ArrowDown", "ArrowDown", 40, "48");
     const min = await geometry();
     assert.equal(min.timeline.overflowY, "auto", "min timeline scrolls vertically at " + width);
-    assert.equal(min.timeline.h, 80, "min timeline height is 80 at " + width);
-    assert.ok(min.timeline.clientHeight >= 79, "min timeline client height at " + width);
+    assert.ok(min.timeline.h >= 48 && min.timeline.h <= 900 * 0.45, "min timeline height is bounded at " + width);
+    assert.ok(min.timeline.clientHeight >= 47, "min timeline client height at " + width);
     assert.ok(min.timeline.scrollHeight > min.timeline.clientHeight || min.items.every(i=>i.bottom<=min.timeline.bottom+1),
       "min timeline content is scrollable or fully visible at " + width);
     // Focus is still on the splitter; Tab enters the timeline at the first transport control.
@@ -201,7 +204,7 @@ test("#281 animation timeline transport is unclipped at desktop widths", {timeou
       }
     }
     await evaluate('document.querySelector("#splitter-timeline").focus();true');
-    for (let i=0; i<12 && Number(await splitterValue())<150; i++) await keyPress("ArrowUp", "ArrowUp", 38);
+    for (let i=0; i<16 && Number(await splitterValue())<150; i++) await keyPress("ArrowUp", "ArrowUp", 38);
     assert.ok(Number(await splitterValue()) >= 150, "keyboard splitter restored at " + width);
     assertLoaded(await geometry(), width);
   }

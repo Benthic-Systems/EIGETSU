@@ -39,6 +39,27 @@ function extractionIndex(root) {
   return index;
 }
 
+function syntheticStageDatabase() {
+  const name=Buffer.from("obj-s901-fixture","ascii");
+  const record=Buffer.alloc(36+name.length);
+  record.write("IDOK0000");
+  record.writeUInt32LE(record.length,8);
+  record.writeUInt32LE(1,12);
+  record.writeUInt32LE(0xc4b9b28d,16);
+  record.writeUInt32LE(1,20);
+  record.writeUInt32LE(1,24);
+  record.writeUInt32LE(name.length,28);
+  record.writeUInt32LE(0xc69eb271,32);
+  name.copy(record,36);
+  const header=Buffer.alloc(28);
+  header.write("_DOK0000");
+  header.writeUInt32LE(28,8);
+  header.writeUInt32LE(10,12);
+  header.writeUInt32LE(1,16);
+  header.writeUInt32LE(header.length+record.length,24);
+  return Buffer.concat([header,record]);
+}
+
 test("the boss-room real-mesh view renders and keeps its honesty labels", {timeout: 300000}, async t => {
   const executable = await findChromium();
   const profile = await mkdtemp(path.join(os.tmpdir(), "eigetsu-bossroom-"));
@@ -106,6 +127,40 @@ test("the boss-room real-mesh view renders and keeps its honesty labels", {timeo
     try { return await evaluate('document.querySelector("#folder-tab")?.getAttribute("aria-pressed") === "true"'); }
     catch { return false; }
   }, "viewer initialization");
+
+  const entryLayout=await evaluate(`(() => {
+    const q=selector=>document.querySelector(selector);
+    return {
+      studioParts:q("#studio-parts").closest("section").querySelector("h3").textContent,
+      studioFiles:q("#studio-approved-files").closest("section").querySelector("h3").textContent,
+      sound:q("#local-cinema-volume").closest("section").querySelector("h3").textContent,
+      captions:q("#local-cinema-caption-file").closest("section").querySelector("h3").textContent
+    };
+  })()`);
+  assert.deepEqual(entryLayout,{studioParts:"Parts",studioFiles:"Local files",sound:"Sound",captions:"Captions"});
+  await evaluate(`(() => {
+    const dt=new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(syntheticStageDatabase().toString("base64"))}),c=>c.charCodeAt(0))],"fixture.kidsobjdb"));
+    const input=document.querySelector("#file-input");
+    input.files=dt.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+    return true;
+  })()`);
+  await waitFor(()=>evaluate('!document.querySelector("#objdb-wrap").hidden'),"synthetic object database opens");
+  const panels=()=>evaluate(`(() => ({
+    active:document.querySelector("#objdb-wrap .px-tabs [aria-pressed=true]").textContent,
+    displayed:["#objdb-scroll","#stage-block","#stage-placement"].map(s=>document.querySelector(s).getClientRects().length>0)
+  }))()`);
+  assert.deepEqual(await panels(),{active:"Records",displayed:[true,false,false]});
+  await evaluate('document.querySelector("#objdb-wrap .px-tabs button:nth-child(2)").click();true');
+  assert.deepEqual(await panels(),{active:"Stages",displayed:[false,true,false]});
+  await evaluate('document.querySelector("#stage-rows tr[data-stage=s901]").click();true');
+  await evaluate('document.querySelector("#stage-object-rows tr[data-index]").click();true');
+  await waitFor(()=>evaluate('document.querySelector("#stage-detail .px-go").getClientRects().length>0'),"stage view action");
+  await evaluate('document.querySelector("#stage-detail .px-go").click();true');
+  assert.deepEqual(await panels(),{active:"Stage view",displayed:[false,false,true]});
+  assert.equal(await evaluate('document.activeElement.textContent'),"Stage view");
+  assert.equal(await evaluate('document.querySelector("#stage-placement-evidence").closest("details").open'),false);
 
   const labels = await evaluate('document.querySelector("#stage-real-mesh-evidence")?.textContent ?? ""');
   // The app page's CSP is connect-src 'none', so the render probe runs on a

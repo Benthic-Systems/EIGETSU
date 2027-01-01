@@ -327,7 +327,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     await evaluate('document.querySelector("#layout-preset").value="research";document.querySelector("#layout-preset").dispatchEvent(new Event("change"));true');
     assert.equal(await modeKey(),modeBefore,"layout does not change the mode");
     assert.equal(await checked(),"research");
-    assert.equal(await evaluate('document.documentElement.style.getPropertyValue("--inspector-width")'),"420px","the Technical preset applies its layout");
+    assert.equal(await evaluate('document.documentElement.style.getPropertyValue("--inspector-width")'),"440px","the Technical preset applies its layout");
   });
 
   await t.test("the Technical preset keeps its stored key",async()=>{
@@ -428,6 +428,7 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     const html=await readFile(new URL("../src/index.html",import.meta.url),"utf8");
     const ids=[...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]);
     const current=new Set(ids);
+    assert.equal(current.size,ids.length,"every static ID is unique");
     const intentionallyRemovedIds=new Set(["viewport-background","viewport-background-note","movie-contact-disclosure","movie-sheet-root","movie-sheets-cancel","movie-sheets-refresh","folder-search"]);
     const missing=BASELINE_IDS.filter(id=>!intentionallyRemovedIds.has(id)&&!current.has(id));
     assert.deepEqual(missing,[],"no existing id was removed");
@@ -451,6 +452,11 @@ test("Standard | Research mode shell", {timeout:600000}, async t => {
     viewerIds.push("point-light","point-light-color","point-light-color-value","point-light-enabled","point-light-fields","point-light-intensity","point-light-intensity-value","point-light-note","point-light-position-label","point-light-range","point-light-range-value","point-light-x","point-light-x-value","point-light-y","point-light-y-value","point-light-z","point-light-z-value");
     // Explicit Iori Mounting Studio shell, appearance and optional charm controls.
     viewerIds.push("studio-apply","studio-approved-files","studio-bindings","studio-cancel","studio-charm-enabled","studio-charm-kick-x","studio-charm-kick-z","studio-charm-label","studio-charm-pause","studio-charm-reset","studio-charm-sidecar","studio-charm-title","studio-current-credit","studio-evidence","studio-eyebrow","studio-link","studio-link-status","studio-links","studio-links-title","studio-loaded-state","studio-map","studio-panel","studio-parts","studio-pin","studio-pose-note","studio-pose-source","studio-pose-title","studio-return","studio-scene-badge","studio-status","studio-title","studio-toggle","studio-unlink","studio-use-synthetic","studio-viewport");
+    // Workspace redesign: switcher label, details tiles, catalog category rail and fullscreen controls.
+    viewerIds.push("catalog-category-rail","catalog-tile","exit-fullscreen","folder-selection-tile","stage-fullscreen","viewer-workspace-label",
+      ...["back","cards","catalog","compare","cull","dock-left","dock-right","expand","light","list","options","preview","shrink","studio"].map(name=>"i-"+name));
+    viewerIds.push("folder-device-heading","folder-session-heading","folder-source-heading","label-cancel","label-remove-confirm",
+      "label-remove-dialog","label-remove-keep","label-remove-title","material-finish-disclosure","movie-link-cancel","point-light-disclosure");
     assert.deepEqual(added,[...new Set([...MODE_IDS,...RESEARCH_IDS,...PERSONALIZATION_IDS,...IDENTITY_IDS,...THUMBNAIL_IDS,...CINEMA_IDS,...viewerIds])].filter(id=>!BASELINE_IDS.includes(id)).sort(),"only documented additive ids are new");
   });
 

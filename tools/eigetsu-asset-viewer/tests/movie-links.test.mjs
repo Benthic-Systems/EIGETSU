@@ -70,7 +70,9 @@ function harness(store){
   const root={querySelector(id){
     if(!elements.has(id)){
       const listeners=new Map();
+      // The stub models the DOM surface the module uses, including classList.
       elements.set(id,{disabled:false,open:false,value:"",textContent:"",
+        classList:{add(){},remove(){},toggle(){},contains(){return false;}},
         addEventListener(type,fn){listeners.set(type,fn);},
         showModal(){this.open=true;},close(){this.open=false;},focus(){},click(){return this.fire("click");},
         fire(type,event={}){return listeners.get(type)?.({target:this,preventDefault(){},...event});}});

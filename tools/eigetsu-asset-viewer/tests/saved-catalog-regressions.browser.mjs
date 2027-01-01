@@ -109,7 +109,8 @@ test("saved lists and catalog actions in the viewer", {timeout:180000}, async t=
   await search("texture");
   await wait("document.querySelector('#library-list .asset-name')?.textContent==='Beta.g1t'","favorite type search");
   await search("missing");
-  await wait("document.querySelector('#library-list .empty-list')?.textContent==='No matching favorites.'","no matching favorites");
+  await wait("document.querySelector('#library-list .px-empty-message')?.textContent==='No matching favorites.'","no matching favorites");
+  assert.equal(await evaluate("document.querySelector('#library-list .empty-list button').textContent"),"Clear search and filters");
   assert.equal(await count(),"0");
   await search("");
   await wait("document.querySelectorAll('#library-list .fav-toggle').length===2","favorites restored");
@@ -137,7 +138,7 @@ test("saved lists and catalog actions in the viewer", {timeout:180000}, async t=
   await wait("!!window.__storeControl.pending.remove","delayed removal");
   await search("beta");
   await evaluate("window.__storeControl.pending.remove.resolve()");
-  await wait("document.querySelector('#library-list .empty-list')?.textContent==='No favorites yet.'","last favorite removed");
+  await wait("document.querySelector('#library-list .px-empty-message')?.textContent==='No favorites yet.'","last favorite removed");
   assert.equal(await evaluate("document.activeElement.id"),"search");
   assert.equal(await count(),"0");
 
@@ -147,7 +148,7 @@ test("saved lists and catalog actions in the viewer", {timeout:180000}, async t=
   await wait("document.querySelector('#library-list .asset-name')?.textContent==='Beta.g1t'","recent type");
   assert.equal(await count(),"1");
   await search("missing");
-  await wait("document.querySelector('#library-list .empty-list')?.textContent==='No matching recent items.'","recent no matches");
+  await wait("document.querySelector('#library-list .px-empty-message')?.textContent==='No matching recent items.'","recent no matches");
   // Older rejection after a newer successful response must leave it visible.
   await evaluate("window.__storeControl.next.recent=true");
   await search("alpha");
@@ -158,14 +159,14 @@ test("saved lists and catalog actions in the viewer", {timeout:180000}, async t=
   assert.deepEqual(await rows(),["Beta.g1t"]);assert.equal(await count(),"1");
   await evaluate("window.__storeControl.next.failrecent=true");
   await search("");
-  await wait("document.querySelector('#library-list .empty-list')?.textContent==='Could not load recent items.'","recent storage failure");
+  await wait("document.querySelector('#library-list .px-empty-message')?.textContent==='Could not load recent items.'","recent storage failure");
   assert.equal(await count(),"0");
   await evaluate("window.__storeControl.data.recent=[]");
   await search("");
-  await wait("document.querySelector('#library-list .empty-list')?.textContent==='No recent items.'","empty recent");
+  await wait("document.querySelector('#library-list .px-empty-message')?.textContent==='No recent items.'","empty recent");
   await evaluate("window.__storeControl.next.failfavorites=true");
   await click("#favorites-tab");
-  await wait("document.querySelector('#library-list .empty-list')?.textContent==='Could not load favorites.'","favorites storage failure");
+  await wait("document.querySelector('#library-list .px-empty-message')?.textContent==='Could not load favorites.'","favorites storage failure");
   assert.equal(await count(),"0");
 
   // Only JSON metadata is loaded. No sound-bank bytes or audio are supplied.

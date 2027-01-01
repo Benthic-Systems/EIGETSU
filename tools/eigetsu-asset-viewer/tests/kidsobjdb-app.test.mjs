@@ -109,6 +109,7 @@ function harness(options = {}) {
   class FakeViewport {
     constructor(canvas) { this.canvas = canvas; this.calls = []; viewports.push(this); }
     setStageInstanceOverlay(shapes) { this.calls.push(["overlay", shapes]); }
+    setStageInstanceOverlayColor(color) { this.calls.push(["overlayColor", color]); }
     setStageInstanceVisible(visible) { this.calls.push(["visible", visible]); }
     frameLineOverlay(key) { this.calls.push(["frame", key]); return true; }
   }

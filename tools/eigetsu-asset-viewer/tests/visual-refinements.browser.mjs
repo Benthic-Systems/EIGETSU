@@ -123,6 +123,10 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
       await click("#inspector-tab-model");
       await until('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")==="true"',"Appearance");
       await shot(`${width}-${theme}-appearance`);
+      // The approved default folds heuristic presets. Open them before measuring their targets.
+      assert.equal(await evaluate('document.querySelector(".px-show details").open'),false);
+      await click(".px-show details > summary");
+      assert.equal(await evaluate('document.querySelector(".px-show details").open'),true);
       // All three control groups are labelled and visible; long help is collapsed.
       const controls=await evaluate(`(()=>{
         const ids=["mesh-group-actions","mesh-group-states","mesh-group-advanced"];
@@ -151,12 +155,15 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
       }
       await evaluate(`(()=>{const el=document.querySelector("#mesh-groups");el.scrollIntoView({block:"start"});return true})()`);
       await shot(`${width}-${theme}-scrolled`);
-      assert.equal(await evaluate('getComputedStyle(document.querySelector(".mesh-group-counter")).marginLeft'),"0px");
+      const countInset=await evaluate(`(()=>{
+        const count=document.querySelector(".mesh-group-counter").getBoundingClientRect();
+        return count.left-document.querySelector(".px-show .px-group-title").getBoundingClientRect().left;
+      })()`);
+      assert.ok(countInset>=0&&countInset<=2,"visibility count stays aligned with the Show heading");
       {
         const state=await evaluate(`(()=>{
           const tab=document.querySelector(".inspector-tabs"),r=tab.getBoundingClientRect();
-          const style=getComputedStyle(tab);
-          return {background:style.backgroundColor,tabWidth:r.width,scrollWidth:tab.scrollWidth,
+          return {background:getComputedStyle(tab.closest(".inspector")).backgroundColor,tabWidth:r.width,scrollWidth:tab.scrollWidth,
             labels:[...tab.querySelectorAll("button")].map(b=>b.textContent),backgroundChoice:document.querySelector("#viewport").dataset.background};
         })()`);
         assert.deepEqual(state.labels,["Overview","Appearance","Textures","More"]);
