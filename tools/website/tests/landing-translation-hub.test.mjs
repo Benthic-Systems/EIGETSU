@@ -4,16 +4,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { FOOTER_COLUMNS, renderFooter } from "../lib/site-shell.mjs";
 
-test("landing template exposes Translation Hub card alongside tool cards", async () => {
+test("landing template exposes four live tool cards and Research access", async () => {
   const landing = await readFile(new URL("../templates/landing-sections.html", import.meta.url), "utf8");
-  assert.match(landing, /href="\.\/viewer\/">.*Asset viewer/s);
-  assert.match(landing, /href="\.\/dialogue\/">.*Dialogue viewer/s);
-  assert.match(landing, /href="\.\/archive\/">.*Image archive/s);
-  const card = landing.match(/<a class="getting-item" href="\.\/research\/tools\/translation\/">.*?<\/a>/s)?.[0] || "";
-  assert.match(card, /<strong>Translation Hub<\/strong>/);
-  assert.match(card, /Human translation is pending/);
-  assert.doesNotMatch(card, /Spanish.*published|published.*Spanish/i);
-  assert.doesNotMatch(card, /workbench/);
+  for (const [path, label] of [["./viewer/", "Asset Viewer"], ["./dialogue/", "Dialogue Viewer"], ["./archive/", "Image Archive"], ["./research/tools/translation/", "Translation Hub"]]) {
+    assert.match(landing, new RegExp(`href="${path.replaceAll("/", "\\/")}" class="card".*?<h3>${label}<\\/h3>`, "s"));
+  }
+  assert.match(landing, /href="\.\/research\/">Explore research/);
+  const translation = landing.match(/<a href="\.\/research\/tools\/translation\/" class="card".*?<\/a>/s)?.[0] || "";
+  assert.match(translation, /Human translation is pending/);
+  assert.doesNotMatch(translation, /Spanish.*published|published.*Spanish|workbench/i);
+  assert.doesNotMatch(landing, /<footer/, "the shared site footer is the only landing footer");
   const idx = { viewer: landing.indexOf('./viewer/'), dialogue: landing.indexOf('./dialogue/'), archive: landing.indexOf('./archive/'), translation: landing.indexOf('./research/tools/translation/') };
   assert.ok(idx.viewer < idx.dialogue && idx.dialogue < idx.archive && idx.archive < idx.translation);
 });

@@ -30,7 +30,7 @@ test("the website page joins the EIGETSU navigation", () => {
   assert.match(html, /id="mode-tab-reader"/);
   assert.match(html, /id="mode-tab-research"/);
   const landing = fs.readFileSync(path.join(root, "website", "index.html"), "utf8");
-  assert.match(landing, /<a href="\.\/dialogue\/">Dialogue viewer<\/a>/);
+  assert.match(landing, /<a href="\.\/dialogue\/" class="card"[^>]*><h3>Dialogue Viewer<\/h3>/);
 });
 
 test("the website copy uses the shared EIGETSU theme and local-only assets", () => {

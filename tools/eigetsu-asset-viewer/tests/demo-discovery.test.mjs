@@ -31,6 +31,7 @@ test("sample action resets the preview and focuses its title without a picker",(
       if(id==="asset-title")return {focus:()=>{focused=true;}};
       throw Error("Unexpected DOM access: "+id);
     },
+    closeCompare:options=>{assert.equal(options.focus,false);return false;},
     revealCurrent:()=>calls.push("reveal"),
     setLibraryTab:tab=>calls.push(tab)
   };

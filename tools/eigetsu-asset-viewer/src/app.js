@@ -91,7 +91,7 @@ const library=[
   {id:"demo-model",name:"Procedural gate",kind:"model",demo:true,data:demoModel()},
   {id:"demo-texture",name:"Wave pattern",kind:"texture",demo:true,data:demoTexture()}
 ];
-let current=library[0].id, nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
+let current="", nextId=1, viewport=null, textureIndex=0, textureSlice=0, surface="", surfaceIndex=-1, loading=false, loadGeneration=0, collisionShapes=null, collisionItemId=null, collisionModelId=null;
 let comparison=null;
 let persistedPreviewLight={...DEFAULT_PREVIEW_LIGHT};
 try{const saved=JSON.parse(localStorage.getItem("eigetsu-preview-light")||"null");if(saved)persistedPreviewLight=normalizePreviewLight(saved);}catch{}
@@ -365,11 +365,10 @@ function setLibraryTab(tab, opts={}){
   for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
   document.querySelector(".library").hidden = catalog||folderView;
   // Full-width browse workspaces expose Preview in the toolbar (and mobile needs it to reach the preview).
-  { const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!studioMode&&!catalog&&!folderView)); }
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
   for(const id of ["folder-panel"])$(id).hidden=!folderView;
-  // Local/read-only reassurance lives in the welcome disclosure; keep the
-  // inspector notes block from appearing as a separate full-width panel.
+  // Detailed local/read-only notes stay inside the advanced disclosure; keep
+  // the inspector notes block from appearing as a separate full-width panel.
   $("folder-inspector").hidden=true;
   $("search").value=folderView?folderQuery:(libraryViewSearch.get(tab)??(catalog||favoritesView||recentView?"":sessionQuery));
   $("search").placeholder=catalog?(inventory?"Search ID, name, archive, extension or SHA-256":"Search names or IDs"):folderView?"Search names or IDs":favoritesView?"Search favorites":recentView?"Search recent assets":"Search files";
@@ -497,7 +496,7 @@ document.addEventListener("focusout",event=>{
 workspaceNarrowMedia.addEventListener("change",()=>{
   const narrow=workspaceNarrowMedia.matches,workspace=document.querySelector(".workspace");
   $("tablet-inspector-back").hidden=!(workspace.dataset.mobileInspector==="open"&&narrow);
-  const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"));
+  refreshPrimaryWorkspaceNav();
   if(studioMode&&narrow)workspace.dataset.mobilePanel="preview";
   if(libraryTab==="catalog"){
     const detail=document.querySelector(".catalog-browser-layout").dataset.catalogPanel==="detail";
@@ -520,7 +519,10 @@ function openAppearance(){
   $("inspector-tab-model").scrollIntoView({block:"nearest"});
 }
 $("mobile-appearance").addEventListener("click",openAppearance);
-$("preview-shortcut").addEventListener("click",()=>{if(studioMode){leaveStudio({history:"push"});return;}if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}focusPreview();});
+$("preview-shortcut").addEventListener("click",()=>{if(studioMode){leaveStudio({history:"push"});return;}if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});closeCompare({focus:false});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}if(closeCompare({focus:false}))$("asset-title").focus({preventScroll:true});focusPreview();});
+for(const button of document.querySelectorAll("[data-empty-preview-action]"))button.addEventListener("click",()=>{
+  if(button.dataset.emptyPreviewAction==="demo")openSampleModel();else $("open").click();
+});
 $("preview-back").addEventListener("click",()=>{
   notice("");
   document.querySelector(".workspace").dataset.mobilePanel="library";
@@ -1223,12 +1225,12 @@ function folderStatus(){
       action.className="primary";
       action.textContent=next;
       $("viewer-start-choose").classList.toggle("viewer-entry-tile-primary", false);
-      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="Folder";
-      $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Choose a different folder on this device.";
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="↻";
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Choose a different folder or reconnect your saved local index.";
     } else {
       $("viewer-start-choose").classList.toggle("viewer-entry-tile-primary", true);
-      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="Primary";
-      $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Index your local game folder for browsing and preview.";
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-kicker").textContent="▣";
+      $("viewer-start-choose").querySelector(".viewer-entry-tile-desc").textContent="Connect your installed game to organize its assets and discover related files.";
     }
   }
   $("folder-choose").className=(showReconnect&&!folder.connected)?"secondary":"primary";
@@ -1861,7 +1863,10 @@ async function restoreSession(){
       sessionStatus("The saved session asset is no longer in this folder. The session was cleared.");
       return;
     }
-    await openFolderEntry(entry,{save:false});
+    // A linked visit that is browsing with no asset in its link stays there: the
+    // restored asset waits in Preview instead of pulling the user out.
+    const view=takeDeepLinkBrowseView();
+    await openFolderEntry(entry,{save:false,view});
     if(!live()||generation!==folderGeneration)return;
     if(!library.some(x=>x.folderKey===entry.key))return;
     // Opening the model started its automatic texture linking. Wait for that
@@ -2305,7 +2310,7 @@ async function chooseFolder(files,{name,paths=[],handle=null,storageRevision=sto
   }catch(error){folder.indexing=false;stopFolderWorker();folder.status="Unable to start the indexer: "+error.message;
     pendingFolderMessage(folder.name,"Indexing could not start.");folderStatus();}
 }
-async function openFolderEntry(entry,{save=true,navigation=null}={}){
+async function openFolderEntry(entry,{save=true,navigation=null,view="files"}={}){
   const request=navigationGeneration;
   const live=()=>request===navigationGeneration&&(!navigation||navigation.live());
   if(!live())return;
@@ -2319,8 +2324,9 @@ async function openFolderEntry(entry,{save=true,navigation=null}={}){
   const existing=library.find(x=>x.folderKey===entry.key);
   if(existing){
     if(existing.sha256){entry.sha256=existing.sha256;refreshFolderEntryLabels(entry);}
-    current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab(navigation?.view??"files");
-    if(!navigation||navigation.view==="files")focusPreview();
+    current=existing.id;textureIndex=0;surface="";revealCurrent();setLibraryTab(navigation?.view??view);
+    if((navigation?.view??view)==="files")focusPreview();
+    else if(!navigation)show();
     // Re-selecting an opened asset is a selection change and must persist it.
     noteSessionAsset(entry);if(save)void saveSession();
     noteRecent();
@@ -2336,10 +2342,11 @@ async function openFolderEntry(entry,{save=true,navigation=null}={}){
       data:entry.movie,sha256:null,fileId:entry.fileId??null,folderKey:entry.key,file:entry.file};
     library.push(item);current=item.id;textureIndex=0;surface="";
     revealCurrent();
-    if(!navigation&&libraryTab!=="files")setLibraryTab("files");else if(libraryTab==="files"){list();show();}
+    if(!navigation&&libraryTab!==view)setLibraryTab(view);else if(libraryTab==="files"){list();show();}
+    if(!navigation&&view!=="files")show();
     noteSessionAsset(entry);
     if(save)void saveSession();
-    if(!navigation||navigation.view==="files")focusPreview();noteRecent();if(!navigation)pushDeepLink();return;
+    if((navigation?.view??view)==="files")focusPreview();noteRecent();if(!navigation)pushDeepLink();return;
   }
   const token=++folderOpenToken;
   if(!navigation)folderOpening=true;const generation=folderGeneration,authority=sessionAuthority;
@@ -2353,7 +2360,7 @@ async function openFolderEntry(entry,{save=true,navigation=null}={}){
       file=new File([bytes],entry.name,{type:"application/octet-stream"});
     }
     if(generation!==folderGeneration||!live())return;
-    await openFiles([file],entry.key,null,navigation,live);
+    await openFiles([file],entry.key,null,navigation,live,view);
     // A folder switch during the read/open must not note or save an asset from
     // the previous folder into the new one.
     if(generation!==folderGeneration||!live())return;
@@ -2423,7 +2430,7 @@ function ensureViewport(){
   return viewport;
 }
 function syncPreviewLightingUI() {
-  const light = normalizePreviewLight(viewport?.getPreviewLight?.() ?? DEFAULT_PREVIEW_LIGHT);
+  const light = normalizePreviewLight(viewport?.getPreviewLight?.() ?? persistedPreviewLight);
   const resolved = resolvePreviewLighting(light);
   const yaw = Math.round(light.yawDeg * 10) / 10;
   const intensityPct = Math.round(light.intensity * 100);
@@ -6283,9 +6290,43 @@ function showMovie(item){
     video.hidden=true;
   }
 }
+function hideAssetPanels(){
+  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("sid-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("rigbin-wrap").hidden=true;$("kidsdb-wrap").hidden=true;$("ktf2-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;$("kscl-wrap").hidden=true;$("efpl-wrap").hidden=true;$("oneoff-wrap").hidden=true;
+  $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
+  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-mesh-panel").hidden=true;$("cloth-coll-controls").hidden=true;
+}
+// Nothing is chosen. Say so, offer the two explicit ways to start and
+// keep the session list, lighting and research state current. This never picks,
+// stages or renders a demo item, and it does not create a WebGL context.
+function showNoSelection(){
+  previewModelItem=null;stageModelId=null;autoSurfaces=[];
+  hideAssetPanels();
+  releaseMovieUrl();stopKtsrAudio();ktsrCache=null;
+  // Back can return here from a staged asset, so release what belonged to it.
+  collisionShapes=null;collisionItemId=null;collisionModelId=null;
+  viewport?.setCollisionShapes(null);
+  viewport?.setClothOverlay(null);viewport?.setNunoOverlay(null);viewport?.setTopologyOverlay(null);
+  clearClothDynamics();
+  autoLinkToken++;clearLinkedTextures();resetMotion();hideTextureProgress();
+  $("viewport").dataset.assetKind="none";
+  $("viewport").closest(".stage").dataset.assetKind="none";
+  $("viewport").classList.remove("demo-preview");
+  $("asset-title").textContent="No asset selected";
+  $("asset-subtitle").textContent="Open your own files or try the demo to start a preview.";
+  $("kind-label").hidden=true;updateIdentityBadge(null);
+  for(const id of ["background-popover-toggle","lighting-popover-toggle"])$(id).hidden=false;
+  for(const id of ["model-canvas","texture-wrap","ktsr-wrap","movie-wrap","model-controls","texture-controls","grid-button","cull-button","fit","mobile-appearance"])$(id).hidden=true;
+  $("view-hint").replaceChildren();
+  notice("");viewError("");details([["Selection","None"]]);metrics([]);list();
+  syncPreviewLightingUI();
+  syncMotionControls();
+  updateResearchFieldCounts();
+  syncStatusCounts();
+}
 function show(){
   wasmHost.cancel();
-  const item=selected();syncModelExports(item);if(!item){syncStatusCounts();return;}
+  const item=selected();syncModelExports(item);if(!item){showNoSelection();return;}
+  $("kind-label").hidden=false;
   const hasAppearance=item.kind==="model"||item.kind==="model-pack";
   const isMovie=item.kind==="movie";
   $("viewport").dataset.assetKind=item.kind;
@@ -6299,7 +6340,7 @@ function show(){
   // The timeline follows the asset kind (remembered per kind).
   applyTimelineForAsset(item.kind);
   $("ktsr-wrap").hidden=true;$("kts-wrap").hidden=true;$("movie-wrap").hidden=true;
-  if(item.kind!=="movie")releaseMovieUrl();
+  if(!isMovie)releaseMovieUrl();
   stopKtsrAudio();ktsrCache=null;
   previewModelItem=null;
   const changed=stageModelId!==item.id;
@@ -6325,9 +6366,7 @@ function show(){
   $("asset-title").textContent=item.name;
   updateIdentityBadge(item);
   $("asset-subtitle").textContent=(item.demo?"Synthetic demonstration":"Local file")+" · "+(item.kind==="model"?"Static 3D geometry":item.kind==="model-pack"?"Embedded model pack":item.kind==="physics"?"Physics parameter listing":item.kind==="g1cox"?"Compound collision listing":item.kind==="shader-set"?"Shader set listing":item.kind==="effect"?"Effect container listing":item.kind==="efpl"?"EFPL parameter payload listing":item.kind==="grp"?"Group descriptor listing":item.kind==="sid"?"Shader bind table listing":item.kind==="shader-params"?"Shader parameter listing":item.kind==="effect-meta"?"Effect metadata listing":item.kind==="rig-table"?"Rig metadata listing":item.kind==="kids-records"?"Object database listing":item.kind==="ktf2"?"KTF2 container summary":item.kind==="texinfo"?"Texture info records":item.kind==="texture-slots"?"Texture slot listing":item.kind==="g1co"?"Collision listing":item.kind==="ktsr"?"Sound bank listing":item.kind==="movie"?"Movie player":item.kind==="ktid"?"Texture bind table":item.kind==="kidsobjdb"?"Object database records":item.kind==="oid"?"Object table entries":item.kind==="mtl"?"Material binding entries":item.kind==="kscl"?"Node tree listing":item.kind==="oneoff"?"One-off family listing":"Texture preview");
-  $("bind-wrap").hidden=true;$("objdb-wrap").hidden=true;$("oid-wrap").hidden=true;$("mtl-wrap").hidden=true;$("g1s-wrap").hidden=true;$("g1e-wrap").hidden=true;$("texinfo-wrap").hidden=true;$("joints-panel").hidden=true;$("params-panel").hidden=true;$("g1co-wrap").hidden=true;$("kts-wrap").hidden=true;$("grp-wrap").hidden=true;$("sid-wrap").hidden=true;$("swg-wrap").hidden=true;$("g1em-wrap").hidden=true;$("rigbin-wrap").hidden=true;$("kidsdb-wrap").hidden=true;$("ktf2-wrap").hidden=true;$("g1p-wrap").hidden=true;$("g1cox-wrap").hidden=true;$("kscl-wrap").hidden=true;$("efpl-wrap").hidden=true;$("oneoff-wrap").hidden=true;
-  $("g1co-panel").hidden=true;$("collision-controls").hidden=true;
-  $("coll-panel").hidden=true;$("nuno-panel").hidden=true;$("cloth-mesh-panel").hidden=true;$("cloth-coll-controls").hidden=true;
+  hideAssetPanels();
   // The selected G1CO owns the overlay while it stays in the session; any
   // other non-model selection releases it.
   if(item.kind!=="g1co"&&item.kind!=="g1cox"&&item.kind!=="model"&&item.kind!=="model-pack"){
@@ -6376,7 +6415,7 @@ function show(){
   updateResearchFieldCounts();
   syncStatusCounts();
 }
-async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=null){
+async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=null,view="files"){
   if(loading){if(direct)return "busy";notice("Wait for the current selection to finish, or clear the session.");return;}
   const requestedTarget=direct||navigation||folderKey?null:requestedCatalogHash;
   if(!direct&&!navigation&&!guard&&!requestedTarget)stopMotion();
@@ -6425,8 +6464,9 @@ async function openFiles(files,folderKey=null,direct=null,navigation=null,guard=
     const match=target&&library.find(x=>!x.demo&&x.sha256===target);
     if(match){current=match.id;textureIndex=0;surface="";}
     if(opened||match)revealCurrent();
-    if(opened&&libraryTab!=="files"&&!navigation)setLibraryTab("files");else if(libraryTab==="files")show();
-    if((opened||match)&&(!navigation||navigation.view==="files"))focusPreview();
+    if(opened&&libraryTab!==view&&!navigation)setLibraryTab(view);else if(libraryTab==="files")show();
+    if(opened&&!navigation&&view!=="files")show();
+    if((opened||match)&&(navigation?.view??view)==="files")focusPreview();
     if(target&&!match){
       const message="No selected file matched the catalog SHA-256.";
       if(inventory&&libraryTab==="catalog"&&assetSelection)$("asset-message").textContent=message;
@@ -6801,6 +6841,9 @@ $("catalog-folder").addEventListener("click",()=>{
   if(!folder.name)void pickFolder();
 });
 function openSampleModel(){
+  // An explicit demo choice shows the demo, not a Compare session kept behind a
+  // browse workspace.
+  closeCompare({focus:false});
   current=library.find(item=>item.id==="demo-model").id;
   textureIndex=0;surface="";surfaceIndex=-1;
   revealCurrent();setLibraryTab("files");
@@ -8324,7 +8367,7 @@ function applyWorkspaceLayout(){
   document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
   document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
   document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
-  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.setAttribute("aria-pressed",String(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"));
+  refreshPrimaryWorkspaceNav();
   document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
   document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
   const presetValue = layout.preset;
@@ -9397,7 +9440,6 @@ function refreshCompareSources(){
 }
 function renderCompareState(state){
   const active=state.active;
-  compareDom.toggle.setAttribute("aria-pressed",String(active));
   compareDom.panel.hidden=!active;
   $("viewport").classList.toggle("comparing",active);
   compareDom.sync.checked=state.sync;
@@ -9672,20 +9714,30 @@ comparison=new ComparisonController({
   onChange:renderCompareState,
   yieldTurn:()=>new Promise(resolve=>requestAnimationFrame(resolve))
 });
-function closeCompare(){
-  if(!comparison.active)return false;
+function closeCompare({focus=true}={}){
+  if(!comparison?.active)return false;
   for(const slot of COMPARE_SLOTS){
     compareTextureSlots.clear(slot,"Compare closed; pane texture cleared.");
     compareTextureSelections[slot].itemId="";compareTextureSelections[slot].index=-1;compareTextureSelections[slot].modelId="";compareTextureSelections[slot].committed=null;compareTextureSelections[slot].sourceKey="";
   }
   const closed=comparison.close();
   viewport?.request();
-  compareDom.toggle.focus({preventScroll:true});
+  if(focus)compareDom.toggle.focus({preventScroll:true});
   return closed;
 }
+// The Compare panel lives inside the preview workspace. Browse workspaces, the
+// phone library and Studio all hide it, so bring the preview forward first. A
+// session kept behind a browse workspace is shown again rather than closed.
 compareDom.toggle.addEventListener("click",()=>{
-  if(comparison.active)closeCompare();
-  else void comparison.open();
+  const narrow=window.matchMedia("(max-width: 600px)").matches;
+  const visible=!studioMode&&!$("preview-panel").hidden&&
+    (!narrow||document.querySelector(".workspace").dataset.mobilePanel==="preview");
+  if(comparison.active&&visible){closeCompare();return;}
+  if(studioMode)leaveStudio({history:"push",focus:false});
+  if($("preview-panel").hidden)setLibraryTab("files",{restoreTimeline:true});
+  focusPreview();
+  if(!comparison.active)void comparison.open();
+  compareDom.toggle.focus({preventScroll:true});
 });
 compareDom.sync.addEventListener("change",()=>comparison.setSync(compareDom.sync.checked));
 compareDom.sharedScale.addEventListener("change",()=>comparison.setSharedScale(compareDom.sharedScale.checked));
@@ -9727,9 +9779,22 @@ const DEEP_LINK_DISCLOSURES=new Set([
   ...RESEARCH_TABLES.map(table=>"standard-raw-"+table)
 ]);
 let deepLinkReady=false,deepLinkActive=false,deepLinkApplying=false,deepLinkSuppress=false;
-let deepLinkInitialHash=null;
+let deepLinkInitialHash=null,deepLinkInitialState=null;
+// A loose local file has no shareable identity, so a hash without an asset does
+// not mean "nothing selected". Record that state explicitly for Back/Forward.
+const deepLinkHistoryState=()=>selected()?null:{eigetsuNoSelection:true};
+// An asset opened without changing the hash makes that record stale.
+function clearStaleNoSelection(){
+  if(selected()&&history.state?.eigetsuNoSelection)try{history.replaceState(null,"",location.href);}catch{}
+}
 let deepLinkFamily=null,deepLinkDisclosure=null;
-let deepLinkAppliedHash=null,deepLinkLastNotice="",deepLinkPendingAsset=null,deepLinkApplyErrors=0;
+let deepLinkAppliedHash=null,deepLinkLastNotice="",deepLinkPendingAsset=null,deepLinkPendingView=false,deepLinkApplyErrors=0;
+// The browse view to keep while a session is restored on a visit that started
+// from a link. A link that still names an asset resolves its own view.
+function takeDeepLinkBrowseView(){
+  const pending=deepLinkPendingView;deepLinkPendingView=false;
+  return pending&&libraryTab!=="files"&&!parseDeepLink(location.hash).asset?libraryTab:"files";
+}
 
 function studioEvidenceText(){
   if(studioActiveScene?.kind!=="approved-iori-scene/1")
@@ -9769,21 +9834,21 @@ function writeStudioRoute(enabled,{replace=false}={}){
     if(replace)history.replaceState(history.state,"",next);else history.pushState(history.state,"",next);
   }catch{}
 }
-function compareIsActive(){return $("compare-toggle")?.getAttribute("aria-pressed")==="true";}
+function compareIsActive(){return !!comparison?.active;}
+// Single writer for the workspace buttons, so exactly one is ever pressed.
 function refreshPrimaryWorkspaceNav(){
-  const active=studioMode?"studio":libraryTab==="folder"?"folder":libraryTab==="catalog"?"catalog":"preview";
-  for(const [id,key] of [["folder-tab","folder"],["catalog-tab","catalog"],["preview-shortcut","preview"],["studio-toggle","studio"]]){
+  const active=studioMode?"studio":libraryTab==="folder"?"folder":libraryTab==="catalog"?"catalog":compareIsActive()?"compare":"preview";
+  for(const [id,key] of [["folder-tab","folder"],["catalog-tab","catalog"],["preview-shortcut","preview"],["compare-toggle","compare"],["studio-toggle","studio"]]){
     const button=$(id);if(!button)continue;
     const selected=key===active;
     button.setAttribute("aria-pressed",String(selected));
     if(selected)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");
   }
-}function refreshStudioToggle(){
+}
+function refreshStudioToggle(){
   const button=$("studio-toggle");if(!button)return;
-  button.disabled=compareIsActive()||libraryTab!=="files";
-  button.title=compareIsActive()?"Exit Compare to open Iori Mounting Studio":libraryTab!=="files"?"Open a file preview to use Iori Mounting Studio":"Open the synthetic Iori Mounting Studio workspace";
+  button.title=compareIsActive()?"Close Compare and open the synthetic Iori Mounting Studio workspace":"Open the synthetic Iori Mounting Studio workspace";
   refreshPrimaryWorkspaceNav();
-
 }
 function attachStudioCanvas(){
   const canvas=$("model-canvas");if(!canvas)return;
@@ -9798,7 +9863,9 @@ function attachStudioCanvas(){
     get:()=>false,
     set:value=>{studioCanvasDesiredHidden=!!value;canvas.removeAttribute("hidden");}
   });
-  canvas.hidden=false;
+  // Clear only the attribute: assigning canvas.hidden here would overwrite the
+  // state just remembered and uncover the canvas on exit.
+  canvas.removeAttribute("hidden");
   $("studio-viewport").append(canvas);
 }
 function restoreStudioCanvas(){
@@ -9964,11 +10031,12 @@ function syncStudioRoute(){
 }
 $("studio-toggle").addEventListener("click",()=>{
   if(studioMode){leaveStudio({history:"push"});return;}
+  // Studio borrows the preview canvas: leave Compare and any browse workspace
+  // first, and record that preview as the history entry Back returns to.
+  closeCompare({focus:false});
+  if(libraryTab!=="files"){setLibraryTab("files",{restoreTimeline:true});pushDeepLink();}
   writeStudioRoute(true);
-  if(!enterStudio()){
-    writeStudioRoute(false,{replace:true});
-    notice(compareIsActive()?"Exit Compare to open Iori Mounting Studio.":"Open a file preview to use Iori Mounting Studio.");
-  }
+  if(!enterStudio())writeStudioRoute(false,{replace:true});
 });
 $("studio-return").addEventListener("click",()=>leaveStudio({history:"push"}));
 for(const button of document.querySelectorAll("[data-studio-preset]"))button.addEventListener("click",()=>showStudioPose(button.dataset.studioPreset));
@@ -10119,19 +10187,24 @@ function deepLinkHash(){
 function pushDeepLink({replace=false}={}){
   if(!deepLinkReady||!deepLinkActive||deepLinkApplying||deepLinkSuppress)return;
   const next=deepLinkHash();
-  if(location.hash===next)return;
+  if(location.hash===next){
+    // Opening a loose file keeps the same hash, so correct this entry in place.
+    clearStaleNoSelection();
+    return;
+  }
   try{
     // Give the initial plain visit a restorable state before adding navigation.
     if(deepLinkInitialHash!==null){
-      if(!location.hash)history.replaceState(null,"",location.pathname+location.search+deepLinkInitialHash);
+      if(!location.hash)history.replaceState(deepLinkInitialState,"",location.pathname+location.search+deepLinkInitialHash);
       deepLinkInitialHash=null;
     }
     deepLinkAppliedHash=next;
     const url=location.pathname+location.search+next;
     const coalesceStudioExit=studioHistoryExitPending;
     studioHistoryExitPending=false;
-    if(replace||coalesceStudioExit)history.replaceState(null,"",url);
-    else history.pushState(null,"",url);
+    const state=deepLinkHistoryState();
+    if(replace||coalesceStudioExit)history.replaceState(state,"",url);
+    else history.pushState(state,"",url);
   }catch{ /* History API can be unavailable in unusual local contexts. */ }
 }
 
@@ -10213,6 +10286,7 @@ function applyDeepLink({fromHistory=false}={}){
   const state=parseDeepLink(hash);
   deepLinkActive=state.active;
   deepLinkPendingAsset=null;
+  deepLinkPendingView=state.active&&(!!state.asset||(state.view??"files")!=="files");
   if(!state.active){clearDeepLinkNotice();syncStudioRoute();return;}
   deepLinkApplying=true;
   try{
@@ -10226,6 +10300,9 @@ function applyDeepLink({fromHistory=false}={}){
       }
     }
     setInspectorMode(state.mode||readInspectorMode(),{save:false});
+    if(fromHistory&&!state.asset&&selected()&&history.state?.eigetsuNoSelection){
+      current="";textureIndex=0;surface="";show();
+    }
     if((state.view??"files")!==libraryTab)setLibraryTab(state.view??"files");
     else if(state.view==="catalog"&&state.catalog)listCatalog();
     inspectorTabSelect?.(state.tab||"overview");
@@ -10276,6 +10353,7 @@ async function onFolderReady(){
       else await resolveDeepLinkAsset(parseDeepLink(location.hash));
     }
   }finally{deepLinkSuppress=false;}
+  clearStaleNoSelection();
   studioBootReady=true;
   syncStudioRoute();
 }
@@ -10320,7 +10398,7 @@ function setupDeepLinks(){
   });
   applyDeepLink({fromHistory:true});
   if(!location.hash){
-    deepLinkInitialHash=deepLinkHash();
+    deepLinkInitialHash=deepLinkHash();deepLinkInitialState=deepLinkHistoryState();
     deepLinkActive=true;
   }
 }

@@ -1,0 +1,92 @@
+@font-face { font-family: "Cormorant Garamond"; src: url("../../fonts/CormorantGaramond-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../../fonts/CormorantGaramond-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+@font-face { font-family: Inter; src: url("../../fonts/Inter-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: Inter; src: url("../../fonts/Inter-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
+:root {
+  font-family: var(--eigetsu-font-body);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+  scroll-padding-top: 1rem;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--eigetsu-surface-canvas); color: var(--eigetsu-text-primary); font-size: 1rem; line-height: 1.6; }
+a { color: inherit; }
+.hero {
+  height: min(780px, calc(100svh - 64px));
+  min-height: 500px;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: 0 clamp(1rem, 4vw, 2rem) 1rem;
+  /* Full width, feathered tonal bands keep the small hero text at 4.5:1 without
+     a visible shape: one behind the subtitle and link, one behind the cue. */
+  background:
+    linear-gradient(180deg, transparent 12%, var(--eigetsu-atmosphere-hero-wash) 40%, var(--eigetsu-atmosphere-hero-wash) 62%, transparent 86%),
+    linear-gradient(180deg, transparent 74%, var(--eigetsu-atmosphere-cue-wash) 87%, var(--eigetsu-atmosphere-cue-wash) 94%, transparent),
+    var(--eigetsu-atmosphere-horizon);
+  color: var(--eigetsu-atmosphere-hero-text);
+  text-align: center;
+}
+.hero-inner { align-self: center; display: flex; flex-direction: column; align-items: center; transform: translateY(-7px); }
+.hero h1 { margin: 0; font: 400 clamp(3.4rem, 10vw, 6.8rem)/1 var(--eigetsu-font-display); letter-spacing: 0.14em; padding-inline-start: 0.14em; }
+.hero-subtitle { margin: 0.8rem 0 0; color: var(--eigetsu-atmosphere-hero-text); font-size: clamp(0.875rem, 1.5vw, 1.125rem); text-shadow: 0 1px 8px color-mix(in srgb, var(--eigetsu-surface-canvas) 40%, transparent); }
+.hero-link { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 44px; margin-top: 1.65rem; padding: 0 0.2rem; border-bottom: 1px solid color-mix(in srgb, var(--eigetsu-atmosphere-hero-text) 70%, transparent); color: var(--eigetsu-atmosphere-hero-text); font-size: 0.95rem; font-weight: 700; text-decoration: none; }
+.hero-link::after { content: "→"; font-size: 1.1rem; font-weight: 400; }
+.hero-link:hover { border-color: currentColor; }
+.scroll-cue { justify-self: center; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; min-height: 48px; padding: 0.3rem 0.75rem; border-radius: var(--eigetsu-radius-sm); color: var(--eigetsu-atmosphere-scroll-cue); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.075em; text-decoration: none; text-transform: uppercase; }
+.scroll-cue::after { content: ""; width: 0.6rem; height: 0.6rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-0.15rem) rotate(45deg); }
+.scroll-cue:hover { background: color-mix(in srgb, var(--eigetsu-atmosphere-hero-text) 14%, transparent); }
+.scroll-cue:focus-visible { outline-color: var(--eigetsu-atmosphere-scroll-cue); }
+.landing-body { width: min(calc(100% - 3rem), 72.4rem); margin-inline: auto; padding: 1.4rem 0 0.8rem; }
+.section-head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.2rem; }
+.section-head h2, .landing-about h2, .research-strip h2 { margin: 0; font: 400 clamp(1.8rem, 3vw, 2.2rem)/1.16 var(--eigetsu-font-display); }
+.section-head p { margin: 0.2rem 0 0; color: var(--eigetsu-text-secondary); font-size: 0.85rem; }
+.section-index { flex: none; color: var(--eigetsu-text-secondary); font-size: 0.72rem; }
+.section-index b { display: inline-grid; min-width: 1.35rem; min-height: 1.35rem; margin-inline-end: 0.3rem; place-items: center; border-radius: 3px; background: var(--eigetsu-surface-raised); color: var(--eigetsu-text-primary); }
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; }
+.card { min-width: 0; min-height: 13.8rem; display: flex; flex-direction: column; padding: 1rem; border: 1px solid var(--eigetsu-border-default); border-radius: var(--eigetsu-radius-md); background: var(--eigetsu-surface-panel); text-decoration: none; transition: border-color 140ms ease, transform 140ms ease; }
+.card:hover { border-color: var(--eigetsu-accent-warm); transform: translateY(-2px); }
+.card h3 { margin: 0.7rem 0 0; font: 700 1rem/1.25 var(--eigetsu-font-body); }
+.card p { margin: 0.45rem 0 1.1rem; color: var(--eigetsu-text-secondary); font-size: 0.78rem; line-height: 1.5; }
+.card-bottom { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: auto; color: var(--eigetsu-text-link); font-size: 0.68rem; }
+.card-bottom .arrow { display: grid; width: 2rem; height: 2rem; flex: none; place-items: center; border-radius: 50%; background: var(--eigetsu-surface-raised); font-size: 1.1rem; }
+.research-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1rem; margin-top: 2rem; padding: 1.2rem 0; border-block: 1px solid var(--eigetsu-border-subtle); }
+.strip-symbol { width: 2.8rem; height: 2.8rem; display: grid; place-items: center; border: 1px solid var(--eigetsu-border-default); border-radius: 50%; color: var(--eigetsu-accent-warm); font-size: 1.25rem; }
+.strip-symbol::before { content: "⌕"; }
+.research-strip h2 { font-size: 1.55rem; }
+.research-strip p { margin: 0.1rem 0 0; color: var(--eigetsu-text-secondary); font-size: 0.78rem; }
+.text-action { display: inline-flex; align-items: center; justify-content: center; gap: 0.55rem; min-height: 44px; padding: 0 0.8rem; border: 1px solid var(--eigetsu-border-default); border-radius: var(--eigetsu-radius-sm); color: var(--eigetsu-text-link); font-size: 0.78rem; font-weight: 700; text-decoration: none; }
+.text-action:hover { border-color: var(--eigetsu-accent-warm); background: var(--eigetsu-surface-raised); }
+.landing-about { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; margin-top: 1.1rem; padding: 2.7rem 0 3rem; border-bottom: 1px solid var(--eigetsu-border-subtle); }
+.eyebrow { color: var(--eigetsu-text-link); font-size: 0.67rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.eyebrow::before { content: "—"; margin-inline-end: 0.5rem; }
+.landing-about h2 { margin-top: 0.55rem; }
+.landing-about p { max-width: 32rem; margin: 0 0 0.8rem; color: var(--eigetsu-text-secondary); font-size: 0.83rem; }
+[data-reveal] { opacity: 1; transform: none; }
+[data-reveal-ready] [data-reveal] { opacity: 0; transform: translateY(8px); transition: opacity 220ms ease, transform 220ms ease; }
+[data-reveal-ready] [data-reveal].is-visible, [data-reveal-ready] [data-reveal]:focus-within { opacity: 1; transform: none; }
+@media (max-width: 900px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .card { min-height: 12rem; } }
+@media (max-width: 640px) {
+  .hero { height: max(340px, min(700px, calc(100svh - 65px))); min-height: 0; padding-inline: 1rem; padding-bottom: 0.8rem; }
+  .hero-inner { transform: translateY(-10px); }
+  .hero h1 { font-size: 3.4rem; }
+  .hero-subtitle { margin-top: 0.7rem; font-size: 0.875rem; }
+  .hero-link { margin-top: 1.35rem; font-size: 0.88rem; }
+  .landing-body { width: calc(100% - 2rem); padding-top: 1.1rem; }
+  .section-head { margin-bottom: 0.9rem; }
+  .cards { grid-template-columns: 1fr; gap: 0.6rem; }
+  .card { min-height: 10rem; padding: 0.9rem; }
+  .card h3 { margin-top: 0; }
+  .research-strip { grid-template-columns: auto minmax(0, 1fr); gap: 0.7rem; margin-top: 1.2rem; padding-block: 1rem; }
+  .strip-symbol { width: 2.35rem; height: 2.35rem; }
+  .research-strip h2 { font-size: 1.3rem; }
+  .research-strip p { font-size: 0.72rem; }
+  .text-action { grid-column: 2; justify-self: start; }
+  .landing-about { grid-template-columns: 1fr; gap: 0.7rem; padding: 1.5rem 0 1.2rem; }
+  .landing-about h2 { font-size: 1.7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+  .card, [data-reveal-ready] [data-reveal] { transition: none; }
+  .card:hover { transform: none; }
+}

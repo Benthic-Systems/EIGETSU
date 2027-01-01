@@ -14,9 +14,11 @@ const source = new URL("../src/", import.meta.url);
 const viewer = new URL("viewer/", site);
 
 test("landing page links to the viewer and the viewer uses the shared shell", async () => {
+  const landing = await readFile(new URL("../../../tools/website/templates/landing-sections.html", import.meta.url), "utf8");
   const home = await readFile(new URL("index.html", site), "utf8");
   const html = await readFile(new URL("index.html", viewer), "utf8");
-  assert.match(home, /<nav class="nav"[^>]*>[\s\S]*?<a href="\.\/viewer\/">Asset viewer<\/a>/);
+  assert.match(home, /href="\.\/viewer\/" class="card"[^>]*>[\s\S]*?<h3>Asset Viewer<\/h3>/, "published landing page links the viewer");
+  assert.match(landing, /href="\.\/viewer\/" class="card"[^>]*>[\s\S]*?<h3>Asset Viewer<\/h3>/);
   assert.match(html, /<a class="eigetsu-brand" href="\.\.\/" aria-label="EIGETSU home">/);
   assert.match(html, /<nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">/);
   for (const label of ["Explore", "Research"]) {
@@ -24,6 +26,8 @@ test("landing page links to the viewer and the viewer uses the shared shell", as
   }
   assert.match(html, /<li><a href="\.\.\/about\/">About<\/a><\/li>/);
   assert.match(html, /<a class="eigetsu-skip" href="#main">Skip to content<\/a>/);
+  assert.match(html, /class="eigetsu-mobile-theme__toggle"[^>]*data-eigetsu-theme-toggle/);
+  assert.match(html, /id="eigetsu-mobile-theme-options"[\s\S]*?First Light[\s\S]*?Last Light[\s\S]*?System/);
   assert.match(html, /<main class="stage" id="main"/);
   // The shared shell keeps Explore current without repeating the viewer name
   // in a second breadcrumb row.

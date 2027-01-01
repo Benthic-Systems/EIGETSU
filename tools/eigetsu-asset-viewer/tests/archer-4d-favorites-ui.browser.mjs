@@ -477,7 +477,7 @@ test("4D Favorites end-to-end UI acceptance (CDP clicks, Edge)", {timeout:600000
     result.steps.step1.favToggleSample.display !== "none" && result.steps.step1.favToggleSample.pointerEvents !== "none",
     "real favorite control is visible and enabled");
   assert.equal(result.steps.step2.idbCount, 1, "UI click created exactly one favorite");
-  assert.equal(result.steps.step2.folderTitleUnchanged, "Procedural gate", "favorite click does not open the asset row");
+  assert.equal(result.steps.step2.folderTitleUnchanged, "No asset selected", "favorite click does not open the asset row");
   assert.deepEqual(result.steps.step3.rows, [a1], "favorited A1 appears in Favorites view");
   assert.equal(result.steps.step3.tabPressed, "true", "Favorites tab activated by real click");
   assert.equal(result.steps.step4.idbCount, 0, "UI unfavorite removed IDB record");

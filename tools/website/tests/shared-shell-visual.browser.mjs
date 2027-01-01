@@ -96,19 +96,169 @@ test("shared shell responsive visual regressions", {timeout: 240000}, async t =>
   };
   const contrast = (a,b) => (Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
 
-  await t.test("mobile brand, menu and theme stay in one consistent row", async () => {
+  await t.test("mobile brand, theme icon and far-right menu stay in one row", async () => {
     for (const route of routes) for (const theme of ["light","dark"]) for (const width of [390,360,320]) {
       await go(route,width,844,theme,true);
       const layout=await evalPage(`(() => {
-        const rect = s=>{const e=document.querySelector(s),r=e.getBoundingClientRect();return {x:r.x,top:r.top,right:r.right,bottom:r.bottom,h:r.height,w:r.width}};
-        return {brand:rect('.eigetsu-brand'),menu:rect('.eigetsu-menu-toggle'),theme:rect('.eigetsu-theme-select'),themeFont:parseFloat(getComputedStyle(document.querySelector('.eigetsu-theme-select')).fontSize),width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}
+        const rect = s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,right:r.right,mid:r.y+r.height/2,h:r.height,w:r.width}};
+        const shown = s=>document.querySelector(s).getClientRects().length>0;
+        const toggle=document.querySelector('.eigetsu-mobile-theme__toggle');
+        return {brand:rect('.eigetsu-brand'),theme:rect('.eigetsu-mobile-theme__toggle'),menu:rect('.eigetsu-menu-toggle'),
+          select:shown('.eigetsu-theme-select'),segmented:shown('.eigetsu-theme-control'),
+          icons:[...toggle.querySelectorAll('svg')].filter(e=>e.getClientRects().length>0).length,
+          name:toggle.getAttribute('aria-label'),border:getComputedStyle(toggle).borderTopWidth+' '+getComputedStyle(document.querySelector('.eigetsu-menu-toggle')).borderTopWidth,
+          width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}
       })()`);
       const label=route+" "+theme+" "+width;
-      assert.ok(Math.abs(layout.brand.top-layout.menu.top)<=2 && Math.abs(layout.menu.top-layout.theme.top)<=3,label+": global controls on one row");
-      assert.ok(layout.brand.right<=layout.menu.x && layout.menu.right<=layout.theme.x,label+": visual order matches closed menu tab order");
-      assert.ok(layout.theme.right<=layout.width+1 && layout.scrollWidth<=layout.width+1,label+": no horizontal overflow");
-      assert.ok(layout.menu.h>=44 && layout.theme.h>=44,label+": touch-target height");
-      assert.ok(layout.themeFont>=12,label+": compact selector text at least 12px");
+      assert.ok(Math.abs(layout.brand.mid-layout.theme.mid)<=3 && Math.abs(layout.theme.mid-layout.menu.mid)<=3,label+": global controls on one row");
+      assert.ok(layout.brand.right<=layout.theme.x && layout.theme.right<=layout.menu.x,label+": brand, theme, then menu");
+      assert.ok(layout.width-layout.menu.right<=14 && layout.menu.x-layout.theme.right<=10,label+": theme sits against the far-right menu, not beside the brand");
+      assert.ok(layout.scrollWidth<=layout.width+1,label+": no horizontal overflow");
+      for (const control of [layout.theme,layout.menu]) assert.ok(control.w>=44 && control.h>=44,label+": 44px touch target");
+      assert.ok(!layout.select && !layout.segmented && layout.icons===1,label+": icon only theme control");
+      assert.match(layout.name,/^Colour theme: /,label);
+      assert.equal(layout.border,"0px 0px",label+": borderless");
+    }
+  });
+  const tap = async selector => {
+    const p=await evalPage(`(() => {const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[p]});
+    await send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await delay(120);
+  };
+  const disclosures = () => evalPage(`(() => ({
+    theme:!document.querySelector('.eigetsu-mobile-theme__options').hidden,
+    themeExpanded:document.querySelector('[data-eigetsu-theme-toggle]').getAttribute('aria-expanded'),
+    menu:document.querySelector('[data-eigetsu-menu-toggle]').getAttribute('aria-expanded')==='true'
+  }))()`);
+  await t.test("with the menu open, one theme tap closes it and opens the choices", async () => {
+    for (const route of chromeRoutes) {
+      await go(route,390,844,"light",true);
+      await tap(".eigetsu-menu-toggle");
+      assert.deepEqual(await disclosures(),{theme:false,themeExpanded:"false",menu:true},route);
+      await tap(".eigetsu-mobile-theme__toggle");
+      assert.deepEqual(await disclosures(),{theme:true,themeExpanded:"true",menu:false},route+": single tap");
+      await tap('.eigetsu-mobile-theme__options [data-eigetsu-theme-value="dark"]');
+      assert.deepEqual(await disclosures(),{theme:false,themeExpanded:"false",menu:false},route);
+      assert.equal(await evalPage("document.documentElement.dataset.eigetsuTheme"),"last-light",route);
+      await tap(".eigetsu-mobile-theme__toggle");
+      await tap(".eigetsu-menu-toggle");
+      assert.deepEqual(await disclosures(),{theme:false,themeExpanded:"false",menu:true},route+": menu dismisses choices");
+    }
+  });
+  await t.test("theme choices work from the keyboard and close when focus leaves", async () => {
+    for (const route of chromeRoutes) {
+      await go(route,390,844,"light");
+      const open = async () => {
+        await evalPage("document.querySelector('[data-eigetsu-theme-toggle]').focus()");
+        await key("Enter","Enter",13);
+        assert.equal((await disclosures()).theme,true,route+": Enter opens");
+      };
+      await open();
+      for (const value of ["light","dark","system"]) {
+        await key("Tab","Tab",9);
+        assert.equal(await evalPage("document.activeElement.dataset.eigetsuThemeValue"),value,route);
+        assert.equal((await disclosures()).theme,true,route+": stays open inside the choices");
+      }
+      await key("Tab","Tab",9);
+      assert.deepEqual(await disclosures(),{theme:false,themeExpanded:"false",menu:false},route+": Tab past the choices closes");
+      assert.ok(await evalPage("document.activeElement.hasAttribute('data-eigetsu-menu-toggle')"),route+": menu is next");
+      await open();
+      await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9,modifiers:8});
+      await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9,modifiers:8});
+      assert.equal((await disclosures()).theme,false,route+": Shift+Tab closes");
+      await open();
+      await key("Tab","Tab",9);
+      await key("Escape","Escape",27);
+      assert.equal((await disclosures()).theme,false,route+": Escape closes");
+      assert.ok(await evalPage("document.activeElement.hasAttribute('data-eigetsu-theme-toggle')"),route+": Escape returns focus");
+    }
+  });
+  await t.test("keyboard order follows the visible order across the breakpoint", async () => {
+    const order = () => evalPage(`[...document.querySelector('.eigetsu-menu-toggle').parentNode.children]
+      .map(e=>['eigetsu-brand','eigetsu-theme-slot','eigetsu-menu-toggle','eigetsu-primary-nav'].find(c=>e.classList.contains(c))).filter(Boolean).join()`);
+    for (const route of chromeRoutes) {
+      await go(route,1366,768,"light");
+      assert.equal(await order(),"eigetsu-brand,eigetsu-menu-toggle,eigetsu-primary-nav,eigetsu-theme-slot",route+": desktop");
+      await evalPage("document.querySelector('.eigetsu-theme-control [aria-pressed=true]').focus()");
+      await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:false});
+      await waitFor(()=>evalPage("document.activeElement.hasAttribute('data-eigetsu-theme-toggle')"),route+" focus to compact theme");
+      assert.equal(await order(),"eigetsu-brand,eigetsu-theme-slot,eigetsu-menu-toggle,eigetsu-primary-nav",route+": phone");
+      await send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+      await waitFor(()=>evalPage("!!document.activeElement.closest('.eigetsu-theme-control')"),route+" focus back to full theme");
+    }
+  });
+  const capture = async selector => {
+    const clip=await evalPage(`(() => {const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
+    return (await send("Page.captureScreenshot",{format:"png",clip})).data;
+  };
+  const pixels = data => evalPage(`new Promise(resolve=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');
+    c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);const d=x.getImageData(0,0,i.width,i.height).data,out=[];
+    for(let n=0;n<d.length;n+=4)out.push('rgb('+d[n]+','+d[n+1]+','+d[n+2]+')');resolve(out)};i.src='data:image/png;base64,${data}'})`);
+  /* Pixels inside a control that stand out from its top-left background pixel. */
+  const inked = async selector => {
+    const all=await pixels(await capture(selector));
+    return all.filter(color=>contrast(color,all[0])>=4.5).length;
+  };
+  await t.test("forced colours keep the hamburger and theme icons visible", async () => {
+    try {
+      for (const scheme of ["light","dark"]) for (const route of chromeRoutes) {
+        await send("Emulation.setEmulatedMedia",{features:[{name:"forced-colors",value:"active"},{name:"prefers-color-scheme",value:scheme}]});
+        await go(route,390,844,"system",true);
+        assert.ok(await evalPage("matchMedia('(forced-colors: active)').matches"));
+        const label=route+" "+scheme;
+        assert.ok(await inked(".eigetsu-menu-toggle")>=40,label+": hamburger painted");
+        assert.ok(await inked(".eigetsu-mobile-theme__toggle")>=30,label+": theme icon painted");
+        // Negative control: the unfixed rule repaints the mask in the background colour.
+        await evalPage("document.head.insertAdjacentHTML('beforeend','<style id=unfixed>.eigetsu-menu-toggle::before{forced-color-adjust:auto!important;background-color:currentColor!important}</style>')");
+        await delay(60);
+        assert.ok(await inked(".eigetsu-menu-toggle")<10,label+": the check detects an invisible hamburger");
+        await evalPage("document.getElementById('unfixed').remove()");
+      }
+    } finally {
+      await send("Emulation.setEmulatedMedia",{features:[]});
+    }
+  });
+  await t.test("landing labels, hero links and scroll cue reach 4.5:1", async () => {
+    const worst = async selector => {
+      const color=await evalPage(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color`);
+      // Sample what is painted behind the glyphs by hiding only the text.
+      await evalPage(`document.head.insertAdjacentHTML('beforeend','<style id=bare>${selector},${selector} *,${selector}::after{color:transparent!important;text-shadow:none!important;border-color:transparent!important;transition:none!important}</style>')`);
+      await delay(60);
+      const behind=await pixels(await capture(selector));
+      await evalPage("document.getElementById('bare').remove()");
+      return Math.min(...behind.map(background=>contrast(color,background)));
+    };
+    for (const theme of ["light","dark"]) for (const [w,h] of [[1366,768],[390,844],[360,640],[320,480]]) {
+      await go("/",w,h,theme);
+      for (const selector of [".hero-subtitle",".hero-link",".scroll-cue span"]) {
+        const ratio=await worst(selector);
+        assert.ok(ratio>=4.5,theme+" "+w+"x"+h+" "+selector+" "+ratio.toFixed(2));
+      }
+      const labels=await evalPage(`['.text-action','.eyebrow'].map(s=>({s,color:getComputedStyle(document.querySelector(s)).color,
+        bg:getComputedStyle(document.body).backgroundColor}))`);
+      for (const item of labels) assert.ok(contrast(item.color,item.bg)>=4.5,theme+" "+item.s);
+    }
+    // Negative control: the copper accent these labels used before does not pass.
+    await go("/",390,844,"light");
+    const old=await evalPage(`(() => {const e=document.querySelector('.eyebrow');e.style.color='var(--eigetsu-accent-warm)';
+      return {color:getComputedStyle(e).color,bg:getComputedStyle(document.body).backgroundColor}})()`);
+    assert.ok(contrast(old.color,old.bg)<4.5);
+  });
+  await t.test("short phone keeps the scroll cue in view and reveals the four tools", async () => {
+    for (const theme of ["light","dark"]) {
+      await go("/",320,480,theme);
+      const state=await evalPage(`(() => {const r=s=>document.querySelector(s).getBoundingClientRect(),c=r('.scroll-cue');return {
+        cueTop:c.top,cueBottom:c.bottom,linkBottom:r('.hero-link').bottom,height:innerHeight,
+        hit:!!document.elementFromPoint(c.x+c.width/2,c.y+c.height/2)?.closest('.scroll-cue'),
+        cards:document.querySelectorAll('.cards .card').length,footers:document.querySelectorAll('footer').length,
+        overflow:[...document.querySelectorAll('.hero,.card')].some(e=>{const b=e.getBoundingClientRect();return b.left<-1||b.right>document.documentElement.clientWidth+1})}})()`);
+      assert.ok(state.cueBottom<=state.height && state.hit,theme+": cue visible "+JSON.stringify(state));
+      assert.ok(state.linkBottom<=state.cueTop,theme+": hero link clear of the cue");
+      assert.equal(state.cards,4); assert.equal(state.footers,1); assert.equal(state.overflow,false);
+      await evalPage("document.querySelector('.scroll-cue').focus()");
+      await key("Enter","Enter",13);
+      await waitFor(()=>evalPage("scrollY>200 && document.querySelector('.section-head').classList.contains('is-visible')"),"cue scrolls and reveals");
     }
   });
   await t.test("workspace header keeps brand left and import actions after navigation/theme", async () => {

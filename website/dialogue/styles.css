@@ -247,10 +247,17 @@ code { font-size: .95em; background: #eeeae1; border-radius: 3px; padding: 1px 3
 :root:not([data-eigetsu-theme]) {
   --eigetsu-status-success-text: var(--accent-dark);
   --eigetsu-status-danger-text: var(--accent);
+  --eigetsu-status-success-surface: var(--soft-gold);
+  --eigetsu-status-warning-text: var(--accent);
+  --eigetsu-status-warning-surface: var(--soft-gold);
   --eigetsu-shadow-1: 0 1px 3px color-mix(in srgb, var(--navy) 22%, transparent);
   --eigetsu-overlay-backdrop: color-mix(in srgb, var(--navy) 60%, transparent);
 }
 :root:not([data-eigetsu-theme])[data-theme="dark"] {
-  --eigetsu-status-success-text: color-mix(in srgb, var(--gold) 60%, var(--panel));
+  /* This page keeps its light surfaces here, so status text stays dark. */
+  --eigetsu-status-success-text: var(--accent-dark);
   --eigetsu-status-danger-text: var(--gold);
+  --eigetsu-status-success-surface: var(--soft-gold);
+  --eigetsu-status-warning-text: var(--accent);
+  --eigetsu-status-warning-surface: var(--soft-gold);
 }

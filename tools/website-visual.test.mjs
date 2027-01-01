@@ -19,7 +19,7 @@ test("every deployed page loads the shared theme before its own styles", async (
     const html = await read(file);
     const tokens = html.indexOf('href="' + prefix + 'tokens.css"');
     const appCss = name === "landing"
-      ? html.indexOf("<style>")
+      ? html.indexOf('href="./shared/site/landing.css"')
       : html.search(/<link rel="stylesheet" href="(?:\.\/|..\/)?(?:style|archive|styles)\.css"/);
     assert.ok(tokens >= 0, name + ": missing shared tokens");
     assert.ok(html.includes('src="' + prefix + 'theme-boot.js"'), name + ": missing no-flash boot");
@@ -53,7 +53,7 @@ test("every deployed page uses the shared full-moon mark", async () => {
 test("the retired purple palette is not reintroduced outside the token file", async () => {
   const retired = ["#14182b", "#1b2134", "#252e43", "#293958", "#353a60", "#555b8c", "#8278a8", "#bba0ba", "#9fb4e4", "#b6d0ff"];
   const files = [
-    "website/index.html", "website/archive/archive.css",
+    "website/index.html", "website/shared/site/landing.css", "website/archive/archive.css",
     "tools/eigetsu-asset-viewer/src/style.css",
     "tools/dialogue-viewer/styles.css", "tools/dialogue-viewer/fatesr.css", "tools/dialogue-viewer/site.css"
   ];

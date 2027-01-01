@@ -58,6 +58,7 @@ function createViewer(directory, options = {}) {
   const document = {
     getElementById: get,
     createElement: tag => { const node = stubElement(); node.tagName = String(tag || "").toUpperCase(); return node; },
+    createElementNS: (_, tag) => document.createElement(tag),
     createTextNode: text => ({ text }),
     createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
     querySelectorAll: () => [],

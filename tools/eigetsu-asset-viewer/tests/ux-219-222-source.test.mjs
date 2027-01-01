@@ -52,9 +52,11 @@ test("#222 Preview control lives in toolbar, is accessible, and has no duplicate
 
   // Enabled in full-width browse workspaces, and on mobile for returning to
   // the current model/movie preview from the compact session library.
-  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(!studioMode&&!catalog&&!folderView\)\)/);
-  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
-  assert.match(app, /browseReturn\.setAttribute\("aria-pressed",String\(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
+  // One writer owns the pressed state of every workspace button, so Preview,
+  // Compare and Studio cannot disagree.
+  assert.match(app, /const active=studioMode\?"studio":libraryTab==="folder"\?"folder":libraryTab==="catalog"\?"catalog":compareIsActive\(\)\?"compare":"preview";/);
+  assert.match(app, /\["preview-shortcut","preview"\],\["compare-toggle","compare"\],\["studio-toggle","studio"\]/);
+  assert.doesNotMatch(app, /(?:ps|browseReturn|compareDom\.toggle)\.setAttribute\("aria-pressed"/);
 
   // Click handler still returns to preview/files.
   assert.match(app, /\$\("preview-shortcut"\)\.addEventListener\("click",\(\)=>\{if\(studioMode\)\{leaveStudio\(\{history:"push"\}\);return;\}if\(libraryTab==="catalog"\|\|libraryTab==="folder"\)\{setLibraryTab\("files",\{restoreTimeline:true\}\);/);

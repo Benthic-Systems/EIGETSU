@@ -194,6 +194,7 @@
   font: 650 0.85rem/1 var(--eigetsu-font-body);
   cursor: pointer;
 }
+.eigetsu-menu-toggle::before { content: ""; width: 1.2rem; height: 1.2rem; background: currentColor; mask: linear-gradient(currentColor 0 0) 0 2px/100% 2px no-repeat, linear-gradient(currentColor 0 0) 0 8px/100% 2px no-repeat, linear-gradient(currentColor 0 0) 0 14px/100% 2px no-repeat; }
 .eigetsu-menu-toggle:hover { color: var(--eigetsu-text-on-chrome); }
 .eigetsu-menu-toggle[aria-expanded="true"] {
   background: var(--eigetsu-chrome-action-fill);
@@ -206,8 +207,15 @@
   .eigetsu-site-header .eigetsu-theme-select { display: inline-block; }
 }
 
+/* The hamburger is painted with a masked background, which forced colours
+   would repaint in the canvas colour. Keep it in the system button colour. */
+@media (forced-colors: active) {
+  .eigetsu-menu-toggle::before { forced-color-adjust: none; background-color: ButtonText; }
+}
+
 /* ---- Mobile disclosure (progressive: hidden only once JS is ready) ---- */
 @media (max-width: 720px) {
+  .eigetsu-site-header__inner { position: relative; }
   .eigetsu-site-header__inner {
     gap: 0.35rem 0.45rem;
     padding-inline: clamp(0.75rem, 2.5vw, 1rem);
@@ -217,12 +225,16 @@
     flex-basis: 100%;
     margin-inline-start: 0;
   }
-  .eigetsu-theme-slot { order: 3; margin-inline-start: 0; }
-  .eigetsu-menu-toggle { order: 2; margin-inline-start: auto; padding-inline: 0.55rem; }
+  .eigetsu-theme-slot { order: 2; margin-inline-start: auto; }
+  .eigetsu-menu-toggle { order: 3; margin-inline-start: 0; width: 44px; padding: 0; border: 0; border-radius: var(--eigetsu-radius-sm); color: var(--eigetsu-text-on-chrome); font-size: 0; }
+  .eigetsu-menu-toggle:hover,
+  .eigetsu-menu-toggle[aria-expanded="true"] { background: color-mix(in srgb, var(--eigetsu-accent-warm) 24%, transparent); color: var(--eigetsu-text-on-chrome); }
+  .eigetsu-menu-toggle:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 2px; }
   .eigetsu-brand { gap: 0.4rem; }
   .eigetsu-brand .eigetsu-moon { width: 30px; height: 30px; }
   .eigetsu-brand .eigetsu-wordmark { font-size: 1.2rem; }
-  .eigetsu-site-header .eigetsu-theme-select { min-height: 44px; }
+  .eigetsu-site-header .eigetsu-theme-select,
+  .eigetsu-site-header .eigetsu-theme-control { display: none; }
   .eigetsu-site-header[data-menu="ready"] .eigetsu-menu-toggle { display: inline-flex; }
   .eigetsu-site-header[data-menu="ready"] .eigetsu-primary-nav { display: none; }
   .eigetsu-site-header[data-menu="ready"] .eigetsu-primary-nav[data-open="true"] {
@@ -250,13 +262,74 @@
   .eigetsu-nav-links a[aria-current="page"] { background: var(--eigetsu-chrome-action-fill); color: var(--eigetsu-chrome-action-text); }
 }
 
+/* Compact, icon only theme choice. The labelled choices remain available in
+   the anchored disclosure; desktop controls retain their existing layout. */
+.eigetsu-mobile-theme { display: none; position: relative; }
+.eigetsu-mobile-theme__toggle {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--eigetsu-radius-sm);
+  background: transparent;
+  color: var(--eigetsu-text-on-chrome);
+  cursor: pointer;
+}
+.eigetsu-mobile-theme__toggle:hover,
+.eigetsu-mobile-theme__toggle[aria-expanded="true"] { background: color-mix(in srgb, var(--eigetsu-accent-warm) 24%, transparent); }
+.eigetsu-mobile-theme__toggle:focus-visible { outline: 2px solid var(--eigetsu-focus); outline-offset: 2px; }
+.eigetsu-mobile-theme__toggle svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.eigetsu-mobile-theme__toggle[data-theme-resolved="first-light"] .eigetsu-theme-moon,
+.eigetsu-mobile-theme__toggle[data-theme-resolved="last-light"] .eigetsu-theme-sun { display: none; }
+.eigetsu-mobile-theme__options {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + 0.35rem);
+  inset-inline-end: 0;
+  display: grid;
+  width: min(13rem, calc(100vw - 1.25rem));
+  padding: 0.35rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-chrome);
+  box-shadow: var(--eigetsu-shadow-overlay);
+}
+.eigetsu-mobile-theme__options[hidden] { display: none; }
+.eigetsu-mobile-theme__options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: var(--eigetsu-radius-sm);
+  background: transparent;
+  color: var(--eigetsu-text-on-chrome);
+  font: 650 0.82rem/1.2 var(--eigetsu-font-body);
+  text-align: start;
+  cursor: pointer;
+}
+.eigetsu-mobile-theme__options button span { color: var(--eigetsu-chrome-muted); font-size: 0.72rem; font-weight: 400; }
+.eigetsu-mobile-theme__options button:hover,
+.eigetsu-mobile-theme__options button[aria-pressed="true"] { border-color: var(--eigetsu-accent-warm); background: color-mix(in srgb, var(--eigetsu-accent-warm) 18%, transparent); }
+@media (max-width: 720px) {
+  :root[data-eigetsu-js] .eigetsu-mobile-theme { display: block; }
+  .eigetsu-theme-slot { gap: 0; }
+  .eigetsu-theme-slot > .eigetsu-theme-control { display: none !important; }
+  :root[data-eigetsu-js] .eigetsu-theme-slot > .eigetsu-theme-select { display: none !important; }
+  :root:not([data-eigetsu-js]) .eigetsu-theme-slot > .eigetsu-theme-select { display: inline-block !important; }
+}
+
 @media (max-width: 360px) {
   .eigetsu-site-header__inner { padding-inline: 0.625rem; gap: 0.3rem 0.4rem; }
   .eigetsu-site-header .eigetsu-brand { gap: 0.3rem; }
   .eigetsu-site-header .eigetsu-brand .eigetsu-moon { width: 24px; height: 24px; }
   .eigetsu-site-header .eigetsu-brand .eigetsu-wordmark { font-size: 1rem; letter-spacing: 0.12em; }
   .eigetsu-site-header .eigetsu-menu-toggle { padding-inline: 0.45rem; }
-  .eigetsu-site-header .eigetsu-theme-select { inline-size: 6.4rem; max-inline-size: 6.4rem; min-inline-size: 0; padding-inline: 0.35rem; font-size: 12px; }
 }
 
 /* ---- Breadcrumbs ------------------------------------------------------ */

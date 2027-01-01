@@ -100,8 +100,12 @@ ID) and a chapter-local progress bar. Research retains corpus-wide search.
 Typography is adjustable
 (text size 15-21px, measure 58/68/74ch), one primary language and a
 translation preference. Translations are revealed per line as real toggles
-(`aria-expanded` + `aria-controls`), on demand, always or hidden; hover is
-only a desktop preview. The language map means any number of languages can be
+(`aria-expanded` + `aria-controls`), on demand, always or hidden. Each toggle
+is a 44px icon at the right of the line's nameplate row, named in words for
+assistive technology and in its tooltip ("Show Japanese translation"). It opens
+the translation under the paragraph, headed by the name of its language. A
+source nameplate stands above its paragraph in its stored casing; a line
+without one shows none, and its icon sits beside the first line of text. The language map means any number of languages can be
 offered, and a language the dataset does not carry is disabled with a
 fallback. It needs no media and no branching.
 

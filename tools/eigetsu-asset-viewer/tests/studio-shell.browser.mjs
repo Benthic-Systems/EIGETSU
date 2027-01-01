@@ -73,11 +73,23 @@ test("Iori Mounting Studio shell preserves preview state, route history and resp
   const {evaluate,send,base}=await harness(t);
   await evaluate('document.querySelector("#files-tab").click()');
   await waitFor(()=>evaluate('document.querySelector("#files-tab").getAttribute("aria-pressed")==="true"'),"Files view selected");
+  // Direct Preview first: Studio borrows and returns the canvas with nothing selected.
+  const direct=()=>evaluate('({title:document.querySelector("#asset-title").textContent,canvas:document.querySelector("#model-canvas").hidden,parent:document.querySelector("#model-canvas").parentElement.id,kind:document.querySelector("#viewport").dataset.assetKind,counts:document.querySelector("#status-counts").textContent,selected:document.querySelectorAll("#library-list .asset-row[aria-current=true]").length})');
+  const empty=await direct();
+  assert.deepEqual(empty,{title:"No asset selected",canvas:true,parent:"viewport",kind:"none",counts:"Vertices – · Triangles –",selected:0});
+  await evaluate('document.querySelector("#studio-toggle").click()');
+  await waitFor(()=>evaluate('document.querySelector("#studio-status").textContent.includes("box scene")'),"Studio from direct Preview");
+  await evaluate('document.querySelector("#studio-return").click()');
+  await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden===true'),"direct Preview restored");
+  assert.deepEqual(await direct(),empty,"Studio leaves the no-selection state unchanged");
+  // The staged-preview checks below need a model, chosen explicitly.
+  await evaluate('document.querySelector("#library-list [data-session-id=demo-model] .asset-row").click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"&&!document.querySelector("#model-canvas").hidden'),"explicit demo row staged");
   await evaluate(`(async()=>{const {ModelViewport}=await import("./renderer.js");const stage=ModelViewport.prototype.stageStudioScene,dispose=ModelViewport.prototype.disposeStudioScene;window.__studioStageFail=false;window.__studioDisposeCount=0;ModelViewport.prototype.stageStudioScene=function(...args){window.__studioTestViewport=this;if(window.__studioStageFail)throw Error("synthetic stage failure fixture");return stage.apply(this,args)};ModelViewport.prototype.disposeStudioScene=function(...args){if(args[0]&&!args[0].disposed)window.__studioDisposeCount++;return dispose.apply(this,args)};return true})()`);
   const before=await evaluate(`(()=>{const c=document.querySelector("#model-canvas");return {canvas:c,width:c.width,height:c.height,windowWidth:innerWidth,windowHeight:innerHeight,title:document.querySelector("#asset-title").textContent,view:document.querySelector(".workspace").dataset.mobilePanel,counts:document.querySelector("#status-counts").textContent}})()`);
   await evaluate('document.querySelector("#studio-toggle").click()');
   await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden===false'),"Studio route entered");
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["studio-toggle"]);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#compare-toggle,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["studio-toggle"]);
   assert.equal(await evaluate('document.querySelector("#studio-panel").scrollTop'),0);
   assert.equal(await evaluate('document.querySelector("#motion-load-shortcut").hidden'),true);
   assert.equal(await evaluate('document.querySelector("#motion-load").disabled'),true);
@@ -119,7 +131,7 @@ test("Iori Mounting Studio shell preserves preview state, route history and resp
   assert.equal(await evaluate('document.activeElement.id'),"asset-title");
   const after=await evaluate(`(()=>{const c=document.querySelector("#model-canvas");return {width:c.width,height:c.height,title:document.querySelector("#asset-title").textContent,route:new URL(location.href).searchParams.get("studio"),canvas:c===window.__studioCanvas}})()`);
   assert.equal(after.route,null);assert.equal(after.canvas,true);assert.equal(after.width,before.width);assert.equal(after.height,before.height);assert.equal(after.title,before.title);
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["preview-shortcut"]);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#compare-toggle,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["preview-shortcut"]);
   assert.equal(await evaluate('document.querySelector("#status-counts").textContent'),before.counts);
   assert.equal(await evaluate('document.querySelector("#motion-load-shortcut").hidden'),false);
   assert.equal(await evaluate('document.querySelector("#motion-load").disabled'),false);
@@ -140,13 +152,16 @@ test("Iori Mounting Studio shell preserves preview state, route history and resp
   await evaluate('history.back()');
   await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden===false'),"Back restores Studio route");
   assert.equal(await evaluate('document.querySelector("#studio-pose-title").textContent'),"NP");
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["studio-toggle"]);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#compare-toggle,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["studio-toggle"]);
   await evaluate('history.forward()');
   await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden===true'),"Forward restores preview route");
   await evaluate('document.querySelector("#compare-toggle").click()');
   const compare=await evaluate('({active:document.querySelector("#compare-toggle").getAttribute("aria-pressed"),disabled:document.querySelector("#studio-toggle").disabled})');
-  assert.equal(compare.active,"true");assert.equal(compare.disabled,true);
-  await evaluate('document.querySelector("#compare-exit").click()');
+  assert.equal(compare.active,"true");assert.equal(compare.disabled,false,"Studio can be opened straight from Compare");
+  await evaluate('document.querySelector("#studio-toggle").click()');
+  await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden===false'),"Studio opened from Compare");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#folder-tab,#catalog-tab,#preview-shortcut,#compare-toggle,#studio-toggle")].filter(x=>x.getAttribute("aria-pressed")==="true").map(x=>x.id)'),["studio-toggle"]);
+  assert.equal(await evaluate('window.__EIGETSU_COMPARE__.active()'),false);
 });
 
 test("Studio entered from a texture keeps the canvas visible through a texture drop and restores the texture",{timeout:120000},async t=>{

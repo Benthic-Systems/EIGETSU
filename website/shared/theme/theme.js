@@ -31,12 +31,19 @@ export function applyTheme(root, preference, prefersDark) {
   return theme;
 }
 
-export function syncControls(document, preference) {
+export function syncControls(document, preference, resolvedTheme) {
   for (const control of document.querySelectorAll("[data-eigetsu-theme-value]")) {
     control.setAttribute("aria-pressed", String(control.getAttribute("data-eigetsu-theme-value") === preference));
   }
   for (const select of document.querySelectorAll("[data-eigetsu-theme-select]")) {
     select.value = preference;
+  }
+  const label = preference === "light" ? "First Light" : preference === "dark" ? "Last Light" : "System";
+  for (const toggle of document.querySelectorAll("[data-eigetsu-theme-toggle]")) {
+    toggle.setAttribute("aria-label", `Colour theme: ${label}`);
+    toggle.setAttribute("title", `Colour theme: ${label}`);
+    toggle.setAttribute("data-theme-preference", preference);
+    toggle.setAttribute("data-theme-resolved", resolvedTheme || document.documentElement.getAttribute("data-eigetsu-theme"));
   }
 }
 
@@ -46,7 +53,7 @@ export function initThemeControls(doc = document, win = window) {
 
   const apply = (preference, persist) => {
     const theme = applyTheme(doc.documentElement, preference, prefersDark());
-    syncControls(doc, preference);
+    syncControls(doc, preference, theme);
     const meta = doc.querySelector?.('meta[name="theme-color"]');
     if (meta && typeof win.getComputedStyle === "function") {
       const canvas = win.getComputedStyle(doc.documentElement).getPropertyValue("--eigetsu-surface-canvas").trim();
@@ -67,6 +74,58 @@ export function initThemeControls(doc = document, win = window) {
     doc.addEventListener("change", (event) => {
       const select = event.target.closest("[data-eigetsu-theme-select]");
       if (select) apply(select.value, true);
+    });
+    doc.addEventListener("click", (event) => {
+      const toggle = event.target.closest("[data-eigetsu-theme-toggle]");
+      if (toggle) {
+        const options = doc.getElementById(toggle.getAttribute("aria-controls"));
+        if (!options) return;
+        const opening = options.hidden;
+        // Close the menu before opening: the menu button also dismisses any
+        // open theme choices, so the other order would undo this tap.
+        if (opening) {
+          const menu = doc.querySelector("[data-eigetsu-menu-toggle]");
+          if (menu?.getAttribute("aria-expanded") === "true") menu.click();
+        }
+        options.hidden = !opening;
+        toggle.setAttribute("aria-expanded", String(opening));
+      }
+      const choice = event.target.closest("[data-eigetsu-theme-value]");
+      if (choice) {
+        const options = choice.closest(".eigetsu-mobile-theme__options");
+        if (options && !options.hidden) {
+          options.hidden = true;
+          const toggle = options.parentElement?.querySelector("[data-eigetsu-theme-toggle]");
+          toggle?.setAttribute("aria-expanded", "false");
+          toggle?.focus();
+        }
+      }
+    });
+    doc.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      const options = doc.querySelector(".eigetsu-mobile-theme__options:not([hidden])");
+      if (!options) return;
+      options.hidden = true;
+      const toggle = options.parentElement?.querySelector("[data-eigetsu-theme-toggle]");
+      toggle?.setAttribute("aria-expanded", "false");
+      toggle?.focus();
+    });
+    doc.addEventListener("click", (event) => {
+      doc.querySelectorAll(".eigetsu-mobile-theme__options:not([hidden])").forEach((options) => {
+        if (options.parentElement?.contains(event.target)) return;
+        options.hidden = true;
+        options.parentElement?.querySelector("[data-eigetsu-theme-toggle]")?.setAttribute("aria-expanded", "false");
+      });
+    });
+    doc.addEventListener("focusout", (event) => {
+      const control = event.target.closest?.(".eigetsu-mobile-theme");
+      // A null relatedTarget is a pointer press on something unfocusable; the
+      // outside-click handler above covers that case.
+      if (!control || !event.relatedTarget || control.contains(event.relatedTarget)) return;
+      const options = control.querySelector(".eigetsu-mobile-theme__options");
+      if (!options || options.hidden) return;
+      options.hidden = true;
+      control.querySelector("[data-eigetsu-theme-toggle]")?.setAttribute("aria-expanded", "false");
     });
     media?.addEventListener?.("change", () => {
       if (readPreference(win.localStorage) === "system") apply("system", false);
