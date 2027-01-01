@@ -144,6 +144,34 @@
       ]
     }
   ];
+  releases.candidate = {
+    id: "2027-01-01.1",
+    title: "Model comparison and a redesigned Dialogue Reader",
+    basedOn: { releaseId: "2026-12-31.1", deployedCommit: "375332e97fa9c239a5c50fa45a6a6308161c63a6" },
+    highlights: [
+      "Compare local models side by side with synchronized views, shared scale, and independent mesh and texture choices.",
+      "Browse assets on narrow screens with readable filenames and clearer Appearance controls.",
+      "Read dialogue in a continuous, book-like layout with compact reading options and a mobile contents drawer.",
+      "Explore observed catalogue entries with better local-source handling, scrolling, and reading-position recovery.",
+      "Open Explore and Research menus with smoother pointer and keyboard navigation."
+    ],
+    categories: [
+      { name: "Asset Viewer", notes: [
+        { title: "Model comparison", text: "Choose two static models and synchronize their views or use a shared model-space scale. Each pane has independent mesh visibility and texture controls. Real variant texture provenance and exact in-game appearance remain unverified." },
+        { title: "Responsive browsing", text: "Narrow-screen folder cards provide room for readable file names, metadata, and favorite controls. The type filter and layout controls are grouped." },
+        { title: "Appearance controls", text: "Visibility presets, model state, and advanced inferred settings have clearer groups; longer explanations remain accessible without obscuring controls. Default appearance remains inferred, not a verified game default." }
+      ] },
+      { name: "Dialogue Viewer", notes: [
+        { title: "Book-like Reader", text: "Read a continuous column of serif text with adjustable measure and size, compact options, on-demand translations, and a responsive contents drawer." },
+        { title: "Local catalogue navigation", text: "The viewer can look for the supported archive in a selected local game folder and show observed menu runs with bounded verified anchor references. Full local archive acceptance, complete scene membership, and canonical story order remain unverified." },
+        { title: "Reading position and accessibility", text: "Improved scrolling, return navigation, stable line links, keyboard focus, and source-selection cancellation. Source nameplates keep their original casing and are explicitly distinguished from verified speakers." }
+      ] },
+      { name: "Website", notes: [
+        { title: "Smoother navigation", text: "Explore and Research menus stay open across the pointer transition and retain keyboard and touch controls." },
+        { title: "Verification scope", text: "The comparison, Reader, and responsive layout changes were tested with synthetic fixtures. Experimental shader diagnostics and unfinished native texture research do not imply verified game rendering." }
+      ] }
+    ]
+  };
   if (typeof module === "object" && module.exports) module.exports = releases;
   else root.EIGETSU_RELEASES = releases;
 })(globalThis);
