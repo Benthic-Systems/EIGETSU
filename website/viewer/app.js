@@ -78,6 +78,11 @@ import {coherentPlan,coherentSummary,COHERENT_LABEL,COHERENT_HINT,COHERENT_TAGLI
 import * as meshGroupStore from "./mesh-group-store.js";
 import {createWasmTranslationHost} from "./wasm-host.js";
 import {isPreviewableExtension,isKtsrExtension} from "./file-types.js";
+import {createSyntheticIoriScene,IoriSceneGroupLifecycle} from "./iori-scene-groups.js";
+import {createStudioLinks,completeScan} from "./iori-appearance-ui.js";
+import {importApprovedIoriFiles} from "./iori-approved-import.js";
+import {createIoriCharmHost} from "./iori-charm-host.js";
+import {readIoriCharmSidecar} from "./iori-charm-sidecar.js";
 
 const $=id=>document.getElementById(id);
 // Standalone previews have no sibling applications. The hosted viewer does.
@@ -101,6 +106,13 @@ const LABEL_KEY="eigetsu.personal-labels.v1";
 let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
+const completeObjectIndexes=new WeakSet();
+let studioLinks=null,studioObjects=null,studioObjectsGeneration=null,studioActiveScene=null,studioModelGeneration=0,studioImportGeneration=0;
+let studioCanvasDesiredHidden=null;
+const studioVisibility=new WeakMap();
+const studioCharmReviewed=new WeakMap();
+let studioCharmHost=null,studioCharmFrame=0,studioCharmLastTime=null,studioCharmGeneration=0;
+let studioMode=false,studioBootReady=false,studioMobilePanelBefore=null,studioLifecycle=null,studioCanvasHome=null,studioCanvasMarker=null,studioSceneGeneration=0,studioHistoryExitPending=false,approvedStudioScenes=null,approvedStudioProfile=null,studioSelectedPoseId="pose-neutral";
 const libraryViewSearch=new Map();
 const libraryViewScroll=new Map();
 let catalogListScroll=0;
@@ -120,7 +132,7 @@ let folder={name:"",files:[],archives:[],entries:[],databases:[],movieHeaderFail
 // Automatic texture linking. Linked G1T items are kept apart from the session
 // library so they never consume the user's 32-file budget, but they occupy the
 // same texture-item path as manually loaded G1T files.
-let linkedTextures=[],linkedBytes=0,linkedStageIncomplete=false,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkRun=null;
+let linkedTextures=[],linkedBytes=0,linkedStageIncomplete=false,autoLinkEnabled=true,autoLinkToken=0,autoLinkIndex=null,autoLinkGeneration=null,autoLinkRun=null;
 // One parsed G1T read per file ID for the current linking run: repeated chain
 // slots and the restored surface reuse it instead of reading the archive
 // again. It is cleared with the linked textures and on a folder change, so the
@@ -316,6 +328,7 @@ function libraryScrollEl(tab,workspace=document.querySelector(".workspace")){
 }
 let timelineCollapsedBeforeBrowse = null;
 function setLibraryTab(tab, opts={}){
+  if(studioMode&&tab!=="files")leaveStudio({history:"replace",focus:false});
   if(tab!==libraryTab){cancelWishOpen();movieContactSheets?.cancel();}
   const workspace=document.querySelector(".workspace");
   const narrow=window.matchMedia("(max-width: 600px)").matches;
@@ -329,6 +342,7 @@ function setLibraryTab(tab, opts={}){
   if(libraryTab==="folder")folderQuery=$("search").value;
   if(libraryTab==="files")sessionQuery=$("search").value;
   libraryTab=tab;
+  refreshStudioToggle();
   if(tab==="catalog")document.querySelector(".catalog-browser-layout").dataset.catalogPanel="list";
   workspace.dataset.libraryView=tab;
   syncWorkspaceOrder(tab);
@@ -347,10 +361,11 @@ function setLibraryTab(tab, opts={}){
   $("recent-tab").setAttribute("aria-pressed",String(recentView));
   $("catalog-tab").setAttribute("aria-pressed",String(catalog));
   $("folder-tab").setAttribute("aria-pressed",String(folderView));
+  refreshPrimaryWorkspaceNav();
   for(const id of ["preview-panel","preview-inspector"])$(id).hidden=catalog||folderView;
   document.querySelector(".library").hidden = catalog||folderView;
   // Full-width browse workspaces expose Preview in the toolbar (and mobile needs it to reach the preview).
-  { const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!catalog&&!folderView)); }
+  { const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!studioMode&&!catalog&&!folderView)); }
   for(const id of ["catalog-panel","catalog-inspector"])$(id).hidden=!catalog;
   for(const id of ["folder-panel"])$(id).hidden=!folderView;
   // Local/read-only reassurance lives in the welcome disclosure; keep the
@@ -388,6 +403,7 @@ function setLibraryTab(tab, opts={}){
   else if(catalog)$("rail-note").textContent=inventory?"Filter by extension, identity or duplicates. Results are paged.":"Search names, variants or file IDs. Catalog entries include their evidence level.";
   else $("rail-note").textContent="Open individual .g1m, .g1t, .g1s or .texinfo files.";
   if(catalog||folderView||favoritesView||recentView)list();else {show();focusPreview();}
+  syncStudioRoute();
   syncStatusCounts();
   const restoreScroll=libraryViewScroll.get(tab)??0;
   requestAnimationFrame(()=>{const el=libraryScrollEl(tab,workspace); if(el) el.scrollTop=restoreScroll;});
@@ -481,7 +497,8 @@ document.addEventListener("focusout",event=>{
 workspaceNarrowMedia.addEventListener("change",()=>{
   const narrow=workspaceNarrowMedia.matches,workspace=document.querySelector(".workspace");
   $("tablet-inspector-back").hidden=!(workspace.dataset.mobileInspector==="open"&&narrow);
-  const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(libraryTab!=="catalog"&&libraryTab!=="folder"));
+  const ps=$("preview-shortcut"); if(ps) ps.setAttribute("aria-pressed",String(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"));
+  if(studioMode&&narrow)workspace.dataset.mobilePanel="preview";
   if(libraryTab==="catalog"){
     const detail=document.querySelector(".catalog-browser-layout").dataset.catalogPanel==="detail";
     const back=$("catalog-back"),focused=document.activeElement===document.body?lastCatalogFocus:document.activeElement;
@@ -503,7 +520,7 @@ function openAppearance(){
   $("inspector-tab-model").scrollIntoView({block:"nearest"});
 }
 $("mobile-appearance").addEventListener("click",openAppearance);
-$("preview-shortcut").addEventListener("click",()=>{if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}focusPreview();});
+$("preview-shortcut").addEventListener("click",()=>{if(studioMode){leaveStudio({history:"push"});return;}if(libraryTab==="catalog"||libraryTab==="folder"){setLibraryTab("files",{restoreTimeline:true});if(window.matchMedia("(max-width: 600px)").matches)focusPreview();else $("asset-title").focus({preventScroll:true});return;}focusPreview();});
 $("preview-back").addEventListener("click",()=>{
   notice("");
   document.querySelector(".workspace").dataset.mobilePanel="library";
@@ -1166,6 +1183,7 @@ $("folder-view-toggle").addEventListener("click",event=>{
   setFolderLayout(button.dataset.folderLayout);
 });
 function folderStatus(){
+  studioLinks?.availability();
   updateFolderBrowser();
   $("folder-status").textContent=folder.status;
   const idEl=$("folder-connected-identity");
@@ -1524,6 +1542,7 @@ function resetFolder(){
   clearMovieContactSheets();
   cancelCatalogOpen();
   meshGroupViews.get(previewModelItem)?.invalidateFolder?.();
+  studioObjects=null;studioObjectsGeneration=null;studioLinks?.reset();
   folderGeneration++;speculationContexts.bumpFolder();looseProgress=null;stopFolderWorker();
   folderPaths=new WeakMap();currentHandle=null;sessionAsset=null;
   // Decoded textures and the BC7 decoder belong to the previous folder. The
@@ -1533,7 +1552,7 @@ function resetFolder(){
   clearMotions();
   folder={name:"",archives:[],entries:[],databases:[],movieHeaderFailures:[],hiddenBins:[],indexing:false,connected:false,finished:false,complete:false,reconnecting:false,reuse:null,archiveFingerprints:null,workerArchives:null,workerIndexMap:null,indexDone:0,indexTotal:0,status:"Choose your game’s installation folder to index supported files and archives."};
   folderLimit=100;folderOpening=false;
-  autoLinkToken++;autoLinkIndex=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
+  autoLinkToken++;autoLinkIndex=null;autoLinkGeneration=null;autoLinkKtidCache.clear();modelStateResolutions.clear();
   linkedTextures=[];linkedBytes=0;g1tReads.clear();
   motionDiscoveryGeneration++;motionDiscoveryLoading=false;motionDiscoveryResults=[];
   renderMotionDiscovery();motionDiscoveryStatus("");
@@ -2851,6 +2870,8 @@ async function restorePersistedObjectIndex(token){
   if(!matches)return null;
   const index=restoreObjectIndex(record.index);
   if(!index)return null;
+  if(record.completeScan===true&&folder.complete===true&&folder.finished===true&&!folder.indexing&&
+      !index.truncated&&!index.skipped)completeObjectIndexes.add(index);
   autolinkStatus("Restored the object database index from this device.","ok");
   // Kept on the element so the outcome stays visible after later status text.
   const status=$("autolink-status");if(status)status.dataset.objectIndex="restored";
@@ -2863,14 +2884,14 @@ async function persistObjectIndex(index){
   // Captured synchronously so a later folder change cannot relabel the record.
   const record={version:OBJECT_INDEX_VERSION,folderName:folder.name,
     archives:objectIndexArchiveFingerprints(),looseDatabases:looseDatabaseIdentity(),
-    databaseOrder:databaseOrderIdentity(),index:serialized,savedAt:Date.now()};
-  const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority;
+    databaseOrder:databaseOrderIdentity(),index:serialized,completeScan:completeObjectIndexes.has(index),savedAt:Date.now()};
+  const expected=folder.storageRevision??storageVersion??null,authority=storageAuthority,generation=folderGeneration;
   try{
     if(JSON.stringify(record).length>OBJECT_INDEX_MAX_BYTES)return;
     // Serialized with the folder writes: a Forget queued after this save still
     // deletes the record, and the store refuses a save invalidated meanwhile.
     await queueStorage(async()=>{
-      if(authority!==storageAuthority)return;
+      if(authority!==storageAuthority||generation!==folderGeneration)return;
       let result=await folderStore.saveObjectIndex(record,expected);
       // This tab's own folder save may have advanced the revision while this
       // write waited in the queue; rebase only onto that save.
@@ -2897,17 +2918,32 @@ async function objectIndex(token,onProgress=null){
   objectIndexTask=task;
   try{return await task.promise;}finally{if(objectIndexTask===task)objectIndexTask=null;}
 }
-async function buildObjectIndex(token){
-  const report=progress=>{try{objectIndexProgress?.(progress);}catch{}};
-  const restored=await restorePersistedObjectIndex(token);
-  if(restored){autoLinkIndex=restored;report({restored:true});return autoLinkIndex;}
+async function buildObjectIndex(token,studioSignal=null){
+  // A Studio-only scan never changes Preview progress, caches or assignments.
+  const report=progress=>{if(!studioSignal)try{objectIndexProgress?.(progress);}catch{}};
+  const restored=studioSignal?null:await restorePersistedObjectIndex(token);
+  if(restored){autoLinkIndex=restored;autoLinkGeneration=folderGeneration;report({restored:true});return autoLinkIndex;}
   if(token!==autoLinkToken)return null;
   const cap=AUTOLINK_LIMITS,builder=createObjectIndex(cap);
-  const entries=folder.databases.filter(entry=>entry.ext==="kidsobjdb");
-  // Folder identity for the whole build: a switch during any read aborts it.
-  const generation=folderGeneration;
-  const live=()=>token===autoLinkToken&&generation===folderGeneration;
-  autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
+  const generation=folderGeneration,folderRef=folder;
+  // Studio certification requires an idle folder and unchanged ordered database
+  // identity from start to end. Ordinary Preview scans still work on incomplete
+  // folders and keep base partial in-memory caching.
+  const scanState=()=>({folder:folderRef,generation,token,folderGeneration,
+    connected:folderRef.connected,complete:folderRef.complete,finished:folderRef.finished,indexing:folderRef.indexing,
+    dbCount:folderRef.databases?.length??0,
+    databaseOrder:databaseOrderIdentity(),archives:objectIndexArchiveFingerprints(),loose:looseDatabaseIdentity()});
+  const idle=s=>s.connected===true&&s.complete===true&&s.finished===true&&!s.indexing;
+  const start=scanState();
+  if(studioSignal&&(studioSignal.aborted||!studioMode||!autoLinkEnabled||!idle(start)))return null;
+  // O(1) check on every await: generation, token, folder identity and database
+  // count. Full ordered database identity is compared only at start and end.
+  const studioIdle=()=>!studioSignal||(!studioSignal.aborted&&studioMode&&autoLinkEnabled&&
+    idle({connected:folderRef.connected,complete:folderRef.complete,finished:folderRef.finished,indexing:folderRef.indexing}));
+  const live=()=>token===autoLinkToken&&generation===folderGeneration&&folderRef===folder&&
+    (folderRef.databases?.length??0)===start.dbCount&&studioIdle();
+  const entries=folderRef.databases.filter(entry=>entry.ext==="kidsobjdb");
+  if(!studioSignal)autolinkStatus("Indexing object database… 0/"+fmt(entries.length),"busy");
   report({done:0,total:entries.length});
   let files=0,bytes=0,stopped=false,failed=false;
   // Bounded read-ahead: the next database payload is read while the current
@@ -2917,10 +2953,11 @@ async function buildObjectIndex(token){
   const context=speculationContexts.capture(),ahead=new Map();
   let issued=0;
   const fill=()=>{
-    while(ahead.size<2&&issued<entries.length){
+    while(ahead.size<(studioSignal?1:2)&&issued<entries.length){
       const entry=entries[issued],position=issued++;
       const expected=entry.descriptor?.raw??entry.file?.size??0;
       ahead.set(position,speculationScheduler.schedule(async valid=>{
+        if(studioSignal&&(!live()||!valid()))return null;
         const data=await readFolderEntryBytes(entry);
         return valid()?data:null;
       },{priority:"foreground",bytes:Math.min(expected,SPECULATION_BYTES),context}).catch(()=>null));
@@ -2931,6 +2968,7 @@ async function buildObjectIndex(token){
     if(!live())return null;
     if(files>=cap.maxDatabaseFiles){builder.truncate("Object database file cap reached.");break;}
     const expected=entry.descriptor?.raw??entry.file?.size??0;
+    if(studioSignal&&(!Number.isSafeInteger(expected)||expected<=0))return null;
     if(bytes+expected>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
     // Charge attempted reads even when decompression or parsing fails.
     bytes+=expected;
@@ -2939,6 +2977,7 @@ async function buildObjectIndex(token){
     ahead.delete(position);
     // Rechecked after the await on success and failure alike.
     if(!live())return null;
+    if(studioSignal&&data?.byteLength!==expected)return null;
     if(!data){files++;failed=true;continue;}
     bytes+=Math.max(0,data.byteLength-expected);
     if(bytes>cap.maxDatabaseBytes){builder.truncate("Object database byte cap reached.");break;}
@@ -2955,17 +2994,23 @@ async function buildObjectIndex(token){
       if(error!==AUTOLINK_STOP){files++;failed=true;}
     }
     if(stopped)break;
-    if(files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
+    if(!studioSignal&&files%25===0)autolinkStatus("Indexing object database… "+fmt(files)+"/"+fmt(entries.length),"busy");
     if(files%25===0||files===entries.length)report({done:files,total:entries.length});
   }
-  if(!live())return null;
+  const end=scanState();
   report({done:files,total:entries.length});
-  autoLinkIndex=builder.finish();
+  const index=builder.finish();
+  const complete=completeScan(index,folderRef,{failed,stopped,files,expected:entries.length,start,end});
+  if(complete)completeObjectIndexes.add(index);
+  if(studioSignal)return complete?index:null;
+  // Ordinary Preview keeps its in-memory partial for this session, but never
+  // replaces a valid Studio-certified index for this folder/generation.
+  if(!complete&&autoLinkGeneration===folderGeneration&&completeObjectIndexes.has(autoLinkIndex))return autoLinkIndex;
+  autoLinkIndex=index;autoLinkGeneration=folderGeneration;
   const status=$("autolink-status");if(status)status.dataset.objectIndex="indexed";
-  // Keep the in-memory partial for this session, but never persist it: a later
-  // successful build saves the complete index.
-  // A partial folder index can omit database entries: never persist it.
-  if(!failed&&folder.complete===true&&folder.finished===true&&!folder.indexing)
+  // Base caching rule: complete folders persist even when records were skipped,
+  // flagged completeScan:false so Studio never certifies them on restore.
+  if(!failed&&folderRef.complete===true&&folderRef.finished===true&&!folderRef.indexing)
     void persistObjectIndex(autoLinkIndex);
   return autoLinkIndex;
 }
@@ -3018,7 +3063,7 @@ function scheduleObjectIndexWarm(){
     // the index itself.
     const restored=await restorePersistedObjectIndex(null);
     if(!valid()||!restored)return;
-    if(!autoLinkIndex)autoLinkIndex=restored;
+    if(!autoLinkIndex){autoLinkIndex=restored;autoLinkGeneration=folderGeneration;}
   },{priority:"idle",context}).catch(()=>{});
 }
 
@@ -3195,7 +3240,12 @@ async function autoLinkModel(item){
     // A shared build can have been cancelled by an earlier selection while
     // this run waited for it. Retry for the current owner after it settles.
     if(!objects&&token===autoLinkToken&&run===textureRun)objects=await objectIndex(token);
-    if(!objects||token!==autoLinkToken||run!==textureRun)return;
+    if(!objects){
+      if(token===autoLinkToken&&run===textureRun)
+        autolinkStatus("Object database scan was not completed. Re-open the folder or select the model again.","warn",origin);
+      return;
+    }
+    if(token!==autoLinkToken||run!==textureRun)return;
     assignmentRecord("Resolving",{note:"Reading the bind tables and object records."});
     // The scan is over: the chain walk has no known total, so it stays
     // indeterminate under its own title.
@@ -7719,6 +7769,7 @@ $("sampler-restore-all").addEventListener("click",()=>restoreSamplerDefaults());
 // ---- end Sampler policy controls ----
 $("auto-link").addEventListener("change",()=>{
   autoLinkEnabled=$("auto-link").checked;
+  studioLinks?.availability();
   autoLinkToken++;
   if(!autoLinkEnabled){
     clearLinkedTextures();refreshStagePanel();
@@ -7861,8 +7912,8 @@ function syncMotionControls(){
     timeline.dataset.motionApplicable=String(applicable);
     timeline.dataset.motionAvailable=String(motions.length>0);
   }
-  $("motion-load-shortcut").disabled=motionLoading;
-  $("motion-load-shortcut").hidden=!applicable;
+  $("motion-load-shortcut").disabled=motionLoading||studioMode;
+  $("motion-load-shortcut").hidden=!applicable||studioMode;
   const motion=currentMotion(),camera=!!motion?.motion.cameraTracks?.length;
   const canPlay=!!motion&&((item?.kind==="model"&&!!viewport?.skeleton&&motionMatched)||(camera&&cameraMotionEnabled));
   $("motion-camera").checked=cameraMotionEnabled;
@@ -7878,7 +7929,7 @@ function syncMotionControls(){
   const readout=$("motion-frame-readout");
   if(readout)readout.textContent=Math.floor(motionFrame)+" / "+length+
     (motion&&motion.motion.fps?" · "+(motionFrame/motion.motion.fps).toFixed(2)+" s":"");
-  $("motion-load").disabled=motionLoading;
+  $("motion-load").disabled=motionLoading||studioMode;
   $("motion-clear").disabled=!motions.length&&!motionLoading;
   const canBlend=!!motion&&motionBlendSelection>=0&&motionBlendSelection!==motionSelection&&!!motions[motionBlendSelection];
   $("motion-blend-select").disabled=!motion||motions.length<2;
@@ -8273,7 +8324,7 @@ function applyWorkspaceLayout(){
   document.documentElement.style.setProperty("--inspector-width",(layout.inspectorCollapsed?34:layout.inspector)+"px");
   document.documentElement.style.setProperty("--timeline-height",(layout.timelineCollapsed?44:layout.timeline)+"px");
   document.body.classList.toggle("library-collapsed",layout.libraryCollapsed);
-  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.setAttribute("aria-pressed",String(libraryTab!=="catalog"&&libraryTab!=="folder"));
+  const browseReturn=$("preview-shortcut");if(browseReturn)browseReturn.setAttribute("aria-pressed",String(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"));
   document.body.classList.toggle("inspector-collapsed",layout.inspectorCollapsed);
   document.body.classList.toggle("timeline-collapsed",layout.timelineCollapsed);
   const presetValue = layout.preset;
@@ -8657,6 +8708,10 @@ function savedBrowsableCount(snapshot){
 }
 function syncStatusCounts(){
   const el=$("status-counts"); if(!el) return;
+  if(studioMode){
+    if(studioActiveScene&&studioLifecycle)renderStudioCounts(studioActiveScene,studioLifecycle.getState().visiblePartIds);
+    return;
+  }
   // Geometry belongs only to a visible, applicable model preview.
   if(libraryTab==="catalog"||libraryTab==="folder"){
     el.textContent="Preview not active";
@@ -9406,6 +9461,7 @@ function renderCompareState(state){
       if(group&&input.checked!==group.visible)input.checked=group.visible;
     }
   }
+  refreshStudioToggle();
 }
 const compareTextureBudget=64*1024*1024;
 const compareTextureSelections=Object.fromEntries(COMPARE_SLOTS.map(slot=>[slot,{itemId:"",index:-1,modelId:"",generation:0,lease:null,committed:null,sourceKey:""}]));
@@ -9675,6 +9731,306 @@ let deepLinkInitialHash=null;
 let deepLinkFamily=null,deepLinkDisclosure=null;
 let deepLinkAppliedHash=null,deepLinkLastNotice="",deepLinkPendingAsset=null,deepLinkApplyErrors=0;
 
+function studioEvidenceText(){
+  if(studioActiveScene?.kind!=="approved-iori-scene/1")
+    return "Invented unit boxes only. No Iori geometry or attachment coordinates are represented.";
+  const plan=viewport?.studioSceneGroup?.appearance?.active?.plan;
+  if(plan?.linked)return "Artist-authored local geometry (54 meshes per pose). "+plan.linked+" of "+plan.ranges.length+
+    " map ranges bound from a pinned local map; unsupported or unmapped meshes keep their original colors. Approximate viewer preview only; no game fidelity claim.";
+  return "Artist-authored local geometry (54 meshes per pose) only; the two approved JSON files contain no textures. Optional texture ranges require a separately pinned local map. Native mounting semantics and attachment identity remain unverified; no game fidelity claim.";
+}
+studioLinks=createStudioLinks({
+  $,context:()=>({folder,folderGeneration,autoLinkEnabled,group:viewport?.studioSceneGroup,
+    modelGeneration:studioModelGeneration,
+    objects:studioObjectsGeneration===folderGeneration?studioObjects:null,
+    indexComplete:studioObjectsGeneration===folderGeneration&&completeObjectIndexes.has(studioObjects)}),
+  ensureIndex:async signal=>{
+    const generation=folderGeneration;
+    if(generation===studioObjectsGeneration&&completeObjectIndexes.has(studioObjects))return;
+    const index=autoLinkGeneration===generation&&completeObjectIndexes.has(autoLinkIndex)
+      ?autoLinkIndex:await buildObjectIndex(autoLinkToken,signal);
+    if(!signal.aborted&&generation===folderGeneration&&completeObjectIndexes.has(index)){
+      studioObjects=index;studioObjectsGeneration=generation;
+    }
+  },
+  readEntry:readFolderEntryBytes,
+  stage:(group,plan,signal)=>viewport.stageStudioAppearance(group,plan,signal),
+  refresh:()=>{if(studioMode){viewport?.request();syncStatusCounts();$("studio-evidence").textContent=studioEvidenceText();}}
+});
+function studioRouteEnabled(){
+  try{return new URL(location.href).searchParams.get("studio")==="1";}catch{return false;}
+}
+function writeStudioRoute(enabled,{replace=false}={}){
+  try{
+    const url=new URL(location.href);
+    if(enabled)url.searchParams.set("studio","1");else url.searchParams.delete("studio");
+    const next=url.pathname+url.search+url.hash;
+    if(next===(location.pathname+location.search+location.hash))return;
+    if(replace)history.replaceState(history.state,"",next);else history.pushState(history.state,"",next);
+  }catch{}
+}
+function compareIsActive(){return $("compare-toggle")?.getAttribute("aria-pressed")==="true";}
+function refreshPrimaryWorkspaceNav(){
+  const active=studioMode?"studio":libraryTab==="folder"?"folder":libraryTab==="catalog"?"catalog":"preview";
+  for(const [id,key] of [["folder-tab","folder"],["catalog-tab","catalog"],["preview-shortcut","preview"],["studio-toggle","studio"]]){
+    const button=$(id);if(!button)continue;
+    const selected=key===active;
+    button.setAttribute("aria-pressed",String(selected));
+    if(selected)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");
+  }
+}function refreshStudioToggle(){
+  const button=$("studio-toggle");if(!button)return;
+  button.disabled=compareIsActive()||libraryTab!=="files";
+  button.title=compareIsActive()?"Exit Compare to open Iori Mounting Studio":libraryTab!=="files"?"Open a file preview to use Iori Mounting Studio":"Open the synthetic Iori Mounting Studio workspace";
+  refreshPrimaryWorkspaceNav();
+
+}
+function attachStudioCanvas(){
+  const canvas=$("model-canvas");if(!canvas)return;
+  studioCanvasHome??=canvas.parentNode;
+  if(!studioCanvasMarker)studioCanvasMarker=document.createComment("model-canvas-home");
+  if(!studioCanvasMarker.isConnected)studioCanvasHome.insertBefore(studioCanvasMarker,canvas);
+  // While Studio borrows #model-canvas, non-model preview handlers may still
+  // write canvas.hidden. Remember the requested state, keep the DOM attribute
+  // cleared for Studio, and restore the exact state on exit.
+  studioCanvasDesiredHidden=canvas.hidden;
+  Object.defineProperty(canvas,"hidden",{configurable:true,
+    get:()=>false,
+    set:value=>{studioCanvasDesiredHidden=!!value;canvas.removeAttribute("hidden");}
+  });
+  canvas.hidden=false;
+  $("studio-viewport").append(canvas);
+}
+function restoreStudioCanvas(){
+  const canvas=$("model-canvas");
+  if(canvas&&studioCanvasMarker?.parentNode)studioCanvasMarker.parentNode.insertBefore(canvas,studioCanvasMarker.nextSibling);
+  if(canvas&&studioCanvasDesiredHidden!==null&&Object.hasOwn(canvas,"hidden")){
+    delete canvas.hidden;
+    canvas.hidden=studioCanvasDesiredHidden;
+  }
+  studioCanvasDesiredHidden=null;
+  viewport?.request();
+}
+function studioGroupLifecycle(){
+  if(studioLifecycle)return studioLifecycle;
+  studioCharmHost=createIoriCharmHost(ensureViewport(),scene=>studioCharmReviewed.get(scene)??null);
+  studioLifecycle=new IoriSceneGroupLifecycle(studioCharmHost);
+  return studioLifecycle;
+}
+function stopStudioCharmFrames(){if(studioCharmFrame)cancelAnimationFrame(studioCharmFrame);studioCharmFrame=0;studioCharmLastTime=null;}
+function syncStudioCharmControls(){
+  const current=studioMode?studioCharmHost?.current():null,supported=!!current?.state();
+  $("studio-charm-sidecar").disabled=!studioMode||studioActiveScene?.kind!=="approved-iori-scene/1";
+  const enabled=$("studio-charm-enabled"),pause=$("studio-charm-pause"),reset=$("studio-charm-reset"),kickX=$("studio-charm-kick-x"),kickZ=$("studio-charm-kick-z");
+  if(!enabled)return;
+  enabled.disabled=!supported;
+  const active=supported&&enabled.checked;
+  for(const control of [pause,reset,kickX,kickZ])control.disabled=!active;
+  if(!supported){enabled.checked=false;$('studio-charm-label').textContent="No matching local attachment sidecar loaded.";}
+  else $("studio-charm-label").textContent=current.label;
+  if(pause)pause.textContent=current?.state()?.mode==="paused"?"Resume":"Pause";
+}
+function runStudioCharmFrame(time){
+  studioCharmFrame=0;
+  if(!studioMode||!$("studio-charm-enabled").checked)return;
+  const motion=studioCharmHost?.current();
+  if(!motion){stopStudioCharmFrames();syncStudioCharmControls();return;}
+  if(motion.state()?.mode!=="running"){studioCharmLastTime=null;syncStudioCharmControls();return;}
+  if(studioCharmLastTime!==null)motion.step(Math.max(0,(time-studioCharmLastTime)/1000));
+  studioCharmLastTime=time;
+  studioCharmFrame=requestAnimationFrame(runStudioCharmFrame);
+}
+function startStudioCharmFrames(){stopStudioCharmFrames();studioCharmFrame=requestAnimationFrame(runStudioCharmFrame);}
+function offStudioCharm(){stopStudioCharmFrames();studioCharmHost?.current()?.setMode("off");}
+function invalidateStudioCharm(){
+  ++studioCharmGeneration;offStudioCharm();
+  $("studio-charm-enabled").checked=false;$("studio-charm-sidecar").disabled=true;
+  for(const id of ["studio-charm-enabled","studio-charm-pause","studio-charm-reset","studio-charm-kick-x","studio-charm-kick-z"])$(id).disabled=true;
+}
+function renderStudioCounts(scene,visibleIds){
+  const visible=new Set(visibleIds);
+  const count=parts=>parts.reduce((sum,part)=>({vertices:sum.vertices+part.geometry.positions.length/3,triangles:sum.triangles+part.geometry.indices.length/3}),{vertices:0,triangles:0});
+  const total=count(scene.parts),shown=count(scene.parts.filter(part=>visible.has(part.id))),format=value=>new Intl.NumberFormat().format(value);
+  const ranges=viewport?.studioSceneGroup?.appearance?.active?.plan.ranges??[];
+  for(const r of ranges)if(visible.has(r.part)&&!r.visible){
+    shown.vertices-=r.vertices;shown.triangles-=r.indices/3;
+  }
+  const counts=$("status-counts");
+  counts.textContent="Studio total: "+format(total.vertices)+" vertices / "+format(total.triangles)+" triangles · visible: "+format(shown.vertices)+" vertices / "+format(shown.triangles)+" triangles";
+}function renderStudioParts(scene,state){
+  const list=$("studio-parts");list.replaceChildren();
+  for(const part of scene.parts){
+    const label=document.createElement("label");label.className="studio-part";
+    const input=document.createElement("input");input.type="checkbox";input.checked=state.visiblePartIds.includes(part.id);input.dataset.studioPart=part.id;
+    const text=document.createElement("span");text.textContent=part.label??(part.kind==="body"?"Abstract body box":"Detached prop box "+part.id.slice(-1).toUpperCase());
+    input.addEventListener("change",async()=>{
+      const result=await studioLifecycle?.setPartVisible(part.id,input.checked);
+      if(!result?.ok)input.checked=!input.checked;
+      else if(studioActiveScene===scene){
+        studioVisibility.set(scene,result.state.visiblePartIds);
+        renderStudioCounts(scene,result.state.visiblePartIds);
+      }
+    });
+    label.append(input,text);list.append(label);
+  }
+}
+async function showStudioPose(poseId,imported=undefined){
+  if(!studioMode)return;
+  ++studioImportGeneration;
+  invalidateStudioCharm();
+  studioLinks.stop();
+  const poses=imported===undefined?approvedStudioScenes:imported?.poses;
+  const token=++studioSceneGeneration,scene=poses?.find(p=>p.poseId===poseId)??createSyntheticIoriScene(poseId),approved=scene.kind==="approved-iori-scene/1";
+  $("studio-status").textContent=approved?"Staging approved local geometry.":"Staging synthetic scene group.";
+  const result=await studioGroupLifecycle().replace(scene);
+  if(token!==studioSceneGeneration||!studioMode)return;
+  if(!result.ok){studioLinks.availability();syncStudioCharmControls();$("studio-status").textContent="Studio scene could not be presented: "+result.reason;return false;}
+  if(imported!==undefined){
+    studioLinks.reset();
+    approvedStudioScenes=poses??null;
+    approvedStudioProfile=imported?{...imported.profile,selectedFileCount:imported.selectedFileCount}:null;
+  }
+  studioActiveScene=scene;
+  ++studioModelGeneration;
+  const visible=studioVisibility.get(scene);
+  if(visible)for(const part of scene.parts)if(!visible.includes(part.id)){
+    await studioLifecycle.setPartVisible(part.id,false);
+    if(token!==studioSceneGeneration||!studioMode)return;
+  }
+  const state=studioLifecycle.getState();
+  $("studio-pose-title").textContent=poseId==="pose-neutral"?"Neutral":"NP";
+  const credit=poseId==="pose-neutral"?approvedStudioProfile?.neutralCredit:approvedStudioProfile?.npCredit;
+  $("studio-pose-source").textContent=approved?"Approved local pose · "+(approvedStudioProfile?.version??"v1"):"Synthetic pose example";
+  $("studio-loaded-state").textContent=approved?"Approved profile "+(approvedStudioProfile?.version??"v1")+" · "+(approvedStudioProfile?.selectedFileCount??2)+" local JSON files · Current pose: "+(poseId==="pose-neutral"?"Neutral":"NP"):"Synthetic example · Current pose: "+(poseId==="pose-neutral"?"Neutral":"NP");
+  $("studio-current-credit").textContent=approved?"Current pose credit: "+credit:"Synthetic example · no artist geometry";
+  $("studio-status").textContent=approved?"Approved local prototype preview. Approximate sizing; native mounting semantics unknown. Geometry remains in this browser session.":"Synthetic "+(poseId==="pose-neutral"?"Neutral":"NP")+" box scene — no game geometry or attachment evidence.";
+  $("studio-eyebrow").textContent=approved?"Approved local preview · Model mode":"Synthetic workspace · Model preview";
+  $("studio-scene-badge").textContent=approved?"Approved local prototype · Approximate sizing":"Synthetic boxes · Model view";
+  $("studio-evidence").textContent=studioEvidenceText();
+  $("studio-pose-note").textContent=approved?"Neutral and NP use the supplied pretransformed coordinates as authored. The unassigned charm stays separate.":"Pose labels switch invented box layouts. They carry no game pose or mounting evidence.";
+  $("studio-use-synthetic").hidden=!approved;
+  for(const choice of document.querySelectorAll("[data-studio-preset]"))choice.setAttribute("aria-pressed",String(choice.dataset.studioPreset===poseId));
+  studioSelectedPoseId=poseId;
+  renderStudioParts(scene,state);renderStudioCounts(scene,state.visiblePartIds);syncStudioCharmControls();
+  void studioLinks.attach(scene,approvedStudioProfile?.version,viewport.studioSceneGroup);
+  viewport?.request();return true;
+}function enterStudio({focus=true}={}){
+  if(compareIsActive()||libraryTab!=="files")return false;
+  if(studioMode)return true;
+  studioMode=true;
+  const workspace=document.querySelector(".workspace");
+  const stage=document.querySelector(".stage");
+  studioMobilePanelBefore=workspace.dataset.mobilePanel;
+  stage.dataset.studioMode="true";workspace.dataset.studioMode="true";
+  $("studio-panel").hidden=false;$("studio-panel").scrollTop=0;
+  try{ensureViewport();attachStudioCanvas();showStudioPose(studioSelectedPoseId);}
+  catch(error){$("studio-status").textContent="Synthetic scene setup failed: "+(error?.message||"unknown error");}
+  if(window.matchMedia("(max-width: 600px)").matches)workspace.dataset.mobilePanel="preview";
+  refreshStudioToggle();syncMotionControls();
+  if(focus)$("studio-title").focus({preventScroll:true});
+  return true;
+}
+function leaveStudio({history="none",focus=true}={}){
+  if(!studioMode){refreshStudioToggle();return;}
+  invalidateStudioCharm();studioMode=false;
+  document.querySelector(".stage").removeAttribute("data-studio-mode");
+  document.querySelector(".workspace").removeAttribute("data-studio-mode");
+  $("studio-panel").hidden=true;
+  ++studioSceneGeneration;++studioImportGeneration;++studioModelGeneration;
+  studioLinks.detach();studioObjects=null;studioObjectsGeneration=null;studioActiveScene=null;
+  const closing=studioLifecycle;studioLifecycle=null;studioCharmHost=null;closing?.close();
+  restoreStudioCanvas();syncStatusCounts();
+  if(studioMobilePanelBefore!==null){document.querySelector(".workspace").dataset.mobilePanel=studioMobilePanelBefore;studioMobilePanelBefore=null;}
+  refreshStudioToggle();
+  syncMotionControls();if(history==="push"){writeStudioRoute(false);studioHistoryExitPending=true;}
+  else if(history==="replace")writeStudioRoute(false,{replace:true});
+  if(focus)$("asset-title").focus({preventScroll:true});
+}
+function syncStudioRoute(){
+  refreshStudioToggle();
+  if(!studioBootReady)return;
+  if(!studioRouteEnabled()){if(studioMode)leaveStudio({focus:false});return;}
+  if(libraryTab!=="files"){
+    if(studioMode)leaveStudio({focus:false});
+    notice("Iori Mounting Studio is available from the file preview. The current library view was kept.");
+    return;
+  }
+  if(compareIsActive()){
+    if(studioMode)leaveStudio({focus:false});
+    notice("Exit Compare to open Iori Mounting Studio. Compare selections are unchanged.");
+    return;
+  }
+  enterStudio();
+}
+$("studio-toggle").addEventListener("click",()=>{
+  if(studioMode){leaveStudio({history:"push"});return;}
+  writeStudioRoute(true);
+  if(!enterStudio()){
+    writeStudioRoute(false,{replace:true});
+    notice(compareIsActive()?"Exit Compare to open Iori Mounting Studio.":"Open a file preview to use Iori Mounting Studio.");
+  }
+});
+$("studio-return").addEventListener("click",()=>leaveStudio({history:"push"}));
+for(const button of document.querySelectorAll("[data-studio-preset]"))button.addEventListener("click",()=>showStudioPose(button.dataset.studioPreset));
+$("studio-approved-files").addEventListener("change",async event=>{
+  const token=++studioImportGeneration,files=Array.from(event.target.files??[]);
+  invalidateStudioCharm();
+  event.target.value="";
+  $("studio-status").textContent="Validating approved local JSON before scene allocation.";
+  const imported=await importApprovedIoriFiles(files);
+  if(token!==studioImportGeneration||!studioMode)return;
+  if(!imported.ok){syncStudioCharmControls();$("studio-status").textContent="Local import rejected: "+imported.reason;return;}
+  await showStudioPose("pose-neutral",imported);
+});
+$("studio-charm-sidecar").addEventListener("change",async event=>{
+  const file=event.target.files?.[0],scene=studioActiveScene;event.target.value="";
+  if(!studioMode||scene?.kind!=="approved-iori-scene/1"||!file)return;
+  invalidateStudioCharm();
+  const token=studioCharmGeneration,importToken=studioImportGeneration,sceneToken=studioSceneGeneration;
+  $("studio-status").textContent="Validating local charm sidecar.";
+  const imported=await readIoriCharmSidecar(file,scene);
+  if(!studioMode||studioActiveScene!==scene||token!==studioCharmGeneration||
+     importToken!==studioImportGeneration||sceneToken!==studioSceneGeneration)return;
+  if(!imported.ok){
+    const retained=!!studioCharmReviewed.get(scene);
+    $("studio-status").textContent="Charm sidecar rejected: "+imported.reason+(retained?" Previous matching sidecar retained; motion is off.":"");
+    syncStudioCharmControls();return;
+  }
+  const prior=studioCharmReviewed.get(scene);
+  studioCharmReviewed.set(scene,imported.spec);
+  const presented=await showStudioPose(scene.poseId);
+  if(!studioMode||studioActiveScene!==scene||studioCharmGeneration!==token+1)return;
+  if(!presented){
+    if(prior)studioCharmReviewed.set(scene,prior);else studioCharmReviewed.delete(scene);
+    return;
+  }
+  $("studio-status").textContent=studioCharmHost?.current()?.state()?
+    "Matching local sidecar loaded for this pose. Charm motion remains off until you opt in.":
+    "Matching local sidecar loaded, but this renderer could not enable charm motion.";
+});
+$("studio-charm-enabled").addEventListener("change",event=>{
+  const motion=studioCharmHost?.current();
+  if(!motion?.state()){event.currentTarget.checked=false;syncStudioCharmControls();return;}
+  if(event.currentTarget.checked){motion.setMode("running");startStudioCharmFrames();}
+  else offStudioCharm();
+  syncStudioCharmControls();
+});
+$("studio-charm-pause").addEventListener("click",()=>{
+  const motion=studioCharmHost?.current();if(!motion)return;
+  if(motion.state()?.mode==="paused"){motion.setMode("running");startStudioCharmFrames();}
+  else{motion.setMode("paused");stopStudioCharmFrames();}
+  syncStudioCharmControls();
+});
+$("studio-charm-reset").addEventListener("click",()=>{studioCharmHost?.current()?.reset();});
+$("studio-charm-kick-x").addEventListener("click",()=>{studioCharmHost?.current()?.kick(.6,0);});
+$("studio-charm-kick-z").addEventListener("click",()=>{studioCharmHost?.current()?.kick(0,.6);});
+$("studio-use-synthetic").addEventListener("click",()=>showStudioPose("pose-neutral",null));
+document.addEventListener("click",event=>{
+  if(!studioMode||!(event.target instanceof Element))return;
+  if(event.target.closest("#library-list .asset-row, #folder-panel .asset-row, #open, #folder-tab, #catalog-tab, #files-tab"))
+    leaveStudio({history:"replace",focus:false});
+},true);
+
 function cancelPendingNavigation(){
   ++navigationGeneration;
   if(folderOpening){
@@ -9772,7 +10128,9 @@ function pushDeepLink({replace=false}={}){
     }
     deepLinkAppliedHash=next;
     const url=location.pathname+location.search+next;
-    if(replace)history.replaceState(null,"",url);
+    const coalesceStudioExit=studioHistoryExitPending;
+    studioHistoryExitPending=false;
+    if(replace||coalesceStudioExit)history.replaceState(null,"",url);
     else history.pushState(null,"",url);
   }catch{ /* History API can be unavailable in unusual local contexts. */ }
 }
@@ -9855,7 +10213,7 @@ function applyDeepLink({fromHistory=false}={}){
   const state=parseDeepLink(hash);
   deepLinkActive=state.active;
   deepLinkPendingAsset=null;
-  if(!state.active){clearDeepLinkNotice();return;}
+  if(!state.active){clearDeepLinkNotice();syncStudioRoute();return;}
   deepLinkApplying=true;
   try{
     if(state.view==="catalog"&&state.catalog){
@@ -9896,7 +10254,7 @@ function applyDeepLink({fromHistory=false}={}){
         el.scrollIntoView?.({block:"start"});
       }
     }
-    if(state.asset)resolveDeepLinkAsset(state);
+    if(state.asset)Promise.resolve(resolveDeepLinkAsset(state)).then(()=>syncStudioRoute());
     showDeepLinkErrors(state);
     if(!deepLinkApplyErrors)clearDeepLinkNotice();
   }finally{
@@ -9904,6 +10262,7 @@ function applyDeepLink({fromHistory=false}={}){
     // task; release the guard only after they pass so history is not polluted.
     setTimeout(()=>{deepLinkApplying=false;},0);
   }
+  syncStudioRoute();
 }
 
 async function onFolderReady(){
@@ -9917,13 +10276,15 @@ async function onFolderReady(){
       else await resolveDeepLinkAsset(parseDeepLink(location.hash));
     }
   }finally{deepLinkSuppress=false;}
+  studioBootReady=true;
+  syncStudioRoute();
 }
 
 function setupDeepLinks(){
   deepLinkReady=true;
   // User input owns navigation from this point, including clicks on another row.
   for(const type of ["click","keydown","input"])
-    document.addEventListener(type,()=>{cancelCatalogOpen();cancelPendingNavigation();},true);
+    document.addEventListener(type,()=>{studioHistoryExitPending=false;cancelCatalogOpen();cancelPendingNavigation();},true);
   window.addEventListener("popstate",()=>applyDeepLink({fromHistory:true}));
   window.addEventListener("hashchange",()=>applyDeepLink({fromHistory:true}));
   // Event delegation observes existing UI actions without altering their

@@ -48,7 +48,7 @@ test("#224 motion controls hide non-applicable kinds (texture/movie) but keep mo
   const js = read("src/app.js");
   assert.ok(js.includes("const applicable=!item || animatableKind(item.kind);"));
   assert.ok(js.includes('timeline.dataset.motionApplicable=String(applicable);'));
-  assert.ok(js.includes('$("motion-load-shortcut").hidden=!applicable;'));
+  assert.ok(js.includes('$("motion-load-shortcut").hidden=!applicable||studioMode;'));
   const css = read("src/style.css");
   assert.ok(css.includes('#timeline[data-motion-applicable="false"]{display:none}'));
   assert.ok(css.includes('.stage:has(>#timeline[data-motion-applicable="false"])>#splitter-timeline{display:none}'));

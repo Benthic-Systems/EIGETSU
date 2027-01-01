@@ -26,11 +26,40 @@
         item.closeTimer = null;
       }
     }
+    function availableBelow(element, reserve) {
+      return Math.max(44, Math.floor(window.innerHeight - element.getBoundingClientRect().top - reserve - 8));
+    }
+    function fitDropdown(item) {
+      if (!item.panel.style || !item.panel.getBoundingClientRect) return;
+      if (!item.open || window.matchMedia(MOBILE).matches || !Number.isFinite(window.innerHeight)) {
+        item.panel.style.removeProperty("--eigetsu-nav-list-max-height");
+        return;
+      }
+      var list = item.panel.querySelector(".eigetsu-nav-links");
+      if (!list) return;
+      var style = window.getComputedStyle(item.panel);
+      var reserve = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+      item.panel.style.setProperty("--eigetsu-nav-list-max-height", availableBelow(list, reserve) + "px");
+    }
+    function fitMobileNav() {
+      if (!nav.style || !nav.getBoundingClientRect) return;
+      if (open && window.matchMedia(MOBILE).matches && Number.isFinite(window.innerHeight)) {
+        nav.style.setProperty("--eigetsu-mobile-nav-max-height", availableBelow(nav, 0) + "px");
+      } else {
+        nav.style.removeProperty("--eigetsu-mobile-nav-max-height");
+      }
+    }
+    function fitOpenMenus() {
+      dropdowns.forEach(function (item) { if (item.open) fitDropdown(item); });
+      fitMobileNav();
+    }
     function setDropdown(item, next) {
       cancelClose(item);
       item.open = next;
       item.button.setAttribute("aria-expanded", String(next));
       item.button.parentNode.setAttribute("data-open", String(next));
+      fitDropdown(item);
+      fitMobileNav();
     }
     function closeDropdowns(except) {
       dropdowns.forEach(function (item) { if (item !== except) setDropdown(item, false); });
@@ -73,6 +102,7 @@
       toggle.setAttribute("aria-expanded", String(open));
       nav.setAttribute("data-open", String(open));
       if (!open) closeDropdowns();
+      fitMobileNav();
     }
 
     header.setAttribute("data-menu", "ready");
@@ -149,6 +179,10 @@
     }
     if (media.addEventListener) media.addEventListener("change", sync);
     else if (media.addListener) media.addListener(sync);
+    if (window.addEventListener) {
+      window.addEventListener("resize", fitOpenMenus);
+      window.addEventListener("scroll", fitOpenMenus, { passive: true });
+    }
 
     header.addEventListener("focusout", function (event) {
       if (open && event.relatedTarget && !header.contains(event.relatedTarget)) setOpen(false);
@@ -250,7 +284,11 @@
             relative.textContent = (release.deployedAt ? "Published " : "Built ") + amount + " " + unit + (amount === 1 ? "" : "s") + " ago";
           }
           updateRelative();
-          timing.append(absolute, document.createTextNode(" · "), relative);
+          var separator = document.createElement("span");
+          separator.className = "eigetsu-release-separator";
+          separator.setAttribute("aria-hidden", "true");
+          separator.textContent = "·";
+          timing.append(absolute, separator, relative);
           section.appendChild(timing);
           section.updateRelative = updateRelative;
         }
@@ -300,6 +338,12 @@
     releaseIndex.className = "eigetsu-release-index";
     releaseIndex.setAttribute("aria-label", "Jump to release");
     dialog.appendChild(releaseIndex);
+    function measureReleaseHeading() {
+      var padding = parseFloat(window.getComputedStyle(dialog).paddingTop) || 0;
+      var space = Math.ceil(top.getBoundingClientRect().height + padding + 8);
+      dialog.style.setProperty("--eigetsu-release-heading-space", space + "px");
+      return dialog.getBoundingClientRect().top + dialog.clientTop + space;
+    }
     function addReleaseJump(text, section, openHistory) {
       var button = document.createElement("button");
       button.type = "button";
@@ -309,7 +353,10 @@
         var target = section.querySelector(openHistory ? "summary" : ".eigetsu-release-label") || section;
         if (!openHistory) target.tabIndex = -1;
         target.focus({preventScroll:true});
-        section.scrollIntoView({block:"start", behavior:"instant"});
+        // Scroll within this modal, not its ancestors. The sticky heading
+        // must never cover the just-focused release label or history summary.
+        var visibleTop = measureReleaseHeading();
+        dialog.scrollTop += target.getBoundingClientRect().top - visibleTop;
       });
       releaseIndex.appendChild(button);
     }
@@ -350,6 +397,7 @@
       invocation = { generation: ++generation, returnFocus: triggerTarget || document.activeElement,
         previousFocus: document.activeElement };
       dialog.showModal();
+      measureReleaseHeading();
       dialog.scrollTop = 0;
       close.focus();
       var activeSection = builtCandidate ? candidateSection : currentSection;
@@ -403,6 +451,7 @@
       openDialog(trigger);
     });
     trigger.hidden = false;
+    window.addEventListener("resize", function () { if (dialog.open) measureReleaseHeading(); });
 
     function checkRelease() {
       scheduled = null;

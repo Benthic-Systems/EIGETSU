@@ -47,9 +47,10 @@ test("landing page links to the viewer and the viewer uses the shared shell", as
   // The help guide links to these three public issue records on explicit
   // user navigation. They are not loaded resources or remote dependencies.
   const roadmapLinks = new Set([194, 202, 213].map(id => "https://github.com/Benthic-Systems/EIGETSU/issues/" + id));
+  const studioCredits = new Set(["https://x.com/blackbox404"]);
   for (const link of roadmapLinks) assert.ok(html.includes('<a href="' + link + '">'), "Missing help roadmap link: " + link);
   for (const [, attribute, href] of html.matchAll(/\b(href|src)="([^"]+)"/g)) {
-    if (attribute === "href" && roadmapLinks.has(href)) continue;
+    if (attribute === "href" && (roadmapLinks.has(href) || studioCredits.has(href))) continue;
     if (href.startsWith("#") || href === "https://benthic-systems.github.io/EIGETSU/viewer/" || shellLinks.has(href)) continue;
     if (href.startsWith("../fonts/") || href.startsWith("../shared/")) {
       await readFile(new URL(href.slice(3), site));

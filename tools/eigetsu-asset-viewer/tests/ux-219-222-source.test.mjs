@@ -52,12 +52,12 @@ test("#222 Preview control lives in toolbar, is accessible, and has no duplicate
 
   // Enabled in full-width browse workspaces, and on mobile for returning to
   // the current model/movie preview from the compact session library.
-  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(!catalog&&!folderView\)\)/);
-  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
-  assert.match(app, /browseReturn\.setAttribute\("aria-pressed",String\(libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
+  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(!studioMode&&!catalog&&!folderView\)\)/);
+  assert.match(app, /ps\.setAttribute\("aria-pressed",String\(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
+  assert.match(app, /browseReturn\.setAttribute\("aria-pressed",String\(!studioMode&&libraryTab!=="catalog"&&libraryTab!=="folder"\)\)/);
 
   // Click handler still returns to preview/files.
-  assert.match(app, /\$\("preview-shortcut"\)\.addEventListener\("click",\(\)=>\{if\(libraryTab==="catalog"\|\|libraryTab==="folder"\)\{setLibraryTab\("files",\{restoreTimeline:true\}\);/);
+  assert.match(app, /\$\("preview-shortcut"\)\.addEventListener\("click",\(\)=>\{if\(studioMode\)\{leaveStudio\(\{history:"push"\}\);return;\}if\(libraryTab==="catalog"\|\|libraryTab==="folder"\)\{setLibraryTab\("files",\{restoreTimeline:true\}\);/);
 });
 
 test("#222 session rail tabs show full labels and subtitles wrap without midword truncation", async () => {

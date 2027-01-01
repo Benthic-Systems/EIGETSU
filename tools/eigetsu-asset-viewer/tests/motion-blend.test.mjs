@@ -165,7 +165,7 @@ function motionControls(customClips){
       async arrayBuffer(){return Uint8Array.from([95,65,50,71,index]).buffer;}};
   }
   // The sliced motion block calls the C2 anchor refresh; it is a no-op here.
-  const context={...motionTools,bindPoseMap,$,viewport,updateClothAnchoring(){},
+  const context={...motionTools,studioMode:false,bindPoseMap,$,viewport,updateClothAnchoring(){},
     animatableKind:kind=>kind==="model"||kind==="model-pack",
     selected:()=>({kind:"model",data:{skeleton}}),
     option:(value,label)=>({value:String(value),label}),
