@@ -116,7 +116,7 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await navigate("?case=first-use-"+width);
       assert.equal(await evaluate('!document.querySelector("#folder-panel").hidden'),true);
-      assert.deepEqual(await evaluate('[...document.querySelectorAll(".viewer-start-actions button")].map(x=>x.textContent.trim())'),["Choose game folder","Open individual files","Try sample model"]);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".viewer-start-tiles button .viewer-entry-tile-title")].map(x=>x.textContent.trim())'),["Open game folder","Open individual files"]);
       assert.equal(await evaluate('document.querySelector("#folder-management").open'),false,"advanced folder settings begin collapsed");
       await evaluate('(()=>{const files=document.querySelector("#file-input"),oldPicker=window.showDirectoryPicker;let fileCalls=0;const oc=files.click.bind(files);files.click=()=>fileCalls++;window.__directoryPickerCalls=0;window.showDirectoryPicker=()=>{window.__directoryPickerCalls++;return Promise.reject(new DOMException("User cancelled","AbortError"));};document.querySelector("#viewer-start-choose").click();document.querySelector("#viewer-start-open").click();files.click=oc;window.showDirectoryPicker=oldPicker;window.__filePickerCalls=fileCalls;return true;})()');
       await waitFor(()=>evaluate('window.__directoryPickerCalls===1'),"primary folder action uses the remembered-handle picker");
@@ -188,6 +188,8 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
     }
     for(const [width,height] of [[1920,1080],[390,844]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+      // The app reorders stage and library on the media change event, after the resize returns.
+      await waitFor(()=>evaluate('!!(document.querySelector(".stage").compareDocumentPosition(document.querySelector(".library"))&Node.DOCUMENT_POSITION_FOLLOWING)===' + (width<600)),"source order at "+width);
       const positions=await evaluate(`(()=>{
         const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {x:b.x,y:b.y,w:b.width}};
         return {brand:r(".eigetsu-brand"),tools:r(".viewer-toolbar"),
@@ -197,10 +199,21 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
       assert.equal(positions.order,width<600,"source DOM follows visual order");
       assert.ok(positions.tools.y>positions.brand.y,"workspace toolbar below brand");
       await evaluate('document.querySelector(".eigetsu-brand").focus();true');
-      await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
-      await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
-      assert.equal(await evaluate('document.activeElement.matches(":focus-visible")'),true);
-      assert.equal(await evaluate('document.activeElement.matches(`[data-eigetsu-menu-toggle],#eigetsu-primary-nav a,#eigetsu-primary-nav [data-eigetsu-nav-trigger]`)'),true);
+      const tab=async()=>{
+        await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+        await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+        assert.equal(await evaluate('document.activeElement.matches(":focus-visible")'),true);
+      };
+      const focused=selector=>evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`);
+      await tab();
+      if(width<600){
+        assert.equal(await focused("[data-eigetsu-theme-toggle]"),true,"phone: theme follows brand");
+        await tab();
+        assert.equal(await focused("[data-eigetsu-menu-toggle]"),true,"phone: menu follows theme");
+      }else{
+        assert.equal(await focused("#eigetsu-primary-nav a,#eigetsu-primary-nav [data-eigetsu-nav-trigger]"),true,"desktop: navigation follows brand");
+        assert.equal(await evaluate('!!(document.querySelector("#eigetsu-primary-nav").compareDocumentPosition(document.querySelector(".eigetsu-theme-slot"))&Node.DOCUMENT_POSITION_FOLLOWING)'),true,"desktop: theme follows navigation");
+      }
       if(width<600){
         await mouseClick("#viewer-tools summary");
         assert.equal(await evaluate('document.querySelector("#viewer-tools").open'),true);
@@ -233,12 +246,15 @@ test("Navigation regressions with synthetic assets", {timeout:600000}, async t =
   });
   await t.test("plain visit, direct demo link and history",async()=>{
     await navigate("?case=plain");
+    assert.equal(await evaluate('document.querySelector("#preview-panel").hidden'),true,"plain visit does not preview the sample automatically");
     await ensurePreview();
+    await title("No asset selected");
+    assert.equal(await evaluate('document.querySelectorAll("#library-list .asset-row[aria-current=true]").length'),0,"direct Preview selects nothing");
     await mouseClick("#files-tab");await row("Wave pattern");await title("Wave pattern");
     await hashHas("demo:demo-texture");
     const back=await send("Page.getNavigationHistory");
     await send("Page.navigateToHistoryEntry",{entryId:back.entries[back.currentIndex-1].id});
-    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"back to gate");
+    await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="No asset selected"&&document.querySelector("#texture-wrap").hidden'),"back to no selection");
     await send("Page.navigateToHistoryEntry",{entryId:back.entries[back.currentIndex].id});
     await title("Wave pattern");
   });

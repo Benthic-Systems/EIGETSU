@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Round VI welcome-hierarchy regression: three entry choices stay fully above the
-// footer at the tested sizes, local/read-only reassurance lives inside the
-// secondary disclosure (not a separate full-width note), and the disclosure works.
+// Public-first welcome: two local source choices and the separate sample action
+// stay reachable at desktop/mobile sizes; advanced local handling details remain
+// keyboard accessible in the existing disclosure.
 // Synthetic browser only; no game/private data.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -64,6 +64,12 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
     await send("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor:1, mobile: width < 700});
     await send("Page.navigate", {url: origin + "index.html"});
     await waitFor(() => evaluate('!!document.querySelector("#viewer-start-choose") && !document.querySelector("#folder-remember")?.disabled'), "viewer init", 30000);
+    await evaluate('document.querySelector("[data-eigetsu-theme-value=light]").click(); true');
+    const light=await evaluate('({theme:document.documentElement.getAttribute("data-theme"),width:document.documentElement.scrollWidth})');
+    assert.equal(light.theme,"light","light theme applies at "+width+"px");
+    assert.ok(light.width<=width+1,"light theme has no horizontal overflow at "+width+"px");
+    await evaluate('document.querySelector("[data-eigetsu-theme-value=dark]").click(); true');
+    assert.equal(await evaluate('document.documentElement.getAttribute("data-theme")'),"dark","dark theme applies at "+width+"px");
     await evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
     return evaluate(`(()=>{
       const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); const cs = getComputedStyle(el); return {id:el.id||'', top:b.top, bottom:b.bottom, left:b.left, right:b.right, width:b.width, height:b.height, visible:!!(b.width&&b.height) && cs.visibility!=='hidden' && cs.display!=='none'}; };
@@ -73,9 +79,10 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
         return {id:el.id, text:(el.querySelector('.viewer-entry-tile-title')?.textContent||'').trim(), top:b.top, bottom:b.bottom, left:b.left, right:b.right, width:b.width, height:b.height, visible:!!(b.width&&b.height) && cs.visibility!=='hidden' && cs.display!=='none'};
       });
       const note = document.querySelector('.viewer-start-local-note');
+      const advancedNote = document.querySelector('.viewer-start-advanced-note');
       const noteRect = note ? note.getBoundingClientRect() : null;
-      const noteInDisclosure = !!note && !!note.closest('#folder-management');
-      const noteInCard = !!note && !!note.closest('.folder-management-card');
+      const noteInDisclosure = !!advancedNote && !!advancedNote.closest('#folder-management');
+      const noteInCard = !!advancedNote && !!advancedNote.closest('.folder-management-card');
       const disclosure = document.querySelector('#folder-management');
       const disclosureRect = disclosure ? disclosure.getBoundingClientRect() : null;
       const folderInspector = r(document.querySelector('#folder-inspector'));
@@ -88,7 +95,9 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
         // A visible note inside the inspector is only stray if the inspector is not part of the normal hidden aside flow.
         return !!el.closest('#folder-inspector');
       }).map(el => { const b = el.getBoundingClientRect(); return {text:(el.textContent||'').trim(), top:b.top, width:b.width, height:b.height, withinInspector:!!el.closest('#folder-inspector')}; });
-      return {viewport:{w:innerWidth,h:innerHeight,scrollW:document.documentElement.scrollWidth}, footer, tiles, noteInDisclosure, noteInCard, noteVisible: !!(noteRect && noteRect.width && noteRect.height), disclosure: {open: disclosure?.open, visible: !!(disclosureRect && disclosureRect.width && disclosureRect.height), top: disclosureRect?.top, bottom: disclosureRect?.bottom, width: disclosureRect?.width}, folderInspector, strayFolderNotes};
+      const advancedRect=advancedNote?.getBoundingClientRect();
+      const demo=document.querySelector('.viewer-start-sample');const demoRect=demo?.getBoundingClientRect();
+      return {viewport:{w:innerWidth,h:innerHeight,scrollW:document.documentElement.scrollWidth}, footer, tiles, noteInDisclosure, noteInCard, noteVisible: !!(noteRect && noteRect.width && noteRect.height), advancedVisible:!!(advancedRect&&advancedRect.width&&advancedRect.height), demoVisible:!!(demoRect&&demoRect.width&&demoRect.height), previewHidden:document.querySelector('#preview-panel').hidden, disclosure: {open: disclosure?.open, visible: !!(disclosureRect && disclosureRect.width && disclosureRect.height), top: disclosureRect?.top, bottom: disclosureRect?.bottom, width: disclosureRect?.width}, folderInspector, strayFolderNotes};
     })()`);
   }
 
@@ -96,8 +105,8 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
     await t.test(name + ": choices above footer, no stray notes, disclosure works", async () => {
       const m = await measure(width, height);
 
-      // All three welcome entry choices visible and fully above the footer.
-      assert.deepEqual(m.tiles.map(x => x.text), ["Game folder", "Open files", "Try sample"], "three entry choices present in order");
+      // Only local sources are presented as primary choices; demo is separate.
+      assert.deepEqual(m.tiles.map(x => x.text), ["Open game folder", "Open individual files"], "two local source choices present in order");
       for (const tile of m.tiles) {
         assert.equal(tile.visible, true, tile.text + " visible at " + name);
         assert.ok(tile.bottom <= m.footer.top - 1, tile.text + " bottom " + tile.bottom + " must be above footer top " + m.footer.top + " at " + name);
@@ -109,11 +118,15 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
       assert.equal(m.folderInspector?.visible ?? false, false, "folder-inspector is not shown as a separate block at " + name);
 
       // Local/read-only reassurance is inside the secondary disclosure/card, not a separate note.
-      assert.equal(m.noteInDisclosure, true, "local/read-only reassurance inside disclosure at " + name);
-      assert.equal(m.noteInCard, true, "local/read-only reassurance inside disclosure card at " + name);
-      // The note should not be visible when disclosure is closed.
+      assert.equal(m.noteVisible, true, "short local-only reassurance visible at " + name);
+      assert.equal(m.demoVisible, true, "optional synthetic demo remains visible at " + name);
+      assert.equal(m.previewHidden, true, "no asset preview is shown before an explicit choice at " + name);
+      assert.equal(m.noteInDisclosure, true, "detailed local/read-only reassurance inside disclosure at " + name);
+      assert.equal(m.noteInCard, true, "detailed reassurance inside disclosure card at " + name);
+      // Advanced details stay hidden until disclosure is opened.
       assert.equal(m.disclosure.open, false, "disclosure closed by default at " + name);
-      assert.equal(m.noteVisible, false, "reassurance not shown as a separate note when disclosure is closed at " + name);
+      assert.equal(m.advancedVisible, false, "advanced reassurance stays collapsed at " + name);
+      await shot("asset-welcome-" + name + "-dark.png");
 
       // Disclosure works (keyboard/interaction): open and confirm reassurance becomes visible.
       await evaluate('document.querySelector("#folder-management > summary").focus(); true');
@@ -122,7 +135,7 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
       await send("Input.dispatchKeyEvent", {type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
       await waitFor(() => evaluate('document.querySelector("#folder-management").open === true'), "disclosure opens at " + name, 5000);
       const afterOpen = await evaluate(`(()=>{
-        const note=document.querySelector('.viewer-start-local-note'); const b=note?.getBoundingClientRect();
+        const note=document.querySelector('.viewer-start-advanced-note'); const b=note?.getBoundingClientRect();
         const disc=document.querySelector('#folder-management');
         return {open:disc.open, noteVisible:!!(b&&b.width&&b.height), noteInDisclosure:!!note?.closest('#folder-management'), text:(note?.textContent||'').trim()};
       })()`);
@@ -136,8 +149,17 @@ test("Round VI welcome hierarchy: choices above footer, no stray notes, disclosu
       await send("Input.dispatchKeyEvent", {type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32,nativeVirtualKeyCode:32});
       await waitFor(() => evaluate('document.querySelector("#folder-management").open === false'), "keyboard disclosure closes at " + name, 5000);
 
+      await evaluate('document.querySelector("#viewer-start-sample").click(); true');
+      await waitFor(() => evaluate('!document.querySelector("#preview-panel").hidden && document.querySelector("#asset-title").textContent==="Procedural gate"'), "explicit synthetic demo at " + name, 15000);
+      await shot("asset-demo-" + name + "-dark.png");
+
       // No horizontal overflow at 390.
-      if (width <= 390) assert.ok(m.viewport.scrollW <= 391, "no horizontal overflow at " + name);
+      if (width <= 390) {
+        assert.ok(m.viewport.scrollW <= 391, "no horizontal overflow at " + name);
+        await evaluate('document.querySelector("#viewer-start-open").scrollIntoView({block:"center"}); true');
+        const reachable=await evaluate('(()=>{const r=document.querySelector("#viewer-start-open").getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()');
+        assert.equal(reachable,true,"individual file choice can be brought fully into view on a short phone");
+      }
 
       await shot("welcome-hierarchy-" + name + ".png");
     });

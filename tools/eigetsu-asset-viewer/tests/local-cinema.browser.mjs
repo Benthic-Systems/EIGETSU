@@ -45,7 +45,8 @@ test("Local cinema in the viewer with generated neutral video", {timeout:120000}
   };
   await send("Page.enable");await send("Runtime.enable");
   await send("Page.navigate",{url:"http://127.0.0.1:"+server.address().port+"/"});
-  await waitFor(async()=>{try{return await evaluate('!!document.querySelector("#catalog-tab") && !document.querySelector("#open").disabled');}catch{return false;}},"viewer");
+  // Wait for the script, not just the static markup, before using its handlers.
+  await waitFor(async()=>{try{return await evaluate('!!document.querySelector("#catalog-tab") && !document.querySelector("#open").disabled && document.querySelector("#folder-remember")?.disabled===false');}catch{return false;}},"viewer");
   await evaluate('document.querySelector("#try-sample").click();true');
   await waitFor(async()=>await evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"model preview");
   await waitFor(()=>evaluate('document.querySelector("#viewport").dataset.background==="mid"'),"background controls initialized");

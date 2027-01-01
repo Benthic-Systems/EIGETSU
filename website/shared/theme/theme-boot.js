@@ -12,6 +12,7 @@
   var prefersDark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
   var dark = preference === "dark" || (preference === "system" && prefersDark);
   var root = document.documentElement;
+  root.setAttribute("data-eigetsu-js", "");
   root.setAttribute("data-eigetsu-theme", dark ? "last-light" : "first-light");
   root.setAttribute("data-eigetsu-theme-preference", preference);
   /* Legacy compatibility while applications migrate. */

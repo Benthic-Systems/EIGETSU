@@ -43,12 +43,21 @@ test("syncControls exposes the preference on buttons and selects", () => {
     setAttribute(name, v) { this.attrs[name] = v; },
   }));
   const select = {value: ""};
+  const toggle = {attrs: {}, setAttribute(name, v) { this.attrs[name] = v; }};
   const document = {
-    querySelectorAll: selector => selector.includes("select") ? [select] : buttons,
+    documentElement: {getAttribute: name => name === "data-eigetsu-theme" ? "last-light" : null},
+    querySelectorAll: selector => selector.includes("select") ? [select] : selector.includes("toggle") ? [toggle] : buttons,
   };
   syncControls(document, "dark");
   assert.deepEqual(buttons.map(b => b.attrs["aria-pressed"]), ["false", "true", "false"]);
   assert.equal(select.value, "dark");
+  assert.equal(toggle.attrs["aria-label"], "Colour theme: Last Light");
+  assert.equal(toggle.attrs.title, "Colour theme: Last Light");
+  assert.equal(toggle.attrs["data-theme-preference"], "dark");
+  assert.equal(toggle.attrs["data-theme-resolved"], "last-light", "falls back to the document theme");
+  syncControls(document, "system", "first-light");
+  assert.equal(toggle.attrs["aria-label"], "Colour theme: System");
+  assert.equal(toggle.attrs["data-theme-resolved"], "first-light");
 });
 
 async function runBoot({stored, prefersDark}) {

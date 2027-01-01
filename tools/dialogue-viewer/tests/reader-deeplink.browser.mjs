@@ -100,8 +100,8 @@ async function checkEntry(t, entry) {
   // Exercise translation controls and responsive progress at desktop and mobile sizes.
   await evaluate("document.getElementById('reader-language').value = '1'; document.getElementById('reader-language').dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('reader-translation').value = '0'; document.getElementById('reader-translation').dispatchEvent(new Event('change', { bubbles: true }))");
   await waitFor(() => evaluate("!!document.querySelector('.reader-reveal')"), "synthetic translation reveal");
-  const reveal = await evaluate("(() => { const b = document.querySelector('.reader-reveal'); const r=b.getBoundingClientRect(); return {label:b.textContent, opacity:getComputedStyle(b).opacity, height:r.height}; })()");
-  assert.match(reveal.label, /日本語/);
+  const reveal = await evaluate("(() => { const b = document.querySelector('.reader-reveal'); const r=b.getBoundingClientRect(); return {label:b.getAttribute('aria-label'), opacity:getComputedStyle(b).opacity, height:r.height}; })()");
+  assert.equal(reveal.label, "Show Japanese translation");
   assert.equal(reveal.opacity, "1");
   assert.ok(reveal.height >= 44, `translation target is ${reveal.height}px tall`);
   assert.equal(await evaluate("document.querySelector('.reader-reveal').tabIndex"), 0);

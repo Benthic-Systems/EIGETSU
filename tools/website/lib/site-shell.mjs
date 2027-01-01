@@ -57,6 +57,18 @@ const THEME_CONTROL = `<div class="eigetsu-theme-control" role="group" aria-labe
   <option value="system">System theme</option>
 </select>`;
 
+const MOBILE_THEME_CONTROL = `<div class="eigetsu-mobile-theme">
+  <button class="eigetsu-mobile-theme__toggle" type="button" aria-label="Choose colour theme" title="Choose colour theme" aria-expanded="false" aria-controls="eigetsu-mobile-theme-options" data-eigetsu-theme-toggle>
+    <svg class="eigetsu-theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.3A9 9 0 0 1 8.7 3.5a9 9 0 1 0 11.8 11.8Z"/></svg>
+    <svg class="eigetsu-theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>
+  </button>
+  <div class="eigetsu-mobile-theme__options" id="eigetsu-mobile-theme-options" role="group" aria-label="Colour theme" hidden>
+    <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">First Light <span>Light</span></button>
+    <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Last Light <span>Dark</span></button>
+    <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System <span>Device setting</span></button>
+  </div>
+</div>`;
+
 function assertBase(base) {
   if (typeof base !== "string" || base === "" || base.endsWith("/")) {
     throw new TypeError("base must be a non-empty path prefix without a trailing slash");
@@ -156,15 +168,16 @@ ${links}
       <img class="eigetsu-moon" src="${escapeHtml(base)}/shared/theme/moon.svg" alt="" width="34" height="34">
       <span class="eigetsu-wordmark">EIGETSU</span>
     </a>
+    <div class="eigetsu-theme-slot">
+${indent(THEME_CONTROL, 6)}
+${indent(MOBILE_THEME_CONTROL, 6)}
+    </div>
     <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
     <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
       <ul>
 ${items}
       </ul>
     </nav>
-    <div class="eigetsu-theme-slot">
-${indent(THEME_CONTROL, 6)}
-    </div>
   </div>
 </header>`;
 }

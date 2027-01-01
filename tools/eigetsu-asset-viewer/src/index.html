@@ -46,6 +46,29 @@
         <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
         <span class="eigetsu-wordmark">EIGETSU</span>
       </a>
+      <div class="eigetsu-theme-slot">
+        <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+          <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+          <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+          <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+        </div>
+        <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+          <option value="light">First Light</option>
+          <option value="dark">Last Light</option>
+          <option value="system">System theme</option>
+        </select>
+        <div class="eigetsu-mobile-theme">
+          <button class="eigetsu-mobile-theme__toggle" type="button" aria-label="Choose colour theme" title="Choose colour theme" aria-expanded="false" aria-controls="eigetsu-mobile-theme-options" data-eigetsu-theme-toggle>
+            <svg class="eigetsu-theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.3A9 9 0 0 1 8.7 3.5a9 9 0 1 0 11.8 11.8Z"/></svg>
+            <svg class="eigetsu-theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>
+          </button>
+          <div class="eigetsu-mobile-theme__options" id="eigetsu-mobile-theme-options" role="group" aria-label="Colour theme" hidden>
+            <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">First Light <span>Light</span></button>
+            <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Last Light <span>Dark</span></button>
+            <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System <span>Device setting</span></button>
+          </div>
+        </div>
+      </div>
       <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
       <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
         <ul>
@@ -82,25 +105,13 @@
           <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What’s New</button></li>
         </ul>
       </nav>
-      <div class="eigetsu-theme-slot">
-        <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
-          <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
-          <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
-          <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
-        </div>
-        <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
-          <option value="light">First Light</option>
-          <option value="dark">Last Light</option>
-          <option value="system">System theme</option>
-
-        </select>
-      </div>
     </div>
     <div class="viewer-toolbar" role="group" aria-label="Asset Viewer tools">
       <div class="header-actions">
         <button id="folder-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Game folder workspace">Game folder</button>
         <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace">Catalog</button>
         <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" aria-pressed="true">Preview</button>
+        <button id="compare-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="compare-panel" aria-label="Compare two local models" title="Compare two local models"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Compare</span></button>
         <button id="studio-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="studio-panel" aria-label="Iori Mounting Studio"><span class="studio-toggle-long">Iori Mounting Studio</span><span class="studio-toggle-short" aria-hidden="true">Studio</span></button>
         <button id="open" class="secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg> Open files</button>
         <details id="viewer-tools" class="viewer-tools">
@@ -239,15 +250,15 @@
       <div class="rail-note"><svg class="icon"><use href="#i-folder"/></svg><p id="rail-note">Open individual <b>.g1m</b>, <b>.g1t</b> or <b>.texinfo</b> files. Your session clears when you close this page.</p></div>
     </aside>
     <div id="splitter-library" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize asset library" tabindex="0" aria-valuemin="280" aria-valuemax="420" aria-valuenow="280"></div>
-    <main class="stage" id="main" tabindex="-1">
+    <main class="stage" id="main" data-asset-kind="none" tabindex="-1">
 
       <div id="preview-panel">
       <div class="stage-heading">
         <div class="stage-title-line">
-          <h1 id="asset-title" tabindex="-1">Procedural gate</h1>
-          <span id="kind-label" class="stage-kind">Model</span>
+          <h1 id="asset-title" tabindex="-1">No asset selected</h1>
+          <span id="kind-label" class="stage-kind" hidden></span>
           <span id="identity-badge" class="stage-identity" hidden></span>
-          <p id="asset-subtitle" class="subtitle">Synthetic demonstration · 3D geometry</p>
+          <p id="asset-subtitle" class="subtitle">Open your own files or try the demo to start a preview.</p>
         </div>
         <div class="stage-heading-actions">
           <button id="stage-warnings" class="stage-warnings" type="button" aria-expanded="false" aria-controls="diagnostics-popover" hidden>⚠ Warnings <span id="stage-warnings-count">0</span> <span aria-hidden="true">⌄</span></button>
@@ -259,7 +270,15 @@
         <button id="preview-back" class="mobile-jump" type="button">Back to library</button>
         <button id="mobile-appearance" class="mobile-jump" type="button" aria-controls="preview-inspector" hidden>Appearance</button>
       </div>
-      <section class="viewport" id="viewport" aria-label="Asset preview">
+      <section class="viewport" id="viewport" data-asset-kind="none" aria-label="Asset preview">
+        <div class="preview-empty">
+          <p class="preview-empty-title">Nothing to preview yet</p>
+          <p class="preview-empty-note">Your files stay on this device. Nothing is uploaded.</p>
+          <div class="preview-empty-actions">
+            <button class="primary" type="button" data-empty-preview-action="open">Open files</button>
+            <button class="secondary" type="button" data-empty-preview-action="demo">Try demo</button>
+          </div>
+        </div>
         <div class="view-top"><span class="view-badge" id="view-badge"><span class="view-dot"></span> 3D VIEW</span>
           <span class="view-badge approx-badge" id="approx-badge" hidden>Approx.</span>
           <div class="view-actions">
@@ -267,7 +286,6 @@
             <button id="lighting-popover-toggle" class="view-button appearance-button" type="button" aria-expanded="false" aria-controls="lighting-popover" title="Preview lighting" aria-label="Preview lighting"><span class="light-glyph" aria-hidden="true">☼</span><span>Lighting</span></button>
             <button id="grid-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle grid" title="Toggle grid"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>Grid</span></button>
             <button id="cull-button" class="view-button" type="button" aria-pressed="false" aria-label="Toggle face culling" title="Toggle face culling"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Cull faces</span></button>
-            <button id="compare-toggle" class="view-button" type="button" aria-pressed="false" aria-controls="compare-panel" aria-label="Compare two local models" title="Compare two local models"><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><span>Compare</span></button>
             <button id="fit" class="view-button" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span>Reset view</span></button>
           </div>
         </div>
@@ -926,25 +944,27 @@
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
               <div id="viewer-start" class="viewer-start">
-        <p class="eyebrow">Asset Viewer · Standard workflow</p>
-        <h1>Start a local preview</h1>
-        <p class="subtitle">Choose a source to browse and preview assets on this device.</p>
-        <div class="viewer-start-tiles" aria-label="Choose a source">
+        <p class="eyebrow">Local workspace</p>
+        <h1>Open your game assets.</h1>
+        <p class="subtitle">Browse models, textures and their details directly from your own files.</p>
+        <div class="viewer-start-tiles" aria-label="Choose a local source">
           <button id="viewer-start-choose" class="viewer-entry-tile viewer-entry-tile-primary" type="button">
-            <span class="viewer-entry-tile-kicker">Primary</span>
-            <span class="viewer-entry-tile-title">Game folder</span>
-            <span class="viewer-entry-tile-desc">Index your local game folder for browsing and preview.</span>
+            <span class="viewer-entry-tile-kicker" aria-hidden="true">▣</span>
+            <span class="viewer-entry-tile-title">Open game folder</span>
+            <span class="viewer-entry-tile-desc">Connect your installed game to organize its assets and discover related files.</span>
+            <span class="viewer-entry-tile-action">Choose folder</span>
           </button>
           <button id="viewer-start-open" class="viewer-entry-tile" type="button">
-            <span class="viewer-entry-tile-kicker">Files</span>
-            <span class="viewer-entry-tile-title">Open files</span>
-            <span class="viewer-entry-tile-desc">Open individual supported files from your device.</span>
+            <span class="viewer-entry-tile-kicker" aria-hidden="true">↑</span>
+            <span class="viewer-entry-tile-title">Open individual files</span>
+            <span class="viewer-entry-tile-desc">Browse a model, texture or supported asset directly, without connecting a full game folder.</span>
+            <span class="viewer-entry-tile-action viewer-entry-tile-action-secondary">Choose files</span>
           </button>
-          <button id="viewer-start-sample" class="viewer-entry-tile" type="button">
-            <span class="viewer-entry-tile-kicker">Sample</span>
-            <span class="viewer-entry-tile-title">Try sample</span>
-            <span class="viewer-entry-tile-desc">Explore the built-in procedural sample with no folder access.</span>
-          </button>
+        </div>
+        <p class="field-note viewer-start-local-note"><span aria-hidden="true">●</span> Your files stay on this device. Nothing is uploaded.</p>
+        <div class="viewer-start-sample">
+          <div><strong>Just looking around?</strong><span>Try the viewer with a synthetic sample. No game files needed.</span></div>
+          <button id="viewer-start-sample" class="secondary" type="button">Try demo <span aria-hidden="true">→</span></button>
         </div>
         <div id="viewer-start-saved" class="viewer-start-saved" hidden>
           <p id="viewer-start-saved-status" class="viewer-start-saved-status" role="status" aria-live="polite"></p>
@@ -954,7 +974,7 @@
         <summary>Folder settings and advanced options</summary>
         <div class="catalog-card folder-management-card">
           <h2 class="folder-management-title">Choose a source</h2>
-          <p class="field-note viewer-start-local-note">Local only. Files stay on this device. Selected files are read on this device; game data is not uploaded and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p>
+          <p class="field-note viewer-start-advanced-note">Local only. Files stay on this device. Selected files are read on this device; game data is not uploaded and the game folder is never modified. Unsupported or damaged archives are reported during indexing.</p>
           <p id="folder-status" role="status" aria-live="polite">Choose your game’s installation folder to index supported files and archives.</p>
           <div id="folder-progress" class="folder-progress" hidden aria-live="polite">
             <div class="folder-progress-head">

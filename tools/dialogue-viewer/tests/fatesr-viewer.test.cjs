@@ -103,6 +103,7 @@ function createViewer(options = {}) {
   const document = {
     getElementById: get,
     createElement,
+    createElementNS: (_, tag) => createElement(tag),
     execCommand: options.execCommand ? (...args) => options.execCommand(document, copied)(...args) : undefined,
     createTextNode: text => ({ text }),
     createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
@@ -803,12 +804,17 @@ test("reader mode shows one language and reveals its translation on demand", () 
   const control = byClass(row, "reader-reveal");
   assert.equal(control.attributes["aria-expanded"], "false");
   assert.equal(control.attributes["aria-controls"], "reader-translation-0");
-  assert.equal(control.textContent, "Show 日本語");
-  assert.equal(textOf(byClass(row, "reader-secondary")), "原文");
+  assert.equal(textOf(control), "", "the control is an icon");
+  assert.equal(byTag(byTag(control, "svg"), "use").attributes.href, "#i-translate");
+  assert.equal(control.attributes["aria-label"], "Show Japanese translation");
+  assert.equal(control.title, "Show Japanese translation");
+  assert.equal(textOf(byClass(row, "reader-secondary")), "日本語原文", "a language hint, then the text");
+  assert.equal(byClass(row, "reader-secondary").lang, "ja");
   row.offsetHeight = 240; // the expanded row measures taller
   control.fire("click");
   assert.equal(control.attributes["aria-expanded"], "true");
-  assert.equal(control.textContent, "Hide 日本語");
+  assert.equal(control.attributes["aria-label"], "Hide Japanese translation");
+  assert.equal(control.title, "Hide Japanese translation");
   assert.equal(row.classList.contains("revealed"), true);
   // The Fenwick index follows the new height instead of drifting.
   assert.equal(viewer.metricPrefix(1), 240);
@@ -817,7 +823,8 @@ test("reader mode shows one language and reveals its translation on demand", () 
   viewer.applyFilters();
   const japaneseRow = get("virtual-window").children[0];
   assert.equal(textOf(byClass(japaneseRow, "reader-primary")), "原文");
-  assert.equal(byClass(japaneseRow, "reader-reveal").textContent, "Show English");
+  assert.equal(byClass(japaneseRow, "reader-reveal").attributes["aria-label"], "Show English translation");
+  assert.equal(byClass(japaneseRow, "reader-primary").lang, "ja");
 });
 
 test("reader reveal height follows the filtered position, not the source index", () => {
@@ -883,7 +890,8 @@ test("translation visibility offers on demand, always and hidden", () => {
   let row = get("virtual-window").children[0];
   assert.equal(row.classList.contains("revealed"), true);
   assert.equal(byClass(row, "reader-reveal").attributes["aria-expanded"], "true");
-  assert.equal(textOf(byClass(row, "reader-secondary")), "原文");
+  assert.equal(textOf(byClass(row, "reader-secondary")), "日本語原文", "a language hint, then the text");
+  assert.equal(byClass(row, "reader-secondary").lang, "ja");
   viewer.state.readerReveal = "hidden";
   viewer.renderWindow();
   row = get("virtual-window").children[0];
@@ -902,12 +910,12 @@ test("an explicit translation preference offers exactly that language", () => {
   viewer.state.readerTranslation = "2";
   viewer.renderWindow();
   let row = get("virtual-window").children[0];
-  assert.equal(byClass(row, "reader-reveal").textContent, "Show 한국어");
-  assert.equal(textOf(byClass(row, "reader-secondary")), "대사");
+  assert.equal(byClass(row, "reader-reveal").attributes["aria-label"], "Show Korean translation");
+  assert.equal(textOf(byClass(row, "reader-secondary")), "한국어대사");
   viewer.state.readerTranslation = "0";
   viewer.renderWindow();
   row = get("virtual-window").children[0];
-  assert.equal(byClass(row, "reader-reveal").textContent, "Show 日本語");
+  assert.equal(byClass(row, "reader-reveal").attributes["aria-label"], "Show Japanese translation");
   // A language with no text anywhere offers no control.
   viewer.state.readerTranslation = "4";
   viewer.renderWindow();
@@ -1137,7 +1145,7 @@ test("measured row heights include the list gap (none in reader)", () => {
 test("the narrow-screen reader keeps its controls and touch targets", () => {
   const css = fs.readFileSync(path.resolve(__dirname, "..", "fatesr.css"), "utf8");
   assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.reader-contents-button \{ display: inline-flex; \}/);
-  assert.match(css, /@media \(pointer: coarse\) \{[\s\S]*?\.reader-reveal \{ min-height: 40px;/);
+  assert.match(css, /\.reader-reveal \{[^}]*min-width: 44px; min-height: 44px;/, "the translation target does not depend on the pointer");
 });
 
 test("reader renders verified ruby and keeps unverified controls inspectable", () => {
@@ -1162,7 +1170,7 @@ test("reader renders verified ruby and keeps unverified controls inspectable", (
   assert.equal(markers[0].dataset.code, "83");
   assert.match(markers[0].title, /meaning not verified/);
   // The English translation's pause is a non-lexical boundary, not a marker.
-  const secondary = byClass(row, "reader-secondary");
+  const secondary = byClass(byClass(row, "reader-secondary"), "reader-translation-text");
   const pause = (secondary.children || []).find(child => String(child.className || "").includes("text-pause"));
   assert.ok(pause, "pause boundary rendered");
   assert.equal(pause.dataset.code, "50");
@@ -2040,7 +2048,7 @@ test("the Reader marks its translation and keeps markers focusable", () => {
   const marker = primary.children.find(child => String(child.className || "").includes("text-control"));
   assert.equal(marker.attributes.tabindex, "0");
   byClass(row, "reader-reveal").fire("click");
-  const secondary = byClass(row, "reader-secondary");
+  const secondary = byClass(byClass(row, "reader-secondary"), "reader-translation-text");
   const marks = (secondary.children || []).filter(child => child.tagName === "MARK");
   assert.equal(marks.length, 1);
   assert.equal(marks[0].textContent, "alpha");

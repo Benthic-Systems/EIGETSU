@@ -88,6 +88,11 @@
     #929B9F 78%, #B5B0A8 88%, #D5C8B6 93%, #D9C3AE 97%, #DDBDA5 100%);
   --eigetsu-atmosphere-hero-text: #EDE6DA;
   --eigetsu-atmosphere-scroll-cue: #35424B;
+  --eigetsu-atmosphere-hero-wash: #1D252E59;
+  --eigetsu-atmosphere-cue-wash: #00000000;
+  --eigetsu-scrollbar-track: #E2D8C8;
+  --eigetsu-scrollbar-thumb: #766C61;
+  --eigetsu-scrollbar-thumb-hover: #8F6245;
 
   --eigetsu-overlay-backdrop: #1D252E66;
   --eigetsu-shadow-1: 0 1px 2px #35424B14;
@@ -156,6 +161,11 @@
     #62453D 68%, #8A5B42 80%, #AD7954 91%, #DDD2C3 100%);
   --eigetsu-atmosphere-hero-text: #DDD2C3;
   --eigetsu-atmosphere-scroll-cue: #1D252E;
+  --eigetsu-atmosphere-hero-wash: #00000000;
+  --eigetsu-atmosphere-cue-wash: #DDD2C366;
+  --eigetsu-scrollbar-track: #232B33;
+  --eigetsu-scrollbar-thumb: #8D8175;
+  --eigetsu-scrollbar-thumb-hover: #CFA078;
 
   --eigetsu-overlay-backdrop: #0B1015AA;
   --eigetsu-shadow-1: 0 1px 2px #00000033;

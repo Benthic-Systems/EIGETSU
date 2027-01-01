@@ -37,7 +37,7 @@ function dialogueHeader(shell) {
   const mergedHeader = header
     .replace('<header class="eigetsu-site-header eigetsu-on-chrome">', '<header class="topbar eigetsu-site-header eigetsu-on-chrome">')
     .replace('class="eigetsu-site-header__inner"', 'class="eigetsu-site-header__inner eigetsu-dialogue-bar"')
-    .replace('    </div>\n  </div>\n</header>', `    </div>
+    .replace('    </nav>\n  </div>\n</header>', `    </nav>
     <div class="top-actions">
       <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
       <button class="button button-primary" id="open-folder"><svg class="icon"><use href="#i-import"/></svg>Open game folder</button>
@@ -129,7 +129,7 @@ function workbenchPage(shell) {
   ], { base: WORKBENCH_BASE });
   const mergedHeader = header
     .replace('<header class="eigetsu-site-header eigetsu-on-chrome">', '<header class="eigetsu-site-header eigetsu-on-chrome eigetsu-workbench-header">')
-    .replace('    </div>\n  </div>\n</header>', `    </div>
+    .replace('    </nav>\n  </div>\n</header>', `    </nav>
     <div class="top-actions">
       <span class="local-indicator"><span class="status-dot"></span> Local workspace</span>
       <button class="button button-primary" id="open-import"><svg class="icon"><use href="#i-import"/></svg>Import files</button>

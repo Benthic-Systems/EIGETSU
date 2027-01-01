@@ -155,3 +155,23 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Shared scrollbar colors across document and nested tool scroll owners.
+   Scrolling mechanics, ownership and operating system overlay behavior stay native. */
+@media (forced-colors: none) {
+  * { scrollbar-width: thin; scrollbar-color: var(--eigetsu-scrollbar-thumb) var(--eigetsu-scrollbar-track); }
+  @supports selector(*::-webkit-scrollbar) {
+    *::-webkit-scrollbar { width: 12px; height: 12px; }
+    *::-webkit-scrollbar-track { background: var(--eigetsu-scrollbar-track); }
+    *::-webkit-scrollbar-thumb {
+      background: var(--eigetsu-scrollbar-thumb);
+      border: 2px solid var(--eigetsu-scrollbar-track);
+      border-radius: 7px;
+    }
+    *::-webkit-scrollbar-thumb:hover { background: var(--eigetsu-scrollbar-thumb-hover); }
+    *::-webkit-scrollbar-corner { background: var(--eigetsu-scrollbar-track); }
+  }
+}
+@media (forced-colors: active) {
+  * { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+}

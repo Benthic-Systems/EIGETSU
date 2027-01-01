@@ -16,6 +16,7 @@ function stubElement() {
       set: new Set(),
       add(name) { this.set.add(name); },
       remove(name) { this.set.delete(name); },
+      toggle(name, force) { if (force === undefined ? !this.set.has(name) : force) this.set.add(name); else this.set.delete(name); },
       contains(name) { return this.set.has(name); }
     },
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
@@ -69,6 +70,7 @@ function createViewer(options = {}) {
   const document = {
     getElementById: get,
     createElement: () => stubElement(),
+    createElementNS: (_, tag) => document.createElement(tag),
     createTextNode: text => ({ text }),
     createDocumentFragment: () => { const fragment = stubElement(); fragment.isFragment = true; return fragment; },
     querySelectorAll: () => [],

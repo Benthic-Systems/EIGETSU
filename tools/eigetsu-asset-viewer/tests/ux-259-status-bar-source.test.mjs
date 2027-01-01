@@ -29,7 +29,8 @@ test("#259 status counts are context-aware and only show geometry for a visible 
   assert.match(app, /if\(!item\)\{\s*el\.textContent="Vertices – · Triangles –";/);
 
   // show() covers empty preview and all dispatched kinds.
-  assert.match(app, /const item=selected\(\);syncModelExports\(item\);if\(!item\)\{\s*syncStatusCounts\(\);return;\}/);
+  assert.match(app, /const item=selected\(\);syncModelExports\(item\);if\(!item\)\{\s*showNoSelection\(\);return;\}/);
+  assert.match(app, /function showNoSelection\(\)\{[\s\S]*?syncStatusCounts\(\);\n\}/);
   assert.match(app, /updateResearchFieldCounts\(\);\s*syncStatusCounts\(\);\s*\}\s*async function openFiles/);
 
   // Workspace switches update the status bar (covers catalog/folder/preview switching).

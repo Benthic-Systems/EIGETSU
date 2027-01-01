@@ -462,6 +462,7 @@
   // percentage all come from one reading line.
   const LANGUAGE_ORDER = ["ja", "en", "ko", "zh-Hans", "zh-Hant"];
   const LANGUAGE_SHORT = { ja: "日本語", en: "English", ko: "한국어", "zh-Hans": "简体中文", "zh-Hant": "繁體中文" };
+  const LANGUAGE_ENGLISH = { ja: "Japanese", en: "English", ko: "Korean", "zh-Hans": "Simplified Chinese", "zh-Hant": "Traditional Chinese" };
   const READER_SIZES = [15, 16, 17, 18, 19, 20, 21];
   const READER_MEASURES = ["58ch", "68ch", "74ch"];
   const REVEAL_MODES = ["demand", "always", "hidden"];
@@ -1400,6 +1401,44 @@
     if (order) order.textContent = anchorView ? ANCHOR_NOTE : state.sort === "event" ? "Event ID order (display only) · no verified story sequence" : "Resource order · no verified story sequence";
   }
 
+  // The translation of one line: an icon-only control for the row that holds the
+  // nameplate, and the text it opens under the paragraph. The control is named
+  // in words for assistive technology and in its tooltip.
+  function translationParts({ id, tag, language, text, query, expanded, card, onToggle }) {
+    const code = LANGUAGE_ORDER[language];
+    const control = element("button", "reader-reveal");
+    control.type = "button";
+    control.setAttribute("aria-controls", id);
+    const svg = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(svg, "svg");
+    icon.setAttribute("class", "icon");
+    icon.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(svg, "use");
+    use.setAttribute("href", "#i-translate");
+    icon.append(use);
+    control.append(icon);
+    const sync = () => {
+      const label = (expanded ? "Hide " : "Show ") + LANGUAGE_ENGLISH[code] + " translation";
+      control.setAttribute("aria-expanded", String(expanded));
+      control.setAttribute("aria-label", label);
+      control.title = label;
+      card.classList.toggle("revealed", expanded);
+    };
+    sync();
+    control.addEventListener("click", () => {
+      expanded = !expanded;
+      sync();
+      onToggle(expanded);
+    });
+    const secondary = element(tag, "reader-secondary" + (language === 0 ? " ja" : ""));
+    secondary.id = id;
+    secondary.lang = code;
+    const body = element("span", "reader-translation-text");
+    appendFormatted(body, text, query, true);
+    secondary.append(element("span", "reader-translation-language", LANGUAGE_SHORT[code]), body);
+    return { control, secondary };
+  }
+
   function renderReaderRow(index, position) {
     const primary = readerPrimary();
     const card = element("article", "reader-line virtual-row");
@@ -1420,48 +1459,35 @@
     if (speakers.length) card.append(element("p", "reader-speaker", speakers.join(", ")));
     const nameplate = readerNameplateNode(index);
     if (nameplate) card.append(nameplate);
+    if (speakers.length || nameplate) card.classList.add("has-name");
     const text = (state.texts[primary] && state.texts[primary][index]) || "";
     const line = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
     if (isPlaceholderText(text)) {
       line.classList.add("missing");
       line.textContent = MISSING_TEXT;
     } else {
+      line.lang = LANGUAGE_ORDER[primary];
       appendFormatted(line, text, searchQuery(), true);
     }
-    card.append(line);
-    if (state.readerReveal === "hidden") return card;
-    const translation = translationFor(index, primary);
-    if (!translation) return card;
-    const id = "reader-translation-" + index;
-    const open = state.readerReveal === "always" || revealedTranslations.has(index);
-    if (open) card.classList.add("revealed");
-    const control = element("button", "reader-reveal");
-    control.type = "button";
-    let expanded = open;
-    control.setAttribute("aria-expanded", String(expanded));
-    control.setAttribute("aria-controls", id);
-    const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[translation.language]];
-    control.textContent = label();
-    const secondary = element("div", "reader-secondary" + (translation.language === 0 ? " ja" : ""));
-    secondary.id = id;
-    appendFormatted(secondary, translation.text, searchQuery(), true);
-    control.addEventListener("click", () => {
-      const next = !expanded;
-      expanded = next;
-      control.setAttribute("aria-expanded", String(next));
-      control.textContent = label();
-      card.classList.toggle("revealed", next);
-      if (next) revealedTranslations.add(index); else revealedTranslations.delete(index);
-      // The revealed translation is in flow: its annotations grow the row.
-      // The row height changed: keep the Fenwick index accurate at the
-      // filtered position, not the source-line index.
-      const height = card.offsetHeight || 0;
-      const at = state.filtered.indexOf(index);
-      if (height > 0 && at >= 0) metricSet(at, height + rowGap());
-      const spacer = $("virtual-spacer");
-      if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
+    const translation = state.readerReveal === "hidden" ? null : translationFor(index, primary);
+    if (!translation) { card.append(line); return card; }
+    const { control, secondary } = translationParts({
+      id: "reader-translation-" + index, tag: "div", language: translation.language, text: translation.text,
+      query: searchQuery(), expanded: state.readerReveal === "always" || revealedTranslations.has(index), card,
+      onToggle: open => {
+        if (open) revealedTranslations.add(index); else revealedTranslations.delete(index);
+        // The revealed translation is in flow: its annotations grow the row.
+        // The row height changed: keep the Fenwick index accurate at the
+        // filtered position, not the source-line index.
+        const height = card.offsetHeight || 0;
+        const at = state.filtered.indexOf(index);
+        if (height > 0 && at >= 0) metricSet(at, height + rowGap());
+        const spacer = $("virtual-spacer");
+        if (spacer) spacer.style.height = metricPrefix(metrics.count) + "px";
+      }
     });
-    card.append(control, secondary);
+    // Reading and focus order follow the screen: name, control, text, translation.
+    card.append(control, line, secondary);
     return card;
   }
 
@@ -2625,6 +2651,23 @@
     return state.mode === "reader" && !!anchorView;
   }
 
+  // Tabbing to a control can scroll the list, and every scroll renders the
+  // rows again. The same control in the same row keeps the keyboard focus.
+  const ROW_CONTROLS = "button, summary, [tabindex]";
+  function focusedRowControl(windowNode) {
+    const active = document.activeElement;
+    const row = active && typeof active.closest === "function" && active.closest(".virtual-row");
+    if (!row || row.parentNode !== windowNode) return null;
+    const at = [...row.querySelectorAll(ROW_CONTROLS)].indexOf(active);
+    return at < 0 ? null : { index: row.dataset.index, at };
+  }
+
+  function restoreRowControl(windowNode, focused) {
+    const row = [...windowNode.children].find(item => item.dataset.index === focused.index);
+    const control = row && row.querySelectorAll(ROW_CONTROLS)[focused.at];
+    if (control) control.focus({ preventScroll: true });
+  }
+
   function renderWindow() {
     const scroller = $("result-list");
     const total = state.filtered.length;
@@ -2663,7 +2706,9 @@
     const offset = metricPrefix(first);
     const fragment = document.createDocumentFragment();
     for (let i = first; i < last; i++) fragment.append(renderRow(state.filtered[i], i));
+    const focused = focusedRowControl(windowNode);
     windowNode.replaceChildren(fragment);
+    if (focused) restoreRowControl(windowNode, focused);
     windowNode.style.transform = "translateY(" + offset + "px)";
     // Measure what was rendered and correct the estimates. The gap between
     // rows is included so a long list's offsets do not drift.
@@ -2750,6 +2795,7 @@
       header.append(nav("reader", "Read in context"));
       if (storyEntryFor(index)) header.append(nav("story", "Open in Story"));
     } else if (state.mode === "story") {
+      header.append(nav("reader", "Read in context"));
       header.append(nav("research", "Inspect in Research"));
     }
     if (state.reveal !== null && index === state.reveal) {
@@ -3926,32 +3972,22 @@
     // Source nameplates only: literal localized name-table strings, never
     // inferred speaker names. A missing or ambiguous nameplate stays empty.
     const nameplate = index >= 0 ? readerNameplateNode(index) : null;
-    if (nameplate) card.append(nameplate);
+    if (nameplate) { card.append(nameplate); card.classList.add("has-name"); }
     const text = line.texts && line.texts[primary] || "";
     const main = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
     if (isPlaceholderText(text)) { main.classList.add("missing"); main.textContent = MISSING_TEXT; }
-    else appendFormatted(main, text, query, true);
-    card.append(main);
-    if (state.readerReveal === "hidden") return card;
+    else { main.lang = LANGUAGE_ORDER[primary]; appendFormatted(main, text, query, true); }
+    if (state.readerReveal === "hidden") { card.append(main); return card; }
     const order = state.readerTranslation === "auto" ? [1, 0, 2, 3, 4] : [Number(state.readerTranslation)];
     const alternate = order.find(language => language !== primary && !isPlaceholderText(line.texts && line.texts[language] || ""));
-    if (alternate === undefined) return card;
+    if (alternate === undefined) { card.append(main); return card; }
     const key = index >= 0 ? index : -(position + 1);
-    let expanded = state.readerReveal === "always" || revealedTranslations.has(key);
-    const translationId = "catalogue-reader-translation-" + position;
-    const toggle = element("button", "reader-reveal");
-    toggle.type = "button"; toggle.setAttribute("aria-expanded", String(expanded)); toggle.setAttribute("aria-controls", translationId);
-    const label = () => (expanded ? "Hide " : "Show ") + LANGUAGE_SHORT[LANGUAGE_ORDER[alternate]];
-    toggle.textContent = label();
-    const translated = element("p", "reader-secondary" + (alternate === 0 ? " ja" : ""));
-    translated.id = translationId; appendFormatted(translated, line.texts[alternate], query, true);
-    if (expanded) card.classList.add("revealed");
-    toggle.addEventListener("click", () => {
-      expanded = !expanded; toggle.setAttribute("aria-expanded", String(expanded)); toggle.textContent = label();
-      card.classList.toggle("revealed", expanded);
-      if (expanded) revealedTranslations.add(key); else revealedTranslations.delete(key);
+    const { control, secondary } = translationParts({
+      id: "catalogue-reader-translation-" + position, tag: "p", language: alternate, text: line.texts[alternate],
+      query, expanded: state.readerReveal === "always" || revealedTranslations.has(key), card,
+      onToggle: open => { if (open) revealedTranslations.add(key); else revealedTranslations.delete(key); }
     });
-    card.append(toggle, translated);
+    card.append(control, main, secondary);
     return card;
   }
   // Says what is missing between two shown anchors instead of closing the gap.

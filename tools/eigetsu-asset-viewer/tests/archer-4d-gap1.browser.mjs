@@ -246,6 +246,13 @@ test("4D gap 1: Favorites + Recent real-browser reload persistence", {timeout:60
   const recentBIDBAfter = await readStore("recent");
   result.folders.B.afterReloadBeforeSelectIDBRecent = recentBIDBAfter.map(r => [r.folderName, r.name, r.openedAt]);
   await selectFolder("FolderB", B); // synthetic DataTransfer does not persist a real folder handle
+  // The reloaded link names the folder view, so the remembered asset must be
+  // restored behind it instead of switching the reader to Preview.
+  await waitFor(() => evaluate(`document.querySelector("#asset-title").textContent===${JSON.stringify(hex(B.at(-1)) + ".g1t")}`),
+    "FolderB session restored", 15000);
+  await new Promise(r => setTimeout(r, 200));
+  result.folders.B.viewAfterRestore = await evaluate('document.querySelector(".workspace").dataset.libraryView');
+  assert.equal(result.folders.B.viewAfterRestore, "folder", "session restore keeps the linked folder view");
   await waitRows("favorites", 2);
   const favBAfterUI = await uiRows(), favBAfterUnavailable = await uiUnavailable();
   await clickTab("recent");

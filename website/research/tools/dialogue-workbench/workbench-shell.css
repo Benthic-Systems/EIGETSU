@@ -69,16 +69,16 @@
     gap: 0.35rem 0.45rem;
     padding-inline: clamp(0.75rem, 2.5vw, 1rem);
   }
-  .eigetsu-workbench-header .eigetsu-theme-slot { order: 3; margin-inline-start: 0; }
-  .eigetsu-workbench-header .eigetsu-menu-toggle { order: 2; }
+  .eigetsu-workbench-header .eigetsu-theme-slot { order: 2; margin-inline-start: auto; }
+  .eigetsu-workbench-header .eigetsu-menu-toggle { order: 3; margin-inline-start: 0; }
   .eigetsu-workbench-header .top-actions {
-    order: 4;
+    order: 5;
     flex-basis: 100%;
     margin-inline-start: 0;
     justify-content: flex-start;
     flex-wrap: wrap;
   }
-  .eigetsu-workbench-header .eigetsu-primary-nav { order: 5; flex-basis: 100%; margin-inline-start: 0; }
+  .eigetsu-workbench-header .eigetsu-primary-nav { order: 4; flex-basis: 100%; margin-inline-start: 0; }
   .eigetsu-workbench-header .eigetsu-primary-nav a { color: var(--eigetsu-chrome-muted); }
   .eigetsu-workbench-header .eigetsu-primary-nav a[aria-current="page"] { color: var(--eigetsu-text-on-chrome); }
   .eigetsu-workbench-header .local-indicator { display: none; }

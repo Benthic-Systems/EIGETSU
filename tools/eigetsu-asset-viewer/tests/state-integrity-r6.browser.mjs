@@ -88,7 +88,7 @@ test("Round VI state integrity: saved-index scope, identity scope, returning wel
     assert.match(connected.scope, /2 browsable files.*4 indexed entries, plus 0 linking databases/);
     assert.equal(connected.all, "2");
     assert.equal(connected.rows, 2);
-    const note = await evaluate('(()=>{const d=document.querySelector("#folder-management"); d.open=true; const n=d.querySelector(".viewer-start-local-note"); const r=n.getBoundingClientRect(); const info={inPanel:!!d.closest("#folder-panel"), visible:r.width>0&&r.height>0,text:n.textContent};d.open=false;return info;})()');
+    const note = await evaluate('(()=>{const d=document.querySelector("#folder-management"); d.open=true; const n=d.querySelector(".viewer-start-advanced-note"); const r=n.getBoundingClientRect(); const info={inPanel:!!d.closest("#folder-panel"), visible:r.width>0&&r.height>0,text:n.textContent};d.open=false;return info;})()');
     assert.equal(note.inPanel, true, "connected folder settings remain in the folder panel");
     assert.equal(note.visible, true, "connected folder notes visible when opened");
     assert.match(note.text, /Unsupported or damaged archives are reported during indexing/i, "connected folder retains indexing limitation");
@@ -147,10 +147,10 @@ test("Round VI state integrity: saved-index scope, identity scope, returning wel
     await navigate("?r6=returning");
     await waitFor(() => evaluate('!document.querySelector("#viewer-start-saved").hidden && !document.querySelector("#viewer-start-reconnect").hidden && /Allow folder access/.test(document.querySelector("#viewer-start-reconnect").textContent)'), "visible returning-user recovery action", 30000);
     const welcome = await evaluate('({tiles:[...document.querySelectorAll(".viewer-start-tiles button")].map(b=>b.querySelector(".viewer-entry-tile-title").textContent.trim()),savedLine:document.querySelector("#viewer-start-saved-status").textContent,savedAction:document.querySelector("#viewer-start-reconnect").textContent,reconnect:document.querySelector("#folder-reconnect").textContent,storage:document.querySelector("#folder-storage-status").textContent,status:document.querySelector("#folder-status").textContent,cache:document.querySelector("#status-cache").textContent,settingsOpen:document.querySelector("#folder-management").open,remember:document.querySelector("#folder-remember").checked,forgetHidden:document.querySelector("#folder-forget").hidden,cancelHidden:document.querySelector("#folder-cancel").hidden,clearHidden:document.querySelector("#folder-clear").hidden,requests:window.__r6Requests,ids:[...document.querySelectorAll("[id]")].map(e=>e.id)})');
-    assert.deepEqual(welcome.tiles, ["Game folder", "Open files", "Try sample"]);
+    assert.deepEqual(welcome.tiles, ["Open game folder", "Open individual files"]);
     assert.equal(welcome.savedAction, "Allow folder access");
     assert.equal(welcome.savedAction, welcome.reconnect, "welcome action mirrors existing reconnect label");
-    assert.match(welcome.savedLine, /SyntheticGame · Saved folder found. Allow folder access/);
+    assert.match(welcome.savedLine, /Saved folder: SyntheticGame · Permission needed to reconnect\./);
     assert.equal(welcome.settingsOpen, false, "recovery action is visible without opening settings");
     assert.equal(welcome.requests, 0, "startup queried permission only; no prompt auto-trigger");
     assert.equal(new Set(welcome.ids).size, welcome.ids.length, "no duplicate IDs");
@@ -222,7 +222,7 @@ test("Round VI state integrity: saved-index scope, identity scope, returning wel
     await waitFor(() => ev('!!document.querySelector("#viewer-start-choose") && !document.querySelector("#folder-remember")?.disabled'), "no-handle reload init", 30000);
     await waitFor(() => ev('(() => {const line=document.querySelector("#viewer-start-saved"),action=document.querySelector("#viewer-start-reconnect");return !!line&&!line.hidden&&!!action&&action.textContent==="Re-select game folder";})()'), "reselect action on welcome", 30000);
     const line = await ev('({status:document.querySelector("#viewer-start-saved-status").textContent,cache:document.querySelector("#status-cache").textContent})');
-    assert.match(line.status, /SavedOnly · Saved index found/);
+    assert.match(line.status, /Saved folder: SavedOnly · Saved local index ready to reconnect\./);
     assert.match(line.cache, /1 browsable files/);
     await ev('window.__pickerCalls=0;window.showDirectoryPicker=async()=>{window.__pickerCalls++;throw new DOMException("cancel","AbortError");};document.querySelector("#viewer-start-reconnect").click();true');
     assert.equal(await ev('window.__pickerCalls'), 1, "welcome reselect action invokes the existing reselect handler");

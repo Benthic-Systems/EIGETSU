@@ -11,6 +11,7 @@
     var nav = header.querySelector("#eigetsu-primary-nav");
     var workspaceTools = header.querySelector("#viewer-tools");
     if (!toggle || !nav) return;
+    var themeSlot = toggle.parentNode ? header.querySelector(".eigetsu-theme-slot") : null;
 
     var open = false;
     var CLOSE_DELAY = 160;
@@ -105,6 +106,23 @@
       fitMobileNav();
     }
 
+    // Keyboard order follows what is on screen: theme before the menu button
+    // on narrow screens, theme after the navigation on wide ones.
+    function placeThemeSlot(mobile) {
+      if (!themeSlot || themeSlot.parentNode !== toggle.parentNode || nav.parentNode !== toggle.parentNode) return;
+      if (mobile ? themeSlot.nextElementSibling === toggle : nav.nextElementSibling === themeSlot) return;
+      var focused = themeSlot.contains(document.activeElement) ? document.activeElement : null;
+      toggle.parentNode.insertBefore(themeSlot, mobile ? toggle : nav.nextSibling);
+      if (focused) focused.focus();
+    }
+    // The compact and full theme controls swap at the breakpoint.
+    function focusThemeControl() {
+      var target = Array.prototype.find.call(themeSlot.querySelectorAll(
+        '[data-eigetsu-theme-toggle], [data-eigetsu-theme-value][aria-pressed="true"], [data-eigetsu-theme-select]'
+      ), function (control) { return control.getClientRects().length > 0; });
+      if (target) target.focus();
+    }
+
     header.setAttribute("data-menu", "ready");
     setOpen(false);
 
@@ -116,6 +134,13 @@
     });
 
     toggle.addEventListener("click", function () {
+      if (header.querySelectorAll) {
+        header.querySelectorAll(".eigetsu-mobile-theme__options:not([hidden])").forEach(function (options) {
+          options.hidden = true;
+          var themeToggle = options.parentNode.querySelector("[data-eigetsu-theme-toggle]");
+          if (themeToggle) themeToggle.setAttribute("aria-expanded", "false");
+        });
+      }
       setOpen(!open);
     });
 
@@ -152,7 +177,8 @@
     document.addEventListener("focusin", function (event) {
       if (workspaceTools && workspaceTools.open && !workspaceTools.contains(event.target)) workspaceTools.open = false;
       if (event.target === document.body && media.matches !== wasMobile) return;
-      lastMenuFocus = event.target === toggle || nav.contains(event.target) ? event.target : null;
+      lastMenuFocus = event.target === toggle || nav.contains(event.target) ||
+        (themeSlot && themeSlot.contains(event.target)) ? event.target : null;
     });
     document.addEventListener("focusout", function (event) {
       if (!event.relatedTarget && media.matches === wasMobile) lastMenuFocus = null;
@@ -160,6 +186,8 @@
     function sync() {
       var focused = document.activeElement;
       if (focused === document.body) focused = lastMenuFocus;
+      var themeHadFocus = !!(themeSlot && focused && themeSlot.contains(focused));
+      placeThemeSlot(media.matches);
       if (media.matches) {
         setOpen(false);
         if (focused && nav.contains(focused)) toggle.focus();
@@ -175,8 +203,10 @@
           if (destination) destination.focus();
         }
       }
+      if (themeHadFocus) focusThemeControl();
       wasMobile = media.matches;
     }
+    placeThemeSlot(media.matches);
     if (media.addEventListener) media.addEventListener("change", sync);
     else if (media.addListener) media.addListener(sync);
     if (window.addEventListener) {

@@ -335,7 +335,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   // Reload with an unresolved asset (synthetic folder handle cannot reconnect):
   // graceful notice, no crash, then re-selecting the folder resolves the link.
   const reloadDeep = await hashNavigate("#mode=research&domain=shaders&folder=FolderA&asset=FolderA/0x00000001.g1t");
-  assert.equal(reloadDeep.title, "Procedural gate", "fresh entry with no folder connected stays on safe default");
+  assert.equal(reloadDeep.title, "No asset selected", "fresh entry with no folder connected stays on safe default");
   assert.match(reloadDeep.notice, /folder is not connected.*unavailable/);
   await reload();
   const afterReload = await uiState();

@@ -10,211 +10,7 @@
   <link rel="stylesheet" href="./shared/theme/themes.css">
   <link rel="stylesheet" href="./shared/theme/components.css">
   <link rel="stylesheet" href="./shared/site/site-shell.css">
-  <style>
-    @font-face { font-family: "Cormorant Garamond"; src: url("./fonts/CormorantGaramond-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
-    @font-face { font-family: "Cormorant Garamond"; src: url("./fonts/CormorantGaramond-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
-    @font-face { font-family: Inter; src: url("./fonts/Inter-Regular.ttf") format("truetype"); font-style: normal; font-weight: 400; font-display: swap; }
-    @font-face { font-family: Inter; src: url("./fonts/Inter-Bold.ttf") format("truetype"); font-style: normal; font-weight: 700; font-display: swap; }
-    :root {
-      --ink: var(--eigetsu-surface-canvas);
-      --paper: var(--eigetsu-text-primary);
-      --muted: var(--eigetsu-text-secondary);
-      --line: var(--eigetsu-border-default);
-      --content: 72rem;
-      font-family: var(--eigetsu-font-body);
-      font-synthesis: none;
-      text-rendering: optimizeLegibility;
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: auto; }
-    body {
-      margin: 0;
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 1rem;
-      line-height: 1.65;
-    }
-    a { color: inherit; }
-    a:focus-visible, main:focus-visible { outline: 2px solid var(--paper); outline-offset: 5px; }
-    .hero {
-      min-height: min(780px, calc(100vh - 64px));
-      display: flex;
-      flex-direction: column;
-      padding: 1.5rem clamp(1.25rem, 6vw, 5.5rem) 2.4rem;
-      background: var(--eigetsu-atmosphere-horizon);
-      color: var(--eigetsu-atmosphere-hero-text);
-    }
-    .hero-inner, .scroll-cue, .section-inner {
-      width: min(100%, var(--content));
-      margin-inline: auto;
-    }
-    .hero-inner {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      text-align: center;
-      padding: 4.5rem 0 2rem;
-    }
-    h1, h2, h3 {
-      font-family: "Cormorant Garamond", Georgia, serif;
-      font-weight: 400;
-    }
-    h1 {
-      margin: 0;
-      font-size: clamp(3.4rem, 10vw, 6.8rem);
-      line-height: 1;
-      letter-spacing: 0.14em;
-      padding-left: 0.14em;
-    }
-    .hero-link {
-      margin-top: 2.2rem;
-      min-height: 44px;
-      display: inline-flex;
-      align-items: center;
-      padding: 0.35rem 0.25rem;
-      background: transparent;
-      border-bottom: 1px solid color-mix(in srgb, var(--eigetsu-atmosphere-hero-text) 60%, transparent);
-      color: var(--eigetsu-atmosphere-hero-text);
-      font-size: 1.25rem;
-      font-weight: 700;
-      text-decoration: none;
-    }
-    .hero-link:hover {
-      background: color-mix(in srgb, var(--eigetsu-surface-chrome) 30%, transparent);
-      border-bottom-color: var(--eigetsu-atmosphere-hero-text);
-    }
-    .scroll-cue {
-      display: flex;
-      justify-content: center;
-      min-height: 1.8rem;
-      color: var(--eigetsu-atmosphere-scroll-cue);
-      text-decoration: none;
-      font-size: 1.25rem;
-      line-height: 1;
-    }
-    /* Secondary in-page and Explore tool navigation inside the hero. */
-    .nav {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 0.15rem clamp(0.6rem, 1.8vw, 1.5rem);
-      width: min(100%, var(--content));
-      margin-inline: auto;
-      padding-bottom: 1rem;
-    }
-    .nav a {
-      min-height: 44px;
-      display: inline-flex;
-      align-items: center;
-      color: var(--eigetsu-atmosphere-hero-text);
-      font-size: 0.9rem;
-      text-decoration: none;
-      border-bottom: 1px solid transparent;
-    }
-    .nav a:hover { border-color: currentColor; }
-    .section {
-      padding: clamp(4.5rem, 9vw, 7.5rem) clamp(1.25rem, 6vw, 5.5rem);
-    }
-    .section-inner { max-width: 68rem; }
-    .section + .section { border-top: 1px solid var(--eigetsu-border-subtle); }
-    h2 {
-      max-width: 52rem;
-      margin: 0;
-      color: var(--paper);
-      font-size: clamp(2.5rem, 6vw, 4.2rem);
-      line-height: 1.05;
-    }
-    .lede {
-      max-width: 54rem;
-      margin: 1.35rem 0 0;
-      color: var(--paper);
-      font-size: clamp(1.1rem, 1.8vw, 1.4rem);
-      line-height: 1.55;
-    }
-    .intro {
-      max-width: 48rem;
-      margin: 1rem 0 0;
-      color: var(--muted);
-    }
-    .focus-grid, .repo-grid, .principles-grid, .getting-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: clamp(2rem, 6vw, 5rem);
-    }
-    .focus-grid { margin-top: 2.5rem; }
-    .focus-item, .repo-item, .principle-item, .getting-item {
-      border-top: 1px solid var(--line);
-      padding: 1.25rem 0 1.4rem;
-    }
-    .focus-item h3, .repo-item h3, .principle-item h3 {
-      margin: 0;
-      font-size: 1.75rem;
-      line-height: 1.2;
-    }
-    .focus-item p, .principle-item p, .repo-item p {
-      margin: 0.45rem 0 0;
-      color: var(--muted);
-    }
-    .priority {
-      background: var(--eigetsu-surface-raised);
-    }
-    .priority .section-inner {
-      display: grid;
-      grid-template-columns: minmax(12rem, 0.75fr) minmax(0, 1.5fr);
-      gap: clamp(2rem, 7vw, 6rem);
-      align-items: start;
-    }
-    .priority h2 { font-size: clamp(2.4rem, 5vw, 3.7rem); }
-    .priority-name {
-      margin: 0;
-      color: var(--eigetsu-accent-warm);
-      font-size: 0.85rem;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-    }
-    .priority-copy h3 {
-      margin: 0 0 0.9rem;
-      font-size: clamp(2rem, 4vw, 3rem);
-      line-height: 1.1;
-    }
-    .priority-copy p { margin: 0 0 1rem; color: var(--muted); }
-    .priority-copy ul { margin: 1rem 0 0; padding-left: 1.2rem; color: var(--muted); }
-    .priority-copy li { padding: 0.25rem 0; }
-    .priority-note {
-      margin-top: 1.25rem !important;
-      color: var(--paper) !important;
-    }
-    .repo-grid, .principles-grid, .getting-grid { margin-top: 2rem; }
-    .repo-item h3 { font-family: Inter, system-ui, sans-serif; font-size: 1rem; font-weight: 700; }
-    .repo-item code { color: var(--paper); font-size: 0.9rem; font-weight: 400; }
-    .principle-item h3 { font-family: Inter, system-ui, sans-serif; font-size: 1rem; font-weight: 700; }
-    .getting-item { text-decoration: none; }
-    .getting-item strong { display: block; color: var(--paper); font-size: 1rem; font-weight: 700; }
-    .getting-item span { display: block; margin-top: 0.35rem; color: var(--muted); }
-    .getting-item:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
-    .scope {
-      max-width: 56rem;
-      margin-top: 1.5rem;
-      color: var(--muted);
-    }
-    @media (max-width: 760px) {
-      .focus-grid, .repo-grid, .principles-grid, .getting-grid { grid-template-columns: 1fr; }
-      .priority .section-inner { grid-template-columns: 1fr; gap: 1.5rem; }
-    }
-    @media (max-width: 640px) {
-      .hero { min-height: 88vh; min-height: 88svh; }
-      .hero-inner { padding: 3rem 0 1.5rem; }
-      .nav { justify-content: flex-start; gap: 0.1rem 0.9rem; }
-      .nav a { font-size: 0.875rem; }
-    }
-    @media (max-width: 360px) {
-      h1 { font-size: clamp(2rem, 15vw, 3.4rem); }
-    }
-  </style>
+  <link rel="stylesheet" href="./shared/site/landing.css">
   <meta name="description" content="A community-driven collection of research, tools, enhancements, and creative projects for Fate/Samurai Remnant.">
   <title>EIGETSU · Fate/Samurai Remnant Ecosystem</title>
   <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/">
@@ -231,6 +27,29 @@
       <img class="eigetsu-moon" src="./shared/theme/moon.svg" alt="" width="34" height="34">
       <span class="eigetsu-wordmark">EIGETSU</span>
     </a>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+      <div class="eigetsu-mobile-theme">
+        <button class="eigetsu-mobile-theme__toggle" type="button" aria-label="Choose colour theme" title="Choose colour theme" aria-expanded="false" aria-controls="eigetsu-mobile-theme-options" data-eigetsu-theme-toggle>
+          <svg class="eigetsu-theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.3A9 9 0 0 1 8.7 3.5a9 9 0 1 0 11.8 11.8Z"/></svg>
+          <svg class="eigetsu-theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>
+        </button>
+        <div class="eigetsu-mobile-theme__options" id="eigetsu-mobile-theme-options" role="group" aria-label="Colour theme" hidden>
+          <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">First Light <span>Light</span></button>
+          <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Last Light <span>Dark</span></button>
+          <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System <span>Device setting</span></button>
+        </div>
+      </div>
+    </div>
     <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
     <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
       <ul>
@@ -267,123 +86,39 @@
         <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What's New</button></li>
       </ul>
     </nav>
-    <div class="eigetsu-theme-slot">
-      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
-        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
-        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
-        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
-      </div>
-      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
-        <option value="light">First Light</option>
-        <option value="dark">Last Light</option>
-        <option value="system">System theme</option>
-      </select>
-    </div>
   </div>
 </header>
 <main id="main" tabindex="-1">
   <section class="hero" id="home" aria-labelledby="page-title">
     <div class="hero-inner">
-      <h1 id="page-title" tabindex="-1">EIGETSU</h1>
-      <a class="hero-link" href="#project">Explore the project</a>
+      <h1 id="page-title">EIGETSU</h1>
+      <p class="hero-subtitle">Explore Fate/Samurai Remnant.</p>
+      <a class="hero-link" href="#explore">Explore the project</a>
     </div>
-    <nav class="nav" aria-label="Explore tools and sections">
-      <a href="#project">Project</a>
-      <a href="#focus">Focus areas</a>
-      <a href="./viewer/">Asset viewer</a>
-      <a href="./dialogue/">Dialogue viewer</a>
-      <a href="./archive/">Image archive</a>
-      <a href="./research/tools/translation/">Translation Hub</a>
-      <a href="#priority">Priority</a>
-      <a href="#principles">Principles</a>
-      <a href="#getting-started">Start here</a>
-    </nav>
-    <a class="scroll-cue" href="#project" aria-label="Continue to project overview">⌄</a>
+    <a class="scroll-cue" href="#explore" aria-label="Scroll down to the exploration tools"><span>Discover the tools</span></a>
   </section>
 
-    <section class="section" id="project" aria-labelledby="project-title">
-      <div class="section-inner">
-        <h2 id="project-title">Fate/Samurai Remnant Ecosystem</h2>
-        <p class="lede">A community-driven collection of research, tools, enhancements, and creative projects for Fate/Samurai Remnant.</p>
-        <p class="intro">EIGETSU is the central home for the initiative’s vision, roadmap, project registry, technical research, and shared development standards.</p>
-      </div>
-    </section>
-
-    <section class="section" id="focus" aria-labelledby="focus-title">
-      <div class="section-inner">
-        <h2 id="focus-title">Focus areas</h2>
-        <div class="focus-grid">
-          <article class="focus-item"><h3>Graphics and performance</h3><p>Image quality, anti-aliasing, rendering behavior, frame pacing, and performance analysis.</p></article>
-          <article class="focus-item"><h3>Reverse engineering</h3><p>Documented investigation of game systems, resource containers, file formats, and runtime behavior.</p></article>
-          <article class="focus-item"><h3>Asset tooling</h3><p>Inspection, extraction, conversion, and authoring workflows for supported game assets.</p></article>
-          <article class="focus-item"><h3>Modding infrastructure</h3><p>Shared libraries, plugin interfaces, packaging conventions, compatibility information, and mod management.</p></article>
-          <article class="focus-item"><h3>Gameplay and creative projects</h3><p>Experiments and tools that expand how players explore and enjoy the game.</p></article>
-          <article class="focus-item"><h3>Documentation</h3><p>Reproducible research, technical specifications, guides, and project records.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section priority" id="priority" aria-labelledby="priority-title">
-      <div class="section-inner">
-        <div>
-          <p class="priority-name">First engineering priority</p>
-          <h2 id="priority-title">FateSR Enhanced</h2>
-        </div>
-        <div class="priority-copy">
-          <h3>A measured look at anti-aliasing and image quality.</h3>
-          <p>The first flagship effort will establish a reproducible baseline, identify the rendering path and available intervention points, evaluate candidate approaches, and validate any proposed fix.</p>
-          <p>Evaluation will consider image quality, performance, and compatibility together.</p>
-          <p class="priority-note">No particular technique or implementation is assumed in advance.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="principles" aria-labelledby="principles-title">
-      <div class="section-inner">
-        <h2 id="principles-title">Working principles</h2>
-        <div class="principles-grid">
-          <article class="principle-item"><h3>Evidence before conclusions</h3><p>Separate verified behavior from hypotheses and untested proposals.</p></article>
-          <article class="principle-item"><h3>Reproducibility</h3><p>Record the game version, system configuration, settings, tools, steps, and results.</p></article>
-          <article class="principle-item"><h3>Preserve the original experience</h3><p>Respect the game’s artistic direction and provide clear ways to disable or revert enhancements.</p></article>
-          <article class="principle-item"><h3>Measure trade-offs</h3><p>Evaluate visual improvements alongside performance, stability, and compatibility.</p></article>
-          <article class="principle-item"><h3>Build interoperable tools</h3><p>Prefer shared formats and documented interfaces over isolated solutions.</p></article>
-          <article class="principle-item"><h3>Respect ownership and rights</h3><p>Do not distribute copyrighted game assets or proprietary files. Design tools and documentation around lawful user-owned copies and permitted use.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="repository-map" aria-labelledby="repository-title">
-      <div class="section-inner">
-        <h2 id="repository-title">Repository map</h2>
-        <div class="repo-grid">
-          <article class="repo-item"><h3><code>roadmap/</code></h3><p>Ecosystem direction, milestones, and project registry.</p></article>
-          <article class="repo-item"><h3><code>research/</code></h3><p>Technical findings about the game and existing tooling.</p></article>
-          <article class="repo-item"><h3><code>experiments/</code></h3><p>Reproducible graphics and performance investigations.</p></article>
-          <article class="repo-item"><h3><code>architecture/</code></h3><p>Shared technical designs and conventions.</p></article>
-          <article class="repo-item"><h3><code>decisions/</code></h3><p>Architecture decision records.</p></article>
-          <article class="repo-item"><h3><code>specifications/</code></h3><p>Project and feature specifications.</p></article>
-          <article class="repo-item"><h3><code>templates/</code></h3><p>Reusable formats for reports and experiments.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="getting-started" aria-labelledby="getting-started-title">
-      <div class="section-inner">
-        <h2 id="getting-started-title">Getting started</h2>
-        <div class="getting-grid">
-          <a class="getting-item" href="./viewer/"><strong>Asset viewer</strong><span>Preview supported models and textures from your own game files.</span></a>
-          <a class="getting-item" href="./dialogue/"><strong>Dialogue viewer</strong><span>Read, search and research the game's dialogue from your own installation or the hosted dataset.</span></a>
-          <a class="getting-item" href="./archive/"><strong>Image archive</strong><span>Browse image records and available visual references.</span></a>
-          <a class="getting-item" href="./research/tools/translation/"><strong>Translation Hub</strong><span>Preview the translation workspace and research context. Human translation is pending.</span></a>
-          <a class="getting-item" href="https://github.com/Benthic-Systems/EIGETSU/blob/main/VISION.md"><strong>Project vision</strong><span>Read the project’s direction and intent.</span></a>
-          <a class="getting-item" href="https://github.com/Benthic-Systems/EIGETSU/blob/main/roadmap/MASTER-ROADMAP.md"><strong>Master roadmap</strong><span>Review milestones and planned work.</span></a>
-          <a class="getting-item" href="https://github.com/Benthic-Systems/EIGETSU/blob/main/roadmap/PROJECT-REGISTRY.md"><strong>Project registry</strong><span>Browse the tracked projects.</span></a>
-          <a class="getting-item" href="https://github.com/Benthic-Systems/EIGETSU/blob/main/research/README.md"><strong>Research standards</strong><span>Use the project’s expectations for technical findings.</span></a>
-          <a class="getting-item" href="https://github.com/Benthic-Systems/EIGETSU/blob/main/templates/EXPERIMENT-TEMPLATE.md"><strong>Experiment template</strong><span>Record tests in a reusable format.</span></a>
-        </div>
-        <p class="scope">EIGETSU coordinates the ecosystem. Individual tools and applications may receive separate repositories when their scope, implementation, and maintenance needs are clear.</p>
-      </div>
-    </section>
+<section id="explore" tabindex="-1" aria-labelledby="tools-title" class="landing-body">
+  <div class="section-head" data-reveal>
+    <div><h2 id="tools-title">Choose a way to explore</h2><p>Four tools, each with a clear starting point.</p></div>
+    <span class="section-index"><b>4</b> tools</span>
+  </div>
+  <div class="cards">
+    <a href="./viewer/" class="card" data-reveal><h3>Asset Viewer</h3><p>Inspect and compare models, textures and animation from your own game files.</p><div class="card-bottom"><span>Local game files</span><span class="arrow" aria-hidden="true">→</span></div></a>
+    <a href="./dialogue/" class="card" data-reveal><h3>Dialogue Viewer</h3><p>Read, search and compare dialogue from your installation or hosted sample.</p><div class="card-bottom"><span>Local files or hosted sample</span><span class="arrow" aria-hidden="true">→</span></div></a>
+    <a href="./archive/" class="card" data-reveal><h3>Image Archive</h3><p>Browse published image records and available visual references.</p><div class="card-bottom"><span>Browse online</span><span class="arrow" aria-hidden="true">→</span></div></a>
+    <a href="./research/tools/translation/" class="card" data-reveal><h3>Translation Hub</h3><p>Translation resources and language tools. Human translation is pending.</p><div class="card-bottom"><span>Explore resources</span><span class="arrow" aria-hidden="true">→</span></div></a>
+  </div>
+  <section class="research-strip" aria-labelledby="research-title" data-reveal>
+    <span class="strip-symbol" aria-hidden="true"></span>
+    <div><h2 id="research-title">Curious about how it works?</h2><p>Follow technical findings, methods and ongoing community research.</p></div>
+    <a class="text-action" href="./research/">Explore research <span aria-hidden="true">→</span></a>
+  </section>
+  <section class="landing-about" id="about-project" aria-labelledby="about-title" data-reveal>
+    <div><span class="eyebrow">About the project</span><h2 id="about-title">A closer look at the game we love.</h2></div>
+    <div><p>EIGETSU is an independent fan research project exploring the technology behind Fate/Samurai Remnant.</p><p>Tools that inspect game files work locally in your browser. Research documents distinguish verified findings from open questions.</p></div>
+  </section>
+</section>
 </main>
 <footer class="eigetsu-site-footer">
   <div class="eigetsu-site-footer__inner">
@@ -431,5 +166,6 @@
 </footer>
 <script type="module" src="./shared/theme/theme.js"></script>
 <script src="./shared/site/site-menu.js"></script>
+<script src="./shared/site/landing-reveal.js"></script>
 </body>
 </html>

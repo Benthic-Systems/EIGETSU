@@ -140,6 +140,8 @@ export const sharedTests = [
   "diagnostics-history.browser.mjs",
   "state-integrity-r6.browser.mjs",
   "welcome-hierarchy.browser.mjs",
+  "workspace-modes.browser.mjs",
+  "metadata-provenance.test.mjs",
   "inspector-layout-round6.browser.mjs",
   "more-nav-p0.browser.mjs",
   "inspector-p0-keyboard-visibility.browser.mjs",
@@ -298,6 +300,9 @@ export const sourceRoots = [
   "tools/build-catalog.mjs",
   "tools/browser-harness.mjs",
   "tools/model-sheet.mjs",
+  "tools/metadata-provenance-cli.mjs",
+  "tools/metadata-provenance.mjs",
+  "tools/scan-metadata-provenance.mjs",
   "tools/modules.mjs"
 ];
 
