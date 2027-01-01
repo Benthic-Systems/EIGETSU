@@ -6,9 +6,9 @@
 // neither consults it nor changes because of it.
 //
 // The decoder still treats its full layout as ASSUMED
-// (layoutAuthority UNVERIFIED). Four original compiler-produced fixtures
-// corroborate a bounded subset; other offsets, token forms, and compiler
-// variants remain unverified. Each verdict therefore has two fields:
+// (layoutAuthority UNVERIFIED). The original compiler-produced fixtures in
+// tests/compiler-fixtures corroborate a bounded subset; other offsets, token
+// forms, and compiler variants remain unverified. Each verdict therefore has two fields:
 //   conditionalStatus  the result if the assumed layout is right
 //   status             the authoritative result: UNKNOWN, or UNSUPPORTED where
 //                      this module declines to interpret the input
@@ -317,6 +317,11 @@ const DECLARATIONS = new Map([
   [162, {space: "t", kind: "structured", length: 4, flags: 0}]
 ]);
 
+// Two independent flags: a rasterizer-ordered view is not an ordinary UAV.
+function readUavFlags(token) {
+  return {globallyCoherent: (token & 0x10000) !== 0, rasterizerOrdered: (token & 0x20000) !== 0};
+}
+
 function readDeclaration(words, at, length, blobAt) {
   const token = words[at], opcode = token & 0x7ff, shape = DECLARATIONS.get(opcode);
   const label = "SHEX declaration at DWORD " + at;
@@ -344,8 +349,11 @@ function readDeclaration(words, at, length, blobAt) {
     if (returnType >>> 16 || returnComponents(returnType).some(code => code > 9)) malformed(label + " has an invalid return type token.");
     Object.assign(declaration, {dimension, dimensionName, returnType, returnTypeName: uniformReturn(returnType)});
     if (opcode === 88) declaration.sampleCount = (token >>> 16) & 0x7f;
+    else Object.assign(declaration, readUavFlags(token));
   } else {
     declaration.dimensionName = shape.kind === "raw" ? "raw_buffer" : "structured_buffer";
+    if (shape.space === "u") Object.assign(declaration, readUavFlags(token));
+    if (opcode === 158) declaration.hasCounter = (token & 0x800000) !== 0;
     if (shape.kind === "structured") {
       declaration.stride = words[at + 3];
       if (declaration.stride === 0 || declaration.stride % 4) malformed(label + " has an invalid structure stride.");
@@ -648,6 +656,19 @@ function viewOf(input) {
   if (ArrayBuffer.isView(input)) return new DataView(input.buffer, input.byteOffset, input.byteLength);
   throw new TypeError("Expected DXBC bytes (ArrayBuffer or typed array).");
 }
+// The container checks both entry points share; throws on anything malformed.
+function openBlob(view) {
+  if (view.byteLength > MAX_BLOB_BYTES) malformed("Blob exceeds the audit size limit.");
+  const parsed = parseDxbcBlob(view, 0, view.byteLength, 0);
+  if (parsed.size !== view.byteLength) malformed("Blob has " + (view.byteLength - parsed.size) + " trailing bytes.");
+  const seen = new Set();
+  for (const {type} of parsed.chunks) {
+    if (seen.has(type)) malformed("Duplicate " + type + " chunk.");
+    seen.add(type);
+  }
+  if (seen.has("SHEX") && seen.has("SHDR")) malformed("Both SHEX and SHDR chunks are present.");
+  return parsed;
+}
 function checkStage(stage) {
   if (stage !== null && !STAGES.includes(stage)) throw new TypeError("Unknown shader stage " + String(stage) + ".");
 }
@@ -676,18 +697,7 @@ export function auditShaderBindings(input, {stage: expected = null} = {}) {
     return Object.assign(report, verdict(worst([...report.program, ...report.registers].map(entry => entry.conditionalStatus))));
   };
 
-  const blob = attempt("DXBC", () => {
-    if (view.byteLength > MAX_BLOB_BYTES) malformed("Blob exceeds the audit size limit.");
-    const parsed = parseDxbcBlob(view, 0, view.byteLength, 0);
-    if (parsed.size !== view.byteLength) malformed("Blob has " + (view.byteLength - parsed.size) + " trailing bytes.");
-    const seen = new Set();
-    for (const {type} of parsed.chunks) {
-      if (seen.has(type)) malformed("Duplicate " + type + " chunk.");
-      seen.add(type);
-    }
-    if (seen.has("SHEX") && seen.has("SHDR")) malformed("Both SHEX and SHDR chunks are present.");
-    return parsed;
-  });
+  const blob = attempt("DXBC", () => openBlob(view));
   if (!blob) return finish();
   const chunk = type => blob.chunks.find(entry => entry.type === type);
   for (const error of blob.programErrors) {
@@ -778,6 +788,39 @@ export function auditShaderBindings(input, {stage: expected = null} = {}) {
     ...pairing, stage: blob.stage, ...verdict(pairing.dynamic ? UNKNOWN : SINGLE_SOURCE)
   }));
   return finish();
+}
+
+/**
+ * Lists what the decoder reads from one SM5.0 vertex, pixel or compute blob,
+ * without comparing anything. It exists so that layouts the audit declines
+ * (compute programs, every UAV form) can be checked against an independent
+ * compiler. It never returns AGREE or CONTRADICT: `status` is UNSUPPORTED where
+ * the audit declines the stage and UNKNOWN otherwise. Any error, including
+ * RDEF and SHEX naming different targets, leaves every list empty.
+ */
+export function describeShaderBindings(input) {
+  const view = viewOf(input);
+  const report = {
+    status: UNSUPPORTED, layoutAuthority: LAYOUT_AUTHORITY, basis: "decoded fields only; nothing was compared",
+    stage: null, shaderModel: null, errors: [], bindings: [], cbuffers: [], declarations: [], usages: [], pairings: [], unsupported: []
+  };
+  try {
+    const blob = openBlob(view);
+    const chunk = type => blob.chunks.find(entry => entry.type === type);
+    if (!chunk("SHEX") || !chunk("RDEF")) malformed("Both an RDEF and a SHEX chunk are needed.");
+    if (![...AUDITED_STAGES, "cs"].includes(blob.stage) || (blob.shexToken & 0xffff) !== 0x50) malformed("Only SM5.0 vertex, pixel and compute programs are described.");
+    const reflection = decodeRdef(view, blob, chunk("RDEF")), shex = decodeShex(view, blob, chunk("SHEX"));
+    if (RDEF_STAGES.get(reflection.target >>> 16) !== blob.stage || (reflection.target & 0xffff) !== 0x500) malformed("RDEF and SHEX describe different targets.");
+    return Object.assign(report, {
+      status: AUDITED_STAGES.includes(blob.stage) ? UNKNOWN : UNSUPPORTED, stage: blob.stage, shaderModel: blob.shaderModel,
+      bindings: reflection.bindings, cbuffers: reflection.cbuffers, declarations: shex.declarations,
+      usages: shex.usages.map(({operation, ...usage}) => ({...usage, operation: operation.name})),
+      pairings: shex.pairings, unsupported: shex.unsupported
+    });
+  } catch (error) {
+    report.errors.push(error.message);
+    return report;
+  }
 }
 
 /**
