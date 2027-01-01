@@ -186,19 +186,34 @@
   // the incoming one, so Research never filters Story or Reader.
   const savedModes = {};
   let startupEnabled = null;
-  let searchTimer = null;
+  let pendingSearch = null;
 
-  // Commits a debounced Research search before leaving the mode, so it can
-  // neither leak into Story/Reader nor be silently lost.
+  function cancelPendingSearch() {
+    if (!pendingSearch) return;
+    clearTimeout(pendingSearch.timer);
+    pendingSearch = null;
+  }
+
+  // Commit the input event's value before capturing the outgoing mode.
+  // Another filter can render between the input event and the mode switch.
   function flushPendingSearch() {
-    if (!searchTimer) return;
-    clearTimeout(searchTimer);
-    searchTimer = null;
-    if (state.mode === "research" && $("search")) {
-      state.query = $("search").value;
-      clearReveal();
-      applyFilters();
-    }
+    if (!pendingSearch) return;
+    const { value } = pendingSearch;
+    cancelPendingSearch();
+    state.query = value;
+    if (state.mode === "reader" && $("search")) $("search").value = value;
+    clearReveal();
+    applyFilters();
+  }
+
+  function queueSearch(mode, value) {
+    if (state.mode !== mode) return;
+    cancelPendingSearch();
+    const timer = setTimeout(() => {
+      flushPendingSearch();
+      saveReadingState();
+    }, 120);
+    pendingSearch = { value, timer };
   }
 
   function captureModeState(mode) {
@@ -2481,7 +2496,9 @@
     $("result-count").textContent = number(filtered.length);
     const readerSearch = $("reader-search-input");
     const readerSearchStatus = $("reader-search-status");
-    if (readerSearch && state.mode === "reader" && readerSearch !== document.activeElement) readerSearch.value = state.query;
+    if (readerSearch && state.mode === "reader" && !pendingSearch && readerSearch !== document.activeElement) {
+      readerSearch.value = state.query;
+    }
     if (readerSearchStatus) {
       readerSearchStatus.textContent = state.mode !== "reader" ? "" : filtered.length
         ? number(filtered.length) + (filtered.length === 1 ? " matching line" : " matching lines")
@@ -3722,26 +3739,13 @@
         saveReadingState();
       });
     }
-    $("search").addEventListener("input", event => {
-      const value = event.target.value;
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { state.query = value; clearReveal(); applyFilters(); saveReadingState(); }, 120);
-    });
+    $("search").addEventListener("input", event => queueSearch("research", event.target.value));
     if ($("reader-search-input")) {
-      $("reader-search-input").addEventListener("input", event => {
-        const value = event.target.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => {
-          state.query = value;
-          if ($("search")) $("search").value = value;
-          clearReveal();
-          applyFilters();
-          saveReadingState();
-        }, 120);
-      });
+      $("reader-search-input").addEventListener("input", event => queueSearch("reader", event.target.value));
     }
     if ($("reader-search-clear")) $("reader-search-clear").addEventListener("click", () => {
-      clearTimeout(searchTimer);
+      if (state.mode !== "reader") return;
+      cancelPendingSearch();
       state.query = "";
       if ($("reader-search-input")) $("reader-search-input").value = "";
       if ($("search")) $("search").value = "";
