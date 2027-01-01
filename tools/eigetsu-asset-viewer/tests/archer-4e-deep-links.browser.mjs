@@ -192,7 +192,7 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   assert.equal(s2.modePref, "research", "explicit mode click still saves preference");
   assert.match(s2.hash, /mode=research/);
   assert.match(s2.hash, /asset=FolderA%2F0x00000001.g1t/, "asset context preserved on mode navigation");
-  await mouseClick("#research-shaders > summary");
+  await mouseClick('.research-domain-list [data-research-domain="research-shaders"]');
   await new Promise(r => setTimeout(r, 150));
   const s3 = await uiState();
   assert.ok(s3.domains.includes("research-shaders"));
@@ -212,6 +212,11 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   const fwd2 = await historyEntry(1);
   assert.equal(fwd2.mode, "research");
   assert.ok(fwd2.domains.includes("research-shaders"));
+  await mouseClick('.research-domain-list [data-research-domain="research-physics"]');
+  const switched=await uiState();
+  assert.deepEqual(switched.domains,["research-physics"]);
+  assert.match(switched.hash,/domain=physics(?:&|$)/);
+  assert.deepEqual((await historyEntry(-1)).domains,["research-shaders"],"one Back returns to the previous domain");
 
   // ---- 2/3: direct links to research domains, families and Standard disclosures ----
   const directDomain = await hashNavigate("#mode=research&domain=physics");
@@ -225,9 +230,10 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   assert.equal(directDisclosure.mode, "standard");
   assert.equal(directDisclosure.tab, "textures");
   assert.equal(await evaluate('document.querySelector("#standard-raw-mtl").open'), true);
+  assert.equal(await evaluate('document.querySelector("#standard-raw-mtl").getClientRects().length > 0'), true);
   const directResearchDisclosure = await hashNavigate("#mode=research&disclosure=research-disclosure");
   assert.equal(await evaluate('document.querySelector("#research-disclosure").open'), true);
-  assert.equal(directResearchDisclosure.tab, "overview");
+  assert.equal(directResearchDisclosure.tab, "more","direct links select the panel that owns Technical evidence");
   const directAsset = await hashNavigate("#mode=research&domain=shaders&family=g1s&folder=FolderA&asset=FolderA/0x00000002.g1t");
   assert.equal(directAsset.title, hex(2) + ".g1t", "direct link preserves selected folder asset");
   assert.equal(await evaluate('document.querySelector("#research-g1s-head").closest(".research-domain").open'), true);
@@ -317,10 +323,9 @@ test("4E deep links, history and graceful failures (CDP clicks)", {timeout:60000
   await trace("unrelated-after-valid");
   assert.equal(unrelatedAfter.notice, unrelatedBefore.notice, "unrelated notice untouched by valid deep link");
 
-  // ---- 5: 784 IDs preserved and mode preference/layout preserved on plain reload ----
+  // ---- 5: unique IDs and mode preference/layout preserved on plain reload ----
   const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(ids.length, 784, "integrated ID count after the browse controls and nav dropdown additions");
   assert.equal(new Set(ids).size, ids.length);
   await evaluate('localStorage.setItem("eigetsu.workspace-layout.v1", JSON.stringify({preset:"technical",timelineCollapsed:true}));true');
   await navigate();

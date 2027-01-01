@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Uses only a canvas-generated, silent video in a temporary browser profile.
+// Uses only a generated silent video in a temporary browser profile.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
@@ -8,6 +8,21 @@ import os from "node:os";
 import path from "node:path";
 import {connectCDP,findChromium,launchChromium,waitFor} from "../tools/browser-harness.mjs";
 import {browserAssets} from "../tools/modules.mjs";
+
+// One synthetic gray second, encoded as VP8. A fixed fixture keeps this
+// persistence test independent of the headless recorder's frame timing.
+// ffmpeg -f lavfi -i color=c=gray:s=64x48:r=4:d=1 -an -c:v libvpx
+//        -map_metadata -1 -fflags +bitexact -flags:v +bitexact fixture.webm
+const SILENT_WEBM=[
+  "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIFEU2bdLpNu4tTq4QVSalmU6yBoU27i1Or",
+  "hBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggHv7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrX",
+  "sYMPQkBNgIRMYXZmV0GETGF2ZkSJiECPQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCG",
+  "hVZfVlA4g4EBI+ODhA7msoDgkLCBQLqBMJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn0HNzzWPAi2PFiAAAAAAAAAAB",
+  "Z8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMS4wMDAwMDAwMDAAH0O2dfPngQCj",
+  "poEAAICwAgCdASpAADAAAEcIhYWIhYSIAgIABo5iE2eZjy8A/mgAo5aBAPoA0QEABRCsABgAGFgv9AAIjAAAo5aBAfQA0QEA",
+  "BRCsABgAGFgv9AAIjAAAo5aBAu4A0QEABRCsABgAGFgv9AAIjAAAHFO7a5G7j7OBALeK94EB8YIBd/CBAw=="
+].join("");
 
 test("local movie bookmark: choose, link, reload, open, reject stale and clear",{timeout:120000},async t=>{
   const profile=await mkdtemp(path.join(os.tmpdir(),"eigetsu-movie-link-"));
@@ -48,7 +63,13 @@ test("local movie bookmark: choose, link, reload, open, reject stale and clear",
   };
   const wait=async(expression,label)=>waitFor(async()=>{try{return await evaluate(expression);}catch{return false;}},label)
     .catch(async error=>{throw Error(error.message+" Browser state: "+JSON.stringify(await evaluate(
-      '({errors:window.testErrors,message:document.querySelector("#catalog-message")?.textContent,button:document.querySelector("#catalog-open")?.textContent,tab:document.querySelector("#catalog-tab")?.getAttribute("aria-pressed")})')));});
+      `(() => {
+        const v=document.querySelector("#movie-video");
+        return {errors:window.testErrors,message:document.querySelector("#catalog-message")?.textContent,
+          button:document.querySelector("#catalog-open")?.textContent,workspace:document.querySelector(".workspace")?.dataset.libraryView,
+          title:document.querySelector("#asset-title")?.textContent,note:document.querySelector("#movie-note")?.textContent,
+          video:v&&{hidden:v.hidden,hasSource:!!v.getAttribute("src"),ready:v.readyState,network:v.networkState,error:v.error?.code}};
+      })()`)));});
   const click=async id=>evaluate("document.getElementById("+JSON.stringify(id)+").click();true");
   const catalog=async()=>{
     await click("catalog-tab");
@@ -79,20 +100,10 @@ test("local movie bookmark: choose, link, reload, open, reject stale and clear",
   await wait('!!document.querySelector("#catalog-tab") && !document.querySelector("#open").disabled',"viewer");
   await wait('document.querySelector("#library-list").textContent.length>0',"initialized viewer");
   await evaluate(`(async()=>{
-    const c=document.createElement("canvas");c.width=64;c.height=48;
-    const ctx=c.getContext("2d"),stream=c.captureStream(15);
-    const recorder=new MediaRecorder(stream,{mimeType:"video/webm"}),chunks=[];
-    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-    const done=new Promise(r=>recorder.onstop=r);recorder.start();
-    const start=performance.now();
-    while(performance.now()-start<1200){
-      ctx.fillStyle=Math.floor(performance.now()/100)%2?"#345":"#789";
-      ctx.fillRect(0,0,64,48);await new Promise(r=>setTimeout(r,30));
-    }
-    recorder.stop();await done;stream.getTracks().forEach(t=>t.stop());
+    const bytes=Uint8Array.from(atob(${JSON.stringify(SILENT_WEBM)}),c=>c.charCodeAt(0));
     const root=await navigator.storage.getDirectory();
     const handle=await root.getFileHandle("synthetic.webm",{create:true});
-    const writer=await handle.createWritable();await writer.write(new Blob(chunks,{type:"video/webm"}));await writer.close();
+    const writer=await handle.createWritable();await writer.write(bytes);await writer.close();
     window.showOpenFilePicker=async()=>[handle];return true;
   })()`);
   await catalog();
@@ -115,7 +126,9 @@ test("local movie bookmark: choose, link, reload, open, reject stale and clear",
   })()`);
   await click("catalog-movie-relink");await click("movie-link-choose");
   await wait('document.querySelector("#movie-link-file").textContent.includes("Different file or folder")',"folder mismatch warning");
-  await click("movie-link-close");
+  assert.equal(await evaluate('document.querySelector("#movie-link-file").classList.contains("px-warn")'),true);
+  await click("movie-link-cancel");
+  await wait('!document.querySelector("#movie-link-dialog").open',"cancel returns to the existing bookmark");
   await evaluate("window.testNavigationMarker=true");
   await send("Page.navigate",{url});
   await wait('!window.testNavigationMarker && !!window.__EIGETSU_THUMBNAILS__',"reloaded viewer");

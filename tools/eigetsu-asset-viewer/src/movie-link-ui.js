@@ -27,12 +27,14 @@ export function createMovieLinkUI({root=document,store,entry,changed,openMovie,d
     invalidate();dialogOpen=true;
     q("movie-link-name").value=link?.label??entry.name;
     q("movie-link-file").textContent="No movie selected.";
+    q("movie-link-file").classList.remove("px-warn");
     q("movie-link-save").disabled=true;
     q("movie-link-dialog").showModal();
   }
   async function accept(file,handle,token){
     if(token!==attempt||!dialogOpen)return;
     draft=null;q("movie-link-save").disabled=true;
+    q("movie-link-file").classList.remove("px-warn");
     q("movie-link-file").textContent="Checking the selected file locally...";
     try{
       const identity=await movieIdentity(file);
@@ -44,12 +46,15 @@ export function createMovieLinkUI({root=document,store,entry,changed,openMovie,d
       draft={identity,handle};
       q("movie-link-file").textContent=identity.name+" · "+identity.size+" bytes · user-selected, unverified"+
         (different?" · Different file or folder. Linking will replace the bookmark.":"");
+      // A different file or folder reads as a warning, not grey text.
+      q("movie-link-file").classList.toggle("px-warn",different);
       q("movie-link-save").disabled=false;
     }catch(error){
       if(token===attempt)q("movie-link-file").textContent=error.message||"Could not read this file.";
     }
   }
   q("movie-link-close").addEventListener("click",()=>{if(!busy)close();});
+  q("movie-link-cancel").addEventListener("click",()=>{if(!busy)close();});
   q("movie-link-dialog").addEventListener("cancel",e=>{
     if(busy){e.preventDefault();return;}
     dialogOpen=false;invalidate();
@@ -61,6 +66,7 @@ export function createMovieLinkUI({root=document,store,entry,changed,openMovie,d
   q("movie-link-choose").addEventListener("click",async()=>{
     if(!dialogOpen||busy)return;
     const token=invalidate();
+    q("movie-link-file").classList.remove("px-warn");
     q("movie-link-file").textContent="Choose a local movie.";
     if(typeof window.showOpenFilePicker==="function"){
       try{

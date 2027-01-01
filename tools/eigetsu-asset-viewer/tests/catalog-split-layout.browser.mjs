@@ -124,6 +124,19 @@ test("catalog keeps compact results left and selected details right, with mobile
   assert.equal(await evaluate('document.querySelector("#preview-shortcut").disabled'),false,"Preview stays available in browse mode");
   assert.equal(await evaluate('document.querySelector("#preview-shortcut").getAttribute("aria-pressed")'),"false","Preview announces it is not the active workspace");
   await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"catalog results listed");
+  await evaluate(`(() => {
+    document.querySelector('[data-catalog-category="movies"]').click();
+    const search=document.querySelector("#search");
+    search.value="no possible catalog match 12345";
+    search.dispatchEvent(new Event("input",{bubbles:true}));
+    return true;
+  })()`);
+  assert.equal(await evaluate('document.querySelector("#library-list .empty-list button").textContent'),"Clear search and filters");
+  await evaluate('document.querySelector("#library-list .empty-list button").click();true');
+  assert.equal(await evaluate('document.querySelector("#filter-category").value'),"");
+  assert.equal(await evaluate('document.querySelector("#search").value'),"");
+  assert.equal(await evaluate('document.activeElement.id'),"search","reset restores focus after removing the empty result");
+  await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length>0'),"reset restores real catalog rows");
   await evaluate(`(()=>{
     const root=document.querySelector("#library-list");root.replaceChildren();
     for(const name of ["Aster (synthetic)","Mica (synthetic)"]){
@@ -139,11 +152,12 @@ test("catalog keeps compact results left and selected details right, with mobile
     }
   })()`);
   await evaluate('document.querySelector("#catalog-grid-view").click()');
-  const grid=await evaluate('(()=>{const root=document.querySelector(".catalog-browser-layout"),row=document.querySelector("#library-list .asset-row"),icon=row.querySelector(".asset-icon");return {view:root.dataset.catalogView,pressed:document.querySelector("#catalog-grid-view").getAttribute("aria-pressed"),columns:getComputedStyle(document.querySelector("#library-list")).gridTemplateColumns,thumb:icon.getBoundingClientRect().width,placeholder:getComputedStyle(icon,"::after").content,variant:getComputedStyle(row.querySelector(".asset-variant")).display}})()');
+  const grid=await evaluate('(()=>{const root=document.querySelector(".catalog-browser-layout"),row=document.querySelector("#library-list .asset-row"),icon=row.querySelector(".asset-icon");return {view:root.dataset.catalogView,pressed:document.querySelector("#catalog-grid-view").getAttribute("aria-pressed"),columns:getComputedStyle(document.querySelector("#library-list")).gridTemplateColumns,thumb:icon.getBoundingClientRect().width,placeholder:getComputedStyle(document.querySelector("#catalog-tile"),"::after").content,artwork:root.querySelectorAll("img").length,variant:getComputedStyle(row.querySelector(".asset-variant")).display}})()');
   assert.equal(grid.view,"grid","Catalog grid toggle selects grid layout");
   assert.equal(grid.pressed,"true","Grid selection is announced accessibly");
   assert.ok(grid.columns.split(" ").length>=2&&grid.thumb>=100,"Grid cards use multiple columns when the results pane has room: "+JSON.stringify(grid));
-  assert.equal(grid.placeholder,'"No local thumbnail"',"Synthetic and unmatched rows use an explicit local thumbnail placeholder");
+  assert.equal(grid.placeholder,'"No local thumbnail"',"The details tile says that no local thumbnail exists");
+  assert.equal(grid.artwork,0,"Cards never show artwork that could pass for a render");
   assert.notEqual(grid.variant,"none","Grid cards show character variants");
   await evaluate('document.querySelector("#catalog-list-view").click()');
   assert.equal(await evaluate('document.querySelector(".catalog-browser-layout").dataset.catalogView'),"list","Catalog can return to compact list");

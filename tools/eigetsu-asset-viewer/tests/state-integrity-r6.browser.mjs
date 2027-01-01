@@ -159,10 +159,10 @@ test("Round VI state integrity: saved-index scope, identity scope, returning wel
     assert.equal(welcome.cancelHidden, true);
     assert.equal(welcome.clearHidden, true);
     // Keyboard focus and mobile layout of the visible recovery control.
-    await evaluate('document.querySelector("#viewer-start-sample").focus();true');
+    await evaluate('document.querySelector("#viewer-start-reconnect").focus();true');
     await send("Input.dispatchKeyEvent", {type:"keyDown", key:"Tab"});
     await send("Input.dispatchKeyEvent", {type:"keyUp", key:"Tab"});
-    assert.equal(await evaluate('document.activeElement.id'), "viewer-start-reconnect", "welcome recovery action is next in keyboard order after the tiles");
+    assert.equal(await evaluate('document.activeElement.id'), "viewer-start-choose", "welcome recovery action comes directly before the first-run choices in keyboard order");
     await send("Emulation.setDeviceMetricsOverride", {width:390,height:844,deviceScaleFactor:1,mobile:true});
     const mobile = await evaluate('(() => {const b=document.querySelector("#viewer-start-reconnect"),p=document.querySelector("#viewer-start-saved-status"),r=b.getBoundingClientRect(),s=p.getBoundingClientRect();return {visible:!document.querySelector("#viewer-start-saved").hidden&&r.width>0&&s.width>0,width:r.width,inside:r.right<=innerWidth+1&&s.right<=innerWidth+1,fullWidth:r.width>=s.width-2,scrollWidth:document.documentElement.scrollWidth}})()');
     assert.equal(mobile.visible, true, "recovery control visible at 390px");

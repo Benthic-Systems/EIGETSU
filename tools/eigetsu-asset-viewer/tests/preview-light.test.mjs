@@ -220,8 +220,10 @@ test("lighting hierarchy consolidates duplicate preset selector without collapsi
 
 test("narrow-layout CSS keeps lighting controls from overflowing", () => {
   const css = read("src/style.css");
-  assert.match(css, /\.viewport-popover\{[^}]*pointer-events:auto/);
-  assert.ok(css.includes(".viewport-popover{top:54px;right:10px}"));
+  // The popover never grows past the canvas; it scrolls inside it instead.
+  assert.match(css, /^\.viewport-popover\{[^}]*width:min\(284px,calc\(100% - 76px\)\);max-height:calc\(100% - 24px\);overflow:auto/m);
+  assert.match(css, /^  \.viewport-popover\{[^}]*width:min\(284px,calc\(100% - 76px\)\);max-height:calc\(100% - 16px\)/m);
+  assert.doesNotMatch(css, /\.viewport-popover\{[^}]*pointer-events:none/);
   assert.match(css, /\.light-dial\{[^}]*touch-action:none/);
 });
 
@@ -420,7 +422,7 @@ test("point light controls are labelled, bounded, disabled by default and reset/
   assert.ok(app.includes('$("point-light-color")') && app.includes('$("point-light-range")'), "color/range controls wired");
   assert.ok(app.includes("function syncPreviewPointLightUI"), "UI sync exists");
   // Styling keeps axes compact and gives a clear disabled treatment.
-  assert.ok(css.includes('.point-axis input[type="range"]') && css.includes("min-width:0"), "axis range compact");
+  assert.match(css, /\.point-axis input\{[^}]*min-width:0/, "axis range compact");
   assert.ok(css.includes(".point-light-fields.is-disabled"), "disabled visual state");
-  assert.ok(css.includes(".point-light-note{"), "note style present");
+  assert.ok(/\.point-light-note\{/.test(css), "note style present");
 });

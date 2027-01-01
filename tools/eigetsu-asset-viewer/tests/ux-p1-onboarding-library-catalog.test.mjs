@@ -36,7 +36,7 @@ test("P1 library browsing is identified-first with aligned columns and duplicate
   // Selection remains explicit.
   assert.match(app, /setAttribute\("aria-current",String\(folderBrowserSelectionKey===entry\.key\)\)/);
   // CSS aligns list columns.
-  assert.match(css, /\.workspace\[data-library-view=\"folder\"\] #library-list\[data-folder-layout=\"list\"\] \.asset-size\{display:block;text-align:right\}/);
+  assert.match(css, /\.workspace\[data-library-view=\"folder\"\] #library-list\[data-folder-layout=\"list\"\] \.asset-size\{text-align:right\}/);
 });
 
 test("P1 catalog match card is fail-closed and uses manual/locate fallbacks", () => {

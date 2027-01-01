@@ -972,7 +972,7 @@ async function meshGroupHarness(item,{sets=[],lastSelection=null,remember=false,
   assert.ok(start>=0&&end>start,"the mesh group block is present in app.js");
   const elements=new Map();
   const make=()=>{
-    const element={children:[],attrs:{},handlers:{},classList:{toggle(){}},isConnected:true,
+    const element={children:[],attrs:{},handlers:{},classList:{toggle(){},add(){}},isConnected:true,
       append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},
       addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(k,v){this.attrs[k]=String(v);}};
     // The real DOM resolves ids; the fake one registers assigned ids so tests

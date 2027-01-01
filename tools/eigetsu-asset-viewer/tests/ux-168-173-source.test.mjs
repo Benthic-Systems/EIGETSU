@@ -102,10 +102,14 @@ test("#238 and #240 keep Catalog compact and Preview selection visible", () => {
   assert.match(app, /const meta=\[showCategoryLabel\?categoryLabel:null, unverified\?"Unverified reference":null\]\.filter\(Boolean\)/);
   assert.match(app, /compareIsActive\(\)\?"compare":"preview";[\s\S]{0,400}button\.setAttribute\("aria-pressed",String\(selected\)\)/);
   assert.match(app, /String\(a\.e\.variant\?\?""\)\.localeCompare/);
-  assert.match(css, /\.catalog-results-pane,\.catalog-detail-pane\{min-height:0;max-height:calc\(100vh - 250px\);overflow:auto/);
-  assert.match(css, /content:"No local thumbnail"/);
-  assert.match(css, /\.asset-variant\{display:block/);
-  assert.match(css, /\.inspector-tabs \[role="tab"\]\[aria-selected="true"\]/);
+  // Results and detail scroll independently inside the workspace frame.
+  assert.match(css, /\.folder-selection-inspector,\.catalog-detail-pane\{[^}]*min-height:0;[^}]*overflow:auto/);
+  assert.match(css, /:is\(\.folder-results-column,\.catalog-results-pane\) #library-list\{[^}]*min-height:0;[^}]*overflow:auto/);
+  // Cards carry a monogram, never artwork that could pass for a real render.
+  assert.match(css, /\[data-initial\]::before\{content:attr\(data-initial\)/);
+  assert.match(css, /#catalog-tile::after\{content:"No local thumbnail"/);
+  assert.match(css, /\.asset-variant[^{]*\{display:block/);
+  assert.match(css, /\.inspector-tabs\) button:is\(\[aria-pressed="true"\],\[aria-selected="true"\]\)::after/);
   assert.match(html, /id="background-popover-toggle"/);
   assert.match(html, /id="lighting-popover-toggle"/);
   assert.doesNotMatch(html, /id="overview-appearance"/);

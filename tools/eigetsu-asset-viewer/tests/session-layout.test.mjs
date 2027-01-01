@@ -10,15 +10,18 @@ test("session file rows highlight the whole row on hover/focus without breaking 
   const css = await read("style.css");
   const app = await read("app.js");
   // Hover/focus highlight spans the whole row wrap (including the X).
-  assert.match(css, /\.asset-row-wrap:hover:not\(\.is-current\),\.asset-row-wrap:focus-within:not\(\.is-current\)\{[^}]*background:var\(--panel-raised\)/);
+  assert.match(css, /\.asset-row-wrap:hover\{background:var\(--hover\)\}/);
   // The inner row button must not paint a partial hover background.
-  assert.match(css, /\.asset-row-wrap>\.asset-row:hover\{[^}]*background:transparent/);
-  // Selected orange outline remains on the wrap.
-  assert.match(css, /\.asset-row-wrap\.is-current\{[^}]*border:1px solid var\(--accent\)/);
+  assert.match(css, /\.asset-row-wrap:hover>\.asset-row\{background:none\}/);
+  // The selected fill covers the wrap too, and comes after hover so hover cannot hide it.
+  assert.match(css, /\.asset-row-wrap\.is-current\{background:var\(--selected\)/);
+  assert.match(css, /\.asset-row-wrap\.is-current>\.asset-row\{background:none\}/);
+  assert.ok(css.indexOf(".asset-row-wrap.is-current{background") > css.indexOf(".asset-row-wrap:hover{background"));
   // X stays inside the visual box and is revealed on hover/focus/keyboard.
-  assert.match(css, /\.asset-row-wrap>\.session-remove\{[^}]*margin-inline-end:5px/);
-  assert.match(css, /\.asset-row-wrap:hover \.session-remove,\.asset-row-wrap:focus-within \.session-remove\{opacity:1\}/);
-  assert.match(css, /\.session-remove:focus-visible\{[^}]*opacity:1/);
+  assert.match(css, /\.session-remove[^{]*\{[^}]*margin-inline-end:5px/);
+  assert.match(css, /\.asset-row-wrap:is\(:hover,:focus-within\) \.session-remove\{opacity:1\}/);
+  // Touch has no hover, so the button is always visible there.
+  assert.match(css, /@media\(pointer:coarse\),\(hover:none\)\{[^@]*\.session-remove\{opacity:1\}/);
   // Removal is separate from row selection and keyboard undo remains wired.
   assert.match(app, /remove\.addEventListener\("click",event=>\{event\.stopPropagation\(\);removeSessionItem\(item\.id\);\}\);/);
   assert.match(app, /undoSessionRemoval/);
@@ -30,8 +33,10 @@ test("asset library tabs fit full labels at minimum expanded desktop width with 
   const css = await read("style.css");
   const app = await read("app.js");
   // Min usable desktop width is raised to fit full tab labels.
-  assert.match(app, /splitter-library"[^;]*min:280/);
-  assert.match(html, /id="splitter-library"[^>]*aria-valuemin="280"/);
+  // session-layout.browser.mjs measures the labels at this width.
+  assert.match(app, /PANEL_LIMITS=\{library:\[260,420\]/);
+  assert.match(app, /splitter-library"[^;]*min:PANEL_LIMITS\.library\[0\]/);
+  assert.match(html, /id="splitter-library"[^>]*aria-valuemin="260"/);
   // Full accessible names remain available.
   assert.match(html, /id="files-tab"[^>]*aria-label="Session files"[^>]*title="Session files"/);
   assert.match(html, /id="favorites-tab"[^>]*aria-label="Favorites"[^>]*title="Favorites"/);
@@ -40,18 +45,19 @@ test("asset library tabs fit full labels at minimum expanded desktop width with 
   assert.match(html, /id="files-tab"[\s\S]*?>\s*<span class="tab-full">Session files<\/span>/);
   assert.match(html, /id="favorites-tab"[\s\S]*?>\s*<span class="tab-full">Favorites<\/span>/);
   assert.match(html, /id="recent-tab"[\s\S]*?>\s*<span class="tab-full">Recent<\/span>/);
-  // Compact padding/min width and no horizontal overflow.
-  assert.match(css, /\.library-tabs\{[^}]*min-width:0/);
-  assert.match(css, /\.library-tabs\{[^}]*gap:2px/);
-  assert.match(css, /\.library-tabs\{[^}]*padding:2px/);
-  assert.match(css, /\.library-tabs button\{[^}]*min-width:0[^}]*white-space:nowrap[^}]*padding:6px 3px/);
+  // Readable tabs on one line with no horizontal overflow.
+  assert.match(css, /\.library-tabs,\.inspector-tabs\{[^}]*min-width:0/);
+  assert.match(css, /\.library-tabs button,\.inspector-tabs button\{[^}]*font-size:13px;white-space:nowrap/);
   // No ellipsis truncation on tab labels (full labels must fit).
-  assert.doesNotMatch(css, /\.library-tabs button\{[^}]*text-overflow:ellipsis/);
+  assert.doesNotMatch(css, /\.library-tabs button[^{]*\{[^}]*text-overflow:ellipsis/);
 });
 
 test("file subtitles wrap readably without midword truncation or horizontal scroll", async () => {
   const css = await read("style.css");
   // Desktop/default rule wraps instead of ellipsis-truncating.
-  assert.match(css, /\.asset-name,\.asset-kind\{[^}]*white-space:normal[^}]*overflow-wrap:break-word/);
-  assert.doesNotMatch(css, /\.asset-name,\.asset-kind\{[^}]*text-overflow:ellipsis/);
+  for (const rule of [/^\.asset-name\{([^}]*)\}/m, /^\.asset-kind,[^{]*\{([^}]*)\}/m]) {
+    const body = css.match(rule)[1];
+    assert.match(body, /overflow-wrap:anywhere/);
+    assert.doesNotMatch(body, /text-overflow|white-space:nowrap/);
+  }
 });

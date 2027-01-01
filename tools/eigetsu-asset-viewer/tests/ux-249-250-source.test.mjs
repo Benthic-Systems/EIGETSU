@@ -20,8 +20,9 @@ test("#249 asset detail keeps status/file ID visible outside technical details",
 });
 
 test("#249 catalog detail presentation is compact", () => {
-  assert.match(css, /\.catalog-detail-pane \.catalog-card\{margin-top:10px;padding:14px;border-radius:12px\}/);
-  assert.match(css, /\.catalog-detail-pane\{min-width:0;max-width:760px\}/);
+  // Flat sections separated by a hairline, not nested boxes.
+  assert.match(css, /\.catalog-card,\.folder-guide-disclosure\{margin-top:0;padding:14px 0;border-top:var\(--hairline\)\}/);
+  assert.match(css, /\.folder-selection-inspector,\.catalog-detail-pane\{min-width:0/);
 });
 
 test("#249 redundant category labels are removed only when category is clear", () => {
@@ -29,7 +30,7 @@ test("#249 redundant category labels are removed only when category is clear", (
 });
 
 test("#250 preview inspector density improvement", () => {
-  assert.match(css, /\.inspector-section\{border-top:1px solid var\(--line\);padding:12px 0\}/);
+  assert.match(css, /\.inspector-section,[^{]*\{padding:14px 0\}/);
 });
 
 
@@ -42,8 +43,9 @@ test("#251 catalog file ID subtitle uses a middle dot, not a replacement charact
 
 test("#252 unknown-total folder progress is indeterminate without aria-valuenow", () => {
   assert.match(app, /track\.classList\.toggle\("indeterminate",busy&&!hasTotal\)/);
+  assert.match(html, /id="folder-progress-bar" class="folder-progress-bar progress-fill"/);
   assert.match(app, /if\(hasTotal\)track\.setAttribute\("aria-valuenow",String\(pct\)\);/);
   assert.match(app, /else track\.removeAttribute\("aria-valuenow"\);/);
   assert.doesNotMatch(app, /busy\?100:0/);
-  assert.match(css, /\.folder-progress-track\.indeterminate \.folder-progress-bar\{width:35%!important;animation:slide 1\.2s ease-in-out infinite\}/);
+  assert.match(css, /\.indeterminate \.progress-fill\{width:35%!important;animation:slide 1\.2s ease-in-out infinite\}/);
 });

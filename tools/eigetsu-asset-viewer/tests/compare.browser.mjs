@@ -362,6 +362,29 @@ test("compare layout adapts to narrow viewports without horizontal overflow", {t
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
   await send("Page.navigate", {url: "http://127.0.0.1:" + port});
   await wait('!!window.__EIGETSU_COMPARE__ && !!document.querySelector("#compare-toggle")', "viewer ready");
+  await evaluate(`(() => {
+    window.openFileClicks=0;
+    document.querySelector("#file-input").addEventListener("click",event=>{
+      event.preventDefault();
+      window.openFileClicks++;
+    },{once:true});
+    document.querySelector("#compare-toggle").click();
+    return true;
+  })()`);
+  await wait('window.__EIGETSU_COMPARE__.active()&&!!document.querySelector("#compare-state-a button")&&!!document.querySelector("#compare-state-b button")',"both empty panes offer Open files");
+  const choice=await evaluate(`(() => {
+    const button=document.querySelector("#compare-state-a button");
+    button.scrollIntoView({block:"center"});
+    const rect=button.getBoundingClientRect();
+    const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+    const hit=document.elementFromPoint(x,y);
+    return {x,y,hit:button.contains(hit),target:hit?.id||hit?.className,height:rect.height};
+  })()`);
+  assert.ok(choice.hit&&choice.height>=44,"empty Compare action is touchable: "+JSON.stringify(choice));
+  await send("Input.dispatchMouseEvent",{type:"mousePressed",x:choice.x,y:choice.y,button:"left",clickCount:1});
+  await send("Input.dispatchMouseEvent",{type:"mouseReleased",x:choice.x,y:choice.y,button:"left",clickCount:1});
+  await wait('window.openFileClicks===1',"Open files activates the shared picker");
+  await evaluate('document.querySelector("#compare-exit").click();true');
   const files = [["11111111.g1m", smallG1M().toString("base64")], ["22222222.g1m", tallG1M().toString("base64")]];
   await evaluate(`(() => {
     const dt = new DataTransfer();
@@ -955,7 +978,16 @@ test("compare dropdown refreshes immediately on live model additions, nonmodel i
   const afterNoops = await evaluate(readCompare);
   assert.deepEqual(afterNoops.optionsB, ["", "file-1", "file-2"], "nonmodel and failed import add no option");
   assert.deepEqual(afterNoops.slots, selected.slots, "compare panes unchanged");
-  assert.deepEqual(afterNoops.cameras, selected.cameras);
+  // The import notice takes a line of height, so the fit may follow the canvas. The view itself must not move.
+  const assertSameView = (actual, expected) => {
+    const {distance, fit, zoom, ...state}=actual;
+    const {distance:beforeDistance, fit:beforeFit, zoom:beforeZoom, ...before}=expected;
+    assert.deepEqual(state,before);
+    assert.ok(Math.abs(zoom-beforeZoom)<1e-9,"normalized camera zoom stays fixed across resize");
+    assert.ok(Math.abs(distance/fit-beforeDistance/beforeFit)<1e-9,"painted framing stays fixed across resize");
+  };
+  assertSameView(afterNoops.cameras.A,selected.cameras.A);
+  assertSameView(afterNoops.cameras.B,selected.cameras.B);
   assert.equal(afterNoops.gl.live.Program, selected.gl.live.Program);
 
   // Removal clears only A's pane; Undo restores the option without auto-select.
@@ -968,7 +1000,7 @@ test("compare dropdown refreshes immediately on live model additions, nonmodel i
   assert.equal(removed.domA, "");
   assert.equal(removed.domB, "file-2");
   assert.equal(removed.slots.B.status, "ready");
-  assert.deepEqual(removed.cameras.B, selected.cameras.B);
+  assertSameView(removed.cameras.B,selected.cameras.B);
   assert.equal(removed.gl.live.Program, selected.gl.live.Program);
 
   await evaluate('document.querySelector("#library-toasts button").click(); true');
@@ -977,7 +1009,7 @@ test("compare dropdown refreshes immediately on live model additions, nonmodel i
   assert.deepEqual(undone.optionsA, ["", "file-1", "file-2"]);
   assert.equal(undone.slots.A.status, "missing", "restored option is available but not auto-selected");
   assert.equal(undone.domB, "file-2");
-  assert.deepEqual(undone.cameras.B, selected.cameras.B);
+  assertSameView(undone.cameras.B,selected.cameras.B);
   assert.equal(undone.gl.live.Program, selected.gl.live.Program);
 
   await evaluate('(() => { const s=document.querySelector("#compare-model-a"); s.value="file-1"; s.dispatchEvent(new Event("change")); return true; })()');
@@ -1026,12 +1058,12 @@ test("compare camera painted bounds and manual zoom survive reset, landscape, na
     // ResizeObserver callback, reproducing the query-before-observer race.
     await evaluate('(() => { let st=document.getElementById("compare-aspect");' +
       ' if(!st){st=document.createElement("style");st.id="compare-aspect";document.head.append(st);}' +
-      ' st.textContent=".compare-canvas-wrap{height:' + height + 'px !important;min-height:0 !important}";' +
+      ' st.textContent=".compare-canvas-wrap{height:' + height + 'px !important;min-height:0 !important;flex:none !important}";' +
       ' return !!window.__EIGETSU_COMPARE__.cameras(); })()');
     await send("Emulation.setDeviceMetricsOverride", {width, height: viewHeight, deviceScaleFactor: 1, mobile: width < 850});
     await new Promise(r => setTimeout(r, 350));
   };
-  await evaluate('(() => { const st=document.createElement("style"); st.id="compare-measure-bg"; st.textContent=".compare-canvas-wrap{background:#000 !important}"; document.head.append(st); return true; })()');
+  await evaluate('(() => { const st=document.createElement("style"); st.id="compare-measure-bg"; st.textContent=".compare-canvas-wrap{background:#000 !important}.viewport{scrollbar-width:none}"; document.head.append(st); return true; })()');
   const files = [["11111111.g1m", smallG1M().toString("base64")], ["22222222.g1m", tallG1M().toString("base64")]];
   await evaluate("(() => {" +
     "const dt = new DataTransfer();" +
@@ -1061,7 +1093,7 @@ test("compare camera painted bounds and manual zoom survive reset, landscape, na
   const landscape = await assertFullFit("landscape");
   assert.equal(landscape.A.yaw, reset.A.yaw);
   assert.deepEqual(landscape.B.pan, reset.B.pan);
-  await setAspect(420, 700, 1200);
+  await setAspect(400, 700, 1200);
   const narrow = await assertFullFit("narrow");
   assert.equal(narrow.A.fit, landscape.A.fit, "narrow stacked panes stay at full fit");
   assert.ok(narrow.A.zoom === 1 && narrow.B.zoom === 1);
@@ -1117,7 +1149,7 @@ test("shared scale option: one model-space projection aligns equal model-unit le
   await send("Emulation.setDeviceMetricsOverride", {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
   await send("Page.navigate", {url: "http://127.0.0.1:" + port});
   await wait('!!window.__EIGETSU_COMPARE__ && !!document.querySelector("#compare-toggle")', "viewer ready");
-  await evaluate('(() => { const st=document.createElement("style"); st.textContent=".compare-canvas-wrap{background:#000 !important}"; document.head.append(st); return true; })()');
+  await evaluate('(() => { const st=document.createElement("style"); st.textContent=".compare-canvas-wrap{background:#000 !important}.viewport{scrollbar-width:none}"; document.head.append(st); return true; })()');
 
   // Identical 1x1 base geometry in both synthetic files; B also carries a tall
   // 1x10 accessory so its raw model-space bounds are larger than A's.

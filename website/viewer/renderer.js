@@ -496,8 +496,8 @@ export function collisionOverlayGeometry(shapes, maxSegments = Infinity) {
 }
 
 export class ModelViewport {
-  // preserveFitOnResize is opt-in for comparison panes only: single-view
-  // canvases keep their original request-only resize behavior.
+  // preserveFitOnResize is opt-in for the main preview and comparison panes:
+  // small helper canvases keep their original request-only resize behavior.
   constructor(canvas, shaders = null, {preserveFitOnResize = false} = {}) {
     this.canvas=canvas;this.gl=canvas.getContext("webgl2",{alpha:true,antialias:true});
     if(!this.gl)throw new Error("WebGL 2 is unavailable in this browser.");
@@ -583,6 +583,7 @@ export class ModelViewport {
     this.cameraMode=CAMERA_MODES.ORBIT;this.fly=null;this.flySensitivity=EXPLORE_DEFAULTS.lookSensitivity;
     this.cloth=null;this.clothVisible=true;this.nuno=null;this.nunoVisible=true;
     this.topology=null;this.topologyVisible=true;this.stageInstance=null;this.stageInstanceVisible=true;
+    this.stageInstanceOverlayColor=null;
     this.reset();this.bind();
     if(typeof ResizeObserver!=="undefined"){
       // Comparison panes opt in to normalized full-fit-preserving resize:
@@ -782,6 +783,9 @@ export class ModelViewport {
   setStageInstanceOverlay(shapes) {this.setLineOverlay("stageInstance",shapes);}
   clearStageInstanceOverlay() {this.clearLineOverlay("stageInstance");}
   setStageInstanceVisible(visible) {this.stageInstanceVisible=!!visible;this.request();}
+  // Display-only line colour override for the placement boxes; null keeps the
+  // pale yellow default. The app swaps it in on bright surfaces.
+  setStageInstanceOverlayColor(color) {this.stageInstanceOverlayColor=Array.isArray(color)?color:null;this.request();}
   // Dynamic overlays for the cloth dynamics approximation: buffers are
   // allocated once and updated with bufferSubData, so an animation never
   // re-creates GL objects per frame (the static path above does exactly that
@@ -1589,7 +1593,7 @@ export class ModelViewport {
       [this.topology,this.topologyVisible,[.45,1,.5,1]],
       [this.dynamics,this.clothDynamicsVisible,[1,.72,.22,1]],
       [this.clothPins,this.clothDynamicsVisible,[1,.4,.9,1]],
-      [this.stageInstance,this.stageInstanceVisible!==false,[.95,.9,.45,1]]
+      [this.stageInstance,this.stageInstanceVisible!==false,this.stageInstanceOverlayColor||[.95,.9,.45,1]]
     ]) {
       if(!overlay || !visible) continue;
       gl.bindVertexArray(overlay.vao);

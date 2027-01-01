@@ -159,7 +159,9 @@ test("matte preview: exact default/reset pixels, visible specular reduction, alp
   assert.equal(hierarchy.duplicateSelect, false, "duplicate studio preset select consolidated");
   assert.equal(hierarchy.gloss, "100"); assert.equal(hierarchy.matte, "false");
   assert.equal(hierarchy.quick, 3); assert.equal(hierarchy.presets, 5);
-  assert.match(hierarchy.labels[0], /key intensity/i); assert.match(hierarchy.labels[1], /separate from intensity/i);
+  assert.match(hierarchy.labels[0], /key intensity/i);
+  // Round-2 approved copy: the preset label is simply "Preset" (blueprint lighting()).
+  assert.equal(hierarchy.labels[1], "Preset");
 
   // Exact demo default/reset parity.
   await evaluate('document.querySelector("#try-sample").click();true');

@@ -273,7 +273,7 @@ test("shared Explore/Research nav hover, keyboard, touch, outside close and cont
 
   await t.test("another shared-site page keeps current links and bridge continuity", async () => {
     await send("Page.navigate", {url: origin + "/about/index.html"});
-    await waitFor(() => evaluate('document.querySelector(".eigetsu-site-header").getAttribute("data-menu") === "ready" && !!document.querySelector(".eigetsu-primary-nav")'), "about shared shell ready");
+    await waitFor(() => evaluate('location.pathname === "/about/index.html" && document.querySelector(".eigetsu-site-header")?.getAttribute("data-menu") === "ready" && !!document.querySelector(".eigetsu-primary-nav")'), "about shared shell ready");
     assert.equal(await evaluate('document.querySelector(".eigetsu-primary-nav a[aria-current=page]")?.textContent.trim()'), "About",
       "About current link: " + JSON.stringify(await evaluate('({href:location.href, cur:document.querySelector(".eigetsu-primary-nav a[aria-current]")?.outerHTML, navCount:document.querySelectorAll(".eigetsu-primary-nav").length})')));
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".eigetsu-primary-nav a[aria-current=page]")).borderBottomColor !== "rgba(0, 0, 0, 0)"'), true,
@@ -295,7 +295,7 @@ test("shared Explore/Research nav hover, keyboard, touch, outside close and cont
     // Research section page: current menu trigger loses only the underline,
     // while .is-current and the panel aria-current="page" link remain.
     await send("Page.navigate", {url: origin + "/research/index.html"});
-    await waitFor(() => evaluate('location.pathname === "/research/index.html" && document.querySelector(".eigetsu-site-header").getAttribute("data-menu") === "ready"'), "research shared shell ready");
+    await waitFor(() => evaluate('location.pathname === "/research/index.html" && document.querySelector(".eigetsu-site-header")?.getAttribute("data-menu") === "ready"'), "research shared shell ready");
     assert.equal(await evaluate('document.querySelector(".eigetsu-nav-group.is-current .eigetsu-nav-trigger__label").textContent'), "Research");
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".eigetsu-nav-group.is-current > .eigetsu-nav-trigger")).borderBottomColor'), "rgba(0, 0, 0, 0)");
     assert.equal(await evaluate('document.querySelector("#eigetsu-nav-research a[aria-current=page] .eigetsu-nav-link-label").textContent'), "Research overview");
@@ -315,7 +315,7 @@ test("shared Explore/Research nav hover, keyboard, touch, outside close and cont
     assert.equal((await state("Explore")).visible, true, "Mobile dropdown becomes visible");
     for (const theme of ["light", "dark"]) {
       await evaluate(`document.querySelector('[data-eigetsu-theme-value="${theme}"]').click();true`);
-      assert.ok(await contrast('#eigetsu-nav-explore a[aria-current="page"]', '#eigetsu-nav-explore') >= 4.5, "Mobile current link contrast " + theme);
+      assert.ok(await contrast('#eigetsu-nav-explore a[aria-current="page"]', '#eigetsu-nav-explore a[aria-current="page"]') >= 4.5, "Mobile current link contrast " + theme);
     }
     await tap(trigger.x, trigger.y);
     assert.equal((await state("Explore")).expanded, "false", "Second touch tap closes Explore group");

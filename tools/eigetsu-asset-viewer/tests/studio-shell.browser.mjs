@@ -278,12 +278,12 @@ test("Invented approved-structure import exercises charm opt-in, motion isolatio
 
 // The regression here is the workspace shell and reachable controls, not a
 // change in the renderer/material/attachment semantics. All assets are invented.
-test("phone Studio toolbar fits two rows and compact Studio evidence does not obscure its model",{timeout:120000},async t=>{
+test("phone workspace bar is one row and compact Studio evidence does not obscure its model",{timeout:120000},async t=>{
   const {evaluate,send}=await harness(t);
   await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
   const tools=await evaluate('(()=>{const a=document.querySelector(".header-actions"),r=a.getBoundingClientRect(),es=[...a.children].filter(x=>x.getBoundingClientRect().height>0),b=document.querySelector("#studio-toggle"),s=document.querySelector(".studio-toggle-short");const q=s?.getBoundingClientRect();return {height:r.height,rows:[...new Set(es.map(x=>Math.round(x.getBoundingClientRect().top)))],touch:es.map(x=>x.getBoundingClientRect().height),label:q&&[q.left,q.right,b.getBoundingClientRect().left,b.getBoundingClientRect().right],name:b.getAttribute("aria-label")}})()');
-  assert.ok(tools.height<=105&&tools.rows.length===2,"six controls fit two phone rows "+JSON.stringify(tools));
+  assert.ok(tools.height<=64&&tools.rows.length===1&&tools.touch.length===7,"every workspace control fits one phone row "+JSON.stringify(tools));
   assert.ok(tools.touch.every(h=>h>=44),"every phone toolbar target is at least 44px high");
   assert.ok(tools.label&&tools.label[0]>=tools.label[2]&&tools.label[1]<=tools.label[3],"visible Studio text fits its button");
   assert.equal(tools.name,"Iori Mounting Studio");
@@ -294,13 +294,17 @@ test("phone Studio toolbar fits two rows and compact Studio evidence does not ob
     await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<=600});
     await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
     const sizes=await evaluate('(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),v=r("#studio-viewport"),note=r("#studio-status"),p=r("#studio-panel"),scene=r(".studio-scene");return {viewport:[v.top,v.bottom,v.width,v.height],note:[note.top,note.bottom],scene:[scene.top,scene.bottom],panel:[p.top,p.bottom],timeline:getComputedStyle(document.querySelector("#timeline")).display,bodyScroll:scrollY,visible:getComputedStyle(document.querySelector("#studio-status")).display}})()');
-    assert.ok(sizes.viewport[0]>=sizes.note[1]-.5&&sizes.viewport[2]>100&&sizes.viewport[3]>100,"Studio note occupies space outside the canvas "+JSON.stringify(sizes));
+    assert.ok((sizes.viewport[0]>=sizes.note[1]-.5||sizes.note[0]>=sizes.viewport[1]-.5)&&sizes.viewport[2]>100&&sizes.viewport[3]>100,"Studio note occupies space outside the canvas "+JSON.stringify(sizes));
     assert.equal(sizes.timeline,"none","unrelated motion row is hidden in Studio");
     assert.notEqual(sizes.visible,"none");
   }
   await evaluate('document.querySelector("#studio-return").click()');
   await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden'),"preview restored");
-  assert.notEqual(await evaluate('getComputedStyle(document.querySelector("#timeline")).display'),"none","normal preview restores its motion row");
+  const strip=()=>evaluate('getComputedStyle(document.querySelector("#timeline")).display');
+  assert.equal(await strip(),"none","with nothing selected the motion strip takes no space");
+  await evaluate('document.querySelector("[data-session-id=demo-model] .asset-row").click()');
+  await waitFor(()=>evaluate('document.querySelector("#asset-title").textContent==="Procedural gate"'),"model selected after Studio");
+  assert.notEqual(await strip(),"none","normal preview restores its motion row");
 });
 
 test("compare scroll owner exposes both panes and text contrast is independent from display fill",{timeout:120000},async t=>{
@@ -317,15 +321,15 @@ test("compare scroll owner exposes both panes and text contrast is independent f
 
   for(const [w,h] of [[390,844],[1366,600]]){
     await send("Emulation.setDeviceMetricsOverride",{width:w,height:h,deviceScaleFactor:1,mobile:w<=600});
-    await evaluate('document.querySelector("#preview-panel").scrollTop=0;new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
-    const owner=await evaluate('(()=>{const p=document.querySelector("#preview-panel"),r=p.getBoundingClientRect(),c=document.querySelector("#compare-canvas-wrap-a").getBoundingClientRect();return {scroll:p.scrollHeight,height:p.clientHeight,overflow:getComputedStyle(p).overflowY,first:c.top,visibleBottom:r.bottom,rect:[r.left,r.top,r.width,r.height],root:scrollY}})()');
+    await evaluate('document.querySelector(".viewport.comparing").scrollTop=0;new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+    const owner=await evaluate('(()=>{const p=document.querySelector(".viewport.comparing"),r=p.getBoundingClientRect(),c=document.querySelector("#compare-canvas-wrap-a").getBoundingClientRect();return {scroll:p.scrollHeight,height:p.clientHeight,overflow:getComputedStyle(p).overflowY,first:c.top,visibleBottom:r.bottom,rect:[r.left,r.top,r.width,r.height],root:scrollY}})()');
     assert.ok(/auto|scroll/.test(owner.overflow)&&owner.scroll>owner.height,"Compare has one user-scrollable panel "+JSON.stringify(owner));
     assert.ok(owner.first<owner.visibleBottom,"initial fold includes some of first model "+JSON.stringify(owner));
     // Real wheel input outside the canvas must move the preview panel.
     await send("Input.dispatchMouseEvent",{type:"mouseWheel",x:owner.rect[0]+5,y:owner.rect[1]+10,deltaX:0,deltaY:900});
-    await waitFor(()=>evaluate('document.querySelector("#preview-panel").scrollTop>0'),"real wheel scrolls Compare panel");
+    await waitFor(()=>evaluate('document.querySelector(".viewport.comparing").scrollTop>0'),"real wheel scrolls Compare panel");
     await evaluate('document.querySelector("#compare-texture-source-b").focus();true');
-    const reachable=await evaluate('(()=>{const e=document.activeElement,r=e.getBoundingClientRect(),p=document.querySelector("#preview-panel").getBoundingClientRect(),target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {id:e.id,visible:r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.bottom<=innerHeight&&r.top>=0,hit:target===e||e.contains(target),height:r.height,root:scrollY}})()');
+    const reachable=await evaluate('(()=>{const e=document.activeElement,r=e.getBoundingClientRect(),p=document.querySelector(".viewport.comparing").getBoundingClientRect(),target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {id:e.id,visible:r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.bottom<=innerHeight&&r.top>=0,hit:target===e||e.contains(target),height:r.height,root:scrollY}})()');
     assert.equal(reachable.id,"compare-texture-source-b");
     assert.ok(reachable.visible&&reachable.hit,"pane B texture source genuinely visible and hit-testable "+JSON.stringify(reachable));
     assert.equal(reachable.root,owner.root,"focus does not move the entire document");
@@ -357,14 +361,15 @@ test("short desktop and landscape Studio windows keep drawing and late controls 
   await waitFor(()=>evaluate('document.querySelector("#studio-status").textContent.includes("box scene")'),"Studio synthetic scene presented");
   for(const [width,height] of [[1366,384],[683,384],[844,390]]){
     await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
-    await evaluate('document.querySelector("#studio-panel").scrollTop=0;new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
-    const metrics=await evaluate('(()=>{const p=document.querySelector("#studio-panel"),r=p.getBoundingClientRect(),c=document.querySelector("#studio-viewport canvas").getBoundingClientRect();return {height:c.height,width:c.width,scrollHeight:p.scrollHeight,clientHeight:p.clientHeight,overflow:getComputedStyle(p).overflowY,rect:[r.left,r.top,r.width,r.height],root:scrollY}})()');
+    await evaluate('document.querySelector(".studio-inspector").scrollTop=0;new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+    // The controls scroll beside the canvas, so the model stays in view.
+    const metrics=await evaluate('(()=>{const p=document.querySelector(".studio-inspector"),r=p.getBoundingClientRect(),c=document.querySelector("#studio-viewport canvas").getBoundingClientRect();return {height:c.height,width:c.width,scrollHeight:p.scrollHeight,clientHeight:p.clientHeight,overflow:getComputedStyle(p).overflowY,rect:[r.left,r.top,r.width,r.height],root:scrollY}})()');
     assert.ok(metrics.height>=219&&metrics.width>100,"usable canvas at "+width+"x"+height+": "+JSON.stringify(metrics));
     assert.ok(/auto|scroll/.test(metrics.overflow)&&metrics.scrollHeight>metrics.clientHeight,"Studio has an actual scroll owner "+JSON.stringify(metrics));
-    const delta=await evaluate('(()=>{const r=document.querySelector("[data-studio-view=model]").getBoundingClientRect(),p=document.querySelector("#studio-panel").getBoundingClientRect();return r.top+r.height/2-p.top-p.height/2})()');
+    const delta=await evaluate('(()=>{const r=document.querySelector("[data-studio-view=model]").getBoundingClientRect(),p=document.querySelector(".studio-inspector").getBoundingClientRect();return r.top+r.height/2-p.top-p.height/2})()');
     await send("Input.dispatchMouseEvent",{type:"mouseWheel",x:metrics.rect[0]+3,y:metrics.rect[1]+10,deltaX:0,deltaY:delta});
-    await waitFor(()=>evaluate('document.querySelector("#studio-panel").scrollTop>0'),"real wheel scrolls short Studio");
-    const hit=await evaluate('(()=>{const e=document.querySelector("[data-studio-view=model]"),r=e.getBoundingClientRect(),p=document.querySelector("#studio-panel").getBoundingClientRect(),target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {visible:r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.bottom<=innerHeight&&r.top>=0,hit:target===e||e.contains(target),root:scrollY,rect:[r.left,r.top,r.width,r.height]}})()');
+    await waitFor(()=>evaluate('document.querySelector(".studio-inspector").scrollTop>0'),"real wheel scrolls short Studio");
+    const hit=await evaluate('(()=>{const e=document.querySelector("[data-studio-view=model]"),r=e.getBoundingClientRect(),p=document.querySelector(".studio-inspector").getBoundingClientRect(),target=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {visible:r.top>=p.top-1&&r.bottom<=p.bottom+1&&r.bottom<=innerHeight&&r.top>=0,hit:target===e||e.contains(target),root:scrollY,rect:[r.left,r.top,r.width,r.height]}})()');
     assert.ok(hit.visible&&hit.hit,"late Model control is actually visible/hit-testable at "+width+"x"+height+": "+JSON.stringify(hit));
     assert.equal(hit.root,metrics.root,"Studio scroll does not move the document");
   }

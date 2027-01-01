@@ -135,6 +135,7 @@ export const sharedTests = [
   "catalog-partial-folder.browser.mjs",
   "renderer-studio-scene.test.mjs",
   "iori-review-candidate.test.mjs",
+  "stage-overlay-contrast.test.mjs",
   "preview-lighting.browser.mjs",
   "matte-preview.browser.mjs",
   "point-light.browser.mjs",
