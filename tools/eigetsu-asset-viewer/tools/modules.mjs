@@ -206,6 +206,7 @@ export const sharedTests = [
   "dxbc-fixtures.mjs",
   "binding-audit.test.mjs",
   "binding-audit-fixtures.mjs",
+  "binding-audit-compiler.test.mjs",
   "fixtures.mjs",
   "archer-4d-gap1.browser.mjs",
   "archer-4d-gap2.browser.mjs",
@@ -303,7 +304,7 @@ const repositoryOnlyTests = new Set([
   "dxbc-glsl.browser.mjs", "coherent-iori-46.browser.mjs", "stage-bossroom.browser.mjs",
   "explore-camera-defects.test.mjs", "wasm-translated-render.browser.mjs",
   "modules.test.mjs", "website.integration.mjs", "explore-nav-ux.browser.mjs",
-  "binding-audit.test.mjs", "binding-audit-fixtures.mjs"
+  "binding-audit.test.mjs", "binding-audit-fixtures.mjs", "binding-audit-compiler.test.mjs"
 ]);
 export const sourceArchiveTests = viewerTests.filter(name => !repositoryOnlyTests.has(name));
 const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};

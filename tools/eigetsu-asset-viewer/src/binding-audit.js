@@ -5,9 +5,10 @@
 // translate, bind, draw or relax a renderer check, and translateShaderPair
 // neither consults it nor changes because of it.
 //
-// Every offset, record size and SHEX token field below is an ASSUMED layout
-// (layoutAuthority UNVERIFIED): no compiler-produced blob with independently
-// known bindings has confirmed it. Each verdict therefore has two fields:
+// The decoder still treats its full layout as ASSUMED
+// (layoutAuthority UNVERIFIED). Four original compiler-produced fixtures
+// corroborate a bounded subset; other offsets, token forms, and compiler
+// variants remain unverified. Each verdict therefore has two fields:
 //   conditionalStatus  the result if the assumed layout is right
 //   status             the authoritative result: UNKNOWN, or UNSUPPORTED where
 //                      this module declines to interpret the input
@@ -41,7 +42,7 @@ const {AGREE, CONTRADICT, SINGLE_SOURCE, UNSUPPORTED, UNKNOWN} = BINDING_STATUS;
 const SEVERITY = [AGREE, SINGLE_SOURCE, UNKNOWN, UNSUPPORTED, CONTRADICT];
 export const LAYOUT_AUTHORITY = "UNVERIFIED";
 export const AUTHORITY_PREREQUISITE =
-  "A compiler-produced SM5.0 fixture whose bindings are known independently of this decoder must confirm the RDEF layout and SHEX token fields.";
+  "Independent compiler-produced SM5.0 fixtures must cover the full interpreted RDEF layout and SHEX token fields before authoritative verdicts are enabled; the bounded fixture subset does not establish full coverage.";
 // No conclusion read through an unverified layout is authoritative.
 const authoritative = status => status === UNSUPPORTED ? UNSUPPORTED : UNKNOWN;
 const verdict = status => ({status: authoritative(status), conditionalStatus: status});
