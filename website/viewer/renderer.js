@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {stageAppearance,visibleStudioMeshes} from "./iori-appearance-renderer.js";
 import {computeNormals} from "./formats.js";
 import {IDENTITY,multiply,computeWorlds,bindTransforms,inverseBindFor} from "./skeleton.js";
 import {rampRowV} from "./ramp.js";
@@ -514,7 +515,7 @@ export class ModelViewport {
     // A caller that draws translated game shaders can pass its own program
     // pair; the preview pair stays the default.
     const vs=shaders?.vs??VERT, fs=shaders?.fs??FRAG;
-    this.prog=program(gl,vs,fs);this.meshes=[];this.grid=true;this.wire=false;this.cull=false;
+    this.prog=program(gl,vs,fs);this.meshes=[];this.studioSceneGroup=null;this.studioSceneVisible=false;this.studioVisiblePartIds=new Set();this.grid=true;this.wire=false;this.cull=false;
     // WebGL flattens to the last vertex while D3D flattens to the leading one,
     // so triangle indices are rotated at upload when (and only when) the draw
     // program declares a flat varying. The flag is derived from the program
@@ -709,6 +710,54 @@ export class ModelViewport {
   clearMeshes() {
     const gl=this.gl;for(const m of this.meshes){gl.deleteVertexArray(m.vao);for(const b of m.bufs)gl.deleteBuffer(b);gl.deleteBuffer(m.ib);gl.deleteBuffer(m.lb);}
     this.meshes=[];
+  }
+  // Synthetic Studio scene groups have their own GPU allocations and never
+  // replace the primary preview array. Presentation only changes which group
+  // the draw loop reads; camera, selection, preview textures and Compare state
+  // remain owned by the existing viewport.
+  stageStudioScene(scene) {
+    if(this.disposed)throw new Error("The preview renderer is closed.");
+    if(!scene||!(scene.kind==="synthetic-iori-scene/1"||scene.kind==="approved-iori-scene/1")||scene.mode!=="model"||!Array.isArray(scene.parts))throw new TypeError("Unsupported Studio scene.");
+    const meshes=[],partMeshes=new Map(),partIdByMesh=new Map(),boundSources=[];
+    try {
+      for(let index=0;index<scene.parts.length;index++) {
+        const part=scene.parts[index],positions=new Float32Array(part.geometry.positions.length),normals=new Float32Array(part.geometry.normals.length);
+        for(let i=0;i<positions.length;i+=3) {
+          positions[i]=part.geometry.positions[i]*part.scale[0]+part.position[0];
+          positions[i+1]=part.geometry.positions[i+1]*part.scale[1]+part.position[1];
+          positions[i+2]=part.geometry.positions[i+2]*part.scale[2]+part.position[2];
+          const n=[part.geometry.normals[i]/part.scale[0],part.geometry.normals[i+1]/part.scale[1],part.geometry.normals[i+2]/part.scale[2]],length=Math.hypot(...n)||1;
+          normals[i]=n[0]/length;normals[i+1]=n[1]/length;normals[i+2]=n[2]/length;
+        }
+        const source={positions,normals,uvs:part.geometry.uvs,indices:new Uint32Array(part.geometry.indices),color:part.kind==="body"||part.kind==="approved-body"?[.7,.77,.86,1]:part.kind==="unassigned-prop"?[.65,.42,.78,1]:[.89,.61,.31,1],index,hasUV:false};
+        boundSources.push({positions});
+        const mesh=this.upload(source);mesh.studioVertices=positions.length/3;meshes.push(mesh);partMeshes.set(part.id,mesh);partIdByMesh.set(mesh,part.id);
+      }
+      return {poseId:scene.poseId,meshes,partMeshes,partIdByMesh,box:bounds(boundSources),disposed:false};
+    } catch(error) {this.disposeStudioScene({meshes,disposed:false});throw error;}
+  }
+  stageStudioAppearance(group,plan,signal) {
+    return stageAppearance(this,group,plan,signal,{decodeBC7,alphaClass});
+  }
+  disposeStudioScene(group) {
+    if(!group||group.disposed)return;
+    group.appearance?.close();group.appearance=null;
+    if(this.studioSceneGroup===group){this.studioSceneGroup=null;this.studioSceneVisible=false;this.studioVisiblePartIds.clear();}
+    const gl=this.gl;for(const m of group.meshes??[]){gl.deleteVertexArray(m.vao);for(const b of m.bufs)gl.deleteBuffer(b);gl.deleteBuffer(m.ib);gl.deleteBuffer(m.lb);}
+    group.meshes=[];group.partMeshes?.clear();group.partIdByMesh?.clear();group.disposed=true;this.request();
+  }
+  presentStudioScene(group,visiblePartIds) {
+    if(this.disposed||!group||group.disposed)throw new Error("Studio scene is no longer available.");
+    this.studioSceneGroup=group;this.studioVisiblePartIds=new Set(visiblePartIds);this.studioSceneVisible=true;this.request();
+  }
+  dismissStudioScene(group) {
+    if(this.studioSceneGroup!==group)return;
+    this.studioSceneVisible=false;this.request();
+  }
+  setStudioScenePartVisible(group,id,visible) {
+    if(this.studioSceneGroup!==group||group.disposed||!group.partMeshes.has(id))throw new Error("Unknown active Studio scene part.");
+    if(visible)this.studioVisiblePartIds.add(id);else this.studioVisiblePartIds.delete(id);
+    this.request();
   }
   // Display-only overlays: one line VAO each in model space, drawn after the
   // model. They never enter this.meshes, so export paths cannot see them.
@@ -1378,13 +1427,14 @@ export class ModelViewport {
   draw() {
     if(this.disposed)return;
     const gl=this.gl,c=this.canvas;if(!c.clientWidth||!c.clientHeight)return;
+    const studioGroup=this.studioSceneVisible?this.studioSceneGroup:null;
     const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);
     if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);if(this.cull)gl.enable(gl.CULL_FACE);else gl.disable(gl.CULL_FACE);gl.useProgram(this.prog);
     // Keep the demo in frame on portrait canvases, including after a resize.
     let eye,target=this.pan,up=[0,1,0],fov=Math.PI/4;
-    if(this.cameraOverride) {
+    if(this.cameraOverride&&!studioGroup) {
       // Authored eye/at are world-space, so normalize them with the same
       // center/scale transform the vertex shader applies to the geometry.
       const box=this.box,override=this.cameraOverride;
@@ -1413,7 +1463,7 @@ export class ModelViewport {
     const resolvedLight=resolvePreviewLighting(previewLight);
     const pointLight=normalizePreviewPointLight(this.previewPointLight);
     const pointActive=isPreviewPointLightActive(pointLight);
-    gl.uniform1i(l.uDemo,this.demoFrame&&isDefaultNeutralLighting(previewLight)&&!pointActive?1:0);
+    gl.uniform1i(l.uDemo,!studioGroup&&this.demoFrame&&isDefaultNeutralLighting(previewLight)&&!pointActive?1:0);
     const previewLightDir=previewLightDirection(previewLight.yawDeg);
     if(l.uLightDir)gl.uniform3f(l.uLightDir,previewLightDir[0],previewLightDir[1],previewLightDir[2]);
     if(l.uLightIntensity)gl.uniform1f(l.uLightIntensity,previewLight.intensity);
@@ -1443,12 +1493,14 @@ export class ModelViewport {
       if(this.demoFrame)gl.uniform4f(l.uColor,.22,.27,.35,1);else gl.uniform4f(l.uColor,.29,.35,.46,1);
       gl.bindVertexArray(this.gridMesh.vao);gl.drawArrays(gl.LINES,0,this.gridMesh.count);
     }
-    gl.uniform3fv(l.uCenter,this.box.center);gl.uniform1f(l.uScale,this.box.scale);
+    const drawBox=studioGroup?.box??this.box;
+    gl.uniform3fv(l.uCenter,drawBox.center);gl.uniform1f(l.uScale,drawBox.scale);
     let maxBoneRows=null,uploadedPalette=null;
     // Split the visible meshes into the opaque pass and a blended pass drawn
     // back to front, so semi-transparent textures do not hide behind each other.
-    const visible=this.meshes.filter(m=>this.selected>=0?m.index===this.selected:!this.hidden?.has(m.index));
+    const visible=studioGroup?visibleStudioMeshes(studioGroup,this.studioVisiblePartIds):this.meshes.filter(m=>this.selected>=0?m.index===this.selected:!this.hidden?.has(m.index));
     const alphaOf=m=>{
+      if(studioGroup)return m.studioAlpha??"opaque";
       const key=m.material??0;
       if(this.materialTextures?.has(key))return this.materialAlpha?.get(key)??"opaque";
       return this.textureAlpha??"opaque";
@@ -1457,7 +1509,7 @@ export class ModelViewport {
     const depth=m=>{
       // The centroid is in model space; the eye is in the normalized space the
       // vertex shader produces, so apply the same center/scale transform.
-      const c=m.center??[0,0,0], b=this.box;
+      const c=m.center??[0,0,0], b=drawBox;
       let total=0;
       for(let i=0;i<3;i++){const delta=(c[i]-b.center[i])*b.scale-eye[i];total+=delta*delta;}
       return total;
@@ -1478,20 +1530,21 @@ export class ModelViewport {
       gl.bindVertexArray(m.vao);gl.uniform1i(l.uFlat,this.wire?1:0);
       // Automatic assignment gives each material its own texture; a manual
       // preview selection applies one texture to every mesh instead.
-      const materialHasMap=this.materialTextures?.has(m.material??0);
-      const map=(materialHasMap?this.materialTextures.get(m.material??0):null)??this.texture;
+      const materialHasMap=!studioGroup&&this.materialTextures?.has(m.material??0);
+      const map=studioGroup?m.studioTexture:((materialHasMap?this.materialTextures.get(m.material??0):null)??this.texture);
       const textured=!this.wire&&!!map&&!!m.hasUV;
       if(map){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map);}
       // A manual preview texture still belongs to the mesh's material, so
       // that material's sampler overrides keep applying.
-      this.applySampler(0,materialHasMap?this.materialRole(m.material??0):(this.textureRole??ROLES.UNKNOWN),m.material??0);
+      if(studioGroup)this.applySampler(0,m.studioRole??ROLES.UNKNOWN);
+      else this.applySampler(0,materialHasMap?this.materialRole(m.material??0):(this.textureRole??ROLES.UNKNOWN),m.material??0);
       gl.uniform1i(l.uTextured,textured?1:0);
       // The group<->material association is inferred, so this row is a guess.
-      const rampV=this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
+      const rampV=!studioGroup&&this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
       gl.uniform1i(l.uToon,this.toon&&rampV!==null?1:0);
       gl.uniform1f(l.uRampV,rampV??-1);
       gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
-      const skinned=m.skinned&&this.skeleton;
+      const skinned=!studioGroup&&m.skinned&&this.skeleton;
       let applied=false;
       if(skinned) {
         const rows=Math.min(this.paletteEntries(m).length,MAX_BLEND_SLOTS);
@@ -1512,6 +1565,14 @@ export class ModelViewport {
         }
       }
       gl.uniform1i(l.uSkinned,applied?1:0);
+      if(m.studioBase){
+        const base=m.studioBase;
+        if(this.wire)this.wireBuffer(base);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wire?base.lb:base.ib);
+        const factor=this.wire?2:1;
+        gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,m.count*factor,gl.UNSIGNED_INT,m.firstIndex*4*factor);
+        continue;
+      }
       if(this.wire)this.wireBuffer(m);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.wire?m.lb:m.ib);
       gl.drawElements(this.wire?gl.LINES:gl.TRIANGLES,this.wire?m.lineCount:m.count,gl.UNSIGNED_INT,0);
@@ -1519,7 +1580,9 @@ export class ModelViewport {
     if(blended.length){gl.disable(gl.BLEND);gl.depthMask(true);gl.depthFunc(gl.LESS);}
     // G1CO collision, COLL primitives, NUNO control points and cloth topology
     // draw as separate line overlays after the model, each with its own toggle.
-    for(const [overlay,visible,color] of [
+    // Preview overlays stay owned through Studio but are not drawn in Studio's
+    // separate model space.
+    if(!studioGroup)for(const [overlay,visible,color] of [
       [this.collision,this.collisionVisible,[1,.62,.25,1]],
       [this.cloth,this.clothVisible,[.2,.85,1,1]],
       [this.nuno,this.nunoVisible,[1,.45,.9,1]],
@@ -1555,6 +1618,7 @@ export class ModelViewport {
     const gl=this.gl;
     try{
       this.clearMeshes();
+      this.disposeStudioScene(this.studioSceneGroup);
       for(const key of ["collision","cloth","nuno","topology","stageInstance","dynamics","clothPins"])this.clearLineOverlay(key);
       if(this.gridMesh){gl.deleteVertexArray(this.gridMesh.vao);for(const b of this.gridMesh.bufs)gl.deleteBuffer(b);this.gridMesh=null;}
       if(this.texture){gl.deleteTexture(this.texture);this.texture=null;}

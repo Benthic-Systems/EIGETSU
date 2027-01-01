@@ -22,11 +22,11 @@ test("release dialog uses semantic token hierarchy (no raw colors)", async () =>
   assert.match(css, /\.eigetsu-release-dialog li strong\s*\{[^}]*color:\s*var\(--eigetsu-text-primary\)/s);
   // Release title / label is a primary major title.
   assert.match(css, /\.eigetsu-release-label\s*\{[^}]*color:\s*var\(--eigetsu-text-primary\)/s);
-  // Subtle candidate/published status styling.
-  assert.match(css, /\.eigetsu-release-status\s*\{[^}]*color:\s*var\(--eigetsu-text-tertiary\)/s);
-  // Date hierarchy: absolute timing secondary, relative tertiary.
+  // Metadata in an overlay needs secondary text contrast (tertiary is canvas-only).
+  assert.match(css, /\.eigetsu-release-status\s*\{[^}]*color:\s*var\(--eigetsu-text-secondary\)/s);
+  // Both timestamp positions are readable on the overlay; scale/spacing distinguish metadata.
   assert.match(css, /\.eigetsu-release-timing\s*\{[^}]*color:\s*var\(--eigetsu-text-secondary\)/s);
-  assert.match(css, /\.eigetsu-release-relative\s*\{[^}]*color:\s*var\(--eigetsu-text-tertiary\)/s);
+  assert.match(css, /\.eigetsu-release-relative\s*\{[^}]*color:\s*var\(--eigetsu-text-secondary\)/s);
   assert.match(css, /\.eigetsu-release-highlights\s*\{[^}]*padding-inline-start/s);
   assert.match(css, /\.eigetsu-release-notes\s*> summary\s*\{[^}]*min-height:\s*44px/s);
 });

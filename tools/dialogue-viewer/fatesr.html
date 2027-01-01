@@ -321,35 +321,7 @@
             </div>
             <span class="field-note">Rendered applies the shared text interpretation (ruby, pause boundary, paired neutral annotation); Raw keeps every stored character.</span>
           </div>
-          <section class="research-card" aria-labelledby="research-title">
-            <div class="section-kicker">Research mode</div>
-            <h2 id="research-title">Container and evidence</h2>
             <p class="field-note">Statistics describe the loaded container. Groupings are derived: only a verified mapping creates chapters, and chapter, speaker or route identity is never assumed.</p>
-            <p id="mapping-status" class="field-note" hidden></p>
-            <div id="stats" hidden>
-              <div class="stat-grid">
-                <span>Resources</span><b id="stat-resources">0</b>
-                <span>Text tables</span><b id="stat-tables">0</b>
-                <span>Language groups</span><b id="stat-groups">0</b>
-                <span>Lines indexed</span><b id="stat-lines">0</b>
-                <span>Event IDs</span><b id="stat-events">0</b>
-                <span>Untranslated</span><b id="stat-untranslated">0</b>
-                <span>Load + parse</span><b id="stat-load">0 ms</b>
-                <span>Bytes read</span><b id="stat-read">0</b>
-                <span>Memory</span><b id="stat-memory">-</b>
-              </div>
-            </div>
-          </section>
-          <section class="research-card" aria-labelledby="catalogue-research-heading">
-            <div class="section-kicker">Local catalogue</div>
-            <h2 id="catalogue-research-heading">Observed menu runs</h2>
-            <p class="field-note" id="catalogue-research-source" role="status">No catalogue loaded. It is read from an open game folder, or from an archive selected in Story.</p>
-            <div id="catalogue-research-options" hidden>
-              <label class="check-row"><span>Show evidence by observed run</span><input type="checkbox" id="catalogue-raw-order"></label>
-              <label class="check-row"><span>Show native table rows by type (provisional)</span><input type="checkbox" id="catalogue-native-order"></label>
-            </div>
-            <div id="catalogue-research-nav" class="catalogue-tree" hidden></div>
-          </section>
         </div>
 
         <section class="results" aria-labelledby="results-heading">
@@ -389,6 +361,34 @@
             <span>Open your Fate/Samurai Remnant game folder to browse its dialogue here.</span>
           </div>
         </section>
+        <div class="mode-panel research-supplement" data-mode="research" role="region" aria-label="Research evidence">
+          <p id="mapping-status" class="field-note" role="status" hidden></p>
+          <details class="research-card research-disclosure" id="research-container-disclosure">
+            <summary class="research-disclosure-summary"><h2 id="research-title">Container and evidence</h2></summary>
+            <div id="stats" hidden>
+              <div class="stat-grid">
+                <span>Resources</span><b id="stat-resources">0</b>
+                <span>Text tables</span><b id="stat-tables">0</b>
+                <span>Language groups</span><b id="stat-groups">0</b>
+                <span>Lines indexed</span><b id="stat-lines">0</b>
+                <span>Event IDs</span><b id="stat-events">0</b>
+                <span>Untranslated</span><b id="stat-untranslated">0</b>
+                <span>Load + parse</span><b id="stat-load">0 ms</b>
+                <span>Bytes read</span><b id="stat-read">0</b>
+                <span>Memory</span><b id="stat-memory">-</b>
+              </div>
+            </div>
+          </details>
+          <p class="field-note" id="catalogue-research-source" role="status">No catalogue loaded. It is read from an open game folder, or from an archive selected in Story.</p>
+          <details class="research-card research-disclosure" id="research-catalogue-disclosure">
+            <summary class="research-disclosure-summary"><h2 id="catalogue-research-heading">Observed menu runs</h2></summary>
+            <div id="catalogue-research-options" hidden>
+              <label class="check-row"><span>Show evidence by observed run</span><input type="checkbox" id="catalogue-raw-order"></label>
+              <label class="check-row"><span>Show native table rows by type (provisional)</span><input type="checkbox" id="catalogue-native-order"></label>
+            </div>
+            <div id="catalogue-research-nav" class="catalogue-tree" hidden></div>
+          </details>
+        </div>
       </div>
     </main>
   </div>

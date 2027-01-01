@@ -33,7 +33,7 @@ test("#259 status counts are context-aware and only show geometry for a visible 
   assert.match(app, /updateResearchFieldCounts\(\);\s*syncStatusCounts\(\);\s*\}\s*async function openFiles/);
 
   // Workspace switches update the status bar (covers catalog/folder/preview switching).
-  assert.match(app, /if\(catalog\|\|folderView\|\|favoritesView\|\|recentView\)list\(\);else \{show\(\);focusPreview\(\);\}\s*syncStatusCounts\(\);/);
+  assert.match(app, /if\(catalog\|\|folderView\|\|favoritesView\|\|recentView\)list\(\);else \{show\(\);focusPreview\(\);\}\s*syncStudioRoute\(\);\s*syncStatusCounts\(\);/);
 
   // Model/texture renderers route through the context-aware sync (stale async completion safe).
   assert.match(app, /function showModel\(item,\{keepCamera=false\}={}\)\{[\s\S]*previewModelItem=item;[\s\S]*syncStatusCounts\(\);/);

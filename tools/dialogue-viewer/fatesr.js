@@ -1237,6 +1237,13 @@
     if (position >= 0) scrollToRowTop(position);
     state.navTarget = state.ids[index];
     renderWindow();
+    // The supplementary catalogue can be far below the virtualized list.
+    // Move keyboard focus and the page as well as the list's internal scroll.
+    const resultList = $("result-list");
+    if (resultList) {
+      if (typeof resultList.focus === "function") resultList.focus({ preventScroll: true });
+      if (typeof resultList.scrollIntoView === "function") resultList.scrollIntoView({ block: "start", inline: "nearest" });
+    }
     toast(visible ? "Opened in Research" : "Opened in Research - outside the current filters");
     return true;
   }
@@ -2022,6 +2029,7 @@
   // standalone file, and never claim a source before an accepted load.
   function setSourceLabel(kind) {
     const active = kind || "none";
+    document.documentElement.dataset.dialogueSource = active;
     const isHosted = active === "hosted";
     const synthetic = isHosted && !!(hosted.manifest && hosted.manifest.source && hosted.manifest.source.kind === "synthetic");
     const copy = {

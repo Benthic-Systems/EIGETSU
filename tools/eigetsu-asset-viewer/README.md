@@ -175,6 +175,47 @@ The viewer also restores the last session by default: the last opened folder ass
 - Values are decoded with bounded previews (64 values per property, 8,192 per record); full row counts and byte lengths are always shown. No game payload is bundled: the inspector reads the file the user opened, plus sibling files from the folder the user selected.
 Use only files you are authorized to inspect. This project does not include game assets or modify the installation.
 
+### Iori Mounting Studio metadata/state core
+
+Iori Mounting Studio keeps its synthetic examples and supports a local-only
+import of the approved Neutral and NP prototype JSON. In Studio, select
+`iori-meshes.json` and `approved-mount-transforms.json` together. The browser
+checks the approved file hashes, schema, identities, finite coordinates,
+triangle indices, aggregate geometry bounds and transform metadata before GPU
+allocation. Those two JSON files contain geometry only (54 mesh records per
+pose); they do not include textures. The geometry stays in the browser
+session; no local path is hardcoded and no data is uploaded or persisted. The
+authored vertex positions are used as supplied. Approximate sizing and unknown
+native mounting semantics remain explicit. A charm mesh with no definite
+attachment identity is shown in its own unassigned group.
+
+A separate local pose-map workflow can bind texture ranges from the connected
+game folder when the map's independently pinned SHA-256 matches its bytes. A
+hash match establishes byte identity only, not human review or historical
+provenance. Map rows are a subset of the 54 meshes in this pose; unsupported
+or unmapped meshes keep their original colors. Rendering is an approximate
+viewer preview, not a reconstruction of native shaders or game fidelity.
+Silhouette, X-ray and export remain unavailable. Native game physics is not reconstructed.
+An optional pose-specific local charm sidecar can enable an approximate rigid swing
+for the unassigned mesh after matching the approved import hashes, pose, separate
+mesh and identified sword parent. Motion defaults to off and requires explicit
+opt-in. The pivot is estimated; the original attachment identity and exact game
+physics remain unknown. See [the charm contract](iori-charm.md).
+
+The synthetic fallback uses the isolated metadata/state module and a bounded
+scene-group transaction coordinator. Both synthetic and approved scenes use a
+separate `ModelViewport` group, staged offscreen in the existing WebGL context
+and disposed independently. The primary preview meshes, selection, orbit camera
+state (`yaw`, `pitch`, `distance`, `pan`) and preview overlays remain owned and
+unchanged across Studio attach and exit; Studio draws its own scene from the
+same angles with the demo camera override suppressed, and individual images are
+capped at 4096 × 4096 pixels. Body, four named props and the unassigned mesh
+group have separate visibility controls. The detailed contract and limitations
+are documented in [`IORI-APPEARANCE.md`](IORI-APPEARANCE.md). Browser rendering
+requires WebGL 2; `tests/studio-shell.browser.mjs` exercises the Studio shell,
+route history, canvas ownership and responsive layout in headless Chromium,
+while CPU tests cover the local map, staging and disposal paths.
+
 ### Shader-pair translation
 
 The viewer translates a vertex/pixel DXBC pair from the supported P0/P1 instruction subsets to WebGL2 GLSL ES 3.00 (`src/dxbc-glsl.js`). Stages link by semantic name and index, never by register. A pixel input may declare more components than the vertex output writes; the pair is then reconciled instead of rejected: both stages declare the vertex output's type and the pixel prologue rebuilds the register, filling the unwritten components with the viewer's compatibility fill (0 for x/y/z, 1 for w). A pixel input that the vertex stage never writes is filled entirely the same way, and pairs whose masks already match are untouched.
