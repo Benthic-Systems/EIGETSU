@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Opt-in independent compiler oracle for the offline binding audit. The only
-// inputs are the four original HLSL files below. No renderer or game data.
+// inputs are the original HLSL files in compiler-fixtures. No renderer or game
+// data. Compute, UAV, array and relative-index cases are in expanded.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
@@ -10,6 +11,7 @@ import {tmpdir} from "node:os";
 import {isAbsolute, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {auditShaderBindings} from "../src/binding-audit.js";
+import "./compiler-fixtures/expanded.mjs";
 
 const fxc = process.env.EIGETSU_FXC;
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");

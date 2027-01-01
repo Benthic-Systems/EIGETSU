@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
-import {auditShaderBindings, auditShaderStages, BINDING_STATUS} from "../src/binding-audit.js";
+import {auditShaderBindings, auditShaderStages, describeShaderBindings, BINDING_STATUS} from "../src/binding-audit.js";
 import {translateShaderPair} from "../src/dxbc-glsl.js";
 import {dxbcInstruction, dxbcDescriptor, dxbcRegisterType as R, dxbcP1Pair, dxbcP3Pair} from "./dxbc-fixtures.mjs";
 import {
@@ -234,7 +234,7 @@ test("stage ambiguity", () => {
   assert.equal(programCheck(wrongTarget, "stage").conditionalStatus, CONTRADICT);
   assert.equal(register(wrongTarget, "ps:t0").conditionalStatus, UNKNOWN);
   assert.equal(programCheck(audit({rdef: {...rdef, target: 0x12340500}, code}), "stage").conditionalStatus, UNKNOWN);
-  assert.equal(audit({rdef: {...rdef, target: 0xffff0400}, code}).conditionalStatus, CONTRADICT);
+  for (const target of [0xffff0400, 0xffff0501]) assert.equal(audit({rdef: {...rdef, target}, code}).conditionalStatus, CONTRADICT);
   assert.equal(audit({rdef, code, version: 0x00090050}).conditionalStatus, UNSUPPORTED);
   assert.equal(audit({rdef, code, version: 0x00000051}).conditionalStatus, UNSUPPORTED);
   assert.equal(programCheck(auditShaderBindings(program({rdef, code}), {stage: "vs"}), "expected-stage").conditionalStatus, CONTRADICT);
@@ -399,6 +399,47 @@ test("single-byte corruption and truncation never throw", () => {
     }
     assert.notEqual(auditShaderBindings(good.subarray(0, at)).conditionalStatus, AGREE);
   }
+});
+
+test("describing a blob gives no verdict and fails closed", () => {
+  const uav = (token, ...tail) => dxbcInstruction(token, dxbcDescriptor(30, 2), tail);
+  const compute = program({stage: "cs", rdef: {bindings: [{name: "Out", type: INPUT.uavStructured, returnType: RETURN.mixed, dimension: 1, sampleCount: 16, bindPoint: 2}]},
+    code: [uav(158 | 0x810000, 16)]});
+  const before = Buffer.from(compute), described = describeShaderBindings(compute);
+  assert.deepEqual([described.status, described.stage, described.errors], [UNSUPPORTED, "cs", []]);
+  assert.deepEqual(described.declarations.map(d => [d.kind, d.register, d.stride, d.globallyCoherent, d.hasCounter]), [["structured", 2, 16, true, true]]);
+  assert.ok(compute.equals(before));
+  // The audit itself still declines the same program.
+  assert.deepEqual([auditShaderBindings(compute).status, auditShaderBindings(compute).registers], [UNSUPPORTED, []]);
+  // Coherence and rasterizer ordering are separate bits on every UAV form.
+  for (const [opcode, tail] of [[156 | 3 << 11, [0x5555]], [157, []], [158, [16]]]) {
+    for (const flags of [0, 0x10000, 0x20000, 0x30000]) {
+      const [d] = describeShaderBindings(program({stage: "cs", rdef: {}, code: [uav(opcode | flags, ...tail)]})).declarations;
+      assert.deepEqual([d.globallyCoherent, d.rasterizerOrdered], [(flags & 0x10000) !== 0, (flags & 0x20000) !== 0]);
+    }
+  }
+  const pixel = program({rdef: {bindings: [texture(0)]}, code: [dclTexture(0)]});
+  assert.equal(describeShaderBindings(pixel).status, UNKNOWN);
+  assert.doesNotMatch(JSON.stringify(describeShaderBindings(pixel)), /AGREE|CONTRADICT/);
+
+  const refused = bytes => {
+    const {status, errors, bindings, cbuffers, declarations, usages, pairings} = describeShaderBindings(bytes);
+    assert.deepEqual([status, errors.length, bindings, cbuffers, declarations, usages, pairings], [UNSUPPORTED, 1, [], [], [], [], []]);
+  };
+  refused(program({rdef: null, code: [dclTexture(0)]}));
+  refused(program({stage: "gs", rdef: {target: 0x47530500}}));
+  refused(program({stage: "cs", rdef: {target: 0xffff0500}}));
+  refused(program({rdef: {target: 0xffff0501}}));
+  refused(program({version: 0x51}));
+  for (const blob of [compute, pixel]) {
+    for (let length = 0; length < blob.length; length += 4) refused(blob.subarray(0, length));
+    for (let at = 0; at < blob.length; at++) {
+      const bad = Buffer.from(blob);
+      bad[at] ^= 0xff;
+      assert.ok([UNKNOWN, UNSUPPORTED].includes(describeShaderBindings(bad).status));
+    }
+  }
+  assert.throws(() => describeShaderBindings("DXBC"), TypeError);
 });
 
 test("offset views, input bytes and existing fixtures", () => {
