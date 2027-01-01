@@ -96,12 +96,12 @@ test("confirmed-only receipt dialog renders published release without candidate"
  await evaluate('window.EIGETSUTheme.set("light");document.querySelector("[data-eigetsu-whats-new]").focus();true');
  await evaluate('document.querySelector("[data-eigetsu-whats-new]").click();true');
  assert.equal(await evaluate('document.querySelector(".eigetsu-release-candidate")'),null);
- assert.match(await evaluate('document.querySelector(".eigetsu-release-current").textContent'),/2026-12-30.2/);
- assert.equal(await evaluate('document.querySelector(".eigetsu-release-current time").dateTime'),"2026-12-30T15:30:18Z");
+ assert.match(await evaluate('document.querySelector(".eigetsu-release-current").textContent'),/2027-01-01\.1/);
+ assert.equal(await evaluate('document.querySelector(".eigetsu-release-current time").dateTime'),"2027-01-01T00:26:54Z");
  await evaluate('document.querySelector(".eigetsu-release-history > summary").click();true');
  assert.equal(await evaluate('document.querySelector(".eigetsu-release-history").open'),true);
  await evaluate('document.querySelector(".eigetsu-release-close").click();true');
- stamped=true;await send("Page.navigate",{url});await waitFor(()=>evaluate('document.querySelector(".eigetsu-release-current time")?.dateTime==="2026-12-30T15:30:18Z"'),"confirmed-only stamped");
+ stamped=true;await send("Page.navigate",{url});await waitFor(()=>evaluate('document.querySelector(".eigetsu-release-current time")?.dateTime==="2027-01-01T00:26:54Z"'),"confirmed-only stamped");
  assert.equal(await evaluate('document.querySelector(".eigetsu-release-candidate")'),null);
  console.log("Confirmed-only receipt dialog verified",id.releaseId);
 });

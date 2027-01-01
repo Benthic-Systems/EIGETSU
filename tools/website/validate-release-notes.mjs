@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 
 const allowedCategories = new Set(["Asset Viewer", "Dialogue Viewer", "Image Archive", "Website"]);
 const versionPattern = /^(\d{4})-(\d{2})-(\d{2})\.(\d+)$/;
-const RECEIPT_DEPLOYED_AT = "2026-12-31T06:28:53Z";
-const RECEIPT_DEPLOYED_COMMIT = "375332e97fa9c239a5c50fa45a6a6308161c63a6";
+const RECEIPT_DEPLOYED_AT = "2027-01-01T00:26:54Z";
+const RECEIPT_DEPLOYED_COMMIT = "a180d7749c3b160128b35e86d0007e3900f306e3";
 
 function versionParts(id) {
   const match = versionPattern.exec(id || "");

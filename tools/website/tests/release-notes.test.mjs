@@ -29,13 +29,13 @@ const withCandidate = (history, candidate) => Object.assign(history, { candidate
 
 test("confirmed releases preserve exact deployment identity in confirmed-only receipt mode", () => {
   assert.deepEqual(validateReleaseNotes(releases, { receiptOnly: true }), []);
-  assert.equal(releases[0].id, "2026-12-31.1");
-  assert.equal(releases[0].deployedAt, "2026-12-31T06:28:53Z");
-  assert.equal(releases[0].deployedCommit, "375332e97fa9c239a5c50fa45a6a6308161c63a6");
-  assert.equal(releases[1].id, "2026-12-30.2");
+  assert.equal(releases[0].id, "2027-01-01.1");
+  assert.equal(releases[0].deployedAt, "2027-01-01T00:26:54Z");
+  assert.equal(releases[0].deployedCommit, "a180d7749c3b160128b35e86d0007e3900f306e3");
+  assert.equal(releases[1].id, "2026-12-31.1");
   assert.equal(releases.candidate, undefined);
   assert.ok(releases[0].highlights.length > 0);
-  assert.deepEqual(releases[0].categories.map(category => category.name), ["Asset Viewer", "Dialogue Viewer"]);
+  assert.deepEqual(releases[0].categories.map(category => category.name), ["Asset Viewer", "Dialogue Viewer", "Website"]);
 });
 
 test("confirmed-only receipt mode rejects a candidate", () => {
