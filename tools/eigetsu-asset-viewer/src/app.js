@@ -7076,7 +7076,10 @@ function buildMeshGroups(item){
   const filteredRows=()=>meshGroupState.filter(row=>matchesFilter(row)&&!isCollapsed(row));
 
   // Preset toolbar: the fresh-load default is All groups.
+  const groupLabel=(text,id)=>{const label=node("h4",text,"mesh-control-label");label.id=id;return label;};
+  const presetsLabel=groupLabel("Visibility presets","mesh-group-actions-label");
   const toolbar=node("div",undefined,"mesh-group-toolbar");toolbar.id="mesh-group-actions";
+  toolbar.setAttribute("role","group");toolbar.setAttribute("aria-labelledby",presetsLabel.id);
   const action=(label,title,handler)=>{
     const button=document.createElement("button");button.type="button";button.textContent=label;
     if(title)button.title=title;button.addEventListener("click",handler);toolbar.append(button);return button;
@@ -7103,7 +7106,11 @@ function buildMeshGroups(item){
   // The resolved set is an Inferred default, never the game default: no
   // initialization evidence exists (see model-state.js).
   const stateBar=node("div",undefined,"mesh-group-toolbar mesh-group-states");stateBar.id="mesh-group-states";
-  stateBar.append(node("span","Model state","mesh-group-field"));
+  const stateLabel=groupLabel("Model state","mesh-group-states-label");
+  stateBar.setAttribute("role","group");stateBar.setAttribute("aria-labelledby",stateLabel.id);
+  const advancedLabel=groupLabel("Advanced inferred","mesh-group-advanced-label");
+  const advancedBar=node("div",undefined,"mesh-group-toolbar mesh-group-states");advancedBar.id="mesh-group-advanced";
+  advancedBar.setAttribute("role","group");advancedBar.setAttribute("aria-labelledby",advancedLabel.id);
   const stateButtons={};
   let resetButton=null;
   for(const [action,label,title] of [
@@ -7113,7 +7120,6 @@ function buildMeshGroups(item){
     ["reset","Reset","Re-apply the inferred Default after manual changes."],
     ["coherent",COHERENT_LABEL,COHERENT_HINT],
     ["reference",REFERENCE_APPEARANCE_LABEL,referenceStateHint()]]) {
-    if(action==="coherent") stateBar.append(node("span","Advanced inferred","mesh-group-field mesh-group-advanced-label"));
     const button=document.createElement("button");button.type="button";
     button.id="mesh-state-"+action;button.textContent=label;button.title=title;
     button.addEventListener("click",()=>void chooseModelState(action));
@@ -7123,8 +7129,12 @@ function buildMeshGroups(item){
       if(action==="custom")button.disabled=!view.customSelection;
       stateButtons[action]=button;
     }
-    stateBar.append(button);
+    (action==="coherent"||action==="reference"?advancedBar:stateBar).append(button);
   }
+  // The static Default explanation stays in the live status for assistive
+  // technology; sighted users get this short line and "How presets work".
+  const stateBrief=node("p","Default is Inferred; the game default is Unknown.","field-note mesh-state-brief");
+  stateBrief.setAttribute("aria-hidden","true");
   const stateStatus=node("p",undefined,"field-note mesh-state-status");stateStatus.id="mesh-state-status";
   stateStatus.setAttribute("role","status");
   // Coherent preview: the plan is listed before anything is hidden, including
@@ -7140,6 +7150,8 @@ function buildMeshGroups(item){
     for(const [action,button] of Object.entries(stateButtons))
       button.setAttribute("aria-pressed",String(action===state));
     stateStatus.textContent=notice||(state==="reference"?referenceStateHint():defaultStateHint());
+    stateBrief.hidden=!!notice||state==="reference";
+    stateStatus.className="field-note mesh-state-status"+(stateBrief.hidden?"":" visually-hidden");
   }
   // Any manual edit is a new request: it invalidates a pending Default
   // resolution so its late result cannot replace the edit, records the
@@ -7565,7 +7577,7 @@ function buildMeshGroups(item){
     }catch(error){if(generation===view.generation)reportStatus(error.message);}
   }
 
-  list.append(toolbar,stateBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
+  list.append(presetsLabel,toolbar,stateLabel,stateBar,stateBrief,advancedLabel,advancedBar,stateStatus,coherentPreview,filters,listsBar,content,setsPanel);
   renderListControls();renderGroups();applyMeshGroups();
   const initialFolderGeneration=folderGeneration;
   // An inactive model's inspector was detached when the folder changed.
