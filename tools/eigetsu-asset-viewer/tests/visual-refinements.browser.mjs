@@ -80,6 +80,21 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
       try{await waitFor(()=>evaluate('document.querySelectorAll("#library-list .asset-row").length===2'),"synthetic folder",5000);}
       catch(error){throw Error(width+" "+theme+" "+await evaluate('JSON.stringify({status:document.querySelector("#folder-status").textContent,list:document.querySelector("#library-list").textContent,view:document.querySelector(".workspace").dataset.libraryView})')+" "+error.message);}
       await shot(`${width}-${theme}-folder`);
+      // Folder cards keep names identifiable at every width, without page overflow.
+      const cards=await evaluate(`[...document.querySelectorAll("#library-list .asset-row-wrap")].map(wrap=>{
+        const name=wrap.querySelector(".asset-name"),fav=wrap.querySelector(".fav-toggle").getBoundingClientRect();
+        return {card:wrap.getBoundingClientRect().width,name:name.getBoundingClientRect().width,
+          lines:Math.round(name.getBoundingClientRect().height/parseFloat(getComputedStyle(name).lineHeight||20)),fav:[fav.width,fav.height]};
+      })`);
+      for(const card of cards){
+        assert.ok(card.name>=120,width+" filename width "+JSON.stringify(card));
+        assert.ok(card.lines<=1,width+" filename wraps "+JSON.stringify(card));
+        assert.ok(card.fav[0]>=44&&card.fav[1]>=44,width+" favorite target "+JSON.stringify(card));
+      }
+      assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,width+" page overflow");
+      const hidden=await evaluate(`["#search","#type-filter",'[data-folder-layout="grid"]','[data-folder-layout="list"]','[data-folder-category="all"]',"#folder-connected-identity"]
+        .filter(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return r.width<2||r.height<2;})`);
+      assert.deepEqual(hidden,[],width+" folder controls visible");
       await evaluate('document.querySelector("#library-list .asset-row").click();true');
       await evaluate('document.querySelector("#folder-selection-open").click();true');
       await until('document.querySelector("#asset-title").textContent==="11111111.g1m"',"model preview");
@@ -108,6 +123,32 @@ test("Viewer visual refinements with synthetic assets", {timeout:180000}, async 
       await click("#inspector-tab-model");
       await until('document.querySelector("#inspector-tab-model").getAttribute("aria-selected")==="true"',"Appearance");
       await shot(`${width}-${theme}-appearance`);
+      // All three control groups are labelled and visible; long help is collapsed.
+      const controls=await evaluate(`(()=>{
+        const ids=["mesh-group-actions","mesh-group-states","mesh-group-advanced"];
+        const buttons=ids.flatMap(id=>[...document.getElementById(id).querySelectorAll("button")]);
+        return {labels:ids.map(id=>document.getElementById(document.getElementById(id).getAttribute("aria-labelledby")).textContent),
+          buttons:buttons.length,invisible:buttons.filter(b=>{const r=b.getBoundingClientRect();return r.width<2||r.height<2;}).map(b=>b.textContent),
+          small:buttons.filter(b=>b.getBoundingClientRect().height<${width<=600?44:32}).map(b=>b.textContent),
+          status:document.querySelector("#mesh-state-status").getBoundingClientRect().height,
+          statusText:document.querySelector("#mesh-state-status").textContent,
+          brief:document.querySelector(".mesh-state-brief").textContent,
+          helpOpen:document.querySelector("#mesh-groups .inspector-disclosure").open};
+      })()`);
+      assert.deepEqual(controls.labels,["Visibility presets","Model state","Advanced inferred"]);
+      assert.equal(controls.buttons,9);
+      assert.deepEqual(controls.invisible,[]);
+      assert.deepEqual(controls.small,[],width+" control height");
+      assert.ok(controls.status<=2,"static hint is not repeated visually");
+      assert.match(controls.statusText,/Inferred.*Verified.*Unknown/);
+      assert.match(controls.brief,/Inferred.*Unknown/);
+      assert.equal(controls.helpOpen,false);
+      if(width<=600){
+        const chrome=await evaluate(`({tabsTop:document.querySelector(".inspector-tabs").getBoundingClientRect().top,
+          back:document.querySelector("#tablet-inspector-back").getBoundingClientRect().height,
+          research:document.querySelector("#mode-research").getBoundingClientRect().height})`);
+        assert.ok(chrome.tabsTop<=130&&chrome.back>=44&&chrome.research>=44,"phone Inspector chrome "+JSON.stringify(chrome));
+      }
       await evaluate(`(()=>{const el=document.querySelector("#mesh-groups");el.scrollIntoView({block:"start"});return true})()`);
       await shot(`${width}-${theme}-scrolled`);
       assert.equal(await evaluate('getComputedStyle(document.querySelector(".mesh-group-counter")).marginLeft'),"0px");

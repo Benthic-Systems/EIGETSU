@@ -1583,11 +1583,12 @@
         <label class="field" id="g1mx-entry-label" hidden>Pack entry<select id="g1mx-entry"></select></label>
         <p class="field-note" id="g1mx-entry-note" hidden>G1MX packs embed complete G1M models. Pick one to preview it.</p>
         <label class="field">Submesh<select id="submesh" aria-describedby="submesh-note"><option value="-1">All submeshes</option></select></label>
-        <p id="submesh-note" class="field-note">Selecting a submesh frames its geometry in the preview.</p>
+        <p id="submesh-note" class="field-note visually-hidden">Selecting a submesh frames its geometry in the preview.</p>
         <div id="mesh-groups" hidden>
-          <p class="field-note">Choose which mesh groups to display, or expand a group to control its submeshes.</p>
           <details class="inspector-disclosure">
             <summary>How presets work</summary>
+            <p class="field-note">Choose which mesh groups to display, or expand a group to control its submeshes. Selecting a submesh frames its geometry in the preview.</p>
+            <p class="field-note">Default uses a matching approved reference when available, or shared folder parts (Inferred). Resolved GRP membership is Verified; the actual game default is Unknown.</p>
             <p class="field-note">Display only: presets, filters and saved sets change the preview, not exports or source files. <strong>Common:</strong> Default uses a matching approved neutral reference or folder parts when available; All shows every group; Custom restores your manual selection; Reset re-applies Default. <strong>Advanced (inferred):</strong> Main groups, Coherent and Reference appearance are viewer heuristics/reference aids. The game default is unknown and these selections may include shared accessories.</p>
           </details>
           <div id="mesh-group-list"></div>
