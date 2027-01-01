@@ -309,6 +309,15 @@
     return Object.freeze({ ...verified, sourceLength: source.size, resources });
   }
 
+  // Folder discovery may identify this supported archive index without
+  // loading any payload. The same built-in profile, bounded reads, digest and
+  // range checks as catalogue loading are required; never accept a caller's
+  // profile or treat a matching pathname as content identity.
+  async function verifyCatalogueIndex(source, cryptoProvider = globalThis.crypto) {
+    await readVerifiedResources(source, [], PROFILE, cryptoProvider);
+    return true;
+  }
+
   // The catalogue tables plus whatever further ordinals the caller's own
   // validation needs. Always the built-in PROFILE; never a caller's.
   async function readCatalogue(source, arch, extraOrdinals = [], cryptoProvider = globalThis.crypto) {
@@ -370,5 +379,5 @@
     return fixedTableRows(resource, { count, stride }, label || "Synthetic native table");
   }
 
-  return Object.freeze({ PROFILE, parseSummary, parseCinematics, parseArchive, readCatalogue, verifyArchiveIndexForTest, readVerifiedResourcesForTest, fixedTableRowsForTest });
+  return Object.freeze({ PROFILE, parseSummary, parseCinematics, parseArchive, readCatalogue, verifyCatalogueIndex, verifyArchiveIndexForTest, readVerifiedResourcesForTest, fixedTableRowsForTest });
 });

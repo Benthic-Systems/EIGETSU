@@ -3127,13 +3127,17 @@
       // container is reopened directly instead of walking the whole folder.
       if (savedFolder && savedFolder.index) {
         try {
-          const found = await api.locateInFolder(handle, savedFolder.index);
+          // The relative path is only a shortcut into this *new* handle.
+          // Even unchanged file metadata does not identify a directory handle.
+          const prior = savedFolder.index;
+          const containerPath = [handle.name || prior.folderName, ...prior.containerPath.split("/").slice(1)].join("/");
+          const found = await api.locateInFolder(handle, { ...prior, containerPath });
           if (isPendingSelection(attempt) && found && found.file) {
             hideRestore();
-            loadFile(found.file, savedFolder.index.containerPath, "folder", attempt,
-              "Reopened the saved dialogue container: " + savedFolder.index.containerPath,
-              (found.changed && persist)
-                ? { mode: "folder", handle, container: { path: savedFolder.index.containerPath, file: found.file } }
+            loadFile(found.file, containerPath, "folder", attempt,
+              "Reopened the saved dialogue container: " + containerPath,
+              persist && typeof handle.getFileHandle === "function"
+                ? { mode: "folder", handle, container: { path: containerPath, file: found.file } }
                 : null, { handle });
             return;
           }
@@ -3247,13 +3251,15 @@
   function findSavedContainer(listing) {
     const saved = savedFolder && savedFolder.index;
     if (!saved || !listing) return null;
-    const segments = saved.containerPath.split("/").filter(Boolean);
-    const name = segments[segments.length - 1];
-    const tail = segments.slice(-2).join("/");
-    const matches = listing.filter(item => item.name === name ||
-      (item.path && (item.path === saved.containerPath || item.path.endsWith("/" + tail))));
-    if (!matches.length) return null;
-    return matches.find(item => item.file && item.file.size === saved.size && item.file.lastModified === saved.lastModified) || matches[0];
+    // A file list cannot prove directory identity. Only reuse an unambiguous
+    // relative path within that selection, never just a basename, suffix or
+    // equal size/timestamp. Missing/duplicate paths require content discovery.
+    const relative = value => typeof value === "string" && value.includes("/")
+      ? value.split("/").slice(1).join("/") : "";
+    const savedRelative = relative(saved.containerPath);
+    if (!savedRelative) return null;
+    const matches = listing.filter(item => item.file && relative(item.path) === savedRelative);
+    return matches.length === 1 ? matches[0] : null;
   }
 
   // Records the container identity even when the browser kept no directory
@@ -3264,10 +3270,10 @@
     if (!isCommittedFolder(token, candidate)) return;
     if (candidate && (container.file !== candidate.file || (container.path || "") !== (candidate.path || ""))) return;
     if ($("folder-remember") && !$("folder-remember").checked) return;
-    // A handle belongs to the folder it was chosen for: never pair it with a
-    // different selection (the Asset Viewer requires the folder name to match).
-    const previous = savedFolder;
-    const handle = previous && previous.dir && previous.index.folderName === folderName ? previous.dir : null;
+    // A file list provides no directory handle. A basename or matching file
+    // metadata cannot prove it belongs to a previously selected native handle.
+    // Persist only the index, so reopening must explicitly reselect the folder.
+    const handle = null;
     const record = {
       version: 1,
       folderName: folderName || "Game folder",

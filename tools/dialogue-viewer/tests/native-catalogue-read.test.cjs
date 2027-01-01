@@ -82,3 +82,18 @@ test("the worker answers an unknown file with one error and no result", async ()
   assert.equal(messages[0].type, "error");
   assert.match(messages[0].message, /file size does not match/);
 });
+
+
+test("production index-only verification uses the built-in profile and rejects a bad fingerprint after two bounded reads", async () => {
+  const profile = native.PROFILE;
+  const indexLength = profile.archiveEntryCount * 32;
+  const reads = [];
+  const source = { size: profile.archiveIndexOffset + indexLength, async read(offset, length) {
+    reads.push([offset,length]);
+    const bytes = Buffer.alloc(length);
+    if (offset === 0) { bytes.write("ARCH", 0, "ascii"); bytes.writeUInt32LE(profile.archiveVersion,4); bytes.writeUInt32LE(profile.archiveEntryCount,0x14); bytes.writeUInt32LE(profile.archiveIndexOffset,0x18); }
+    return bytes;
+  } };
+  await assert.rejects(native.verifyCatalogueIndex(source,webcrypto), /index SHA-256 does not match/);
+  assert.deepEqual(reads, [[0,32],[profile.archiveIndexOffset,indexLength]]);
+});
