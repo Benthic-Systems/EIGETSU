@@ -266,8 +266,8 @@ test("no verdict is authoritative while the layout is unverified", () => {
   assert.ok(seen > 50);
 });
 
-test("a compiler-produced fixture confirms the assumed layout",
-  {todo: "PREREQUISITE: needs an approved compiler-produced SM5.0 blob with independently known bindings"});
+test("compiler-produced coverage of every interpreted layout and token field",
+  {todo: "PREREQUISITE: independent compiler coverage beyond the bounded tested subset"});
 
 test("nothing compared is UNKNOWN", () => {
   for (const options of [{}, {rdef: null}, {code: [dclTexture(0)]}, {rdef: {bindings: [texture(0)]}}]) {
