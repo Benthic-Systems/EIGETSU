@@ -5,8 +5,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 // Loads arch-core.js and game-folder.js in one browser-like VM context.
-function loadApi() {
-  const sandbox = { console, TextEncoder, TextDecoder };
+function loadApi({ native, integration } = {}) {
+  const sandbox = { console, TextEncoder, TextDecoder, DialogueNativeCatalogue: native, DialogueNativeCatalogueIntegration: integration };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   for (const file of ["arch-core.js", "game-folder.js"]) {
@@ -260,4 +260,81 @@ test("discovery reports when no ARCH container exists", async () => {
   const result = await api.discoverFromFiles([{ path: "Game/x.bin", name: "x.bin", file: fakeFile(Buffer.from("nope"), "x.bin") }], {});
   assert.equal(result.container, null);
   assert.equal(result.reason, "no ARCH container found");
+});
+
+
+test("discovery refuses a tie between indistinguishable dialogue archive candidates", async () => {
+  const text = container([Buffer.from([1, 2, 3]), resource(["one", "two", "three"], 24), Buffer.from([9, 9])]);
+  const listing = ["Game/copy-one/a.bin", "Game/copy-two/a.bin"].map(path => ({path, name: "a.bin", file: fakeFile(text, "a.bin")}));
+  for (const order of [listing, [...listing].reverse()]) {
+    const result = await api.discoverFromFiles(order);
+    assert.equal(result.container, null);
+    assert.equal(result.archCandidates, 2);
+    assert.match(result.reason, /ambiguous/i);
+  }
+});
+
+
+// The actual fingerprint gate is separately tested by native-catalogue-read.
+// This injected verifier tests only routing and selection precedence without
+// creating or storing any protected archive data in the public fixtures.
+function knownProfileApi(accepted, checks) {
+  const integration = {
+    CATALOGUE_PATH: "native/catalogue.bin",
+    isVerifiedCataloguePath: p => p === "native/catalogue.bin" || p.endsWith("/native/catalogue.bin")
+  };
+  const native = { verifyCatalogueIndex: async source => {
+    checks.push(source.size);
+    if (source.size !== accepted) throw new Error("synthetic mismatch");
+    return true;
+  } };
+  return loadApi({ native, integration });
+}
+
+test("discovery prefers only a verified known index over equally plausible candidates", async () => {
+  const accepted = container([resource(["known", "profile"], 24)]);
+  const decoy = container([resource(["unverified", "longer", "candidate"], 24)]);
+  const known = { path: "Game/native/catalogue.bin", name: "catalogue.bin", file: fakeFile(accepted, "catalogue.bin") };
+  const other = { path: "Game/unknown/other.bin", name: "other.bin", file: fakeFile(decoy, "other.bin") };
+  for (const order of [[other, known], [known, other]]) {
+    const checks = [], api = knownProfileApi(accepted.length, checks);
+    const result = await api.discoverFromFiles(order);
+    assert.equal(result.container.path, known.path);
+    assert.equal(result.container.verifiedProfile, true);
+    assert.deepEqual(checks, [accepted.length], "only an exact catalogue path gets profile priority");
+  }
+});
+
+test("an unverified file at the catalogue pathname does not gain priority", async () => {
+  const accepted = container([resource(["unrelated", "profile"], 24)]);
+  const invalid = container([Buffer.from([1, 2, 3])]);
+  const dialogue = container([resource(["generic", "dialogue", "candidate"], 24)]);
+  const checks = [], api = knownProfileApi(accepted.length, checks);
+  const result = await api.discoverFromFiles([
+    {path:"Game/native/catalogue.bin",name:"catalogue.bin",file:fakeFile(invalid,"catalogue.bin")},
+    {path:"Game/other/dialogue.bin",name:"dialogue.bin",file:fakeFile(dialogue,"dialogue.bin")}
+  ]);
+  assert.equal(result.container.path,"Game/other/dialogue.bin");
+  assert.equal(result.container.verifiedProfile,undefined);
+  assert.deepEqual(checks,[invalid.length]);
+});
+
+test("multiple verified catalogue paths are ambiguous rather than enumeration ordered", async () => {
+  const accepted = container([resource(["known", "profile"], 24)]);
+  const checks = [], api = knownProfileApi(accepted.length, checks);
+  const result = await api.discoverFromFiles(["Game/one/native/catalogue.bin", "Game/two/native/catalogue.bin"].map(path => ({path,name:"catalogue.bin",file:fakeFile(accepted,"catalogue.bin")})));
+  assert.equal(result.container,null);
+  assert.match(result.reason,/ambiguous/i);
+  assert.deepEqual(checks,[accepted.length,accepted.length]);
+});
+
+test("native folder selection can verify the exact relative path without enumerating unrelated files", async () => {
+  const accepted = container([resource(["known", "profile"], 24)]);
+  const checks = [], api = knownProfileApi(accepted.length, checks);
+  const root = fakeDirectory("Game", { native: fakeDirectory("native", { "catalogue.bin": { async getFile(){ return fakeFile(accepted,"catalogue.bin"); } } }) });
+  root.entries = () => { throw new Error("no walk needed"); };
+  const result = await api.discoverContainer(root);
+  assert.equal(result.container.path,"Game/native/catalogue.bin");
+  assert.equal(result.container.verifiedProfile,true);
+  assert.deepEqual(checks,[accepted.length]);
 });

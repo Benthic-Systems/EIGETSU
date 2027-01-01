@@ -18,6 +18,7 @@
   const TABLE_HEAD = 16;
   const MAX_SAMPLES = 800;
   const MAX_HITS = 12;
+  const MAX_PROFILE_CANDIDATES = 8;
 
   const pathLike = value => typeof value === "string" && value.length > 0 && value.length <= 4096;
   const countLike = value => Number.isSafeInteger(value) && value >= 0;
@@ -143,8 +144,42 @@
     return { entries: archive.count, samples, plausible, confirmed };
   }
 
+  // The known relative path is only a hint. Verify the immutable supported
+  // ARCH index (not every payload) before choosing it over heuristic scores.
+  function catalogueProfileAvailable() {
+    return root.DialogueNativeCatalogueIntegration && root.DialogueArch &&
+      typeof root.DialogueNativeCatalogueIntegration.isVerifiedCataloguePath === "function" &&
+      typeof root.DialogueNativeCatalogue?.verifyCatalogueIndex === "function";
+  }
+
+  async function verifiedCatalogueFile(file, shouldContinue) {
+    if (!shouldContinue()) throw new Error("Folder reading was stopped.");
+    let verified = false;
+    try {
+      verified = await root.DialogueNativeCatalogue.verifyCatalogueIndex(root.DialogueArch.openSource(file));
+    } catch { /* an unsupported or changed archive is not a verified match */ }
+    if (!shouldContinue()) throw new Error("Folder reading was stopped.");
+    return verified === true;
+  }
+
   async function discoverFromFiles(allFiles, { shouldContinue = () => true, onProgress = () => {} } = {}) {
     const files = allFiles.filter(item => /\.bin$/i.test(item.name));
+    if (catalogueProfileAvailable()) {
+      const known = files.filter(item => item.file && root.DialogueNativeCatalogueIntegration.isVerifiedCataloguePath(item.path));
+      // Refuse a large number of known path copies before doing bounded index
+      // reads for each; do not pick one merely because it was enumerated first.
+      if (known.length > MAX_PROFILE_CANDIDATES) return { container: null, scanned: 0, archCandidates: 0,
+        reason: "ambiguous catalogue paths; select one explicitly" };
+      let verified = null, scanned = 0;
+      for (const item of known) {
+        scanned++;
+        if (!await verifiedCatalogueFile(item.file, shouldContinue)) continue;
+        if (verified) return { container: null, scanned, archCandidates: 2,
+          reason: "ambiguous verified catalogue copies; select one explicitly" };
+        verified = item;
+      }
+      if (verified) return { container: { ...verified, verifiedProfile: true }, scanned, archCandidates: 1 };
+    }
     const candidates = [];
     for (let i = 0; i < files.length; i++) {
       if (!shouldContinue()) throw new Error("Folder reading was stopped.");
@@ -159,6 +194,7 @@
     }
     if (!candidates.length) return { container: null, scanned: files.length, archCandidates: 0, reason: "no ARCH container found" };
     let best = null;
+    let equallyRanked = 0;
     for (let i = 0; i < candidates.length; i++) {
       if (!shouldContinue()) throw new Error("Folder reading was stopped.");
       onProgress({ phase: "probe", done: i, total: candidates.length, path: candidates[i].path });
@@ -166,15 +202,42 @@
       try { probe = await probeContainer(candidates[i].file, { shouldContinue }); }
       catch (error) { probe = { error: error.message, entries: 0, samples: 0, plausible: 0, confirmed: 0 }; }
       const item = { ...candidates[i], ...probe };
-      if (!best || item.confirmed > best.confirmed || (item.confirmed === best.confirmed && item.plausible > best.plausible)) best = item;
+      if (!best || item.confirmed > best.confirmed || (item.confirmed === best.confirmed && item.plausible > best.plausible)) {
+        best = item;
+        equallyRanked = 1;
+      } else if (item.confirmed === best.confirmed && item.plausible === best.plausible) {
+        equallyRanked++;
+      }
     }
     if (best.confirmed === 0 && best.plausible === 0 && candidates.length > 1) {
       return { container: null, scanned: files.length, archCandidates: candidates.length, reason: "none of the ARCH containers looks like dialogue text" };
+    }
+    // Probe scores are heuristic, not identity. Never resolve a tied score by
+    // directory enumeration order or assume two similarly shaped files match.
+    if (equallyRanked > 1) {
+      return { container: null, scanned: files.length, archCandidates: candidates.length,
+        reason: "ambiguous dialogue containers; select one explicitly" };
     }
     return { container: best, scanned: files.length, archCandidates: candidates.length };
   }
 
   async function discoverContainer(top, options = {}) {
+    const shouldContinue = options.shouldContinue || (() => true);
+    // Native directory handles can open the exact relative catalogue path
+    // without listing the game's other files. Missing or unsupported profiles
+    // still use generic content discovery (and never guess on a score tie).
+    if (catalogueProfileAvailable() && typeof top?.getDirectoryHandle === "function" && typeof top?.getFileHandle === "function") {
+      const relative = root.DialogueNativeCatalogueIntegration.CATALOGUE_PATH;
+      const containerPath = (top.name || "folder") + "/" + relative;
+      if (!shouldContinue()) throw new Error("Folder reading was stopped.");
+      let found;
+      try { found = await locateInFolder(top, { containerPath, size: -1, lastModified: -1 }); }
+      catch { /* unsupported direct lookup; the generic walk can still work */ }
+      if (!shouldContinue()) throw new Error("Folder reading was stopped.");
+      if (found?.file && await verifiedCatalogueFile(found.file, shouldContinue)) {
+        return { container: { path: containerPath, name: found.file.name, file: found.file, verifiedProfile: true }, scanned: 1, archCandidates: 1 };
+      }
+    }
     return discoverFromFiles(await walkFiles(top, options), options);
   }
 

@@ -679,3 +679,88 @@ test("folder persistence gate: an invalid changed remembered-path shortcut canno
     assert.match(reconnect.get("folder-status").textContent, /The ARCH file is too short/);
   }
 });
+
+// A different browser selection may use the same display folder name and file
+// metadata. The accepted file list has no permission-bearing directory handle.
+// Persisting an unrelated handle would restore the previous folder next visit.
+test("folder provenance: same-name file-list selection persists metadata only", async () => {
+  for (const directory of entries) {
+    const saved = { version: 1, folderName: "SameName", containerPath: "SameName/data/dialogue.bin", size: 13, lastModified: 1 };
+    const oldDir = { name: "SameName", kind: "directory" };
+    const folderApi = persistenceFolderApi({ revision: 3, saved: { index: saved, dir: oldDir }, accessState: async () => "prompt" });
+    const { viewer, get, workers } = createViewer(directory, { folderApi });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    get("folder-remember").checked = true;
+    const file = { name: "dialogue.bin", size: 13, lastModified: 1 };
+    await viewer.connectFiles([{ path: saved.containerPath, name: file.name, file }]);
+    await waitForWorker(workers);
+    assert.equal(folderApi.calls.length, 0);
+    workers[0].fire("message", doneMessage(ROWS));
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(folderApi.calls.length, 1);
+    assert.equal(folderApi.calls[0].dir, null, "a name match is not directory identity");
+    assert.equal(folderApi.calls[0].record.containerPath, saved.containerPath);
+    assert.equal(viewer.sourceSelection().committed.kind, "folder");
+  }
+});
+
+test("folder provenance: reselecting an unchanged path persists the newly chosen handle", async () => {
+  for (const directory of entries) {
+    for (const name of ["SameName", "RenamedRoot"]) {
+      const saved = { version: 1, folderName: "SameName", containerPath: "SameName/data/dialogue.bin", size: 13, lastModified: 1 };
+      const oldDir = { name: "SameName", kind: "directory" };
+      const freshDir = { name, kind: "directory", getFileHandle: async () => ({}) };
+      const file = { name: "dialogue.bin", size: 13, lastModified: 1 };
+      let opened;
+      const folderApi = persistenceFolderApi({ revision: 3, saved: { index: saved, dir: oldDir }, accessState: async () => "prompt",
+        locateInFolder: async (handle, index) => { opened = { handle, index }; return { file }; } });
+      const { viewer, get, workers } = createViewer(directory, { folderApi });
+      await new Promise(resolve => setTimeout(resolve, 15));
+      get("folder-remember").checked = true;
+      await viewer.connectHandle(freshDir);
+      await waitForWorker(workers);
+      assert.equal(folderApi.calls.length, 0);
+      workers[0].fire("message", doneMessage(ROWS));
+      await new Promise(resolve => setTimeout(resolve, 15));
+      assert.equal(folderApi.calls.length, 1, "the selected handle must replace the old handle after validation");
+      assert.equal(opened.handle, freshDir);
+      assert.equal(opened.index.containerPath, name + "/data/dialogue.bin");
+      assert.equal(folderApi.calls[0].dir, freshDir);
+      assert.equal(folderApi.calls[0].record.folderName, name);
+      assert.equal(folderApi.calls[0].record.containerPath, name + "/data/dialogue.bin");
+      assert.equal(viewer.sourceSelection().committed.path, name + "/data/dialogue.bin");
+    }
+  }
+});
+
+test("folder provenance: saved path reuse requires one exact relative path, not a matching basename or tail", async () => {
+  for (const directory of entries) {
+    const saved = { version: 1, folderName: "Previous", containerPath: "Previous/nested/data/dialogue.bin", size: 13, lastModified: 1 };
+    const folderApi = persistenceFolderApi({ saved: { index: saved, dir: null } });
+    const { viewer, workers } = createViewer(directory, { folderApi });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    const listing = ["Current/incorrect/data/dialogue.bin", "Current/nested/data/dialogue.bin"].map(path => ({path, name: "dialogue.bin", file: { name: "dialogue.bin", size: 13, lastModified: 1 }}));
+    await viewer.connectFiles(listing);
+    await waitForWorker(workers);
+    assert.equal(workers[0].messages[0].file, listing[1].file, "same filename, tail and size are not enough");
+    workers[0].fire("message", doneMessage(ROWS));
+    assert.equal(viewer.sourceSelection().committed.path, listing[1].path);
+  }
+});
+
+test("folder provenance: missing or duplicate relative path falls back to content discovery", async () => {
+  for (const directory of entries) {
+    for (const paths of [["Current/first/dialogue.bin", "Current/second/dialogue.bin"], ["Current/nested/data/dialogue.bin", "Current/nested/data/dialogue.bin"]]) {
+      const saved = { version: 1, folderName: "Previous", containerPath: "Previous/nested/data/dialogue.bin", size: 13, lastModified: 1 };
+      let discoveryCalls = 0;
+      const folderApi = persistenceFolderApi({ saved: { index: saved, dir: null }, discoverFromFiles: async () => { discoveryCalls++; return { container: null, reason: "ambiguous" }; } });
+      const { viewer, workers } = createViewer(directory, { folderApi });
+      await new Promise(resolve => setTimeout(resolve, 15));
+      const listing = paths.map(path => ({path, name: "dialogue.bin", file: { name: "dialogue.bin", size: 13, lastModified: 1 }}));
+      await viewer.connectFiles(listing);
+      assert.equal(discoveryCalls, 1);
+      assert.equal(workers.length, 0, "a duplicate/missing relative path must not guess a file");
+      assert.equal(viewer.sourceSelection().committed, null);
+    }
+  }
+});
