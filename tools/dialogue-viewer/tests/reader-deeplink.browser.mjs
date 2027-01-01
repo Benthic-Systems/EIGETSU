@@ -110,12 +110,6 @@ async function checkEntry(t, entry) {
   await evaluate("document.querySelector('.reader-reveal').click()");
   assert.equal(await evaluate("document.querySelector('.reader-reveal').getAttribute('aria-expanded')"), "true");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await evaluate(`(() => { const s=document.createElement('style'); s.id='reader-before-regression'; s.textContent=':root[data-mode="reader"] body{height:100dvh!important;overflow:hidden!important}:root[data-mode="reader"] .workspace{height:calc(100dvh - 146px)!important;min-height:0!important}:root[data-mode="reader"] .main-content{display:flex!important;flex-direction:column!important;min-height:0!important}:root[data-mode="reader"] .main-inner{height:auto!important;flex:1 1 auto!important;min-height:0!important;overflow:hidden!important}:root[data-mode="reader"] .virtual{height:auto!important;flex:1 1 0!important;min-height:200px!important}';document.head.append(s) })()`);
-  const before = await evaluate("(() => ({overflow:getComputedStyle(document.body).overflowY, bodyHeight:document.body.scrollHeight}))()");
-  assert.equal(before.overflow, "hidden", "baseline locks the mobile page scroll");
-  const beforeShot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
-  await writeFile(path.join(os.tmpdir(), `eigetsu-reader-${entry.path.includes('/tools/') ? 'source' : 'site'}-390-before.png`), Buffer.from(beforeShot.data, "base64"));
-  await evaluate("document.getElementById('reader-before-regression').remove()");
   for (const [width, height] of [[390, 844], [1366, 900], [1920, 1080]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await new Promise(resolve => setTimeout(resolve, 120));
@@ -123,11 +117,11 @@ async function checkEntry(t, entry) {
     if (width === 390) {
       const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
       await writeFile(path.join(os.tmpdir(), `eigetsu-reader-${entry.path.includes('/tools/') ? 'source' : 'site'}-390.png`), Buffer.from(shot.data, "base64"));
-      assert.equal(geometry.overflow, "auto");
-      assert.ok(geometry.bodyHeight > height);
-      await evaluate("scrollTo(0, document.body.scrollHeight)");
-      const bottom = await evaluate("document.querySelector('.reader-position').getBoundingClientRect().bottom");
-      assert.ok(bottom <= height, `mobile progress rail is visible after scrolling (${bottom}px)`);
+      // One scroll surface: the page is fixed, the list scrolls, and the
+      // progress rail is on screen without scrolling the page at all.
+      assert.equal(geometry.overflow, "hidden");
+      assert.ok(geometry.bodyHeight <= height, `the page does not scroll (${geometry.bodyHeight}px)`);
+      assert.ok(geometry.positionBottom <= height, `mobile progress rail is visible (${geometry.positionBottom}px)`);
     }
     const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
     await writeFile(path.join(os.tmpdir(), `eigetsu-reader-${entry.path.includes('/tools/') ? 'source' : 'site'}-${width}.png`), Buffer.from(shot.data, "base64"));

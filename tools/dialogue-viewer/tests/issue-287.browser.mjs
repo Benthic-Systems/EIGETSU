@@ -376,6 +376,8 @@ async function runEntry(t, entry) {
   // Scrolling within a section moves the reading line and progress honestly.
   // Wait for the real scroll and virtual-row measurement to settle before
   // reading the position, instead of assuming a fixed number of frames.
+  // A short window, so the two lines overflow and there is something to scroll.
+  await setViewport(1280, 360);
   await evaluate("document.querySelector('.reader-toc-entry').click()");
   // Drive the real scroll and wait for virtual-row measurement to settle:
   // an explicit renderWindow + updateReaderPosition pass keeps the position

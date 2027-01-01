@@ -122,7 +122,8 @@ const SET_SYNTHETIC_D2 = `(() => {
 test("selected D2 anchors align by exact identity, show source nameplates and scroll independently", async t => {
   for (const entry of ["/tools/dialogue-viewer/fatesr.html", "/website/dialogue/"]) {
     await t.test(entry, async t => {
-      const { send, evaluate } = await openPage(t, entry);
+      // Short enough that the five anchor lines overflow and must scroll.
+      const { send, evaluate } = await openPage(t, entry, { width: 1920, height: 720 });
       const setup = await evaluate(SET_SYNTHETIC_D2);
       assert.equal(setup.count, "5");
       assert.equal(setup.cards, 5);

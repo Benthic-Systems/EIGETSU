@@ -760,7 +760,15 @@
       const meta = element("span", "reader-toc-meta");
       meta.append(evidenceChip(entry.chip), element("span", "reader-toc-count", number(entry.count)));
       button.append(element("span", "reader-toc-label", entry.label), meta);
-      button.addEventListener("click", () => selectReaderChapter(entry.value));
+      button.addEventListener("click", () => {
+        selectReaderChapter(entry.value);
+        if (typeof innerWidth !== "number" || innerWidth >= 901) return;
+        const drawer = $("sidebar");
+        if (!drawer || !drawer.classList.contains("is-open")) return;
+        closeDrawer();
+        const list = $("result-list");
+        if (list && typeof list.focus === "function") list.focus({ preventScroll: true });
+      });
       readerTocButtons.set(entry.value, button);
       root.append(button);
     }
@@ -3466,14 +3474,13 @@
     }
     if ($("mobile-filter-toggle") && $("sidebar")) {
       $("mobile-filter-toggle").addEventListener("click", () => {
-        const open = $("sidebar").classList.toggle("is-open");
-        $("mobile-filter-toggle").setAttribute("aria-expanded", String(open));
+        if ($("sidebar").classList.contains("is-open")) { dismissDrawer(); return; }
+        $("sidebar").classList.add("is-open");
+        $("mobile-filter-toggle").setAttribute("aria-expanded", "true");
       });
       window.addEventListener("keydown", event => {
         if (event.key !== "Escape" || !$("sidebar").classList.contains("is-open")) return;
-        $("sidebar").classList.remove("is-open");
-        $("mobile-filter-toggle").setAttribute("aria-expanded", "false");
-        if (typeof $("mobile-filter-toggle").focus === "function") $("mobile-filter-toggle").focus();
+        dismissDrawer();
       });
     }
     if ($("restore-connect")) $("restore-connect").addEventListener("click", () => void reconnectFolder(false));
@@ -3526,6 +3533,19 @@
       });
     }
     // ---- Reader controls -------------------------------------------------
+    const options = $("reader-options");
+    if (options && typeof options.querySelector === "function") {
+      options.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !options.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        options.open = false;
+        options.querySelector("summary").focus();
+      });
+      document.addEventListener("pointerdown", event => {
+        if (options.open && !options.contains(event.target)) options.open = false;
+      });
+    }
     if ($("catalogue-reader-return")) $("catalogue-reader-return").addEventListener("click", returnToReader);
     if ($("reader-language")) $("reader-language").addEventListener("change", event => {
       const value = Number(event.target.value);
@@ -3871,14 +3891,13 @@
     card.dataset.eventId = line.eventId || "";
     if (index >= 0) {
       card.dataset.corpusIndex = String(index);
-      // Source nameplates only: literal localized name-table strings, never
-      // inferred speaker names. A missing or ambiguous nameplate stays empty.
-      const nameplate = readerNameplateNode(index);
-      if (nameplate) card.append(nameplate);
     }
     const tables = (line.languageRows || []).map(row => row.index);
     const source = element("p", "catalogue-line-source");
-    source.append(element("span", "", "Row " + line.lineIndex + (tables.length ? " · tables " + tables[0] + "–" + tables[tables.length - 1] : "")));
+    source.append(element("span", "", "Row " + line.lineIndex));
+    // The table range is repeated provenance: kept in the accessibility tree
+    // here and listed in full under "Source and row IDs".
+    if (tables.length) source.append(element("span", "catalogue-line-tables", " · tables " + tables[0] + "–" + tables[tables.length - 1]));
     if (index >= 0) {
       const context = element("button", "text-button catalogue-line-context", "Read in context");
       context.type = "button";
@@ -3890,6 +3909,10 @@
       source.append(context);
     }
     card.append(source);
+    // Source nameplates only: literal localized name-table strings, never
+    // inferred speaker names. A missing or ambiguous nameplate stays empty.
+    const nameplate = index >= 0 ? readerNameplateNode(index) : null;
+    if (nameplate) card.append(nameplate);
     const text = line.texts && line.texts[primary] || "";
     const main = element("p", "reader-primary" + (primary === 0 ? " ja" : ""));
     if (isPlaceholderText(text)) { main.classList.add("missing"); main.textContent = MISSING_TEXT; }
@@ -4059,6 +4082,14 @@
     if (body && typeof body.focus === "function") body.focus({ preventScroll: true });
     const panel = $("catalogue-reader-detail");
     if (panel && typeof panel.scrollIntoView === "function") panel.scrollIntoView({ block: "nearest" });
+  }
+
+  // Closing the drawer by hand returns focus to whatever opens it again: the
+  // Reader hides the drawer's own toggle while it is closed.
+  function dismissDrawer() {
+    closeDrawer();
+    const opener = state.mode === "reader" && $("reader-contents") ? $("reader-contents") : $("mobile-filter-toggle");
+    if (opener && typeof opener.focus === "function") opener.focus();
   }
 
   function closeDrawer() {
