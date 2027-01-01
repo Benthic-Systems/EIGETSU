@@ -164,7 +164,7 @@ describe("reader behind a catalogue entry", { concurrency: true }, () => { for (
     assert.ok(box.scrolls, "entry text scrolls");
     assert.ok(box.height >= height * (height < 700 ? 0.35 : 0.45), "visible text height " + box.height + " of " + height);
     assert.ok(width < 900 || box.bottom <= height, "ends inside the window: " + box.bottom);
-    if (width < 900) assert.equal(await evaluate("(() => { const f = document.querySelector('.eigetsu-site-footer'); return !f || f.getBoundingClientRect().top >= document.getElementById('catalogue-reader-detail').getBoundingClientRect().bottom; })()"), true, "the footer starts below the entry");
+    if (width < 900) assert.equal(await evaluate("(() => { const f = document.querySelector('.eigetsu-site-footer'); return !f || !f.getClientRects().length || f.getBoundingClientRect().top >= document.getElementById('catalogue-reader-detail').getBoundingClientRect().bottom; })()"), true, "the footer starts below the entry");
     assert.ok(box.wide <= 0, "no sideways overflow");
     const tops = "({ page: Math.round(scrollY), side: Math.round(document.getElementById('sidebar').scrollTop), text: Math.round(document.getElementById('catalogue-reader-detail-body').scrollTop) })";
     const start = await evaluate(tops);

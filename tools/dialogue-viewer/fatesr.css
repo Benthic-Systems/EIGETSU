@@ -213,15 +213,25 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .story-heading .field-note { margin: 0; }
 
 /* ---- Reader: continuous reading document -------------------------------- */
+/* A long-form reading page: one quiet header row, then a single unboxed text
+   column on the page surface. */
+:root { --reader-serif: Charter, "Iowan Old Style", "Source Serif 4", Cambria, Georgia, "Times New Roman", serif; }
 :root[data-mode="reader"] .hero { display: none; }
-:root[data-mode="reader"] .results { margin-top: 8px; }
-:root[data-mode="reader"] .virtual-window { gap: 0; max-width: var(--reader-measure, 68ch); margin-inline: auto; }
+:root[data-mode="reader"] .results { margin-top: 0; }
 :root[data-mode="reader"] .search-meta { display: none; }
 :root[data-mode="reader"] .results-header { display: none; }
 :root[data-mode="reader"] .virtual { min-height: 320px; max-height: none; }
 /* Source management stays one click away (the topbar's Open game folder and
    the Research mode) instead of dominating the reading rail. */
 :root[data-mode="reader"] #source-block { display: none; }
+:root[data-mode="reader"] .mode-note { display: none; }
+:root[data-mode="reader"] .modebar { min-height: 0; padding-block: 5px; }
+/* The measure is counted in characters of the reading face itself, so it holds
+   at every text size. The added rem is the column's own side padding. */
+:root[data-mode="reader"] .virtual-window {
+  gap: 0; margin-inline: auto; font-family: var(--reader-serif); font-size: var(--reader-size, 17px);
+  max-width: calc(var(--reader-measure, 68ch) + 2rem);
+}
 
 /* One scroll surface: the reading list fills the window and the contents
    rail scrolls independently, so the page itself never scrolls. */
@@ -233,18 +243,21 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   :root[data-mode="reader"] body > .workspace { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
   :root[data-mode="reader"] body > .eigetsu-site-footer { display: none; }
   :root[data-mode="reader"] .main-content { min-height: 0; }
-  :root[data-mode="reader"] .main-inner { height: 100%; min-height: 0; padding-top: 12px; padding-bottom: 12px; }
-  :root[data-mode="reader"] .results { flex: 1 1 0; min-height: 0; margin-top: 0; }
+  :root[data-mode="reader"] .main-inner { height: 100%; min-height: 0; padding-top: 10px; padding-bottom: 8px; }
+  :root[data-mode="reader"] .results { flex: 1 1 0; min-height: 0; }
   :root[data-mode="reader"] .virtual { flex: 1 1 0; min-height: 0; }
   :root[data-mode="reader"] .sidebar { height: 100%; overflow-y: auto; }
   :root[data-mode="reader"] .sidebar-inner { position: static; max-height: none; overflow: visible; }
 }
 
-.reader-doc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
-.reader-doc-title { display: flex; align-items: baseline; gap: 10px; }
-.reader-doc-title .section-kicker { margin: 0; font-size: 9px; }
-.reader-doc-title h1 { margin: 0; font: 500 21px/1.15 var(--serif); letter-spacing: -.02em; }
-.reader-doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 11px; }
+:root[data-mode="reader"] #mode-reader {
+  position: relative; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 20px; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft);
+}
+.reader-doc-head { display: grid; gap: 1px; flex: 1 1 250px; min-width: 0; }
+.reader-doc-title .section-kicker { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.reader-doc-title h1 { margin: 0; font: 500 22px/1.2 var(--serif); letter-spacing: -.01em; overflow-wrap: break-word; }
+.reader-doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--muted); font-size: 11px; }
 .evidence-chip {
   display: inline-flex; align-items: center; border: 1px solid currentColor; border-radius: 999px;
   padding: 1px 7px; font-size: 10px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
@@ -254,45 +267,67 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .evidence-chip.provisional { color: var(--eigetsu-status-danger-text); }
 .evidence-chip.unknown, .evidence-chip.source { color: var(--muted); }
 
-.reader-settings {
-  position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center;
-  gap: 6px 12px; padding: 7px 10px; margin-bottom: 8px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+/* Always on screen beside the text, whatever view or options are open. */
+.reader-nameplate-cue { order: 3; flex-basis: 100%; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.reader-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; flex: 0 1 auto; max-width: 100%; }
+.reader-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.reader-field select.compact { width: auto; min-width: 108px; margin: 0; min-height: 30px; font-size: 12px; padding: 3px 22px 3px 8px; }
+.reader-search { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; min-width: 0; }
+/* The field's name stays in the accessibility tree; the placeholder shows it. */
+.reader-search .reader-field { font-size: 0; gap: 0; }
+.reader-search input { box-sizing: border-box; width: min(230px, 100%); min-width: 0; min-height: 32px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font: 13px var(--sans); }
+.reader-search-status { order: -1; color: var(--muted); font-size: 11px; }
+.reader-search .reader-contents-button { display: inline-flex; align-items: center; }
+/* Nothing to clear and nothing to count until something is typed. */
+.reader-search:has(input:placeholder-shown) .reader-contents-button { display: none; }
+.reader-search:has(input:placeholder-shown) .reader-search-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.reader-options { position: relative; }
+.reader-options-summary {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; box-sizing: border-box; padding: 4px 11px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink);
+  font-size: 12px; font-weight: 650; cursor: pointer; list-style: none; white-space: nowrap;
 }
-.reader-field { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; color: var(--muted); }
-.reader-field select.compact { width: auto; min-width: 108px; margin: 0; min-height: 28px; font-size: 12px; padding: 3px 22px 3px 8px; }
-.reader-search { display: flex; align-items: end; flex-wrap: wrap; gap: 6px; flex: 1 1 230px; min-width: min(100%, 210px); }
-.reader-search .reader-field { align-items: start; flex: 1 1 150px; flex-direction: column; gap: 3px; }
-.reader-search input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 30px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font: inherit; }
-.reader-search-status { flex-basis: 100%; min-height: 1em; color: var(--muted); font-size: 11px; }
-.reader-search .reader-contents-button { display: inline-flex; }
+.reader-options-summary::-webkit-details-marker { display: none; }
+.reader-options-glyph { font: 600 14px/1 var(--reader-serif); }
+.reader-options[open] > .reader-options-summary { border-color: var(--accent); background: var(--soft-gold); }
+.reader-options-summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.reader-options-panel {
+  position: absolute; z-index: 8; top: calc(100% + 6px); right: 0; box-sizing: border-box;
+  width: min(330px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow-y: auto;
+  display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink); box-shadow: 0 14px 40px #0004;
+}
+.reader-options-panel .reader-field { display: flex; justify-content: space-between; gap: 12px; }
+.reader-options-panel .reader-field select.compact { min-width: 170px; }
+.reader-options-panel .reader-size-field { justify-content: flex-start; }
+.reader-size-field > span { margin-right: auto; }
 .reader-size-field .size-button {
   border: 1px solid var(--line); background: var(--hover); color: var(--ink);
-  border-radius: 7px; min-width: 28px; padding: 3px 6px; font-size: 11px; font-weight: 700;
+  border-radius: 7px; min-width: 34px; min-height: 30px; padding: 3px 8px; font-size: 12px; font-weight: 700;
 }
 .reader-size-field .size-button:disabled { opacity: .45; }
 .reader-focus-button, .reader-contents-button {
-  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-  border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 650;
+  min-height: 32px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 650;
 }
 .reader-focus-button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft-gold); }
 .reader-contents-button { display: none; }
 
-/* Slim bottom position bar: the approved prototype's footer. */
+/* Slim bottom position bar. */
 .reader-position { display: none; }
 :root[data-mode="reader"] .reader-position {
   display: flex; align-items: center; flex-wrap: nowrap; gap: 10px;
-  flex: none; padding: 4px 14px; border-top: 1px solid var(--line);
-  background: var(--panel); font-size: 11px; color: var(--muted);
+  flex: none; padding: 5px 4px 0; border-top: 1px solid var(--line-soft);
+  font-size: 11px; color: var(--muted);
 }
 .reader-position-section { display: inline-flex; align-items: center; gap: 7px; min-width: 140px; color: var(--ink); font-weight: 650; }
-.reader-progress-track { flex: 1 1 140px; height: 3px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.reader-progress-track { flex: 1 1 40px; min-width: 40px; height: 2px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .reader-progress-track i { display: block; width: 0; height: 100%; background: var(--accent); transition: width .15s linear; }
 .reader-position-metrics { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-variant-numeric: tabular-nums; }
 .reader-corpus { color: var(--accent); }
 .chapter-step {
   border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-  border-radius: 6px; min-width: 22px; height: 22px; padding: 0 6px; font-size: 13px; line-height: 1;
+  border-radius: 6px; min-width: 26px; height: 26px; padding: 0 6px; font-size: 14px; line-height: 1;
 }
 .chapter-step:disabled { opacity: .4; }
 .reader-inspect { border: 0; background: none; color: var(--accent); font-size: 11px; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; padding: 0; }
@@ -300,14 +335,14 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 
 /* The single track can shrink below its largest entry, so a long unbreakable
    label wraps inside the rail instead of stretching the whole sidebar. */
-.reader-toc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 6px; }
+.reader-toc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 6px; }
 .reader-toc-entry {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; min-width: 0; text-align: left;
-  border: 1px solid transparent; border-radius: 8px; background: none;
+  border: 0; border-left: 3px solid transparent; border-radius: 4px; background: none;
   color: var(--muted); padding: 7px 8px; font-size: 13px;
 }
 .reader-toc-entry:hover { background: var(--hover); color: var(--ink); }
-.reader-toc-entry[aria-current="true"] { border-color: var(--accent); background: var(--soft-gold); color: var(--ink); font-weight: 650; }
+.reader-toc-entry[aria-current="true"] { border-left-color: var(--accent); background: var(--soft-gold); color: var(--ink); font-weight: 650; }
 /* A squeezed contents rail moves the badge and count together to a second
    line instead of breaking the label mid-word; break-word only splits a
    single word that is wider than the whole entry. */
@@ -315,39 +350,48 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 .reader-toc-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .reader-toc-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* Paragraph rhythm instead of per-line rules. The bottom padding is part of
-   the row, so the measured height (and the Fenwick index) includes it. */
-.reader-line { position: relative; margin: 0; padding: 0 18px 22px; border: 0; background: none; }
-.reader-section-head { padding-top: 10px; margin-bottom: 8px; }
-.reader-section-head:first-child { padding-top: 0; }
-.reader-section-title { display: inline; margin: 0; font: 500 24px/1.2 var(--serif); }
-.reader-section-head .evidence-chip { margin-left: 10px; }
-.reader-section-note { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
-.reader-speaker { margin: 0 0 3px; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .02em; }
+/* Paragraph rhythm instead of per-line rules or cards. The bottom padding is
+   part of the row, so the measured height (and the Fenwick index) includes it. */
+.reader-line { position: relative; display: flow-root; margin: 0; padding: 0 1rem .95em; border: 0; background: none; }
+:root[data-mode="reader"] .virtual-window .reader-line { border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root[data-mode="reader"] .virtual-window .reader-line.nav-target { box-shadow: inset 3px 0 0 var(--accent); }
+.reader-section-head { margin: 0 0 1.5em; padding: 1.4em 0 1em; border-bottom: 1px solid var(--line); text-align: center; }
+.reader-section-title { display: block; margin: 0 0 .35em; font: 500 1.8em/1.2 var(--serif); overflow-wrap: break-word; }
+.reader-section-note { margin: .5em 0 0; color: var(--muted); font: 12px/1.5 var(--sans); }
+.reader-speaker { margin: 0 0 .15em; color: var(--muted); font: italic 650 13px/1.5 var(--sans); }
 /* Source nameplate (roadmap 162): the game's displayed name box for the primary
-   language. The eyebrow keeps it distinct from a verified speaker line. */
-.reader-nameplate { margin: 0 0 5px; }
-.reader-nameplate .nameplate-eyebrow { display: block; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
-.reader-nameplate .nameplate-name { display: block; font-size: 16px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+   language, run in ahead of its own line. Every line that has one shows it, so
+   an unnamed line is never read as the previous name continuing. The hidden
+   eyebrow keeps it distinct from a verified speaker for assistive technology. */
+.reader-nameplate { display: inline; margin: 0; }
+.reader-nameplate .nameplate-eyebrow { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.reader-nameplate .nameplate-name { display: inline; margin-right: .6em; color: var(--muted); font-size: .84em; font-weight: 700; overflow-wrap: anywhere; }
 .reader-primary {
-  margin: 0; font-size: var(--reader-size, 17px); line-height: 1.85;
+  margin: 0; font-size: var(--reader-size, 17px); line-height: 1.75;
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
+.reader-nameplate + .reader-primary, .reader-primary:has(+ .reader-reveal) { display: inline; }
 .reader-primary.ja, .reader-secondary.ja, .reader-speaker.ja, .reader-nameplate.ja .nameplate-name { font-family: var(--jp); }
 .reader-primary.missing { color: var(--muted); font-style: italic; }
+/* A quiet, run-in action: a full touch target whose negative margins keep it
+   from opening a gap between paragraphs. */
 .reader-reveal {
-  margin-top: 2px; min-height: 26px; padding: 2px 9px; border: 1px solid transparent;
-  border-radius: 999px; background: none; color: var(--accent); opacity: .6;
-  font-size: 11px; font-weight: 650;
+  display: inline-block; vertical-align: baseline; min-height: 44px; margin: -13px 0 -13px .5em; padding: 0 6px;
+  border: 1px solid transparent; border-radius: 7px; background: none; color: var(--accent);
+  font: 650 12px var(--sans); white-space: nowrap; cursor: pointer;
 }
-.reader-reveal:hover, .reader-reveal:focus-visible { opacity: 1; border-color: var(--line); }
+.reader-reveal:hover { border-color: var(--line); background: var(--soft-gold); }
+.reader-reveal:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.reader-line.revealed .reader-reveal { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 3px; }
 @media (pointer: coarse) {
-  .reader-reveal { min-height: 40px; padding: 2px 12px; opacity: .85; }
-  .reader-size-field .size-button, .reader-focus-button, .reader-contents-button, .reader-toc-entry { min-height: 44px; }
+  .reader-reveal { min-height: 40px; min-height: 44px; }
+  .reader-size-field .size-button, .reader-focus-button, .reader-contents-button, .reader-toc-entry,
+  .reader-options-summary, .reader-search input, .chapter-step, .reader-field select.compact { min-height: 44px; }
+  .chapter-step { min-width: 44px; }
 }
 .reader-secondary {
-  display: none; margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--accent);
-  color: var(--muted); font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.75;
+  display: none; margin-top: .45em; padding-left: 1em; border-left: 2px solid var(--line);
+  color: var(--muted); font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.7;
   /* The same text semantics as .line-text: stored newlines and runs of
      spaces are content, and a long token still wraps. */
   white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
@@ -357,7 +401,7 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
    the measured row height. */
 @media (hover: hover) {
   .reader-line:not(.revealed) .reader-reveal:hover ~ .reader-secondary {
-    display: block; position: absolute; z-index: 2; left: 18px; right: 18px; top: calc(100% - 6px);
+    display: block; position: absolute; z-index: 2; left: 1rem; right: 1rem; top: calc(100% - 6px);
     margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--panel); box-shadow: 0 12px 32px #0006;
   }
@@ -422,21 +466,8 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
 :root[data-mode="reader"][data-reader-focus="true"] .sidebar { display: none; }
 
 @media (max-width: 900px) {
-  /* One scroll surface on narrow screens too: the page is fixed and the
-     reading list scrolls; the contents stay in the drawer. */
-  :root[data-mode="reader"] body { height: 100dvh; overflow: hidden; }
-  :root[data-mode="reader"] .workspace { height: calc(100dvh - 146px); min-height: 0; }
-  :root[data-mode="reader"] .main-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  :root[data-mode="reader"] .main-inner { flex: 1 1 auto; min-height: 0; height: auto; overflow: hidden; padding-top: 8px; padding-bottom: 8px; }
-  :root[data-mode="reader"] .results { min-height: 0; }
-  :root[data-mode="reader"] .virtual { height: auto; flex: 1 1 0; min-height: 200px; }
-  :root[data-mode="reader"] .sidebar { flex: none; max-height: 100%; overflow-y: auto; }
-  :root[data-mode="reader"] .virtual-window { max-width: none; }
-  .reader-settings { position: static; }
   .reader-contents-button { display: inline-flex; }
-  :root[data-mode="reader"] .reader-position { flex-wrap: wrap; }
-  .reader-narrative { display: none; }
-  .reader-line { padding-inline: 18px; }
+  :root[data-mode="reader"] .reader-contents-button { align-items: center; }
 }
 
 .skip-link {
@@ -536,51 +567,67 @@ select.compact { min-height: 34px; margin-bottom: 4px; }
   .main-inner { height: auto; min-height: 0; overflow: visible; }
 }
 
-/* Reader small-screen layout: let the document scroll so the position bar is
-   reachable after long dialogue lists, and keep the reading controls compact. */
+/* Reader small-screen layout: the same single scroll surface as the desktop.
+   The header, one toolbar and the position bar stay put; the text scrolls. */
 @media (max-width: 900px) {
-  :root[data-mode="reader"] body { height: auto; min-height: 100dvh; overflow-x: hidden; overflow-y: auto; }
-  :root[data-mode="reader"] .workspace { height: auto; min-height: 0; }
-  :root[data-mode="reader"] .main-content { display: block; min-height: 0; }
-  :root[data-mode="reader"] .main-inner { height: auto; min-height: 0; overflow: visible; padding: 8px 12px 18px; }
-  :root[data-mode="reader"] .reader-doc-head { margin-bottom: 4px; }
-  :root[data-mode="reader"] .reader-doc-meta { display: none; }
-  :root[data-mode="reader"] .reader-settings { gap: 4px 8px; margin-bottom: 6px; padding: 5px 7px; }
-  :root[data-mode="reader"] .reader-field { gap: 4px; font-size: 10px; }
-  :root[data-mode="reader"] .reader-field select.compact { min-width: 0; min-height: 32px; font-size: 12px; }
-  :root[data-mode="reader"] .reader-size-field .size-button,
-  :root[data-mode="reader"] .reader-focus-button,
-  :root[data-mode="reader"] .reader-contents-button { min-height: 36px; }
-  /* Takes its content's height: a zero basis would let the list run over the footer. */
-  :root[data-mode="reader"] .results { display: flex; flex: none; flex-direction: column; margin-top: 0; }
-  :root[data-mode="reader"] .virtual { flex: none; height: 58dvh; min-height: 300px; max-height: 680px; }
-  :root[data-mode="reader"] .reader-position { position: sticky; bottom: 0; z-index: 5; flex-wrap: wrap; gap: 6px 8px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 14px color-mix(in srgb, var(--ink) 12%, transparent); }
+  :root[data-mode="reader"] body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  :root[data-mode="reader"] body > * { flex: none; }
+  :root[data-mode="reader"] body > .workspace { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+  :root[data-mode="reader"] body > .eigetsu-site-footer { display: none; }
+  :root[data-mode="reader"] .modebar { padding-block: 3px; }
+  :root[data-mode="reader"] .main-content { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+  :root[data-mode="reader"] .main-inner { flex: 1 1 0; display: flex; flex-direction: column; height: auto; min-height: 0; overflow: hidden; padding: 6px 10px 0; }
+  :root[data-mode="reader"] .results { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+  :root[data-mode="reader"] .virtual { flex: 1 1 0; height: auto; min-height: 0; max-height: none; }
+  :root[data-mode="reader"] .virtual-window { max-width: calc(var(--reader-measure, 68ch) + 2rem); }
+  :root[data-mode="reader"] .reader-line { padding-inline: 6px; }
+  :root[data-mode="reader"] #mode-reader { gap: 4px; padding-bottom: 6px; }
+  :root[data-mode="reader"] .reader-doc-head { flex-basis: 100%; }
+  :root[data-mode="reader"] .reader-doc-title h1 { font-size: 18px; }
+  /* The order caveat stays; the source chip and totals give up their room. */
+  :root[data-mode="reader"] .reader-doc-meta > :not(#reader-order-note) { display: none; }
+  :root[data-mode="reader"] .reader-settings { flex: 1 1 100%; flex-wrap: nowrap; gap: 6px; }
+  :root[data-mode="reader"] .reader-search { flex: 1 1 0; }
+  :root[data-mode="reader"] .reader-search .reader-field { flex: 1 1 0; min-width: 0; }
+  :root[data-mode="reader"] .reader-search input { width: 100%; }
+  /* The match count takes its own line under the field while searching. */
+  :root[data-mode="reader"] .reader-search { flex-wrap: wrap; }
+  :root[data-mode="reader"] .reader-search-status { order: 1; flex-basis: 100%; }
+  :root[data-mode="reader"] .reader-options-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :root[data-mode="reader"] .reader-options { position: static; }
+  :root[data-mode="reader"] .reader-options-panel { left: 0; right: 0; width: auto; max-height: 55dvh; }
+  :root[data-mode="reader"] .reader-options-summary,
+  :root[data-mode="reader"] .reader-contents-button,
+  :root[data-mode="reader"] .reader-search input { min-height: 40px; }
+  :root[data-mode="reader"] .reader-position { flex-wrap: wrap; gap: 4px 8px; padding: 5px 0 calc(5px + env(safe-area-inset-bottom)); }
   :root[data-mode="reader"] .reader-position-section { min-width: 0; }
-  :root[data-mode="reader"] .reader-progress-track { order: 3; flex-basis: 100%; height: 4px; }
-  :root[data-mode="reader"] .reader-position-metrics { flex: 1 1 auto; gap: 4px 8px; }
-  :root[data-mode="reader"] .reader-line { padding-inline: 4px; }
+  :root[data-mode="reader"] .reader-position-metrics { flex: 1 1 auto; justify-content: flex-end; gap: 4px 8px; }
+  :root[data-mode="reader"] .reader-progress-track { order: 3; flex-basis: 100%; }
+  .reader-narrative { display: none; }
+  /* The contents drawer covers the page only while open; Contents opens it
+     and its own bar closes it. */
+  :root[data-mode="reader"] .sidebar { display: none; }
+  :root[data-mode="reader"] .sidebar.is-open { display: block; position: fixed; inset: 0; z-index: 25; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+  :root[data-mode="reader"] .sidebar.is-open .mobile-filter-toggle { position: sticky; top: 0; z-index: 1; min-height: 48px; }
+  :root[data-mode="reader"] .sidebar.is-open .mobile-filter-toggle::after { content: "Close ×"; margin-left: auto; }
+}
+/* A very short window cannot hold a fixed frame: the page scrolls to it. */
+@media (max-width: 900px) and (max-height: 500px) {
+  :root[data-mode="reader"] body { height: auto; min-height: 100dvh; overflow-y: auto; }
+  :root[data-mode="reader"] body > .workspace { flex: none; height: 100dvh; }
 }
 
 @media (max-width: 600px) {
   :root[data-mode="reader"] .eigetsu-dialogue-bar .eigetsu-menu-toggle,
   :root[data-mode="reader"] .eigetsu-dialogue-bar .eigetsu-primary-nav,
   :root[data-mode="reader"] .eigetsu-dialogue-breadcrumbs { display: none; }
+  :root[data-mode="reader"] .eigetsu-dialogue-bar { padding-block: 4px; }
   :root[data-mode="reader"] .eigetsu-dialogue-bar .top-actions {
     order: 4; flex-basis: auto; margin-inline-start: auto; align-self: center;
   }
-  :root[data-mode="reader"] .eigetsu-dialogue-bar .top-actions .button {
-    min-height: 36px; padding: 5px 9px; font-size: 12px;
-  }
+  :root[data-mode="reader"] .eigetsu-dialogue-bar .top-actions .button,
+  :root[data-mode="reader"] .topbar .top-actions .button { min-height: 36px; padding: 5px 9px; font-size: 12px; }
 }
-
-/* Translation reveal is a clear, touch-sized action on every screen. */
-.reader-reveal {
-  min-height: 44px; margin-top: 5px; padding: 7px 13px; border-color: var(--line);
-  background: var(--hover); color: var(--accent-dark); opacity: 1; font-size: 13px;
-}
-.reader-reveal:hover { background: var(--soft-gold); }
-.reader-reveal:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--accent); }
-.reader-line.revealed .reader-reveal { background: var(--soft-gold); color: var(--accent-dark); }
 
 .catalogue-heading { margin: 0 0 6px; font: 500 19px/1.25 var(--serif); }
 .catalogue-tree { display: grid; gap: 5px; margin: 10px 0; min-width: 0; }
@@ -611,8 +658,7 @@ button.catalogue-tree-entry:focus-visible, .catalogue-tree summary:focus-visible
   --catalogue-reader-measure: min(860px, 100%);
   display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden;
   box-sizing: border-box; width: 100%; max-width: var(--catalogue-reader-measure); margin: 0 auto;
-  padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px;
-  background: var(--panel); color: var(--ink);
+  padding: 8px 0 0; color: var(--ink);
 }
 .catalogue-reader-detail[hidden] { display: none; }
 .catalogue-reader-head { display: flex; align-items: start; justify-content: space-between; gap: 6px 16px; }
@@ -632,11 +678,12 @@ button.catalogue-tree-entry:focus-visible, .catalogue-tree summary:focus-visible
   margin: 0; overflow-wrap: anywhere; font: inherit;
 }
 .catalogue-reader-detail-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.catalogue-reader-detail-body .catalogue-reader-line { padding: 5px 10px 7px; border-bottom: 1px solid var(--line-soft); }
-.catalogue-reader-detail-body .reader-primary { margin: 0; font-size: var(--reader-size, 17px); line-height: 1.45; }
-.catalogue-reader-detail-body .reader-secondary { position: static; margin: 3px 0 0; font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.4; }
+.catalogue-reader-detail-body .catalogue-reader-line { padding: 8px 1rem 10px; border-bottom: 1px solid var(--line-soft); font-family: var(--reader-serif); font-size: var(--reader-size, 17px); }
+.catalogue-reader-detail-body .catalogue-line-source { margin-bottom: 2px; font: 11px/1.5 var(--sans); }
+.catalogue-line-tables { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.catalogue-reader-detail-body .reader-primary { margin: 0; font-size: var(--reader-size, 17px); line-height: 1.65; }
+.catalogue-reader-detail-body .reader-secondary { position: static; margin: .35em 0 0; font-size: calc(var(--reader-size, 17px) - 2px); line-height: 1.6; }
 .catalogue-reader-detail-body .reader-line.revealed .reader-secondary { display: block; }
-.catalogue-reader-detail-body .reader-reveal { min-height: 28px; margin-top: 3px; padding: 2px 9px; font-size: 12px; }
 .catalogue-reader-empty { margin: 0; color: var(--muted); }
 .catalogue-reader-evidence { flex: none; margin: 4px 0 6px; border-bottom: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; }
 .catalogue-reader-evidence summary { width: fit-content; padding: 5px 0; cursor: pointer; font-weight: 650; }
@@ -647,11 +694,9 @@ button.catalogue-tree-entry:focus-visible, .catalogue-tree summary:focus-visible
      up. Labels and the match count stay available to assistive technology;
      the open entry already shows the count. */
   :root[data-catalogue-reader="true"] .reader-doc-head { display: none; }
-  :root[data-catalogue-reader="true"] .reader-search .reader-field { font-size: 0; gap: 0; }
-  :root[data-catalogue-reader="true"] .reader-search input { font-size: 13px; }
-  :root[data-catalogue-reader="true"] .reader-search-status { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  :root[data-catalogue-reader="true"] .reader-settings { gap: 4px 10px; padding: 5px 8px; margin-bottom: 6px; }
-  .catalogue-reader-detail { padding-block: 6px; }
+  :root[data-catalogue-reader="true"] #mode-reader { justify-content: flex-end; padding-bottom: 5px; }
+  :root[data-catalogue-reader="true"] .reader-search-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .catalogue-reader-detail { padding-block: 4px 0; }
   .catalogue-reader-detail h3 { font-size: 18px; }
   .catalogue-reader-detail-evidence { margin-top: 1px; }
   .catalogue-reader-evidence { margin-block: 0 2px; }
@@ -661,13 +706,21 @@ button.catalogue-tree-entry:focus-visible, .catalogue-tree summary:focus-visible
   :root[data-mode="reader"] .main-inner { padding-top: 6px; padding-bottom: 6px; }
   :root[data-mode="reader"] .eigetsu-dialogue-breadcrumbs { display: none; }
   :root[data-mode="reader"] .eigetsu-dialogue-bar { padding-block: 4px; }
+  :root[data-mode="reader"] .modebar { padding-block: 2px; }
+  :root[data-mode="reader"] .reader-doc-meta > :not(#reader-order-note) { display: none; }
+}
+/* A narrow window of ordinary width keeps the header on one row. */
+@media (min-width: 601px) and (max-width: 1100px) {
+  :root[data-mode="reader"] .local-indicator { display: none; }
 }
 @media (max-width: 900px) {
   :root[data-mode="reader"] .catalogue-reader-detail {
-    flex: none; height: 74dvh; max-height: 680px; min-height: 260px;
-    --catalogue-reader-measure: 100%; padding: 8px 10px;
+    flex: 1 1 0; min-height: 0; --catalogue-reader-measure: 100%; padding: 6px 0 0;
   }
-  .catalogue-reader-return { min-height: 44px; }
+  /* The title gets the full width; the way back sits above it. */
+  .catalogue-reader-head { flex-direction: column; align-items: stretch; gap: 4px; }
+  .catalogue-reader-return { order: -1; align-self: flex-start; min-height: 40px; }
+  .catalogue-reader-detail h3 { font-size: 18px; }
+  .catalogue-reader-detail-body .catalogue-reader-line { padding-inline: 4px; }
   .catalogue-line-context { min-height: 36px; }
-  .catalogue-reader-detail-body .reader-reveal { min-height: 40px; }
 }

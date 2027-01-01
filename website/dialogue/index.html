@@ -308,6 +308,7 @@
               <span id="reader-order-note">Resource order - no verified story sequence</span>
             </div>
           </header>
+          <p class="reader-nameplate-cue" id="reader-nameplate-cue">Names are source nameplates, not verified speakers.</p>
           <div class="reader-settings" role="group" aria-label="Reading settings">
             <div class="reader-search">
               <label class="reader-field" for="reader-search-input">Search Reader content
@@ -316,6 +317,9 @@
               <button type="button" class="reader-contents-button" id="reader-search-clear">Clear</button>
               <span id="reader-search-status" class="reader-search-status" role="status" aria-live="polite"></span>
             </div>
+            <details class="reader-options" id="reader-options">
+              <summary class="reader-options-summary"><span class="reader-options-glyph" aria-hidden="true">Aa</span><span class="reader-options-label">Reading options</span></summary>
+              <div class="reader-options-panel">
             <label class="reader-field" for="reader-language">Reading language
               <select id="reader-language" class="compact">
                 <option value="0">Japanese · 原文</option>
@@ -355,6 +359,8 @@
               </select>
             </label>
             <button type="button" class="reader-focus-button" id="reader-focus" aria-pressed="false">Distraction-free</button>
+              </div>
+            </details>
             <button type="button" class="reader-contents-button" id="reader-contents" aria-expanded="false">Contents</button>
           </div>
         </div>
