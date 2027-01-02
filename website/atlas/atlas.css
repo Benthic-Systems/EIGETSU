@@ -1027,13 +1027,13 @@ html.atlas-fullscreen .atlas-fullscreen-context,html.atlas-fullscreen .atlas-exi
 .atlas-routes{min-height:64px}
 .scope-set{padding-top:28px}
 .scope-group-title{top:9px}
-.atlas-spoiler-safe .atlas-routes{min-height:48px}
+.atlas-spoiler-safe .atlas-routes{min-height:64px}
 .atlas-spoiler-safe .scope-set{padding-top:10px}
 .atlas-spoiler-safe .scope-group-title{display:none}
 .atlas-spoiler-safe #routes{max-width:calc(100% - 280px)}
 .atlas-spoiler-safe #routes .route span{background:none;border-color:transparent;cursor:default}
 .atlas-spoiler-safe #routes .route input{cursor:default}
-.atlas-spoiler-safe #stage-name{font-size:20px}
+
 .atlas-spoiler-safe #portrait-safe-note{color:var(--eigetsu-text-secondary);font-size:13px;line-height:18px}
 .atlas-spoiler-safe .portrait-removal{display:none}
 [data-role="hidden"]{--map-ink:var(--eigetsu-text-secondary)}
@@ -1060,9 +1060,9 @@ html.atlas-fullscreen .atlas-mobile-scope{max-width:calc(100% - 280px)}
   .spoiler-control,html.atlas-fullscreen .spoiler-control{position:static;order:-1;justify-content:space-between;min-height:36px;padding-bottom:3px}
   .spoiler-control button{min-height:32px}
   .atlas-mobile-scope,html.atlas-fullscreen .atlas-mobile-scope{max-width:none;width:100%;padding:0 0 4px}
-  .atlas-spoiler-safe .atlas-mobile-scope{display:none}
-  .atlas-spoiler-safe #stage-name{display:block;font-size:16px}
-  .atlas-spoiler-safe #stage-links{font-size:11px}
+
+
+
   .atlas-spoiler-safe .atlas-aggregate-note{font-size:12px}
 }
 @media(pointer:coarse){.spoiler-control button,.spoiler-actions button{min-height:44px}}
@@ -1074,6 +1074,16 @@ html.atlas-fullscreen .atlas-mobile-scope{max-width:calc(100% - 280px)}
 
 
 @media(min-width:601px){
-  .atlas-spoiler-safe #routes,.atlas-spoiler-safe .atlas-mobile-scope{display:none}
+  .atlas-spoiler-safe #routes{display:none}
   .atlas-spoiler-safe .spoiler-control{left:20px;right:20px;top:8px;justify-content:space-between}
 }
+
+
+/* Protected edges retain the exact paths and multiplicity of the full map,
+   but their type, direction and narrative evidence are not presented. */
+.edge.is-protected{--edge:var(--eigetsu-text-secondary)}
+.edge.is-protected .edge-line{stroke-dasharray:3 5}
+.edge.is-protected .edge-marks{display:none}
+.is-overview .edge.is-protected.is-lit .edge-line,.is-overview .edge.is-protected.is-pinned .edge-line{stroke-width:2.4}
+.atlas-spoiler-safe .node[data-role=hidden] .node-face{border-color:var(--eigetsu-text-secondary)}
+@media(max-width:600px){.atlas-head .atlas-aggregate-note{min-height:32px}}

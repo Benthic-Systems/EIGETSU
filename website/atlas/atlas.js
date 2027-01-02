@@ -3,9 +3,10 @@
 // Plain SVG and HTML buttons. Portraits stay in the visitor's browser.
 import * as catalogue from "./atlas-data.js";
 import { DEFAULT_FOCUS } from "./atlas-data.js";
-import { readSpoilerProtection, saveSpoilerProtection, createSpoilerSafeCatalogue, introductoryLayout } from "./atlas-spoilers.js";
+import { readSpoilerProtection, saveSpoilerProtection, createSpoilerSafeCatalogue, projectLayout, projectBends } from "./atlas-spoilers.js";
 const spoilerSafe=readSpoilerProtection(window);
-const { CHARACTERS,GROUPS,MARKS,RELATION_TYPES,RELATIONSHIPS,ROUTES,SOURCES }=spoilerSafe?createSpoilerSafeCatalogue():catalogue;
+const safeCatalogue=spoilerSafe?createSpoilerSafeCatalogue():null;
+const { CHARACTERS,GROUPS,MARKS,RELATION_TYPES,RELATIONSHIPS,ROUTES,SOURCES }=safeCatalogue??catalogue;
 import {
   bow, chooseBends, overviewLayout, dyads, fileKey, groupOf as originalGroupOf, IMAGE_NAME, markOf, matchPortraits,
   inScope, sharedEdge, pointAt, scopeText, trimCurve, networkStats, recordContext,
@@ -55,7 +56,7 @@ let layout = null;
 let shown = new Map();
 const anchors=new Map(), maps=new Map();
 const mainContext = value => value === "" || Object.hasOwn(ROUTES,value);
-const mainIds = new Set(["", ...Object.keys(ROUTES)].flatMap(key=>inScope(RELATIONSHIPS,key).flatMap(e=>[e.a,e.b])));
+const mainIds = new Set(["", ...Object.keys(catalogue.ROUTES)].flatMap(key=>inScope(catalogue.RELATIONSHIPS,key).flatMap(e=>[e.a,e.b])).map(id=>spoilerSafe?safeCatalogue.geometry.characterIds.get(id):id));
 let mainFrame = null;
 let view = { x: 0, y: 0, scale: 1 };
 let cameraMotion=0, layoutRatio=1, statusTimer=0, size=null;
@@ -100,6 +101,7 @@ function makeMarks(flags) {
 
 const edges = RELATIONSHIPS.map(data => {
   const g = svg("g", { class: "edge", "data-type": data.type, "data-id": data.id, "data-a": data.a, "data-b": data.b });
+  if(data.protected)g.classList.add("is-protected");
   if (data.route || (data.scenario && !data.dlc)) g.classList.add("is-route");
   if (data.dlc) g.classList.add("is-dlc");
   if (data.makeshift) g.classList.add("is-makeshift");
@@ -125,7 +127,8 @@ const nodes = new Map(CHARACTERS.map(c => {
   const face = el("span", "node-face", c.initials);
   face.dataset.initials=c.initials;
   face.classList.toggle("is-obscured",Boolean(c.masked));
-  const name = el("span", "node-name", shortOf(c));
+  const name = el("span", "node-name", c.masked ? "" : shortOf(c));
+  name.hidden=Boolean(c.masked);
   button.append(face, name);
   if (markOf(c)) {
     const mark = el("span", "node-mark");
@@ -369,7 +372,7 @@ document.addEventListener("keydown", event => {
 }, true);
 
 const radiusOf = id => layout.radii.get(id) ?? 22;
-const shownScope = edge => spoilerSafe?"Introductory overview":recordContext(edge.data);
+const shownScope = edge => spoilerSafe?"Shared story · protected":recordContext(edge.data);
 const sourceText = edge => edge.sources.join("; ");
 const evidenceOf = edge => `${shownScope(edge)}. ${edge.data.note} Source: ${sourceText(edge)}.`;
 const titleOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "\u2192" : "and"} ${nameOf(byId.get(b))}`;
@@ -414,7 +417,8 @@ function describe(scopeChanged = true) {
     button.setAttribute("aria-label", `${full.includes(shortOf(c)) ? "" : `${shortOf(c)}: `}${full}. ${detail}`);
     if (links.length) button.setAttribute("aria-description", links.map(evidenceOf).join(" "));
     else button.removeAttribute("aria-description");
-    button.title = `${nameOf(c)} · ${layout.degree.get(id) ?? 0} connections`;
+    if(c.masked)button.removeAttribute("title");
+    else button.title = `${nameOf(c)} · ${layout.degree.get(id) ?? 0} connections`;
     }
     button.classList.toggle("is-map-selected",id===mapSelection);
     button.setAttribute("aria-pressed",String(id===mapSelection));
@@ -453,22 +457,31 @@ function arrange(keepView = false, preservePin=false) {
   const aspect=stageRatio<.9?.65:1.65;
   const wide=stageRatio>=1.6, anchorKey=aspect+":"+wide;
   if(!anchors.has(anchorKey)){
-    const anchor=spoilerSafe?introductoryLayout(CHARACTERS,RELATIONSHIPS,{aspect}):overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    const anchor=overviewLayout(catalogue.CHARACTERS,catalogue.RELATIONSHIPS,{aspect});
     // The desktop frame had unused horizontal space; retain relative topology
     // while adding measured separation without reducing the vertical fit.
-    if(wide&&!spoilerSafe)for(const point of anchor.position.values())point.x*=1.15;
+    if(wide)for(const point of anchor.position.values())point.x*=1.15;
     anchors.set(anchorKey,anchor);
   }
-  const canonical=anchors.get(anchorKey);
+  const canonicalRaw=anchors.get(anchorKey);
+  const canonical=spoilerSafe?projectLayout(canonicalRaw,safeCatalogue.geometry):canonicalRaw;
   mainFrame=mainContext(route)?{position:new Map([...canonical.position].filter(([id])=>mainIds.has(id))),radii:canonical.radii}:null;
   const key=anchorKey+":"+route+":"+scenario;
   if(!maps.has(key)){
-    const map=spoilerSafe?introductoryLayout(CHARACTERS,visible,{aspect}):overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
-    if(mainContext(route)){
-      const shared=spoilerSafe?map:overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
-      for(const [id,radius] of shared.radii)if(map.radii.has(id))map.radii.set(id,radius);
+    if(spoilerSafe){
+      // Protected Shared Story retains the revealed graph's exact geometry;
+      // only presentation records and IDs are replaced.
+      const raw=inScope(catalogue.RELATIONSHIPS,"","");
+      const rawMap=overviewLayout(catalogue.CHARACTERS,raw,{aspect,anchor:canonicalRaw});
+      maps.set(key,{map:projectLayout(rawMap,safeCatalogue.geometry),bends:projectBends(chooseBends(raw,rawMap.position,rawMap.radii),safeCatalogue.geometry)});
+    }else{
+      const map=overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
+      if(mainContext(route)){
+        const shared=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
+        for(const [id,radius] of shared.radii)if(map.radii.has(id))map.radii.set(id,radius);
+      }
+      maps.set(key,{map,bends:chooseBends(visible,map.position,map.radii)});
     }
-    maps.set(key,{map,bends:chooseBends(visible,map.position,map.radii)});
   }
   const cached=maps.get(key);layout=cached.map;
   const drawn = visible;
@@ -504,7 +517,7 @@ function arrange(keepView = false, preservePin=false) {
   const note=$("aggregate-note");
   note.hidden=false;
   const specificCount=visible.filter(specific).length;
-  note.textContent=spoilerSafe?"Introductory relationships only. Later details stay hidden.":route==="dlc1" ? championshipMessage(specificCount) :
+  note.textContent=spoilerSafe?"Names and details hidden; links can still hint at spoilers.":route==="dlc1" ? championshipMessage(specificCount) :
     Object.hasOwn(ROUTES,route) ? specificCount+" ending-specific records emphasized; shared story stays visible." :
     route==="boss" ? "Optional ending, shown on its own." : route==="base-events" ? "Not assigned to a main ending." : route.startsWith("dlc") ? "Separate DLC story." : "Choose an ending to highlight what it adds.";
   $("fullscreen-context").textContent=route==="dlc1" ? championshipFullscreen() :
@@ -592,7 +605,7 @@ function renderMapInspector() {
   }
   if(!links.length){
     const empty=el("div","map-empty");
-    empty.append(el("p","",spoilerSafe?"Further details are withheld in the spoiler-safe overview.":"No relationship is recorded for this character in this context."));
+    empty.append(el("p","",spoilerSafe?"No links are shown here; later details remain concealed.":"No relationship is recorded for this character in this context."));
     const choices=spoilerSafe?[]:[["",""],...Object.keys(ROUTES).map(k=>[k,""]),["boss",""],["base-events",""],["base-events","servant-control"],["dlc1",""],["dlc2",""],["dlc3",""]];
     for(const [key,variant] of choices){
       if(key===route&&variant===scenario)continue;
@@ -629,7 +642,7 @@ $("clear-map-selection").addEventListener("click",()=>{
   hoverId=null;refreshHighlight();
 });
 // A story context is a single choice, not a set of additive filters.
-const contexts = spoilerSafe?[["Story",[["","Spoiler-safe overview"]]]]:[
+const contexts = spoilerSafe?[["Story",[["","Shared story"]]]]:[
   ["Story", [["", "Shared story"], ["base-events", "Other events"]]],
   ["Endings", [...Object.entries(ROUTES), ["boss", "Boss ending"]]],
   ["DLC", [["dlc1", "Keian Command Championship"], ["dlc2", "Yagyu Sword Chronicles"], ["dlc3", "Bailong and the Crimson Demon"]]],
@@ -763,8 +776,8 @@ function safeArea() {
 }
 const fitScale = (box,area={w:stage.clientWidth,h:stage.clientHeight}) => Math.min(area.w / Math.max(1, box.r - box.l), area.h / Math.max(1, box.b - box.t));
 function framing() {
-  const box=bounds(),scale=Math.min(1.6,fitScale(box,{w:Math.max(100,stage.clientWidth-12),h:Math.max(100,stage.clientHeight-(spoilerSafe?74:42))}));
-  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:(stage.clientHeight-(spoilerSafe?74:42))/2-(box.t+box.b)*scale/2};
+  const box=bounds(),scale=Math.min(1.6,fitScale(box,{w:Math.max(100,stage.clientWidth-12),h:Math.max(100,stage.clientHeight-42)}));
+  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:(stage.clientHeight-42)/2-(box.t+box.b)*scale/2};
 }
 function setView({ x, y, scale }, moving=false) {
   if(!moving){cancelAnimationFrame(cameraMotion);cameraMotion=0;}
@@ -792,6 +805,7 @@ function updateLabels(){
   for(const [id,point] of [...shown].sort(([a],[b])=>rank(b)-rank(a)||a.localeCompare(b))){
     const entry=nodes.get(id),label=entry.name, nearest=Math.min(...facePoints.filter(p=>p.id!==id).map(p=>Math.hypot(p.x-(point.x*view.scale+view.x),p.y-(point.y*view.scale+view.y))));
     entry.button.style.setProperty("--map-hit-diameter",Math.max(0,Math.min(28,nearest-1))/view.scale+"px");
+    if(label.hidden)continue;
     const x=point.x*view.scale+view.x,y=(point.y+radiusOf(id))*view.scale+view.y+3;
     const half=label.offsetWidth*view.scale/2;
     const shift=Math.max(0,half+4-x)-Math.max(0,x+half+4-stage.clientWidth);
@@ -817,8 +831,8 @@ function updateStatus() {
   const total=shown.size,unlinked=CHARACTERS.length-total;
   const message=count+" of "+CHARACTERS.length+" shown"+(offscreen?" · "+offscreen+" offscreen":"")+(behind?" · "+behind+" behind panel":"");
   stageStatus.textContent=message;
-  stageStatus.title=spoilerSafe?total+" introductory characters have links shown. Other details are withheld.":total+" of "+CHARACTERS.length+" cast members have a recorded link in this story.";
-  $("unlinked-cast").hidden=!unlinked;$("unlinked-cast").textContent=unlinked+(spoilerSafe?" details withheld":" not linked here");
+  stageStatus.title=spoilerSafe?total+" characters have Shared Story links shown; identities and details may be withheld.":total+" of "+CHARACTERS.length+" cast members have a recorded link in this story.";
+  $("unlinked-cast").hidden=!unlinked;$("unlinked-cast").textContent=unlinked+(spoilerSafe?" not shown here":" not linked here");
   clearTimeout(statusTimer);statusTimer=setTimeout(()=>{stageStatus.setAttribute("aria-label",message);},180);
 }
 function fitAll() {
@@ -1540,10 +1554,10 @@ stage.tabIndex = 0;
 renderCast();
 renderLegend();
 if(spoilerSafe){
-  $("atlas-help").textContent="This spoiler-safe graph shows introductory links only, with class names and withheld character details. Select a character to highlight the displayed connections. Cast includes neutral placeholders. Select a line for introductory evidence; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
+  $("atlas-help").textContent="This spoiler-protected graph keeps the Shared Story topology, with class names and withheld identities and relationship details. Connectivity itself can imply spoilers. Select a character to highlight connections. Cast includes neutral placeholders. Select a line for permitted introductory notes or a concealed record; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
   const about=$("legend").querySelector(".atlas-legend-method");
   for(const paragraph of about.querySelectorAll("p"))paragraph.remove();
-  const intro=el("p","","Spoiler protection shows a limited introductory overview, class names and neutral placeholders. Later evidence, identities, routes, DLC and portraits are withheld. Distances do not imply relationships. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
+  const intro=el("p","","Spoiler protection preserves the full Shared Story graph and its connections, but uses class names and neutral placeholders. Protected relationship labels, evidence, identities, routes, DLC and portraits are withheld. The visible topology can still imply spoilers. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
   about.insertBefore(intro,about.querySelector("h3"));
   about.append(el("p","","Research references inform layout and evidence review; they are not sources for individual game claims."));
   const legal=el("p","","Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. ");const link=el("a","","Licensing and rights");link.href="../about/#licensing";legal.append(link);about.append(legal);

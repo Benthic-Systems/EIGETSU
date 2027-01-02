@@ -89,45 +89,38 @@ export function createSpoilerSafeCatalogue() {
     ids.set(c.id,id);
     return {id,name,short,role,kind,initials,aliases:[...aliases]};
   });
-  const relationships=introductory.flatMap(([key,label,note],index)=>{
-    const original=full.RELATIONSHIPS.find(e=>e.id===key);
-    // Fail closed if a source changes scope or either endpoint is no longer
-    // explicitly permitted. Do not extend the safe graph from later data.
-    if(!original||original.route||original.dlc||original.scenario||!known[original.a]||!known[original.b])return [];
-    return [{id:"intro-"+(index+1),a:ids.get(original.a),b:ids.get(original.b),type:key.startsWith("contract-")?"contract":key==="iori-kaya"?"family":"teaching",label,note,sources:["introductory"]}];
+  const reviewed=new Map(introductory.map(([key,label,note])=>[key,{label,note}]));
+  const recordIds=new Map();
+  // Preserve every Shared Story record and its endpoints, even if its
+  // description/type is withheld. No later story or DLC record is mounted.
+  const relationships=full.RELATIONSHIPS.filter(e=>!e.route&&!e.dlc&&!e.scenario).map((original,index)=>{
+    const id="safe-record-"+(index+1);
+    recordIds.set(original.id,id);
+    const entry=known[original.a]&&known[original.b]?reviewed.get(original.id):null;
+    const type=entry?(original.id.startsWith("contract-")?"contract":original.id==="iori-kaya"?"family":"teaching"):"interaction";
+    return {id,a:ids.get(original.a),b:ids.get(original.b),type,label:entry?.label??"Hidden relationship",
+      note:entry?.note??"Relationship details are concealed by spoiler protection.",
+      sources:[entry?"introductory":"withheld"],protected:!entry};
   });
   return {
     CHARACTERS:characters, RELATIONSHIPS:relationships, ROUTES:{},
     GROUPS:{pair:full.GROUPS.pair,rogue:full.GROUPS.rogue,story:full.GROUPS.story,past:full.GROUPS.past,hidden:{name:"Hidden characters",kinds:[]}},
     MARKS:full.MARKS,
-    RELATION_TYPES:{...full.RELATION_TYPES,contract:"Ritual pairing"},
-    SOURCES:{introductory:{title:"Introductory character roles; detailed evidence is withheld",level:"Introductory overview"}},
+    RELATION_TYPES:{...full.RELATION_TYPES,contract:"Ritual pairing",interaction:"Hidden relationship"},
+    SOURCES:{introductory:{title:"Introductory character roles; detailed evidence is withheld",level:"Introductory overview"},
+      withheld:{title:"Sources withheld",level:"Spoiler protection"}},
+    geometry:{characterIds:ids,recordIds},
   };
 }
 
 
-// Deliberate introductory placement: seven publicly presented ritual pairings,
-// with Iori's three introductory household/teaching links. Independent groups
-// are separated without inventing any inter-faction relationship.
-export function introductoryLayout(characters,relationships,{aspect=1.6}={}) {
-  const position=new Map(),degree=new Map(),radii=new Map();
-  for(const edge of relationships)for(const id of [edge.a,edge.b])degree.set(id,(degree.get(id)||0)+1);
-  const compact=aspect<.9;
-  const at=(id,x,y)=>{if(degree.has(id))position.set(id,{x,y});};
-  const center=compact?{x:0,y:-250}:{x:0,y:0};
-  at("iori",center.x,center.y);
-  at("class-saber",center.x+(compact?88:128),center.y);
-  at("kaya",center.x-(compact?88:128),center.y);
-  at("iori-teacher",center.x,center.y-(compact?94:124));
-  at("crimson-codex",center.x,center.y+(compact?94:124));
-  const pairs=relationships.filter(e=>e.type==="contract"&&e.a!=="iori"&&e.b!=="iori");
-  const centers=compact?[[-140,-16],[140,-16],[-140,122],[140,122],[-140,260],[140,260]]:
-    [[-430,-215],[0,-322],[430,-215],[-430,215],[0,322],[430,215]];
-  pairs.forEach((edge,index)=>{
-    const [x,y]=centers[index]||[0,0];
-    if(compact){at(edge.a,x-53,y);at(edge.b,x+53,y);}
-    else{at(edge.a,x-58,y);at(edge.b,x+58,y);}
-  });
-  for(const [id,n] of degree)radii.set(id,n>1?36:27);
-  return {position,degree,radii};
+// Geometry is calculated from the unchanged full dataset and remapped to
+// opaque display IDs. The full graph therefore keeps exactly the same
+// positions, sizes, degree counts and parallel-edge routing after protection.
+export function projectLayout(layout,geometry) {
+  const remap=map=>new Map([...map].map(([id,value])=>[geometry.characterIds.get(id),value]));
+  return {position:remap(layout.position),degree:remap(layout.degree),radii:remap(layout.radii)};
+}
+export function projectBends(bends,geometry) {
+  return new Map([...bends].map(([id,value])=>[geometry.recordIds.get(id),value]));
 }

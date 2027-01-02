@@ -845,16 +845,19 @@ test("Legend About exposes all five research references without external page re
 });
 
 
-test("default spoiler protection projects an introductory graph and hides all true-name and plot surfaces",async()=>{
+test("default spoiler protection preserves the Shared Story graph while masking identity and evidence surfaces",async()=>{
   const {context,page,problems}=await open({spoilerSafe:true});
   const rendered=()=>page.evaluate(()=>[document.body.innerText,...document.querySelectorAll("*")].flatMap(e=>typeof e==="string"?[e]:["aria-label","aria-description","title","alt","data-id","data-a","data-b","data-person","data-edge","data-record","data-dyad","href","src"].map(a=>e.getAttribute(a)||"")).join("\n"));
   const forbidden=/Yamato Takeru|Ototachibana|ototachibana|Raikou|Ushi Gozen|ushi-gozen|Hieda-no-Are|Kouga Saburou|Zhou Yu|Jeanne d.Arc|Miyamoto Musashi|Kiso Yoshinaka|Arjuna|Cú Chulainn|Tamamo Aria|Circe|Li Shuwen|Samson|Gilgamesh|Ibuki-Douji|Munenori|Zhao Yun|Kishimojin|Yagyu Sword Chronicles|Bailong and the Crimson Demon|Entreat the Darkness|Spouses in life|Possession|Tends his poison|Makeshift contract|Rogue Ruler/i;
   assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
   assert.equal(await page.locator("#mobile-context option").count(),1);
   assert.equal(await page.locator("#routes input").count(),1);
-  assert.equal((await drawn(page)).length,10);
-  assert.ok((await drawn(page)).every(id=>id.startsWith("intro-")));
+  assert.equal((await drawn(page)).length,57);
+  assert.ok((await drawn(page)).every(id=>id.startsWith("safe-record-")));
   assert.equal(await page.locator(".node-face img,.cast-face img").count(),0);
+  const hiddenNodes=page.locator('.node[data-id^="hidden-character"]');
+  assert.ok(await hiddenNodes.count()>0);
+  assert.ok(await hiddenNodes.evaluateAll(es=>es.every(e=>e.querySelector(".node-name").hidden&&e.querySelector(".node-name").textContent===""&&/^Hidden character/.test(e.getAttribute("aria-label"))&&!e.hasAttribute("title"))));
   await page.locator("#cast-toggle").click();
   assert.equal(await page.locator(".cast-node").count(),39);
   assert.ok(await page.locator('.cast-node[data-id^="hidden-character"] .is-obscured').count()>0);
@@ -869,7 +872,12 @@ test("default spoiler protection projects an introductory graph and hides all tr
   await page.locator('.cast-node[data-id^="hidden-character"]').first().click();
   assert.match(await page.locator("#map-inspector-name").innerText(),/^Hidden character/);
   assert.ok(await page.locator("#map-portrait.is-obscured").count());
-  assert.equal(await page.locator("#map-evidence button").count(),0);
+  assert.ok(await page.locator("#map-evidence .map-evidence-link").count()>0);
+  assert.ok(await page.locator("#map-evidence .map-record-label").evaluateAll(es=>es.every(e=>e.textContent==="Hidden relationship")));
+  await page.locator("#map-evidence .map-evidence-link").first().click();
+  assert.match(await page.locator("#relation").innerText(),/concealed by spoiler protection/);
+  assert.equal(await page.locator("#relation a").count(),0);
+  await page.keyboard.press("Escape");
   await page.locator("#return-cast").click();
   await page.locator("#cast-bank [data-id=iori]").click();
   await page.locator(".map-evidence-link").first().click();
@@ -895,7 +903,7 @@ test("spoiler disclosure requires confirmation, persists, preserves the full gra
   await page.locator("#spoiler-toggle").click();
   assert.ok(await page.locator("#spoiler-confirm").isVisible());
   await page.keyboard.press("Escape");assert.equal(await page.locator("#spoiler-confirm").isVisible(),false);
-  assert.equal((await drawn(page)).length,10);
+  assert.equal((await drawn(page)).length,57);
   await page.locator("#spoiler-toggle").click();
   await page.locator("#spoiler-cancel").click();
   assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
@@ -967,4 +975,33 @@ test("protected visits suppress automatic site release notes and never decode a 
   await page.locator('#nodes [data-id="ototachibana"] img').waitFor();
   assert.equal(await page.locator('#cast-bank [data-id="ototachibana"] img').count(),1);
   assert.deepEqual(problems,[]);await context.close();
+});
+
+
+test("revealed and protected Shared Story have identical node geometry and edge paths at matched viewports",async()=>{
+  for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:568}]){
+    const {context,page,problems}=await open({spoilerSafe:true,viewport});
+    const snapshot=async protectedMode=>page.evaluate(async()=>{
+      const safe=(await import("../atlas/atlas-spoilers.js")).createSpoilerSafeCatalogue();
+      const inverseChars=new Map([...safe.geometry.characterIds].map(([raw,id])=>[id,raw]));
+      const inverseEdges=new Map([...safe.geometry.recordIds].map(([raw,id])=>[id,raw]));
+      const shownProtected=document.documentElement.classList.contains("atlas-spoiler-safe");
+      const chars=shownProtected?id=>inverseChars.get(id):id=>id;
+      const links=shownProtected?id=>inverseEdges.get(id):id=>id;
+      return {stage:[document.querySelector("#stage").clientWidth,document.querySelector("#stage").clientHeight],
+        nodes:[...document.querySelectorAll("#nodes .node")].map(n=>[chars(n.dataset.id),n.style.transform,n.style.getPropertyValue("--map-diameter")]).sort(),
+        edges:[...document.querySelectorAll("#edges .edge:not([hidden])")].map(e=>[links(e.dataset.id),chars(e.dataset.a),chars(e.dataset.b),e.querySelector(".edge-line").getAttribute("d")]).sort(),
+        camera:document.querySelector("#world").style.transform};
+    });
+    const protectedGraph=await snapshot(true);
+    assert.equal(protectedGraph.nodes.length,35);assert.equal(protectedGraph.edges.length,57);
+    assert.equal(await page.locator('.edge.is-protected:not([hidden])').count(),47);
+    assert.ok(await page.locator('#nodes .node[data-id^="hidden-character"] .is-obscured').count()>0);
+    await page.locator("#spoiler-toggle").click();
+    await Promise.all([page.waitForNavigation(),page.locator("#spoiler-reveal").click()]);
+    await page.locator("#nodes .node").first().waitFor();
+    const fullGraph=await snapshot(false);
+    assert.deepEqual(protectedGraph,fullGraph,"same stage, camera, positions, degree radii, edge endpoints and paths at "+viewport.width);
+    assert.deepEqual(problems,[]);await context.close();
+  }
 });
