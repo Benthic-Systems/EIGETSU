@@ -206,6 +206,32 @@
       ]
     }
   ];
+  releases.candidate = {
+    id: "2027-01-02.1",
+    title: "Asset Viewer workspaces, website navigation and Dialogue Reader fixes",
+    basedOn: { releaseId: "2027-01-01.1", deployedCommit: "a180d7749c3b160128b35e86d0007e3900f306e3" },
+    highlights: [
+      "Redesigned Asset Viewer workspaces and toolbar menus for clearer Game folder, Catalog, Preview and Compare navigation.",
+      "Refreshed the shared landing page, Explore and Research menus, and responsive viewer shell.",
+      "Kept pending Dialogue Reader searches when switching modes and improved local folder discovery and provenance.",
+      "Added bounded synthetic diagnostics for metadata provenance and research replay order; game rendering fidelity remains unverified."
+    ],
+    categories: [
+      { name: "Asset Viewer", notes: [
+        { title: "Workspace and menu redesign", text: "A unified toolbar presents Game folder, Catalog, Preview and Compare with clearer active state and responsive options. Full-width browse workspaces and the preview inspector keep their existing local-file, lighting, model appearance and export controls." },
+        { title: "Navigation and links", text: "Updated viewer navigation and HTML hash/deep-link handling for browse workspaces, inspector modes and deep-linked assets; saved session and remembered folder behavior are preserved." },
+        { title: "Synthetic diagnostics", text: "Added a bounded, synthetic metadata-provenance diagnostic for local folder scans and expanded synthetic research diagnostics. These are diagnostic evidence only, not verified in-game appearance or rendering parity." }
+      ] },
+      { name: "Dialogue Viewer", notes: [
+        { title: "Reader search handoff", text: "A typed Reader query is committed before switching to Research so the pending debounce is not lost, and Clear remains scoped to Reader mode." },
+        { title: "Local folder discovery", text: "Hardened local archive discovery, source lifecycle cancellation and provenance checks; full local archive acceptance and canonical story order remain unverified." }
+      ] },
+      { name: "Website", notes: [
+        { title: "Landing and shared navigation", text: "Refined the landing sections, shared Explore and Research menus, theme boot, and mobile shell across the website and viewer." },
+        { title: "Verification scope", text: "Changes were checked with synthetic fixtures across desktop and phone layouts. Experimental shader diagnostics and inferred appearances do not imply verified game rendering." }
+      ] }
+    ]
+  };
   if (typeof module === "object" && module.exports) module.exports = releases;
   else root.EIGETSU_RELEASES = releases;
 })(globalThis);

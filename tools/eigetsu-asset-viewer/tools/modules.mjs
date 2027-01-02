@@ -21,6 +21,7 @@ const TEXT = "text/plain; charset=utf-8";
 export const modules = [
   {file: "index.html", mime: HTML, browser: true},
   {file: "style.css", mime: CSS, browser: true},
+  {file: "build-profile.js", mime: JS, browser: true, test: "public-build.test.mjs"},
   {file: "app.js", mime: JS, browser: true},
   {file: "file-types.js", mime: JS, browser: true, test: "catalog-previewability.test.mjs"},
   {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
@@ -132,6 +133,7 @@ export const sharedTests = [
   "compare-texture-binding.browser.mjs",
   "compare-visibility-controller.test.mjs",
   "studio-shell.browser.mjs",
+  "public-build.browser.mjs",
   "catalog-partial-folder.browser.mjs",
   "renderer-studio-scene.test.mjs",
   "iori-review-candidate.test.mjs",
@@ -312,6 +314,31 @@ export const sourceRoots = [
   "tools/scan-metadata-provenance.mjs",
   "tools/modules.mjs"
 ];
+
+// The hosted viewer is built from the same source with a public build profile
+// and without the source-only Studio workspace markup. The source archive
+// keeps the source module and markup so standalone builds stay reviewable.
+export const publicBuildProfile = `// SPDX-License-Identifier: GPL-3.0-only
+// Hosted public build: the source-only Studio review workspace is excluded.
+export const PUBLIC_BUILD = true;
+`;
+
+function removeRequiredBlock(html, pattern, label) {
+  const match = pattern.exec(html);
+  if (!match) throw new Error("Public viewer build could not locate " + label);
+  return html.slice(0, match.index) + html.slice(match.index + match[0].length);
+}
+
+export function publicViewerHtml(source) {
+  let html = String(source);
+  html = removeRequiredBlock(html, /^[ \t]*<symbol id="i-studio"[\s\S]*?<\/symbol>\n/m, "the Studio icon");
+  html = removeRequiredBlock(html, /^[ \t]*<button id="studio-toggle"[\s\S]*?<\/button>\n/m, "the Studio toolbar control");
+  html = removeRequiredBlock(html, /^[ \t]*<section id="studio-panel"[\s\S]*?^[ \t]*<\/section>\n(?=[ \t]*<\/div>\n[ \t]*<section id="folder-panel")/m, "the Studio workspace");
+  for (const id of ["studio-toggle", "studio-panel", "studio-title", "i-studio"]) {
+    if (html.includes('id="' + id + '"')) throw new Error("Public viewer build still contains Studio control " + id);
+  }
+  return html;
+}
 
 // Derived views: consumers use these instead of keeping their own copies.
 export const viewerFiles = modules.map(module => module.file);

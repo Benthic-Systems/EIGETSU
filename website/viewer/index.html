@@ -40,7 +40,6 @@
     <symbol id="i-catalog" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4 9.5 4 12 5.5v14C9.5 18 6.5 18 4 19.5zM12 5.5C14.5 4 17.5 4 20 5.5v14C17.5 18 14.5 18 12 19.5"/></symbol>
     <symbol id="i-preview" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4"/><path d="m12 7.5 4 2.200v4.600l-4 2.2-4-2.200V9.700zM8 9.700l4 2.2 4-2.200M12 11.900v4.6"/></symbol>
     <symbol id="i-compare" viewBox="0 0 24 24"><path d="M12 3v18M10 6H4v12h6m4-12h6v12h-6"/></symbol>
-    <symbol id="i-studio" viewBox="0 0 24 24"><path d="m5 19 9.5-9.500M4 16l4 4M14.5 9.5 20 4l-1 6-4 4z"/><path d="M5 5h5M5 9h3"/></symbol>
     <symbol id="i-options" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
     <symbol id="i-dock-left" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 4.500v15"/></symbol>
     <symbol id="i-dock-right" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M15 4.500v15"/></symbol>
@@ -127,7 +126,6 @@
         <button id="catalog-tab" class="secondary" type="button" aria-pressed="false" aria-label="Open Catalog workspace" title="Catalog"><svg class="icon" aria-hidden="true"><use href="#i-catalog"/></svg><span class="rail-label">Catalog</span></button>
         <button id="preview-shortcut" class="secondary" type="button" aria-label="Return to model or movie preview" title="Preview" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-preview"/></svg><span class="rail-label">Preview</span></button>
         <button id="compare-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="compare-panel" aria-label="Compare two local models" title="Compare two local models"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span class="rail-label">Compare</span></button>
-        <button id="studio-toggle" class="secondary" type="button" aria-pressed="false" aria-controls="studio-panel" aria-label="Iori Mounting Studio"><svg class="icon" aria-hidden="true"><use href="#i-studio"/></svg><span class="rail-label studio-toggle-short" aria-hidden="true">Studio</span></button>
         <button id="open" class="secondary" type="button" title="Open files"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span class="rail-label">Open<span class="rail-long"> files</span></span></button>
         <details id="viewer-tools" class="viewer-tools">
           <summary aria-label="Workspace options" title="Workspace options"><svg class="icon" aria-hidden="true"><use href="#i-options"/></svg><span class="rail-label workspace-options-short" aria-hidden="true">Options</span></summary>
@@ -880,94 +878,6 @@
         <div class="view-bottom" id="view-hint"><span><svg class="icon"><use href="#i-orbit"/></svg> Drag to orbit</span><span>Scroll to zoom</span><span>Shift + drag to pan</span></div>
       </section>
       <button id="mobile-inspector-toggle" class="mobile-jump" type="button" aria-expanded="false" aria-controls="preview-inspector">Show inspector</button>
-      <section id="studio-panel" class="studio-panel" aria-labelledby="studio-title" aria-describedby="studio-status" hidden>
-        <header class="studio-heading">
-          <div>
-            <p id="studio-eyebrow" class="eyebrow">Synthetic workspace · Model preview</p>
-            <h2 id="studio-title" tabindex="-1">Iori Mounting Studio</h2>
-            <p class="subtitle">A separate review workspace. Choose synthetic boxes or import the approved local Neutral and NP prototype JSON.</p>
-          </div>
-          <button id="studio-return" class="secondary" type="button">Return to Preview</button>
-        </header>
-        <div class="studio-layout">
-          <section class="studio-scene" aria-label="Synthetic Studio model preview">
-            <div class="studio-viewport" id="studio-viewport" aria-label="Synthetic Studio scene viewport"></div>
-            <div id="studio-scene-badge" class="studio-scene-badge">Synthetic boxes · Model view</div>
-            <p id="studio-status" class="studio-status" role="status" aria-live="polite">Preparing the synthetic example scene…</p>
-          </section>
-          <aside class="studio-inspector" aria-label="Iori Mounting Studio inspector">
-            <section class="studio-card">
-              <p id="studio-pose-source" class="eyebrow">Synthetic pose example</p>
-              <h3 id="studio-pose-title">Neutral</h3>
-              <div class="studio-presets" role="group" aria-label="Studio pose examples">
-                <button type="button" aria-pressed="true" data-studio-preset="pose-neutral">Neutral</button>
-                <button type="button" aria-pressed="false" data-studio-preset="pose-np">NP</button>
-              </div>
-              <p id="studio-pose-note" class="field-note">Pose labels switch invented box layouts. They carry no game pose or mounting evidence.</p>
-              <label class="studio-import-label" for="studio-approved-files">Import approved local JSON files</label>
-              <input id="studio-approved-files" class="studio-file-picker" type="file" accept=".json,application/json" multiple>
-              <p id="studio-loaded-state" class="field-note" role="status" aria-live="polite">Synthetic example · Current pose: Neutral</p>
-              <button id="studio-use-synthetic" class="secondary" type="button" hidden>Use synthetic example</button>
-              <p class="field-note">Files are checked against approved hashes and kept in this browser session. No upload or local path is used.</p>
-              <div id="studio-parts" class="studio-parts" role="group" aria-label="Scene part visibility"></div>
-            </section>
-            <section class="studio-card" aria-labelledby="studio-charm-title">
-              <p class="eyebrow">Optional local physics</p>
-              <h3 id="studio-charm-title">Charm motion</h3>
-              <label class="studio-import-label" for="studio-charm-sidecar">Optional local charm attachment sidecar</label>
-              <input id="studio-charm-sidecar" class="studio-file-picker" type="file" accept=".json,application/json" disabled>
-              <p class="field-note">Sidecar must match the imported mesh and transform hashes, selected pose, separate charm mesh, and imported sword parent. It is read locally after the approved two-file import.</p>
-              <section class="studio-charm-controls" aria-label="Approximate charm motion">
-                <label class="check-row"><span>Charm motion (approximate)</span><input id="studio-charm-enabled" type="checkbox" disabled></label>
-                <p id="studio-charm-label" class="field-note" role="status">No matching local attachment sidecar loaded.</p>
-                <div class="studio-presets">
-                  <button id="studio-charm-pause" type="button" disabled>Pause</button>
-                  <button id="studio-charm-reset" type="button" disabled>Reset</button>
-                </div>
-                <div class="studio-presets" aria-label="Explicit small impulse">
-                  <button id="studio-charm-kick-x" type="button" disabled>Impulse X</button>
-                  <button id="studio-charm-kick-z" type="button" disabled>Impulse Z</button>
-                </div>
-                <p class="field-note">Motion starts off. Checking the control is explicit opt-in to the estimated hilt pivot in the selected sidecar. Impulse buttons add a small horizontal nudge. This is a rigid swing approximation.</p>
-              </section>
-            <p id="studio-evidence" class="studio-evidence">Invented unit boxes only. No Iori geometry or attachment coordinates are represented.</p>
-            </section>
-            <section class="studio-card" id="studio-links" hidden aria-labelledby="studio-links-title">
-              <p class="eyebrow">Local game folder</p>
-              <h3 id="studio-links-title">Model &amp; textures</h3>
-              <p class="field-note">Supply a pose map and its independently pinned SHA-256; a hash match proves byte identity only, not review provenance. Files stay on this device. Map rows are a subset of the 54 meshes in this pose; unsupported or unmapped meshes keep their original colors. Approximate viewer preview only; no game fidelity claim.</p>
-              <label for="studio-map">Pose map (JSON, up to 4 MiB)</label>
-              <input id="studio-map" type="file" accept=".json,application/json">
-              <label for="studio-pin">Map SHA-256 pin (byte identity)</label>
-              <input id="studio-pin" type="text" autocomplete="off" spellcheck="false" placeholder="64 hexadecimal characters" maxlength="64">
-              <div class="studio-link-actions">
-                <button type="button" id="studio-link">Auto-link</button>
-                <button type="button" id="studio-cancel" hidden>Cancel</button>
-                <button type="button" id="studio-unlink">Unlink both poses</button>
-              </div>
-              <p class="field-note" role="status" aria-live="polite" id="studio-link-status"></p>
-              <fieldset id="studio-bindings" aria-label="Mesh visibility and texture selection" hidden></fieldset>
-              <button type="button" id="studio-apply" hidden>Apply selections</button>
-            </section>
-            <section class="studio-card">
-              <p class="eyebrow">Scene view</p>
-              <h3>Model</h3>
-              <div class="studio-unavailable" role="group" aria-label="Scene view modes">
-                <button type="button" aria-pressed="true" data-studio-view="model">Model</button>
-                <button type="button" disabled aria-disabled="true">Silhouette</button>
-                <button type="button" disabled aria-disabled="true">X-ray</button>
-              </div>
-              <p class="field-note">Silhouette and X-ray remain unavailable until their render passes are implemented.</p>
-            </section>
-            <section class="studio-credit studio-card">
-              <p class="eyebrow">Workspace credit</p>
-              <p>Iori Mounting Studio · Benthic Systems</p>
-              <p id="studio-current-credit" class="field-note">Synthetic example · no artist geometry</p>
-              <a href="https://x.com/blackbox404" target="_blank" rel="noopener noreferrer">黑盒 · @blackbox404</a>
-            </section>
-          </aside>
-        </div>
-      </section>
       </div>
       <section id="folder-panel" class="catalog-panel" aria-label="Game folder workspace" hidden>
       <div id="viewer-start" class="viewer-start">

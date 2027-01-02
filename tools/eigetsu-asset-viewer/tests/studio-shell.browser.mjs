@@ -144,7 +144,8 @@ test("Iori Mounting Studio shell preserves preview state, route history and resp
   assert.equal(await evaluate('window.__studioTestViewport.studioSceneGroup===null'),true);
   await evaluate('window.__studioStageFail=false');
   await send("Page.navigate",{url:base+"?keep=yes&studio=1#mode=standard"});
-  await waitFor(()=>evaluate('document.querySelector("#studio-panel").hidden===false'),"direct Studio route restored");
+  await waitFor(()=>evaluate('document.readyState==="complete"&&!!document.querySelector("#studio-toggle")&&!document.querySelector("#folder-remember")?.disabled'),"direct Studio route init");
+  await waitFor(()=>evaluate('document.querySelector("#studio-panel")?.hidden===false'),"direct Studio route restored");
   assert.deepEqual(await evaluate(`({keep:new URL(location.href).searchParams.get("keep"),studio:new URL(location.href).searchParams.get("studio"),hash:location.hash})`),{keep:"yes",studio:"1",hash:"#mode=standard"});
   await evaluate('document.querySelector(`[data-studio-preset="pose-np"]`).click()');
   await waitFor(()=>evaluate('document.querySelector("#studio-pose-title").textContent==="NP"'),"NP pose before route history");
