@@ -32,7 +32,7 @@ const mainContext = value => value === "" || Object.hasOwn(ROUTES,value);
 const mainIds = new Set(["", ...Object.keys(ROUTES)].flatMap(key=>inScope(RELATIONSHIPS,key).flatMap(e=>[e.a,e.b])));
 let mainFrame = null;
 let view = { x: 0, y: 0, scale: 1 };
-let cameraMotion=0;
+let cameraMotion=0, layoutRatio=1, statusTimer=0, size=null;
 const gentleMotion=matchMedia("(prefers-reduced-motion: no-preference)");
 
 // ---- Elements -----------------------------------------------------------
@@ -116,24 +116,26 @@ const nodes = new Map(CHARACTERS.map(c => {
 const cast = new Map();
 const dyadRows = new Map();
 const closedGroups = new Set();
+let lastCastPerson=null, onlyUnlinked=false;
 let castMatches = new Set(CHARACTERS.map(c => c.id));
 const castSections = new Map();
 function castButton(c) {
   const button = el("button", "cast-node");
   button.type = "button";
   button.dataset.id = c.id;
+  button.dataset.role = groupOf(c);
   const face = el("span", "cast-face", c.initials);
   face.dataset.initials=c.initials;
   const name = el("span", "cast-name", shortOf(c));
   const identity = el("span","cast-identity");
-  identity.append(name,el("small","cast-context-status","No links here"));
+  identity.append(name,el("small","cast-context-status","No links here"),el("small","cast-match-reason"));
   button.append(face, identity);
   if (markOf(c)) {
     const mark = el("span", "cast-mark");
     mark.dataset.mark = markOf(c);
     button.append(mark);
   }
-  button.addEventListener("click", () => { setCastCollapsed(true); selectOnMap(c.id); locateCharacter(c.id); $("map-inspector-name").focus({preventScroll:true}); });
+  button.addEventListener("click", () => { lastCastPerson=c.id; setCastCollapsed(true,false); selectOnMap(c.id); locateCharacter(c.id); $("map-inspector-name").focus({preventScroll:true}); });
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") setHover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") clearHover(c.id); });
   button.addEventListener("focus", () => { if (button.matches(":focus-visible")) setHover(c.id); });
@@ -221,24 +223,31 @@ const searchIndex = new Map(CHARACTERS.map(c => [c.id, searchText(c)]));
 
 function applyCastFilter() {
   const terms = castSearch.value.normalize("NFKD").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const searching = terms.length > 0;
-  const matches = new Set(CHARACTERS.filter(c => terms.every(term => searchIndex.get(c.id).includes(term))).map(c => c.id));
+  const searching = terms.length > 0 || onlyUnlinked;
+  const matches = new Set(CHARACTERS.filter(c => (!onlyUnlinked||!shown.has(c.id)) && terms.every(term => searchIndex.get(c.id).includes(term))).map(c => c.id));
   castMatches = matches;
   for (const [id, entry] of cast) {
     entry.button.hidden = searching && !matches.has(id);
-    entry.button.classList.toggle("is-match", searching && matches.has(id));
+    const c=byId.get(id), name=[c.name,c.short,c.id,...c.aliases].filter(Boolean).map(fileKey).join(" ");
+    const reason=entry.button.querySelector(".cast-match-reason");
+    reason.textContent=searching&&matches.has(id)&&!terms.every(t=>name.includes(t)) ? ("Matches: "+[c.role,GROUPS[groupOf(c)].name,markOf(c)?MARKS[markOf(c)]:""].filter(x=>x&&terms.some(t=>fileKey(x).includes(t))).join(" · ")) : "";
+    entry.button.classList.toggle("is-match", searching && matches.has(id)&&!reason.textContent);
   }
-  for (const [key, { toggle, list, members }] of castSections) {
+  for (const [key, { section, toggle, list, members }] of castSections) {
     const inGroup = searching ? members.some(id => matches.has(id)) : !closedGroups.has(key);
     list.hidden = !inGroup;
     toggle.setAttribute("aria-expanded", String(inGroup));
-    toggle.parentElement.hidden = searching && !inGroup;
+    section.hidden=searching&&!inGroup;
+    const count=members.filter(id=>matches.has(id)).length;
+    toggle.querySelector(".cast-group-count").textContent=searching?count+" of "+members.length:String(members.length);
     if (key === "pair") for (const row of list.querySelectorAll(".cast-dyad")) {
       const [a, b] = row.dataset.dyad.split("|");
       row.hidden = searching && !matches.has(a) && !matches.has(b);
+      row.classList.toggle("is-single",searching&&matches.has(a)!==matches.has(b));
     }
   }
   $("cast-bank").querySelector(".atlas-cast-empty").hidden = !searching || matches.size > 0;
+  $("clear-cast-search").hidden=!searching;
   updateCastCount();
 }
 function updateCastCount() {
@@ -246,7 +255,7 @@ function updateCastCount() {
   const count = $("cast-count");
   count.textContent = String(shown);
   count.parentElement.replaceChildren(count, document.createTextNode(
-    castSearch.value.trim() ? ` of ${total} found` : " characters"));
+    (castSearch.value.trim()||onlyUnlinked) ? ` of ${total} found` : " characters"));
 }
 
 // ---- Legend -------------------------------------------------------------
@@ -361,7 +370,7 @@ function draw() {
     edge.marks.style.display = "";
     edge.marks.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`);
   }
-  updateStatus();
+  updateLabels();updateStatus();
   placeRelation();
 }
 
@@ -403,14 +412,15 @@ function orderNodes() {
 }
 
 // ---- Story network arrangement ----------------------------------------------
-function arrange(keepView = false) {
+function arrange(keepView = false, preservePin=false) {
+  const oldPinned=preservePin?pinned:null, oldSource=pinnedSource;
   visible = inScope(RELATIONSHIPS, route, scenario);
   adjacency = new Map(CHARACTERS.map(c => [c.id, new Set()]));
   for (const e of visible) { adjacency.get(e.a).add(e.b); adjacency.get(e.b).add(e.a); }
   // Keep one settled canonical map for each device orientation. Main
   // endings and Shared story use its positions, with scoped degrees; sparse
   // episodes get an independent compact map. Resizing within a class only fits.
-  const stageRatio=stage.clientWidth / Math.max(1,stage.clientHeight);
+  const stageRatio=layoutRatio;
   const aspect=stageRatio<.9?.65:1.65;
   const wide=stageRatio>=1.6, anchorKey=aspect+":"+wide;
   if(!anchors.has(anchorKey)){
@@ -456,19 +466,19 @@ function arrange(keepView = false) {
   named = null;
   relation.hidden = true;
   relation.replaceChildren();
-  relation.classList.remove("is-pinned");
+  stage.append(relation); relation.classList.remove("is-inline","is-pinned");
   delete relation.dataset.type;
   delete relation.dataset.id;
-  $("stage-name").textContent = mapSelection ? nameOf(byId.get(mapSelection)) : contextLabels.get(route);
+  $("stage-name").textContent = contextLabels.get(route);
   updateReadout();
   $("no-links").hidden = drawn.length > 0;
   const note=$("aggregate-note");
-  note.hidden=!mainContext(route)&&route!=="dlc1";
+  note.hidden=false;
   const specificCount=visible.filter(specific).length;
   note.textContent=route==="dlc1" ? championshipMessage(specificCount) :
     Object.hasOwn(ROUTES,route) ? specificCount+" ending-specific records emphasized; shared story stays visible." :
-    "Shared story. Select a main ending to highlight its additional records.";
-  $("fullscreen-context").textContent=route==="dlc1" ? "Championship — seven mutually exclusive faction outcomes" :
+    route==="boss" ? "Optional ending, shown on its own." : route==="base-events" ? "Not assigned to a main ending." : route.startsWith("dlc") ? "Separate DLC story." : "Choose an ending to highlight what it adds.";
+  $("fullscreen-context").textContent=route==="dlc1" ? championshipFullscreen() :
     Object.hasOwn(ROUTES,route) ? contextLabels.get(route)+" — "+specificCount+" ending-specific records emphasized" :
     (scenario?catalogue.SCENARIOS[scenario]?.label:contextLabels.get(route));
   shown = new Map(layout.position);
@@ -477,12 +487,14 @@ function arrange(keepView = false) {
   describe();
   refreshHighlight();
   setView(keepView ? view : framing());
-  draw();
+  draw();updateLabels();
+  size={w:stage.clientWidth,h:stage.clientHeight};
+  if(oldPinned?.on)pin(oldPinned,oldSource?.isConnected?oldSource:null);
 }
 
 function updateReadout(){
   const stat=networkStats(visible);
-  $("stage-links").textContent=mapSelection?(adjacency.get(mapSelection)?.size||0)+" connections":
+  $("stage-links").textContent=
     stat.records+" records · "+stat.pairs+" pairs";
   $("stage-links").title=stat.records+" documented relationship records between "+stat.pairs+" unique connected character pairs.";
 }
@@ -492,6 +504,7 @@ function isSpecific(e){
 function placeDossier(){
   // Keep a stable right dock (bottom sheet on phones), not a moving tooltip.
   $("map-inspector").classList.remove("dock-left");
+  updateStatus();
 }
 function dossierOcclusion(id){
   const panel=$("map-inspector"), node=nodes.get(id)?.button;
@@ -499,7 +512,7 @@ function dossierOcclusion(id){
   const d=panel.getBoundingClientRect(), n=node.getBoundingClientRect();
   if(n.right+8<=d.left||n.left-8>=d.right||n.bottom+8<=d.top||n.top-8>=d.bottom)return null;
   const dx=d.left-n.right-14, dy=d.top-n.bottom-14;
-  return window.matchMedia("(max-width:600px)").matches?{x:0,y:dy}:{x:dx,y:0};
+  return phoneSheet()?{x:0,y:dy}:{x:dx,y:0};
 }
 function ensureDossierVisible(id){
   const delta=dossierOcclusion(id);
@@ -526,7 +539,7 @@ function renderMapInspector() {
     const members=links.filter(e=>e.data.type===type);
     if(!members.length)continue;
     const section=el("section","map-group");
-    section.append(el("h3","",label));
+    section.append(el("h3","",label+" · "+members.length));
     for(const edge of members) {
       const key=edge.data.a===mapSelection?edge.data.b:edge.data.a, other=byId.get(key);
       const row=el("div","map-row"),neighbor=el("button","map-neighbor",shortOf(other));
@@ -544,7 +557,7 @@ function renderMapInspector() {
       row.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"&&hoverEdge===edge&&edgeFromDossier)setEdgeHover(null,true);});
       row.addEventListener("focusin",()=>setEdgeHover(edge,true));
       row.addEventListener("focusout",event=>{if(!row.contains(event.relatedTarget)&&hoverEdge===edge&&edgeFromDossier)setEdgeHover(null,true);});
-      row.append(neighbor,btn);section.append(row);
+      row.append(neighbor,btn);btn.setAttribute("aria-expanded","false");section.append(row);
     }
     groups.push(section);
   }
@@ -563,6 +576,7 @@ function renderMapInspector() {
     }
     groups.push(empty);
   }
+  if(relation.parentElement!==stage)stage.append(relation);
   $("map-evidence").replaceChildren(...groups);
   placeDossier();
 }
@@ -571,11 +585,12 @@ function selectOnMap(id) {
   if (pinned) unpin(false);
   const changed=mapSelection!==id;
   mapSelection=id; hoverId=null; hoverEdge=null; edgeFromDossier=false;
-  $("stage-name").textContent=id ? nameOf(byId.get(id)) : contextLabels.get(route);
+  $("stage-name").textContent=contextLabels.get(route);
   updateReadout();
   $("map-details").open=true;
   describe(false); renderMapInspector(); refreshHighlight();
-  if(changed)$("map-evidence").parentElement.parentElement.scrollTop=0;
+  if(changed){$("map-evidence").parentElement.parentElement.scrollTop=0;setSheet(id&&!shown.has(id)?"half":"peek");}
+  updateStatus();
   if(id)ensureDossierVisible(id);
   $("announce").textContent=id ? nameOf(byId.get(id))+" selected. Other characters and relationships remain on the map." : "Selection cleared.";
 }
@@ -608,35 +623,45 @@ function championshipMessage(count){
 function championshipFullscreen(){
   return branchEmphasis?"Championship - "+catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized; all outcomes visible":"Championship - seven mutually exclusive faction outcomes";
 }
-function chooseBranch(value){
+function chooseBranch(value,restoreFocus=true){
   branchEmphasis=value===branchEmphasis?"":value;
-  if(mapSelection)selectOnMap(null);
+  if(relation.parentElement!==stage)stage.append(relation);
   const focusIds=new Set(visible.filter(isSpecific).flatMap(e=>[e.a,e.b]));
   for(const [id,{button}] of nodes)button.classList.toggle("is-context-node",focusIds.has(id));
   for(const edge of edges){
     edge.group.classList.toggle("is-foundation",!isSpecific(edge.data));
     edge.group.classList.toggle("is-context-record",isSpecific(edge.data));
   }
-  for(const b of $("championship-outcomes").querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
+  for(const b of document.querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
   const count=visible.filter(isSpecific).length;
   $("aggregate-note").textContent=championshipMessage(count);
+  $("championship-description").textContent=branchEmphasis?catalogue.SCENARIOS[branchEmphasis]?.outcome:"";
+  $("championship-description").hidden=!branchEmphasis;
+  if(mapSelection)renderMapInspector();refreshHighlight();
   $("fullscreen-context").textContent=championshipFullscreen();
   $("championship-outcomes").open=false;
-  $("championship-outcomes").querySelector("summary").focus({preventScroll:true});
+  if(restoreFocus&&!document.activeElement?.closest("#championship-chips"))$("championship-outcomes").querySelector("summary").focus({preventScroll:true});
 }
 $("championship-all").addEventListener("click",()=>chooseBranch(""));
+for(const faction of ["",...factions.map(f=>"keian-"+f)]){
+  const b=el("button","championship-chip",faction?faction.slice(6).replace(/^./,x=>x.toUpperCase())+(faction==="keian-caster"?" (special)":""):"All seven");
+  b.type="button";b.dataset.faction=faction;b.setAttribute("aria-pressed",String(!faction));
+  b.addEventListener("click",()=>chooseBranch(faction));$("championship-chips").append(b);
+}
 const mobileContext = $("mobile-context"), scenarioSelect = $("scenario-select");
 const optionEl = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
 function renderVariants() {
   const tournament = route === "dlc1", events = route === "base-events";
   const boss = route === "boss";
-  $("chapter-detail").hidden = !tournament && !events && !boss;
+  $("chapter-detail").hidden = !tournament && !events;
+  $("championship-chips").hidden=!tournament;
+  $("championship-description").hidden=true;
   $("variant-label").hidden = scenarioSelect.hidden = !events;
   $("championship-outcomes").hidden=!tournament;
   $("championship-outcomes").open=false;
-  for(const b of $("championship-outcomes").querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
+  for(const b of document.querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
   $("outcome").hidden=true;
-  if(tournament || (!events&&!boss))return;
+  if(tournament || !events)return;
   const variants = [["", "Other encounters"], ["servant-control", "Servant control"]];
   $("variant-label").textContent = tournament ? "Faction ending" : "Scene";
   scenarioSelect.replaceChildren(...variants.map(([id, name]) => optionEl(id, name)));
@@ -647,6 +672,7 @@ function renderVariants() {
 }
 function chooseRoute(value, variant = null) {
   if (!contextLabels.has(value)) return;
+  closeAtlasMenus();
   const keepView=mainContext(route)&&mainContext(value);
   const previousSelection=mapSelection;
   branchEmphasis="";
@@ -675,7 +701,9 @@ for (const [group, rows] of contexts) {
     input.checked = input.defaultChecked = value === route;
     input.autocomplete = "off";
     input.addEventListener("change", () => chooseRoute(value));
-    option.append(input, el("span", "", name));
+    const tab=el("span","",name);tab.dataset.short=({dlc1:"Keian",dlc2:"Yagyu",dlc3:"Bailong"})[value]||name;
+    if(value.startsWith("dlc"))tab.classList.add("has-short-label");
+    input.setAttribute("aria-label",name);option.title=name;option.append(input,tab);
     section.append(option);
     optgroup.append(optionEl(value, name));
   }
@@ -697,10 +725,17 @@ function bounds() {
   if (!Number.isFinite(l)) return { l: -100, r: 100, t: -100, b: 100 };
   return { l: l - 14, r: r + 14, t: t - 14, b: b + 14 };
 }
-const fitScale = box => Math.min(stage.clientWidth / Math.max(1, box.r - box.l), stage.clientHeight / Math.max(1, box.b - box.t));
+const phoneSheet=()=>matchMedia("(max-width:600px) and (min-height:531px)").matches;
+function safeArea() {
+  let w=stage.clientWidth,h=stage.clientHeight;
+  const dock=!workspace.classList.contains("is-cast-collapsed")?castPanel:!$("map-inspector").hidden?$("map-inspector"):null;
+  if(dock && dock.getClientRects().length){if(phoneSheet())h=Math.max(80,dock.getBoundingClientRect().top-stage.getBoundingClientRect().top);else w=Math.max(80,dock.getBoundingClientRect().left-stage.getBoundingClientRect().left);}
+  return {w,h:Math.max(60,h-42)};
+}
+const fitScale = (box,area={w:stage.clientWidth,h:stage.clientHeight}) => Math.min(area.w / Math.max(1, box.r - box.l), area.h / Math.max(1, box.b - box.t));
 function framing() {
-  const box=bounds(),scale=Math.min(1.6,fitScale(box));
-  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:stage.clientHeight/2-(box.t+box.b)*scale/2};
+  const box=bounds(),scale=Math.min(1.6,fitScale(box,{w:Math.max(100,stage.clientWidth-12),h:Math.max(100,stage.clientHeight-42)}));
+  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:(stage.clientHeight-42)/2-(box.t+box.b)*scale/2};
 }
 function setView({ x, y, scale }, moving=false) {
   if(!moving){cancelAnimationFrame(cameraMotion);cameraMotion=0;}
@@ -710,49 +745,81 @@ function setView({ x, y, scale }, moving=false) {
     x: Math.min(w / 2 - box.l * scale, Math.max(w / 2 - box.r * scale, x)),
     y: Math.min(h / 2 - box.t * scale, Math.max(h / 2 - box.b * scale, y)),
   };
-  world.style.setProperty("--map-hit-diameter", Math.min(74, 26 / scale) + "px");
+  world.style.setProperty("--map-hit-diameter", 28 / scale + "px");
   world.style.transform = `translate(${view.x.toFixed(1)}px, ${view.y.toFixed(1)}px) scale(${view.scale})`;
   updateStatus();
   placeRelation();
 }
 // Honest stage accounting: offstage characters are never silently missing.
+function updateLabels(){
+  const font=Math.max(11,Math.min(14,12.8*view.scale));
+  world.style.setProperty("--screen-label-size",font/view.scale+"px");
+  world.style.setProperty("--screen-label-gap",3/view.scale+"px");
+  world.style.setProperty("--screen-label-padding",4/view.scale+"px");
+  const compact=stage.clientWidth<=900;
+  const rank=id=>(id===mapSelection?1000:0)+(adjacency.get(mapSelection)?.has(id)?100:0)+(layout.degree.get(id)||0);
+  const accepted=[];
+  const facePoints=[...shown].map(([id,point])=>({id,x:point.x*view.scale+view.x,y:point.y*view.scale+view.y}));
+  for(const [id,point] of [...shown].sort(([a],[b])=>rank(b)-rank(a)||a.localeCompare(b))){
+    const entry=nodes.get(id),label=entry.name, nearest=Math.min(...facePoints.filter(p=>p.id!==id).map(p=>Math.hypot(p.x-(point.x*view.scale+view.x),p.y-(point.y*view.scale+view.y))));
+    entry.button.style.setProperty("--map-hit-diameter",Math.max(0,Math.min(28,nearest-1))/view.scale+"px");
+    const x=point.x*view.scale+view.x,y=(point.y+radiusOf(id))*view.scale+view.y+3;
+    const half=label.offsetWidth*view.scale/2;
+    const shift=Math.max(0,half+4-x)-Math.max(0,x+half+4-stage.clientWidth);
+    label.style.translate=(shift/view.scale)+"px 0";
+    const box={l:x+shift-half,r:x+shift+half,t:y,b:y+font*1.35};
+    const collides=accepted.some(a=>box.l<a.r+3&&box.r>a.l-3&&box.t<a.b+2&&box.b>a.t-2);
+    label.classList.toggle("is-thinned",compact&&collides&&id!==mapSelection);
+    if(!compact||!collides||id===mapSelection)accepted.push(box);
+  }
+}
 function updateStatus() {
-  const area = stage.getBoundingClientRect();
-  let visible = 0;
-  for (const [id, point] of shown) {
-    const x = point.x * view.scale + view.x, y = point.y * view.scale + view.y;
-    if (x >= 0 && x <= area.width && y >= 0 && y <= area.height) visible++;
+  const area=stage.getBoundingClientRect();
+  const dock=!workspace.classList.contains("is-cast-collapsed")?castPanel:!$("map-inspector").hidden?$("map-inspector"):null;
+  const dockBox=dock?.getBoundingClientRect();
+  const controls=document.querySelector(".canvas-controls").getBoundingClientRect();
+  const inside=(x,y,r)=>r&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+  let count=0,offscreen=0,behind=0;
+  for(const point of shown.values()){
+    const x=point.x*view.scale+view.x+area.left,y=point.y*view.scale+view.y+area.top;
+    if(!inside(x,y,area))offscreen++;
+    else if(inside(x,y,dockBox)||inside(x,y,controls))behind++;else count++;
   }
   const total=shown.size,unlinked=CHARACTERS.length-total;
-  stageStatus.textContent=visible+" characters visible"+(visible<total?" / "+(total-visible)+" offscreen":"")+(unlinked?" / "+unlinked+" without links here":"");
-  stageStatus.title=total+" of "+CHARACTERS.length+" cast members have a recorded link in this story. "+(unlinked?"No recorded link here: "+CHARACTERS.filter(c=>!shown.has(c.id)).map(shortOf).join(", ")+". ":"")+"Everyone remains available in Cast. Use Fit or pan to see offscreen connections.";
+  const message=count+" of "+CHARACTERS.length+" shown"+(offscreen?" · "+offscreen+" offscreen":"")+(behind?" · "+behind+" behind panel":"");
+  stageStatus.textContent=message;
+  stageStatus.title=total+" of "+CHARACTERS.length+" cast members have a recorded link in this story.";
+  $("unlinked-cast").hidden=!unlinked;$("unlinked-cast").textContent=unlinked+" not linked here";
+  clearTimeout(statusTimer);statusTimer=setTimeout(()=>{stageStatus.setAttribute("aria-label",message);},180);
 }
 function fitAll() {
-  const box=bounds(), scale=Math.min(MAX_SCALE,fitScale(box));
-  setView({scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:stage.clientHeight/2-(box.t+box.b)*scale/2});
-  $("announce").textContent = `Fit ${shown.size} characters on the stage.`;
+  const box=bounds(),area=safeArea(),scale=Math.min(MAX_SCALE,fitScale(box,area));
+  setView({scale,x:area.w/2-(box.l+box.r)*scale/2,y:area.h/2-(box.t+box.b)*scale/2});
+  $("announce").textContent="Fit graph to unobstructed area.";
 }
-function setCastCollapsed(collapsed) {
+function setCastCollapsed(collapsed,restoreFocus=true) {
   if (workspace.classList.contains("is-cast-collapsed") === collapsed) return;
   workspace.classList.toggle("is-cast-collapsed", collapsed);
   castToggle.setAttribute("aria-expanded", String(!collapsed));
   castReopen.hidden = !collapsed || !document.documentElement.classList.contains(FULLSCREEN_CLASS);
-  if (collapsed) (document.documentElement.classList.contains(FULLSCREEN_CLASS) ? castReopen : castToggle).focus({preventScroll:true});
-  else castSearch.focus({preventScroll:true});
+  if(collapsed&&restoreFocus)(mapSelection?$("return-cast"):castToggle).focus({preventScroll:true});
+  else if(!collapsed){if(lastCastPerson&&cast.get(lastCastPerson)?.button.getClientRects().length)cast.get(lastCastPerson).button.focus({preventScroll:true});else castSearch.focus({preventScroll:true});}
+  updateStatus();
   clearHover(hoverId);
+  if(pinned)refreshHighlight();
 
 }
 function setFullscreen(on) {
   if (document.documentElement.classList.contains(FULLSCREEN_CLASS) === on) return;
   document.documentElement.classList.toggle(FULLSCREEN_CLASS, on);
   fullscreenButton.setAttribute("aria-pressed", String(on));
-  fullscreenButton.textContent = on ? "Exit fullscreen" : "Fullscreen";
+  fullscreenButton.textContent = on ? "Exit full window" : "Full window";
+  fullscreenButton.setAttribute("aria-label",fullscreenButton.textContent);
   exitFullscreen.hidden = !on;
   castReopen.hidden = !on || !workspace.classList.contains("is-cast-collapsed");
-  (on ? exitFullscreen : fullscreenButton).focus({ preventScroll: true });
-  arrange();
+  fullscreenButton.focus({ preventScroll: true });
 }
-function zoom(factor, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+function zoom(factor, cx = safeArea().w / 2, cy = safeArea().h / 2) {
   const scale = Math.min(MAX_SCALE, Math.max(Math.min(0.3, fitScale(bounds())), view.scale * factor));
   const k = scale / view.scale;
   setView({ scale, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k });
@@ -790,6 +857,7 @@ function locateCharacter(id){
 }
 function reset() {
   selectOnMap(null);
+  if(route==="dlc1"&&branchEmphasis)chooseBranch("",false);
   setView(framing());
   $("announce").textContent="Map reset.";
 }
@@ -802,7 +870,13 @@ $("cast-close").addEventListener("click", () => setCastCollapsed(true));
 castReopen.addEventListener("click", () => setCastCollapsed(false));
 fullscreenButton.addEventListener("click", () => setFullscreen(!document.documentElement.classList.contains(FULLSCREEN_CLASS)));
 exitFullscreen.addEventListener("click", () => setFullscreen(false));
-castSearch.addEventListener("input", applyCastFilter);
+castSearch.addEventListener("input",()=>{onlyUnlinked=false;applyCastFilter();});
+$("clear-cast-search").addEventListener("click",()=>{onlyUnlinked=false;castSearch.value="";applyCastFilter();castSearch.focus();});
+$("unlinked-cast").addEventListener("click",()=>{onlyUnlinked=true;castSearch.value="";applyCastFilter();setCastCollapsed(false);});
+$("return-cast").addEventListener("click",()=>setCastCollapsed(false));
+function setSheet(mode){const panel=$("map-inspector");panel.dataset.sheet=mode;$("expand-dossier").textContent=mode==="peek"?"Expand":mode==="half"?"Full":"Collapse";$("expand-dossier").setAttribute("aria-expanded",String(mode!=="peek"));updateStatus();requestAnimationFrame(updateStatus);}
+$("expand-dossier").addEventListener("click",()=>setSheet(({peek:"half",half:"full",full:"peek"})[$("map-inspector").dataset.sheet]||"half"));
+
 
 // ---- Isolation and the evidence card ------------------------------------
 function setHover(id) {
@@ -868,10 +942,15 @@ function refreshHighlight() {
   }
   named = listed[0] ?? null;
   renderRelation(listed);
+  updateLabels();
   stage.classList.toggle("on-line", Boolean(hoverEdge));
 }
 
 function renderRelation(listed) {
+  for(const btn of $("map-evidence").querySelectorAll(".map-evidence-link"))btn.setAttribute("aria-expanded","false");
+  const row=pinned&&workspace.classList.contains("is-cast-collapsed")&&$("map-evidence").querySelector('[data-record="'+pinned.data.id+'"]');
+  if(row){row.append(relation);relation.classList.add("is-inline");row.querySelector(".map-evidence-link").setAttribute("aria-expanded","true");if(phoneSheet()&&$("map-inspector").dataset.sheet==="peek")setSheet("half");}
+  else{if(relation.parentElement!==stage)stage.append(relation);relation.classList.remove("is-inline");}
   if (!listed.length) {
     relation.hidden = true;
     relation.classList.remove("is-pinned");
@@ -886,7 +965,7 @@ function renderRelation(listed) {
   if (pinned) {
     relation.classList.add("is-pinned");
     const head = el("div", "relation-head");
-    const title = el("span", "relation-title", titleOf(data));
+    const title = el("span", "relation-title", [data.a,data.b].map(id=>{const c=byId.get(id);return shortOf(c)===c.name?c.name:shortOf(c)+" ("+c.name+")";}).join(data.directed?" → ":" and "));
     const close = el("button", "relation-close", "\u00d7");
     close.type = "button";
     close.setAttribute("aria-label", "Close relationship details");
@@ -901,10 +980,10 @@ function renderRelation(listed) {
     if (scope) parts.push(el("small", "relation-scope", scope));
     if (data.caveat) parts.push(el("p", "relation-caveat", data.caveat));
     parts.push(el("p", "relation-note", data.note));
-    const sources = el("p", "relation-sources");
-    sources.append("Source: ");
+    const sources = el("div", "relation-sources");
+    sources.append(el("strong","","Sources"));
     data.sources.forEach((id, index) => {
-      if (index) sources.append("; ");
+      const line=el("div","relation-source");
       const info = SOURCES[id];
       const label = info.title + (id === "game-text" ? ` (${data.where})` : "");
       if (info.url) {
@@ -912,8 +991,9 @@ function renderRelation(listed) {
         link.href = info.url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        sources.append(link);
-      } else sources.append(label);
+        link.textContent+=" ↗";line.append(link);
+      } else line.append(label);
+      line.append(el("small","",info.level||""));sources.append(line);
     });
     parts.push(sources);
     const key=[data.a,data.b].sort().join("|");
@@ -989,7 +1069,7 @@ function cycleEvidence(id, source = null) {
 
 // The details card sits on the stage, clear of the two portraits it describes.
 function placeRelation() {
-  if (!named || relation.hidden || !layout) return;
+  if (!named || relation.hidden || !layout || relation.classList.contains("is-inline")) return;
   const w = relation.offsetWidth / 2, h = relation.offsetHeight / 2;
   if (!w || !h) return;
   const sw = stage.clientWidth, sh = stage.clientHeight;
@@ -1110,6 +1190,7 @@ stage.addEventListener("click", event => {
   dragged = false;
 }, true);
 stage.addEventListener("click", event => {
+  if(dismissedMenu){dismissedMenu=false;return;}
   if (event.target.closest(".node, .atlas-relation, a, button, summary")) return;
   const edge = edgeAt(event);
   if (edge && edge === pinned) unpin(false);
@@ -1154,18 +1235,28 @@ castPanel.addEventListener("keydown", event => {
   if (evidenceKeys(event)) event.preventDefault();
 });
 
-const menus = [$("portraits"), $("legend")];
-document.addEventListener("pointerdown", event => {
-  for (const menu of menus) if (!menu.contains(event.target)) menu.open = false;
-});
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  if (pinned) { unpin(true); return; }
-  for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); return; }
-  if (!workspace.classList.contains("is-cast-collapsed")) { setCastCollapsed(true); return; }
-  if (mapSelection) { selectOnMap(null); return; }
-  if (document.documentElement.classList.contains(FULLSCREEN_CLASS)) setFullscreen(false);
-});
+const menus=[$("portraits"),$("legend"),$("championship-outcomes")];
+function closeAtlasMenus(except=null){for(const menu of menus)if(menu!==except)menu.open=false;}
+function shellTrigger(){return [...document.querySelectorAll(".atlas-site-bar [data-eigetsu-nav-trigger][aria-expanded=true],.atlas-site-bar [data-eigetsu-theme-toggle][aria-expanded=true],.atlas-site-bar [data-eigetsu-menu-toggle][aria-expanded=true]")].find(e=>e.getClientRects().length);}
+for(const menu of menus)menu.addEventListener("toggle",()=>{if(menu.open){closeAtlasMenus(menu);const trigger=shellTrigger();if(trigger)trigger.click();}else if(menu.id==="portraits")cancelRemoval(false);});
+let dismissedMenu=false;
+document.addEventListener("pointerdown",event=>{dismissedMenu=false;for(const menu of menus)if(menu.open&&!menu.contains(event.target)){dismissedMenu=stage.contains(event.target);menu.open=false;}});
+document.addEventListener("click",event=>{if(event.target.closest(".atlas-site-bar"))closeAtlasMenus();});
+document.addEventListener("keydown",event=>{
+  if(event.key!=="Escape"||document.querySelector("dialog[open]"))return;
+  const shell=shellTrigger();
+  if(shell){shell.click();shell.focus({preventScroll:true});if(shell.getAttribute("aria-expanded")==="true")shell.click();}
+  else {
+    const menu=menus.find(m=>m.open);
+    if(menu){menu.open=false;menu.querySelector("summary").focus({preventScroll:true});}
+    else if(pinned)unpin(true);
+    else if(!workspace.classList.contains("is-cast-collapsed"))setCastCollapsed(true);
+    else if(mapSelection){const prev=mapSelection;selectOnMap(null);(nodes.get(prev)?.button.isConnected?nodes.get(prev).button:stage).focus({preventScroll:true});}
+    else if(document.documentElement.classList.contains(FULLSCREEN_CLASS))setFullscreen(false);
+    else return;
+  }
+  event.preventDefault();event.stopImmediatePropagation();
+},true);
 
 // ---- Local portraits ----------------------------------------------------
 // Chosen images are kept as blobs in this browser only. Both the stage and
@@ -1204,9 +1295,11 @@ $("toggle-portraits").addEventListener("click",()=>{
   usePortraits=!usePortraits;
   workspace.classList.toggle("hide-portraits",!usePortraits);
   $("toggle-portraits").setAttribute("aria-pressed",String(usePortraits));
+  $("toggle-portraits").textContent="Show portraits — "+(usePortraits?"On":"Off");
   updateInspectorPortrait();
 });
 function countPortraits() {
+  $("portrait-count").textContent=urls.size?urls.size+" of "+CHARACTERS.length+" portraits loaded":"No portraits loaded";
   $("toggle-portraits").hidden=urls.size===0;
   updateInspectorPortrait();
   $("clear-images").hidden = urls.size === 0;
@@ -1373,7 +1466,11 @@ $("folder-input").addEventListener("change", async event => {
   event.target.value = "";
   await useFolder(files);
 });
-$("clear-images").addEventListener("click", async () => {
+function cancelRemoval(focus=true){$("confirm-removal").hidden=true;$("clear-images").hidden=urls.size===0;if(focus)$("clear-images").focus();}
+$("clear-images").addEventListener("click",()=>{$("clear-images").hidden=true;$("confirm-removal").hidden=false;$("removal-message").textContent="Remove "+urls.size+" saved "+(urls.size===1?"image?":"images?");$("cancel-remove").focus();});
+$("cancel-remove").addEventListener("click",()=>cancelRemoval());
+$("confirm-remove").addEventListener("click",async () => {
+  $("confirm-removal").hidden=true;
   for (const id of [...urls.keys()]) showInitials(id);
   chosen.clear();
   try { await store("readwrite", table => { table.clear(); return table.put(true, REMOVED); }); say("Portraits removed."); }
@@ -1402,10 +1499,16 @@ stage.tabIndex = 0;
 renderCast();
 renderLegend();
 countPortraits();
-arrange();
-let size = `${stage.clientWidth}x${stage.clientHeight}`;
-new ResizeObserver(() => {
-  const next = `${stage.clientWidth}x${stage.clientHeight}`;
-  if (next !== size) { size = next; arrange(); }
+layoutRatio=stage.clientWidth/Math.max(1,stage.clientHeight);arrange();
+let viewport={w:innerWidth,h:innerHeight};
+const layoutClass=r=>r<.9?"portrait":r>=1.6?"wide":"landscape";
+new ResizeObserver(()=>{
+  const next={w:stage.clientWidth,h:stage.clientHeight};
+  if(next.w===size.w&&next.h===size.h)return;
+  const previous=size;size=next;
+  const resized=viewport.w!==innerWidth||viewport.h!==innerHeight;viewport={w:innerWidth,h:innerHeight};
+  const ratio=next.w/Math.max(1,next.h);
+  if(resized&&layoutClass(ratio)!==layoutClass(layoutRatio)){layoutRatio=ratio;arrange(false,true);}
+  else setView({...view,x:view.x+(next.w-previous.w)/2,y:view.y+(next.h-previous.h)/2});
 }).observe(stage);
 restorePortraits();

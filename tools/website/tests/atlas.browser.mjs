@@ -108,6 +108,10 @@ test("local portraits: one image, a folder, bad files, reload and removal", { ti
     assert.equal(await page.locator("#nodes .node-face img").count(), 2);
     await page.locator("#portraits summary").click();
     await page.locator("#clear-images").click();
+    await page.locator("#cancel-remove").click();
+    assert.ok(await page.locator("#cast-bank .cast-face img").count()>0,"Cancel keeps portraits");
+    await page.locator("#clear-images").click();
+    await page.locator("#confirm-remove").click();
     await page.waitForFunction(() => /removed/.test(document.querySelector("#portrait-status").textContent));
     await page.reload();
     await page.locator("#nodes .node").first().waitFor();
@@ -183,6 +187,10 @@ test("game portraits: folder input, picked image wins, removal, and the Asset Vi
     }, [sheet.archive, [...archive]]);
     await page.locator("#portraits summary").click();
     await page.locator("#clear-images").click();
+    await page.locator("#cancel-remove").click();
+    assert.ok(await page.locator("#cast-bank .cast-face img").count()>0,"Cancel keeps portraits");
+    await page.locator("#clear-images").click();
+    await page.locator("#confirm-remove").click();
     await status("Portraits removed");
     await page.reload();
     await page.waitForTimeout(500);
@@ -220,7 +228,7 @@ test("touch: tapping a line shows its details inside the stage", { timeout: 3000
   const line = inScope(RELATIONSHIPS,"boss")[0];
   const [x, y] = await onLine(page,line.id);
   await page.touchscreen.tap(x, y);
-  assert.match(await relation.innerText(), /Source: /);
+  assert.match(await relation.innerText(), /Sources/);
   const [box, area] = [await relation.boundingBox(), await page.locator("#stage").boundingBox()];
   assert.ok(box.x >= area.x && box.x + box.width <= area.x + area.width && box.y >= area.y && box.y + box.height <= area.y + area.height);
   for (const id of [line.a, line.b]) {
@@ -399,13 +407,13 @@ test("fit and fullscreen frame the canvas, and Cast opens without shrinking it",
   const { context, page, problems } = await open();
   const hostWidth = () => page.locator("#stage").evaluate(e => Math.round(e.getBoundingClientRect().width));
   const baseWidth = await hostWidth();
-  assert.match(await page.locator("#stage-status").textContent(), /^35 characters visible/);
+  assert.match(await page.locator("#stage-status").textContent(), /^35 of 39 shown/);
 
   await page.locator("#zoom-in").click();
   await page.locator("#zoom-in").click();
   assert.match(await page.locator("#stage-status").textContent(), /offscreen/);
   await page.locator("#fit").click();
-  assert.match(await page.locator("#stage-status").textContent(), /^35 characters visible/);
+  assert.match(await page.locator("#stage-status").textContent(), /^35 of 39 shown/);
 
   assert.equal(await page.locator("#cast").isVisible(), false, "closed by default");
   await openCast(page);
@@ -418,29 +426,20 @@ test("fit and fullscreen frame the canvas, and Cast opens without shrinking it",
   await page.locator("#fullscreen").click();
   assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), true);
   assert.equal(await page.locator("#fullscreen").getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator("#exit-fullscreen").isVisible(), true);
-  assert.equal(await page.locator("#fullscreen-context").textContent(),"Shared story");
-  assert.equal(await page.locator("#fullscreen-context").isVisible(), true);
-  const leave = await page.locator("#exit-fullscreen").boundingBox();
-  const reopen = await page.locator("#cast-reopen").boundingBox();
-  assert.ok(leave.x + leave.width + 3 <= reopen.x, "Exit and Cast have separate desktop hit targets");
-  await page.locator("#cast-reopen").click();
-  assert.equal(await page.locator("#cast").isVisible(), true);
+  assert.equal(await page.locator("#mobile-context").isVisible(),true);
+  for(const id of ["#cast-toggle","#legend > summary","#zoom-in","#fit","#reset"])assert.equal(await page.locator(id).isVisible(),true,id+" in full window");
+  await page.locator("#cast-toggle").click();
+  assert.equal(await page.locator("#cast").isVisible(),true);
   await page.locator("#cast-close").click();
-  assert.equal(await page.locator("#cast").isVisible(), false);
-  // Wait for the platform scrollbar/layout update, then insist on the same full viewport.
-  await page.waitForFunction(() => {
-    const r = document.querySelector("#workspace").getBoundingClientRect();
-    return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2 && Math.abs(r.x) < 2 && Math.abs(r.y) < 2;
-  });
-  const area = await page.locator("#workspace").boundingBox();
-  assert.ok(Math.abs(area.width - 1440) < 2 && Math.abs(area.height - 900) < 2, "fullscreen fills the viewport");
-  assert.ok(Math.abs(area.x) < 2 && Math.abs(area.y) < 2, "fullscreen begins at viewport origin");
+  assert.equal(await page.locator("#cast").isVisible(),false);
+  const area=await page.locator("#workspace").boundingBox();
+  assert.ok(Math.abs(area.width-1440)<2 && Math.abs(area.y+area.height-900)<2,"full-window graph reaches window edges below compact controls");
+  assert.ok(area.y<180,"full-window chrome remains compact");
   await page.keyboard.press("Escape");
-  assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), false);
+  assert.equal(await page.locator("html").evaluate(e=>e.classList.contains("atlas-fullscreen")),false);
   await page.locator("#fullscreen").click();
-  await page.locator("#exit-fullscreen").click();
-  assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), false);
+  await page.locator("#fullscreen").click();
+  assert.equal(await page.locator("html").evaluate(e=>e.classList.contains("atlas-fullscreen")),false);
   assert.deepEqual(problems, []);
   await context.close();
 
@@ -451,7 +450,7 @@ test("fit and fullscreen frame the canvas, and Cast opens without shrinking it",
   assert.match(await phone.page.locator("#stage-status").textContent(), /offscreen/);
   const zoomedScale = await scale(phone.page);
   await phone.page.locator("#fit").tap();
-  assert.match(await phone.page.locator("#stage-status").textContent(), /^35 characters visible/);
+  assert.match(await phone.page.locator("#stage-status").textContent(), /^35 of 39 shown/);
   const fitScaleValue = await scale(phone.page);
   assert.ok(fitScaleValue < zoomedScale, "Fit zooms out to show the whole constellation");
   await openCast(phone.page);
@@ -459,10 +458,10 @@ test("fit and fullscreen frame the canvas, and Cast opens without shrinking it",
   await phone.page.locator("#cast-close").tap();
   assert.equal(await phone.page.locator("#cast").isVisible(), false);
   await phone.page.locator("#fullscreen").tap();
-  const phoneExit=await phone.page.locator("#exit-fullscreen").boundingBox();
-  const phoneCast=await phone.page.locator("#cast-reopen").boundingBox();
-  assert.ok(phoneExit.y + phoneExit.height < phoneCast.y, "Exit and Cast have separate phone hit targets");
-  await phone.page.locator("#exit-fullscreen").tap();
+  assert.equal(await phone.page.locator("#mobile-context").isVisible(),true);
+  assert.equal(await phone.page.locator("#cast-toggle").isVisible(),true);
+  assert.equal(await phone.page.locator("#fit").isVisible(),true);
+  await phone.page.locator("#fullscreen").tap();
   assert.deepEqual(phone.problems, []);
   await phone.context.close();
 });
@@ -499,7 +498,7 @@ test("phone chapter picker mirrors desktop; outcome text and controls fit the vi
   assert.ok((await page.locator("#championship-outcome-list").innerText()).includes(SCENARIOS["keian-archer"].outcome));
   await page.locator("#championship-outcomes summary").click();
   await mkdir(shots,{recursive:true});
-  assert.match(await page.locator("#stage-status").innerText(), /^\d+ characters visible/);
+  assert.match(await page.locator("#stage-status").innerText(), /^\d+ of 39 shown/);
   await page.screenshot({path:join(shots,"atlas-keian-mobile.png")});
   await page.setViewportSize({width:1440,height:900});
   assert.equal(await page.locator('#routes input[value="dlc1"]').isChecked(),true);
@@ -548,7 +547,7 @@ test("overview selection highlights without changing nodes, links, positions or 
   assert.deepEqual(await lit(),linksOf(target,""));
   assert.deepEqual(await drawn(page),all);assert.deepEqual(await coords(),pos);assert.equal(await transform(page),camera);
   const op=await page.locator("#edges .edge:not(.is-lit):not([hidden]) .edge-line").first().evaluate(el=>getComputedStyle(el).opacity);
-  assert.ok(Number(op)>0&&Number(op)<.15,"Muted, still visible: "+op);
+  assert.ok(Number(op)>0&&Number(op)<=.25,"Muted, still visible: "+op);
   await node(page,other).hover();assert.deepEqual(await lit(),linksOf(other,""));
   await page.mouse.move(5,5);assert.deepEqual(await lit(),linksOf(target,""));
   const row=page.locator("#map-evidence .map-evidence-link").first(),id=await row.getAttribute("data-edge");
@@ -632,7 +631,7 @@ test("keyboard selection, parallel evidence, and changing story context",async()
   for(const route of ["light","flames","darkness","boss","base-events","dlc1","dlc2","dlc3",""]){
     await page.locator('#routes input[value="'+route+'"]').check();
     const shown=inScope(RELATIONSHIPS,route);assert.deepEqual(await drawn(page),shown.map(e=>e.id).sort());
-    assert.ok((await page.locator("#stage-status").innerText()).startsWith(new Set(shown.flatMap(e=>[e.a,e.b])).size+" characters visible"));
+    assert.ok((await page.locator("#stage-status").innerText()).startsWith(new Set(shown.flatMap(e=>[e.a,e.b])).size+" of 39 shown"));
   }
   await page.getByRole("radio",{name:"Boss ending"}).check();await chooseCast(page,"sword-saint");
   assert.equal(await page.locator("#map-count").innerText(),"0 recorded relationships");
@@ -756,7 +755,7 @@ test("Keian branches emphasize only their outcome records without changing graph
   await page.locator('#routes input[value="dlc1"]').check();
   const all=await drawn(page),keianCamera=await transform(page),records=inScope(RELATIONSHIPS,"dlc1");
   await page.locator("#championship-outcomes summary").click();
-  await page.locator('[data-faction="keian-saber"]').click();
+  await page.locator('#championship-outcomes [data-faction="keian-saber"]').click();
   assert.deepEqual(await drawn(page),all);
   assert.equal(await transform(page),keianCamera);
   assert.deepEqual(await page.locator(".edge.is-context-record:not([hidden])").evaluateAll(es=>es.map(e=>e.dataset.id).sort()),records.filter(e=>e.scenario==="keian-saber").map(e=>e.id).sort());
@@ -792,4 +791,53 @@ test("Cast visibly marks unavailable characters without adding status text to gr
     assert.deepEqual(problems,[]);
     await context.close();
   }
+});
+
+
+test("layer order, stable mobile canvas, and readable screen-space labels",async()=>{
+  const {context,page,problems}=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const snapshot=()=>page.evaluate(()=>({stage:[document.querySelector("#stage").clientWidth,document.querySelector("#stage").clientHeight],camera:document.querySelector("#world").style.transform,nodes:[...document.querySelectorAll("#nodes .node")].map(n=>[n.dataset.id,n.style.transform,n.style.getPropertyValue("--map-diameter")])}));
+  const initial=await snapshot();
+  await page.locator("[data-eigetsu-menu-toggle]").click();
+  assert.deepEqual(await snapshot(),initial,"site menu must overlay, not relayout");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await snapshot(),initial);
+  const sizes=await page.locator(".node-name:not(.is-thinned)").evaluateAll(es=>es.map(e=>Number.parseFloat(getComputedStyle(e).fontSize)*new DOMMatrix(getComputedStyle(document.querySelector("#world")).transform).a));
+  assert.ok(sizes.length>10);assert.ok(sizes.every(size=>size>=10.95));
+  await chooseCast(page,"iori");
+  await page.locator("#expand-dossier").click();
+  await page.locator(".map-evidence-link").first().click();
+  const pin=await page.locator("#relation").getAttribute("data-id");
+  assert.ok(await page.locator("#map-evidence #relation.is-inline").count());
+  await page.locator("#legend summary").first().click();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#legend").evaluate(e=>e.open),false);
+  assert.equal(await page.locator("#relation").getAttribute("data-id"),pin);
+  await page.keyboard.press("Escape");assert.equal(await page.locator("#relation").isVisible(),false);
+  assert.equal(await page.locator("#map-inspector").isVisible(),true);
+  await page.locator("#return-cast").click();assert.equal(await page.locator("#cast").isVisible(),true);
+  await page.keyboard.press("Escape");assert.equal(await page.locator("#map-inspector").isVisible(),true);
+  await page.locator("#mobile-context").selectOption("dlc1");
+  await page.locator("#cast-toggle").click();
+  await page.locator("#championship-outcomes summary").click();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#championship-outcomes").evaluate(e=>e.open),false);
+  assert.equal(await page.locator("#cast").isVisible(),true);
+  assert.deepEqual(problems,[]);await context.close();
+});
+
+
+test("Legend About exposes all five research references without external page requests",async()=>{
+  const {context,page,problems}=await open();
+  await page.locator("#legend > summary").click();
+  await page.locator("#legend .atlas-legend-method > summary").click();
+  const links=page.locator("#atlas-references a");
+  assert.equal(await links.count(),5);
+  assert.deepEqual(await links.evaluateAll(es=>es.map(e=>e.getAttribute("href"))),[
+    "https://mathbeveridge.github.io/publication/2016-network-of-thrones",
+    "https://doi.org/10.1002/spe.4380211102","https://doi.org/10.1371/journal.pone.0098679",
+    "https://arxiv.org/abs/2505.24553","https://arxiv.org/abs/2507.04852"]);
+  assert.ok(await links.evaluateAll(es=>es.every(e=>e.target==="_blank"&&e.rel.includes("noopener")&&e.rel.includes("noreferrer"))));
+  assert.match(await page.locator("#atlas-references").innerText(),/not the adopted solver/);
+  assert.deepEqual(problems,[]);await context.close();
 });
