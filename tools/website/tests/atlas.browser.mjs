@@ -981,8 +981,9 @@ test("protected visits suppress automatic site release notes and never decode a 
 
 
 test("revealed and protected Shared Story have identical node geometry and edge paths at matched viewports",async()=>{
-  for(const viewport of [{width:1440,height:900},{width:390,height:844},{width:320,height:568}]){
-    const {context,page,problems}=await open({spoilerSafe:true,viewport});
+  for(const viewport of [{width:1440,height:900},{width:1920,height:1080},{width:2560,height:1440},{width:390,height:844},{width:320,height:568},{width:844,height:390},{width:1020,height:470},{width:601,height:390},{width:844,height:390,touch:true}]){
+    const {touch=false,...size}=viewport;
+    const {context,page,problems}=await open({spoilerSafe:true,viewport:size,hasTouch:touch});
     const snapshot=async protectedMode=>page.evaluate(async()=>{
       const safe=(await import("../atlas/atlas-spoilers.js")).createSpoilerSafeCatalogue();
       const inverseChars=new Map([...safe.geometry.characterIds].map(([raw,id])=>[id,raw]));
@@ -990,7 +991,8 @@ test("revealed and protected Shared Story have identical node geometry and edge 
       const shownProtected=document.documentElement.classList.contains("atlas-spoiler-safe");
       const chars=shownProtected?id=>inverseChars.get(id):id=>id;
       const links=shownProtected?id=>inverseEdges.get(id):id=>id;
-      return {stage:[document.querySelector("#stage").clientWidth,document.querySelector("#stage").clientHeight],
+      const rect=selector=>{const {x,y,width,height}=document.querySelector(selector).getBoundingClientRect();return [x,y,width,height];};
+      return {stage:rect("#stage"),scopeToolbar:rect(".atlas-routes"),
         nodes:[...document.querySelectorAll("#nodes .node")].map(n=>[chars(n.dataset.id),n.style.transform,n.style.getPropertyValue("--map-diameter")]).sort(),
         edges:[...document.querySelectorAll("#edges .edge:not([hidden])")].map(e=>[links(e.dataset.id),chars(e.dataset.a),chars(e.dataset.b),e.querySelector(".edge-line").getAttribute("d")]).sort(),
         camera:document.querySelector("#world").style.transform};
@@ -1070,6 +1072,29 @@ test("small-viewport node captions avoid other portrait discs and reveal by zoom
     if(await hidden.count()){
       const id=await hidden.getAttribute("data-id");await node(page,id).focus();assert.equal(await node(page,id).locator(".node-name").evaluate(e=>getComputedStyle(e).visibility),"visible");
     }
+    assert.deepEqual(problems,[]);await context.close();
+  }
+});
+
+test("connector tags are legible in both themes during graph focus and outcome emphasis",async()=>{
+  for(const colorScheme of ["light","dark"]){
+    const {context,page,problems}=await open({viewport:{width:1920,height:1080},colorScheme});
+    assert.equal(await page.locator("html").getAttribute("data-eigetsu-theme"),colorScheme==="dark"?"last-light":"first-light");
+    const contrast=()=>page.evaluate(()=>{
+      const parse=color=>color.match(/[\d.]+/g).slice(0,3).map(Number);
+      const luminance=color=>parse(color).map(c=>{c/=255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4}).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+      return [...document.querySelectorAll('.connector-label:not([hidden])')].map(tag=>{
+        const style=getComputedStyle(tag),text=luminance(style.color),bg=luminance(style.backgroundColor);
+        return {label:tag.textContent,ratio:(Math.max(text,bg)+.05)/(Math.min(text,bg)+.05),opacity:style.opacity,background:style.backgroundColor};
+      });
+    });
+    async function check(){const tags=await contrast();assert.ok(tags.length>0);for(const tag of tags){assert.equal(tag.opacity,'1',`${colorScheme} ${tag.label} foreground must remain opaque`);assert.match(tag.background,/^rgb\(/);assert.ok(tag.ratio>=4.5,`${colorScheme} ${tag.label}: ${tag.ratio}`);}}
+    await check();
+    await node(page,'iori').focus();await check();
+    await page.locator('#routes input[value="dlc1"]').check();await page.locator('#outcome-tags').check();
+    await check();
+    await page.locator('[data-faction="keian-caster"].championship-chip').click();
+    assert.ok(await page.locator(".outcome-label.is-context-muted:not([hidden])").count()>0);await check();
     assert.deepEqual(problems,[]);await context.close();
   }
 });

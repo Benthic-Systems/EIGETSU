@@ -71,7 +71,7 @@ Class-anchor refinement was compared to the previous ungrouped overview using th
 | 320 × 568 | 51 / 30 | 1.44 / 1.80 | 22 / 25 |
 | 844 × 390 | 48 / 30 | 1.48 / 1.88 | 21 / 20 |
 
-The ratio measures center distances between the *placement* groups versus within them, not relationship strength. Headless Chromium on a single desktop measured median core layout computation over five calls at about 31–34 ms before and 53–54 ms after on wide views; settled maps are cached. No desktop label–label or label–portrait bounding-box overlaps were measured. At very narrow or short landscape sizes, portrait/label overlap remains a limitation: 15 / 15 at 320 × 568 and 17 / 18 at 844 × 390 (before / after). Zoom or Cast search can reveal labels hidden by the adaptive screen-space thinning. These observations are not a general device-performance or touch-accessibility guarantee.
+The table reports historical layout-only measurements from before final adaptive screen-space label placement. The ratio measures center distances between the *placement* groups versus within them, not relationship strength. Headless Chromium on a single desktop measured median core layout computation over five calls at about 31–34 ms before and 53–54 ms after on wide views; settled maps are cached. No desktop label–label or label–portrait bounding-box overlaps were measured. At very narrow or short landscape sizes, portrait/label overlap remains a limitation: 15 / 15 at 320 × 568 and 17 / 18 at 844 × 390 (before / after). Zoom or Cast search can reveal labels hidden by the adaptive screen-space thinning. These observations are not a general device-performance or touch-accessibility guarantee.
 
 ## Relationship evidence review
 
