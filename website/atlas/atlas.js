@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Character Atlas view: a focus constellation beside an anchored cast bank.
+// Character Atlas view: a story-scoped network with a cast directory.
 // Plain SVG and HTML buttons. Portraits stay in the visitor's browser.
+import * as catalogue from "./atlas-data.js";
 import { CHARACTERS, DEFAULT_FOCUS, GROUPS, MARKS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
 import {
-  bow, chooseBends, constellationLayout, dyads, fileKey, groupOf, IMAGE_NAME, markOf, matchPortraits,
-  onRoute, pointAt, scopeText, trimCurve,
+  bow, chooseBends, overviewLayout, dyads, fileKey, groupOf, IMAGE_NAME, markOf, matchPortraits,
+  inScope, sharedEdge, pointAt, scopeText, trimCurve, networkStats, recordContext,
 } from "./atlas-core.js";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage"), world = $("world"), workspace = $("workspace"), castPanel = $("cast");
-const nodesLayer = $("nodes"), edgesLayer = $("edges"), bandsLayer = $("bands"), defs = $("edge-defs");
+const nodesLayer = $("nodes"), edgesLayer = $("edges"), defs = $("edge-defs");
 const relation = $("relation"), fitButton = $("fit"), castToggle = $("cast-toggle"), castReopen = $("cast-reopen");
 const fullscreenButton = $("fullscreen"), exitFullscreen = $("exit-fullscreen");
 const castSearch = $("cast-search"), castFocusName = $("cast-focus-name"), stageStatus = $("stage-status");
@@ -17,23 +18,22 @@ const SVG = "http://www.w3.org/2000/svg";
 const byId = new Map(CHARACTERS.map(c => [c.id, c]));
 const shortOf = c => c.short ?? c.name;
 const nameOf = c => c.tag ? `${c.name} (${c.tag})` : c.name;
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const MAX_SCALE = 2.6;
 const FULLSCREEN_CLASS = "atlas-fullscreen";
 
-// Sizes mirror atlas.css and atlas-core.js: focus, direct neighbour, muted one-hop context.
-const RADIUS = { 0: 48, 1: 30, 2: 24 };
-const LABEL_HALF = { 0: 80, 1: 70, 2: 56 };
-const LABEL_BOTTOM = { 0: 26, 1: 22, 2: 18 };
-
-let focus = DEFAULT_FOCUS;
-let route = null;               // chosen ending, or null for what all share
+let mapSelection = null;
+let route = "";                 // selected top-level context
+let scenario = "";              // optional subview, never combined with another
 let visible = [];
 let layout = null;
 let shown = new Map();
+const anchors=new Map(), maps=new Map();
+const mainContext = value => value === "" || Object.hasOwn(ROUTES,value);
+const mainIds = new Set(["", ...Object.keys(ROUTES)].flatMap(key=>inScope(RELATIONSHIPS,key).flatMap(e=>[e.a,e.b])));
+let mainFrame = null;
 let view = { x: 0, y: 0, scale: 1 };
-let home = view;
-let animation = 0;
+let cameraMotion=0;
+const gentleMotion=matchMedia("(prefers-reduced-motion: no-preference)");
 
 // ---- Elements -----------------------------------------------------------
 const el = (tag, className, text) => {
@@ -61,7 +61,7 @@ for (const type of Object.keys(RELATION_TYPES)) {
 // Channels sit on the line and never change the type's own stroke pattern.
 function makeMarks(flags) {
   const g = svg("g", { class: "edge-marks" });
-  if (flags.route) g.append(svg("polygon", { class: "edge-mark is-route-mark", points: "0,-5.2 5.2,0 0,5.2 -5.2,0" }));
+  if (flags.route || (flags.scenario && !flags.dlc)) g.append(svg("polygon", { class: "edge-mark is-route-mark", points: "0,-5.2 5.2,0 0,5.2 -5.2,0" }));
   else if (flags.dlc) g.append(svg("rect", { class: "edge-mark is-dlc-mark", x: "-4.2", y: "-4.2", width: "8.4", height: "8.4", rx: "1" }));
   if (flags.makeshift) {
     const m = svg("g", { class: "edge-mark is-makeshift-mark" });
@@ -74,7 +74,7 @@ function makeMarks(flags) {
 
 const edges = RELATIONSHIPS.map(data => {
   const g = svg("g", { class: "edge", "data-type": data.type, "data-id": data.id, "data-a": data.a, "data-b": data.b });
-  if (data.route) g.classList.add("is-route");
+  if (data.route || (data.scenario && !data.dlc)) g.classList.add("is-route");
   if (data.dlc) g.classList.add("is-dlc");
   if (data.makeshift) g.classList.add("is-makeshift");
   if (data.directed) g.classList.add("is-directed");
@@ -95,7 +95,9 @@ const nodes = new Map(CHARACTERS.map(c => {
   const button = el("button", "node");
   button.type = "button";
   button.dataset.id = c.id;
+  button.dataset.role = groupOf(c);
   const face = el("span", "node-face", c.initials);
+  face.dataset.initials=c.initials;
   const name = el("span", "node-name", shortOf(c));
   button.append(face, name);
   if (markOf(c)) {
@@ -103,7 +105,7 @@ const nodes = new Map(CHARACTERS.map(c => {
     mark.dataset.mark = markOf(c);
     button.append(mark);
   }
-  button.addEventListener("click", () => refocus(c.id));
+  button.addEventListener("click", () => selectOnMap(c.id));
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") setHover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") clearHover(c.id); });
   button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { reveal(c.id); setHover(c.id); } });
@@ -121,14 +123,17 @@ function castButton(c) {
   button.type = "button";
   button.dataset.id = c.id;
   const face = el("span", "cast-face", c.initials);
+  face.dataset.initials=c.initials;
   const name = el("span", "cast-name", shortOf(c));
-  button.append(face, name);
+  const identity = el("span","cast-identity");
+  identity.append(name,el("small","cast-context-status","No links here"));
+  button.append(face, identity);
   if (markOf(c)) {
     const mark = el("span", "cast-mark");
     mark.dataset.mark = markOf(c);
     button.append(mark);
   }
-  button.addEventListener("click", () => refocus(c.id));
+  button.addEventListener("click", () => { setCastCollapsed(true); selectOnMap(c.id); locateCharacter(c.id); $("map-inspector-name").focus({preventScroll:true}); });
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") setHover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") clearHover(c.id); });
   button.addEventListener("focus", () => { if (button.matches(":focus-visible")) setHover(c.id); });
@@ -267,7 +272,7 @@ function renderLegend() {
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H29", "marker-end": "url(#arrow-conflict)" }));
     s.append(g);
   });
-  channel("Chosen ending only: a diamond sits on the line.", s => {
+  channel("Alternate ending or other base-game event: a diamond marks its scope.", s => {
     const g = svg("g", { "data-type": "bond" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ route: true });
@@ -296,14 +301,6 @@ function renderLegend() {
     g.append(svg("path", { class: "bridge-line", d: "M4 7H36" }));
     s.append(g);
   });
-  for (const [band, label] of [[1, "Closest ties (inner ring)"], [2, "Close ties (middle ring)"], [3, "Wider ties (outer ring)"]]) {
-    const item = el("li");
-    const swatch = el("span", "band-swatch");
-    swatch.dataset.band = String(band);
-    swatch.setAttribute("aria-hidden", "true");
-    item.append(swatch, label);
-    $("legend-bands").append(item);
-  }
   for (const [mark, name] of Object.entries(MARKS)) {
     const item = el("li");
     const dot = el("span", "node-mark");
@@ -314,6 +311,7 @@ function renderLegend() {
   }
 }
 
+let branchEmphasis = "", edgeFromDossier = false;
 let hoverId = null, hoverEdge = null, pinned = null, pinnedSource = null, named = null, suppressHover = false;
 let adjacency = new Map();
 let lastMouse = null;
@@ -332,15 +330,15 @@ document.addEventListener("keydown", event => {
   if (event.key === "Tab") suppressHover = false;
 }, true);
 
-const radiusOf = id => RADIUS[layout.level.get(id)] ?? 22;
-const shownScope = edge => edge.data.route ? (ROUTES[route] ?? edge.scope) : edge.scope;
+const radiusOf = id => layout.radii.get(id) ?? 22;
+const shownScope = edge => recordContext(edge.data);
 const sourceText = edge => edge.sources.join("; ");
-const evidenceOf = edge => `${edge.data.note} Source: ${sourceText(edge)}.`;
+const evidenceOf = edge => `${recordContext(edge.data)}. ${edge.data.note} Source: ${sourceText(edge)}.`;
 const titleOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "\u2192" : "and"} ${nameOf(byId.get(b))}`;
 const spokenOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "to" : "and"} ${nameOf(byId.get(b))}`;
 const curve = edge => bow(shown.get(edge.data.a), shown.get(edge.data.b), edge.bend);
 function trimmed(edge) {
-  return trimCurve(curve(edge), RADIUS[layout.level.get(edge.data.a)] + 3, RADIUS[layout.level.get(edge.data.b)] + 4);
+  return trimCurve(curve(edge), radiusOf(edge.data.a) + 3, radiusOf(edge.data.b) + 4);
 }
 const dOf = line => `M${line.p.x.toFixed(1)} ${line.p.y.toFixed(1)}Q${line.c.x.toFixed(1)} ${line.c.y.toFixed(1)} ${line.q.x.toFixed(1)} ${line.q.y.toFixed(1)}`;
 
@@ -348,13 +346,13 @@ const dOf = line => `M${line.p.x.toFixed(1)} ${line.p.y.toFixed(1)}Q${line.c.x.t
 function draw() {
   for (const [id, point] of shown) {
     const entry = nodes.get(id);
-    const level = layout.level.get(id);
-    if (!entry || level === undefined) continue;
-    entry.button.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px) translate(-50%, -${RADIUS[level]}px)`;
+    if (!entry) continue;
+    entry.button.style.setProperty("--map-diameter", (2*radiusOf(id))+"px");
+    entry.button.style.transform = `translate(${point.x.toFixed(1)}px, ${point.y.toFixed(1)}px) translate(-50%, -${radiusOf(id)}px)`;
   }
   for (const edge of edges) {
     if (!edge.on) continue;
-    const line = trimmed(edge);
+    const line = edge.geometry = trimmed(edge);
     if (line.empty) { edge.line.setAttribute("d", ""); edge.halo.setAttribute("d", ""); edge.marks.style.display = "none"; continue; }
     const d = dOf(line);
     edge.line.setAttribute("d", d);
@@ -367,67 +365,86 @@ function draw() {
   placeRelation();
 }
 
-function drawBands() {
-  const ring = (radius, key, extra = "") => svg("ellipse", {
-    class: `band${extra}`, "data-band": key, cx: "0", cy: "0",
-    rx: (radius * layout.stretchX).toFixed(1), ry: (radius * layout.stretchY).toFixed(1),
-  });
-  const shapes = layout.rings.map(r => ring(r.radius, String(r.band)));
-  if (layout.context.length) shapes.push(ring(layout.contextRadius, "context", " is-context"));
-  bandsLayer.replaceChildren(...shapes);
-}
-
 // ---- Describing the view ------------------------------------------------
-function describe() {
+function describe(scopeChanged = true) {
   for (const [id, { button }] of nodes) {
-    const c = byId.get(id), level = layout.level.get(id);
+    const c = byId.get(id);
+    if (scopeChanged) {
     const links = edges.filter(edge => edge.on && (edge.data.a === id || edge.data.b === id));
-    let detail;
-    if (id === focus) detail = "Current centre";
-    else if (level === 1) detail = `${links.map(e => e.data.label + (e.scope ? `, ${shownScope(e)}` : "")).join("; ")}, with ${nameOf(byId.get(focus))}`;
-    else if (level === 2) detail = "One step beyond the direct links";
-    else detail = "Not on the current stage";
+    const detail = !layout.position.has(id) ? "Not on the current stage." : (layout.degree.get(id) || 0) + " distinct connections in this view. Choose to highlight them.";
     const full = `${nameOf(c)}, ${c.role}`;
     button.setAttribute("aria-label", `${full.includes(shortOf(c)) ? "" : `${shortOf(c)}: `}${full}. ${detail}`);
     if (links.length) button.setAttribute("aria-description", links.map(evidenceOf).join(" "));
     else button.removeAttribute("aria-description");
-    button.classList.toggle("is-focus", id === focus);
-    button.classList.toggle("is-direct", level === 1);
-    button.classList.toggle("is-context", level === 2);
-    if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
+    button.title = `${nameOf(c)} · ${layout.degree.get(id) ?? 0} connections`;
+    }
+    button.classList.toggle("is-map-selected",id===mapSelection);
+    button.setAttribute("aria-pressed",String(id===mapSelection));
   }
   for (const [id, { button }] of cast) {
-    const c = byId.get(id);
-    button.setAttribute("aria-label", `${nameOf(c)}, ${c.role}${id === focus ? ". Current centre" : ""}`);
-    button.classList.toggle("is-current", id === focus);
-    if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
+    const c=byId.get(id);
+    const unavailable=!shown.has(id);
+    button.classList.toggle("is-unlinked",unavailable);
+    button.setAttribute("aria-label", nameOf(c)+", "+c.role+(unavailable?". No recorded links in this context; select for other contexts.":""));
+      button.classList.toggle("is-current",id===mapSelection);
+    button.setAttribute("aria-pressed",String(id===mapSelection));
   }
-  castFocusName.textContent = nameOf(byId.get(focus));
-  $("pick-image").textContent = `Choose image for ${shortOf(byId.get(focus))}`;
+  castFocusName.textContent = mapSelection ? nameOf(byId.get(mapSelection)) : "None";
+  $("pick-image").textContent = "Choose image for "+shortOf(byId.get(mapSelection || DEFAULT_FOCUS));
 }
 
 function orderNodes() {
   const angle = ({ x, y }) => (Math.atan2(x, -y) + 2 * Math.PI) % (2 * Math.PI);
   const active = document.activeElement;
   const order = [...layout.position.keys()].sort((m, n) =>
-    layout.level.get(m) - layout.level.get(n) || angle(layout.position.get(m)) - angle(layout.position.get(n)));
+    angle(layout.position.get(m)) - angle(layout.position.get(n)));
   nodesLayer.replaceChildren(...order.map(id => nodes.get(id).button));
   if (active?.classList?.contains("node")) active.focus({ preventScroll: true });
 }
 
-// ---- Focus and arrangement ----------------------------------------------
-function arrange({ animate = false, keepView = false } = {}) {
-  visible = onRoute(RELATIONSHIPS, route);
+// ---- Story network arrangement ----------------------------------------------
+function arrange(keepView = false) {
+  visible = inScope(RELATIONSHIPS, route, scenario);
   adjacency = new Map(CHARACTERS.map(c => [c.id, new Set()]));
   for (const e of visible) { adjacency.get(e.a).add(e.b); adjacency.get(e.b).add(e.a); }
-  const aspect = stage.clientWidth / Math.max(1, stage.clientHeight);
-  layout = constellationLayout(CHARACTERS, visible, focus, { aspect });
-  const drawn = visible.filter(e => (e.a === focus || e.b === focus) && layout.position.has(e.a) && layout.position.has(e.b));
+  // Keep one settled canonical map for each device orientation. Main
+  // endings and Shared story use its positions, with scoped degrees; sparse
+  // episodes get an independent compact map. Resizing within a class only fits.
+  const stageRatio=stage.clientWidth / Math.max(1,stage.clientHeight);
+  const aspect=stageRatio<.9?.65:1.65;
+  const wide=stageRatio>=1.6, anchorKey=aspect+":"+wide;
+  if(!anchors.has(anchorKey)){
+    const anchor=overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    // The desktop frame had unused horizontal space; retain relative topology
+    // while adding measured separation without reducing the vertical fit.
+    if(wide)for(const point of anchor.position.values())point.x*=1.15;
+    anchors.set(anchorKey,anchor);
+  }
+  const canonical=anchors.get(anchorKey);
+  mainFrame=mainContext(route)?{position:new Map([...canonical.position].filter(([id])=>mainIds.has(id))),radii:canonical.radii}:null;
+  const key=anchorKey+":"+route+":"+scenario;
+  if(!maps.has(key)){
+    const map=overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
+    if(mainContext(route)){
+      const shared=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
+      for(const [id,radius] of shared.radii)if(map.radii.has(id))map.radii.set(id,radius);
+    }
+    maps.set(key,{map,bends:chooseBends(visible,map.position,map.radii)});
+  }
+  const cached=maps.get(key);layout=cached.map;
+  const drawn = visible;
   const on = new Set(drawn), routeSet = new Set(visible);
-  const bends = chooseBends(drawn, layout.position);
+  const bends = cached.bends;
+  const emphasized=Object.hasOwn(ROUTES,route)||route==="dlc1";
+  const specific = isSpecific;
+  const emphasisIds=new Set(visible.filter(specific).flatMap(e=>[e.a,e.b]));
+  stage.classList.toggle("has-context-emphasis",emphasized);
+  for(const [id,{button}] of nodes)button.classList.toggle("is-context-node",emphasized&&emphasisIds.has(id));
   for (const edge of edges) {
     edge.on = on.has(edge.data);
     edge.routeOn = routeSet.has(edge.data);
+    edge.group.classList.toggle("is-foundation", emphasized && !specific(edge.data));
+    edge.group.classList.toggle("is-context-record", emphasized && specific(edge.data));
     edge.group.toggleAttribute("hidden", !edge.on);
     edge.group.classList.toggle("is-direct", edge.on);
     edge.bend = bends.get(edge.data.id) ?? 0;
@@ -442,98 +459,258 @@ function arrange({ animate = false, keepView = false } = {}) {
   relation.classList.remove("is-pinned");
   delete relation.dataset.type;
   delete relation.dataset.id;
-  drawBands();
+  $("stage-name").textContent = mapSelection ? nameOf(byId.get(mapSelection)) : contextLabels.get(route);
+  updateReadout();
+  $("no-links").hidden = drawn.length > 0;
+  const note=$("aggregate-note");
+  note.hidden=!mainContext(route)&&route!=="dlc1";
+  const specificCount=visible.filter(specific).length;
+  note.textContent=route==="dlc1" ? championshipMessage(specificCount) :
+    Object.hasOwn(ROUTES,route) ? specificCount+" ending-specific records emphasized; shared story stays visible." :
+    "Shared story. Select a main ending to highlight its additional records.";
+  $("fullscreen-context").textContent=route==="dlc1" ? "Championship — seven mutually exclusive faction outcomes" :
+    Object.hasOwn(ROUTES,route) ? contextLabels.get(route)+" — "+specificCount+" ending-specific records emphasized" :
+    (scenario?catalogue.SCENARIOS[scenario]?.label:contextLabels.get(route));
+  shown = new Map(layout.position);
+  renderMapInspector();
   orderNodes();
   describe();
   refreshHighlight();
-  home = framing();
-  const target = keepView ? view : home;
-  cancelAnimationFrame(animation);
-  const finish = () => {
-    shown = new Map(layout.position);
-    stage.classList.remove("is-moving");
-    setView(target);
-    draw();
-  };
-  if (!animate || reduced.matches) { finish(); return; }
-  const from = new Map(shown), start = performance.now(), fromView = view;
-  stage.classList.add("is-moving");
-  const step = now => {
-    const t = Math.max(0, Math.min(1, (now - start) / 420)), ease = 1 - (1 - t) ** 3;
-    const mix = (a, b) => a + (b - a) * ease;
-    if (t === 1) { finish(); return; }
-    const next = new Map();
-    for (const [id, to] of layout.position) {
-      const old = from.get(id) ?? from.get(focus) ?? to;
-      next.set(id, { x: mix(old.x, to.x), y: mix(old.y, to.y) });
+  setView(keepView ? view : framing());
+  draw();
+}
+
+function updateReadout(){
+  const stat=networkStats(visible);
+  $("stage-links").textContent=mapSelection?(adjacency.get(mapSelection)?.size||0)+" connections":
+    stat.records+" records · "+stat.pairs+" pairs";
+  $("stage-links").title=stat.records+" documented relationship records between "+stat.pairs+" unique connected character pairs.";
+}
+function isSpecific(e){
+  return route==="dlc1" ? Boolean(e.scenario)&&(!branchEmphasis||e.scenario===branchEmphasis) : !sharedEdge(e);
+}
+function placeDossier(){
+  // Keep a stable right dock (bottom sheet on phones), not a moving tooltip.
+  $("map-inspector").classList.remove("dock-left");
+}
+function dossierOcclusion(id){
+  const panel=$("map-inspector"), node=nodes.get(id)?.button;
+  if(panel.hidden||!node?.isConnected||!workspace.classList.contains("is-cast-collapsed"))return null;
+  const d=panel.getBoundingClientRect(), n=node.getBoundingClientRect();
+  if(n.right+8<=d.left||n.left-8>=d.right||n.bottom+8<=d.top||n.top-8>=d.bottom)return null;
+  const dx=d.left-n.right-14, dy=d.top-n.bottom-14;
+  return window.matchMedia("(max-width:600px)").matches?{x:0,y:dy}:{x:dx,y:0};
+}
+function ensureDossierVisible(id){
+  const delta=dossierOcclusion(id);
+  if(delta)setView({...view,x:view.x+delta.x,y:view.y+delta.y});
+}
+function renderMapInspector() {
+  const panel=$("map-inspector");
+  panel.hidden=!mapSelection;
+  if(panel.hidden) return;
+  const links=edges.filter(e=>e.on && [e.data.a,e.data.b].includes(mapSelection));
+  const character=byId.get(mapSelection);
+  $("map-inspector-name").textContent=nameOf(character);
+  $("map-role").textContent=character.role;
+  $("map-alias").textContent=character.aliases.length ? "Also known as "+character.aliases.join(", ") : "";
+  $("map-alias").hidden=!character.aliases.length;
+  const connections=adjacency.get(mapSelection)?.size || 0;
+  $("map-scope").textContent=(scenario ? scenarioSelect.selectedOptions[0]?.textContent+" · " : "")+contextLabels.get(route);
+  $("map-stat-connections").textContent=connections;
+  $("map-stat-records").textContent=links.length;
+  updateInspectorPortrait();
+  $("map-count").textContent=links.length+" recorded "+(links.length===1?"relationship":"relationships");
+  const groups=[];
+  for(const [type,label] of Object.entries(RELATION_TYPES)){
+    const members=links.filter(e=>e.data.type===type);
+    if(!members.length)continue;
+    const section=el("section","map-group");
+    section.append(el("h3","",label));
+    for(const edge of members) {
+      const key=edge.data.a===mapSelection?edge.data.b:edge.data.a, other=byId.get(key);
+      const row=el("div","map-row"),neighbor=el("button","map-neighbor",shortOf(other));
+      neighbor.type="button";neighbor.dataset.person=key;neighbor.title="Select "+nameOf(other);
+      neighbor.addEventListener("click",()=>{selectOnMap(key);$("map-inspector-name").focus({preventScroll:true});});
+      const btn=el("button","map-evidence-link");
+      const direction=edge.data.directed?(edge.data.a===mapSelection?"Outgoing · ":"Incoming · "):"";
+      btn.append(el("span","map-record-label",edge.data.label),el("small","map-record-scope",direction+shownScope(edge)));
+      btn.type="button";btn.dataset.edge=edge.data.id;btn.title="Inspect source: "+edge.data.label;
+      btn.addEventListener("click",()=>{pin(edge,btn);relation.querySelector(".relation-close")?.focus({preventScroll:true});});
+      row.dataset.record=edge.data.id;
+      row.dataset.type=type;
+      row.classList.toggle("is-context-record",(Object.hasOwn(ROUTES,route)||route==="dlc1")&&isSpecific(edge.data));
+      row.addEventListener("pointerenter",event=>{if(event.pointerType==="mouse")setEdgeHover(edge,true);});
+      row.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"&&hoverEdge===edge&&edgeFromDossier)setEdgeHover(null,true);});
+      row.addEventListener("focusin",()=>setEdgeHover(edge,true));
+      row.addEventListener("focusout",event=>{if(!row.contains(event.relatedTarget)&&hoverEdge===edge&&edgeFromDossier)setEdgeHover(null,true);});
+      row.append(neighbor,btn);section.append(row);
     }
-    shown = next;
-    setView({ scale: mix(fromView.scale, target.scale), x: mix(fromView.x, target.x), y: mix(fromView.y, target.y) });
-    draw();
-    animation = requestAnimationFrame(step);
-  };
-  animation = requestAnimationFrame(step);
+    groups.push(section);
+  }
+  if(!links.length){
+    const empty=el("div","map-empty");
+    empty.append(el("p","","No relationship is recorded for this character in this context."));
+    const choices=[["",""],...Object.keys(ROUTES).map(k=>[k,""]),["boss",""],["base-events",""],["base-events","servant-control"],["dlc1",""],["dlc2",""],["dlc3",""]];
+    for(const [key,variant] of choices){
+      if(key===route&&variant===scenario)continue;
+      if(!inScope(RELATIONSHIPS,key,variant).some(e=>e.a===mapSelection||e.b===mapSelection))continue;
+      const btn=el("button","context-suggestion",variant?(catalogue.SCENARIOS[variant]?.label??variant):contextLabels.get(key));
+      btn.type="button";btn.addEventListener("click",()=>{
+        const id=mapSelection;chooseRoute(key,variant);selectOnMap(id);locateCharacter(id);
+      });
+      empty.append(btn);
+    }
+    groups.push(empty);
+  }
+  $("map-evidence").replaceChildren(...groups);
+  placeDossier();
 }
-
-function refocus(id) {
-  if (!byId.has(id) || id === focus) return;
-  focus = id;
-  arrange({ animate: true });
-  const count = new Set(edges.filter(e => e.on).map(e => e.data.a === id ? e.data.b : e.data.a)).size;
-  $("announce").textContent = `${nameOf(byId.get(id))} is now the centre, linked to ${count} ${count === 1 ? "character" : "characters"}.`;
+function selectOnMap(id) {
+  cancelAnimationFrame(cameraMotion);cameraMotion=0;
+  if (pinned) unpin(false);
+  const changed=mapSelection!==id;
+  mapSelection=id; hoverId=null; hoverEdge=null; edgeFromDossier=false;
+  $("stage-name").textContent=id ? nameOf(byId.get(id)) : contextLabels.get(route);
+  updateReadout();
+  $("map-details").open=true;
+  describe(false); renderMapInspector(); refreshHighlight();
+  if(changed)$("map-evidence").parentElement.parentElement.scrollTop=0;
+  if(id)ensureDossierVisible(id);
+  $("announce").textContent=id ? nameOf(byId.get(id))+" selected. Other characters and relationships remain on the map." : "Selection cleared.";
 }
-
-// Changing the ending keeps the centre and the current view.
-function chooseRoute(value) {
-  route = Object.hasOwn(ROUTES, value) ? value : null;
-  arrange({ animate: true, keepView: true });
-  const own = edges.filter(e => e.on && e.data.route).map(e => e.data.label);
-  $("announce").textContent = route
-    ? `${ROUTES[route]}. ${own.length ? `For ${nameOf(byId.get(focus))} this ending adds: ${own.join("; ")}.` : `This ending adds nothing for ${nameOf(byId.get(focus))}.`}`
-    : "Shared story. Only relationships that hold on every route are shown.";
+$("clear-map-selection").addEventListener("click",()=>{
+  const prev=mapSelection; selectOnMap(null);
+  (nodes.get(prev)?.button.isConnected ? nodes.get(prev).button : stage).focus({preventScroll:true});
+  hoverId=null;refreshHighlight();
+});
+// A story context is a single choice, not a set of additive filters.
+const contexts = [
+  ["Story", [["", "Shared story"], ["base-events", "Other events"]]],
+  ["Endings", [...Object.entries(ROUTES), ["boss", "Boss ending"]]],
+  ["DLC", [["dlc1", "Keian Command Championship"], ["dlc2", "Yagyu Sword Chronicles"], ["dlc3", "Bailong and the Crimson Demon"]]],
+];
+const contextLabels = new Map(contexts.flatMap(([, rows]) => rows));
+const factions = ["saber", "archer", "lancer", "rider", "berserker", "assassin", "caster"];
+const storedVariants = new Map();
+for(const faction of factions){
+  const entry=catalogue.SCENARIOS["keian-"+faction];
+  const item=el("li","");
+  const branch=el("button","championship-emphasis",entry.label);
+  branch.type="button";branch.dataset.faction="keian-"+faction;branch.setAttribute("aria-pressed","false");
+  branch.addEventListener("click",()=>chooseBranch(branch.dataset.faction));
+  item.append(branch,el("p","",entry.outcome));
+  $("championship-outcome-list").append(item);
 }
-for (const [value, name] of [["", "Shared story"], ...Object.entries(ROUTES)]) {
-  const option = el("label", "route"), input = el("input");
-  input.type = "radio";
-  input.name = "route";
-  input.value = value;
-  input.checked = input.defaultChecked = !value;
-  input.autocomplete = "off";
-  input.addEventListener("change", () => chooseRoute(value));
-  option.append(input, el("span", "", name));
-  $("routes").append(option);
+function championshipMessage(count){
+  return "Seven mutually exclusive faction outcomes; "+(branchEmphasis?(catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized ("+count+" records); all outcomes remain visible."):(count+" outcome records emphasized."))+" Not a single timeline.";
 }
+function championshipFullscreen(){
+  return branchEmphasis?"Championship - "+catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized; all outcomes visible":"Championship - seven mutually exclusive faction outcomes";
+}
+function chooseBranch(value){
+  branchEmphasis=value===branchEmphasis?"":value;
+  if(mapSelection)selectOnMap(null);
+  const focusIds=new Set(visible.filter(isSpecific).flatMap(e=>[e.a,e.b]));
+  for(const [id,{button}] of nodes)button.classList.toggle("is-context-node",focusIds.has(id));
+  for(const edge of edges){
+    edge.group.classList.toggle("is-foundation",!isSpecific(edge.data));
+    edge.group.classList.toggle("is-context-record",isSpecific(edge.data));
+  }
+  for(const b of $("championship-outcomes").querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
+  const count=visible.filter(isSpecific).length;
+  $("aggregate-note").textContent=championshipMessage(count);
+  $("fullscreen-context").textContent=championshipFullscreen();
+  $("championship-outcomes").open=false;
+  $("championship-outcomes").querySelector("summary").focus({preventScroll:true});
+}
+$("championship-all").addEventListener("click",()=>chooseBranch(""));
+const mobileContext = $("mobile-context"), scenarioSelect = $("scenario-select");
+const optionEl = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
+function renderVariants() {
+  const tournament = route === "dlc1", events = route === "base-events";
+  const boss = route === "boss";
+  $("chapter-detail").hidden = !tournament && !events && !boss;
+  $("variant-label").hidden = scenarioSelect.hidden = !events;
+  $("championship-outcomes").hidden=!tournament;
+  $("championship-outcomes").open=false;
+  for(const b of $("championship-outcomes").querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
+  $("outcome").hidden=true;
+  if(tournament || (!events&&!boss))return;
+  const variants = [["", "Other encounters"], ["servant-control", "Servant control"]];
+  $("variant-label").textContent = tournament ? "Faction ending" : "Scene";
+  scenarioSelect.replaceChildren(...variants.map(([id, name]) => optionEl(id, name)));
+  scenarioSelect.value = scenario;
+  const detail = catalogue.SCENARIOS?.[boss ? "boss" : scenario]?.outcome ?? "";
+  $("outcome").hidden = !detail;
+  $("outcome").textContent = detail;
+}
+function chooseRoute(value, variant = null) {
+  if (!contextLabels.has(value)) return;
+  const keepView=mainContext(route)&&mainContext(value);
+  const previousSelection=mapSelection;
+  branchEmphasis="";
+  route = value;
+  scenario = variant ?? storedVariants.get(route) ?? "";
+  storedVariants.set(route, scenario);
+  mapSelection=inScope(RELATIONSHIPS,route,scenario).some(e=>e.a===previousSelection||e.b===previousSelection)?previousSelection:null;
+  mobileContext.value = route;
+  for (const input of $("routes").querySelectorAll("input")) input.checked = input.value === route;
+  renderVariants();
+  arrange(keepView);
+  const name = contextLabels.get(route);
+  $("announce").textContent = `${name}. ${scenario ? scenarioSelect.selectedOptions[0].textContent + ". " : ""}${visible.length} recorded links.`;
+}
+for (const [group, rows] of contexts) {
+  const section = el("div", "scope-set"), optgroup = el("optgroup");
+  section.setAttribute("role", "group");
+  section.setAttribute("aria-label", group);
+  section.append(el("span", "scope-group-title", group));
+  optgroup.label = group;
+  for (const [value, name] of rows) {
+    const option = el("label", "route"), input = el("input");
+    input.type = "radio";
+    input.name = "route";
+    input.value = value;
+    input.checked = input.defaultChecked = value === route;
+    input.autocomplete = "off";
+    input.addEventListener("change", () => chooseRoute(value));
+    option.append(input, el("span", "", name));
+    section.append(option);
+    optgroup.append(optionEl(value, name));
+  }
+  $("routes").append(section);
+  mobileContext.append(optgroup);
+}
+mobileContext.value=route;
+mobileContext.addEventListener("change", () => chooseRoute(mobileContext.value));
+scenarioSelect.addEventListener("change", () => chooseRoute(route, scenarioSelect.value));
 
 // ---- Framing, pan and zoom ----------------------------------------------
-function bounds(reach = Infinity) {
+function bounds() {
   let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
-  for (const [id, p] of layout.position) {
-    const level = layout.level.get(id);
-    if (level > reach) continue;
-    const rad = RADIUS[level] ?? 22, half = Math.max(rad, LABEL_HALF[level] ?? 46);
+  for (const [id, p] of (mainFrame??layout).position) {
+    const rad = (mainFrame??layout).radii.get(id), half = Math.max(rad, 70);
     l = Math.min(l, p.x - half); r = Math.max(r, p.x + half);
-    t = Math.min(t, p.y - rad); b = Math.max(b, p.y + rad + (LABEL_BOTTOM[level] ?? 20));
+    t = Math.min(t, p.y - rad); b = Math.max(b, p.y + rad + 22);
   }
   if (!Number.isFinite(l)) return { l: -100, r: 100, t: -100, b: 100 };
   return { l: l - 14, r: r + 14, t: t - 14, b: b + 14 };
 }
-const around = ({ l, r, t, b }) => ({ l: Math.min(l, -r), r: Math.max(r, -l), t: Math.min(t, -b), b: Math.max(b, -t) });
 const fitScale = box => Math.min(stage.clientWidth / Math.max(1, box.r - box.l), stage.clientHeight / Math.max(1, box.b - box.t));
-// The focus always sits in the middle. Everyone shows when names stay readable,
-// otherwise as much as stays readable; Fit, pan or the cast reaches the rest.
 function framing() {
-  const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight);
-  const readable = w < 520 ? 0.58 : w < 760 ? 0.62 : 0.68;
-  const scale = [bounds(), bounds(1)].map(box => fitScale(around(box))).find(fit => fit >= readable) ?? readable;
-  return { scale: Math.min(1.5, scale), x: w / 2, y: h / 2 };
+  const box=bounds(),scale=Math.min(1.6,fitScale(box));
+  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:stage.clientHeight/2-(box.t+box.b)*scale/2};
 }
-function setView({ x, y, scale }) {
+function setView({ x, y, scale }, moving=false) {
+  if(!moving){cancelAnimationFrame(cameraMotion);cameraMotion=0;}
   const box = bounds(), w = stage.clientWidth, h = stage.clientHeight;
   view = {
     scale,
     x: Math.min(w / 2 - box.l * scale, Math.max(w / 2 - box.r * scale, x)),
     y: Math.min(h / 2 - box.t * scale, Math.max(h / 2 - box.b * scale, y)),
   };
+  world.style.setProperty("--map-hit-diameter", Math.min(74, 26 / scale) + "px");
   world.style.transform = `translate(${view.x.toFixed(1)}px, ${view.y.toFixed(1)}px) scale(${view.scale})`;
   updateStatus();
   placeRelation();
@@ -543,29 +720,27 @@ function updateStatus() {
   const area = stage.getBoundingClientRect();
   let visible = 0;
   for (const [id, point] of shown) {
-    const level = layout?.level.get(id);
-    if (level === undefined) continue;
     const x = point.x * view.scale + view.x, y = point.y * view.scale + view.y;
     if (x >= 0 && x <= area.width && y >= 0 && y <= area.height) visible++;
   }
-  const total = shown.size;
-  stageStatus.textContent = visible === total
-    ? `${total} of ${CHARACTERS.length} on stage`
-    : `${visible} of ${total} shown · ${total - visible} beyond stage — use Fit or pan`;
+  const total=shown.size,unlinked=CHARACTERS.length-total;
+  stageStatus.textContent=visible+" characters visible"+(visible<total?" / "+(total-visible)+" offscreen":"")+(unlinked?" / "+unlinked+" without links here":"");
+  stageStatus.title=total+" of "+CHARACTERS.length+" cast members have a recorded link in this story. "+(unlinked?"No recorded link here: "+CHARACTERS.filter(c=>!shown.has(c.id)).map(shortOf).join(", ")+". ":"")+"Everyone remains available in Cast. Use Fit or pan to see offscreen connections.";
 }
 function fitAll() {
-  setView({ scale: Math.min(MAX_SCALE, fitScale(bounds())), x: stage.clientWidth / 2, y: stage.clientHeight / 2 });
+  const box=bounds(), scale=Math.min(MAX_SCALE,fitScale(box));
+  setView({scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:stage.clientHeight/2-(box.t+box.b)*scale/2});
   $("announce").textContent = `Fit ${shown.size} characters on the stage.`;
 }
 function setCastCollapsed(collapsed) {
   if (workspace.classList.contains("is-cast-collapsed") === collapsed) return;
-  if (collapsed && castPanel.contains(document.activeElement)) castToggle.focus({ preventScroll: true });
   workspace.classList.toggle("is-cast-collapsed", collapsed);
   castToggle.setAttribute("aria-expanded", String(!collapsed));
-  castToggle.textContent = collapsed ? "Show cast" : "Hide cast";
-  castReopen.hidden = !collapsed;
-  if (collapsed) castReopen.focus({ preventScroll: true });
-  arrange();
+  castReopen.hidden = !collapsed || !document.documentElement.classList.contains(FULLSCREEN_CLASS);
+  if (collapsed) (document.documentElement.classList.contains(FULLSCREEN_CLASS) ? castReopen : castToggle).focus({preventScroll:true});
+  else castSearch.focus({preventScroll:true});
+  clearHover(hoverId);
+
 }
 function setFullscreen(on) {
   if (document.documentElement.classList.contains(FULLSCREEN_CLASS) === on) return;
@@ -573,6 +748,7 @@ function setFullscreen(on) {
   fullscreenButton.setAttribute("aria-pressed", String(on));
   fullscreenButton.textContent = on ? "Exit fullscreen" : "Fullscreen";
   exitFullscreen.hidden = !on;
+  castReopen.hidden = !on || !workspace.classList.contains("is-cast-collapsed");
   (on ? exitFullscreen : fullscreenButton).focus({ preventScroll: true });
   arrange();
 }
@@ -593,15 +769,36 @@ function reveal(id) {
     Math.max(0, area.top + pad - box.top) - Math.max(0, box.bottom - area.bottom + pad));
   stage.scrollIntoView({ block: "nearest", behavior: "instant" });
 }
+// Only a deliberate directory selection may pan. Clicking a drawn portrait never does.
+function locateCharacter(id){
+  const p=shown.get(id);if(!p)return;
+  const x=p.x*view.scale+view.x,y=p.y*view.scale+view.y,pad=42;
+  if(x>=pad&&x<=stage.clientWidth-pad&&y>=pad&&y<=stage.clientHeight-pad){ensureDossierVisible(id);return;}
+  const panel=$("map-inspector"), mobile=window.matchMedia("(max-width:600px)").matches;
+  const safeX=(!panel.hidden&&!mobile?stage.clientWidth-panel.offsetWidth:stage.clientWidth)/2;
+  const safeY=(!panel.hidden&&mobile?stage.clientHeight-panel.offsetHeight:stage.clientHeight)/2;
+  const initial={...view},target={scale:view.scale,x:safeX-p.x*view.scale,y:safeY-p.y*view.scale};
+  if(!gentleMotion.matches){setView(target);return;}
+  cancelAnimationFrame(cameraMotion);
+  const start=performance.now();
+  function step(time){
+    const t=Math.min(1,(time-start)/180),f=1-(1-t)**3;
+    setView({scale:initial.scale,x:initial.x+(target.x-initial.x)*f,y:initial.y+(target.y-initial.y)*f},true);
+    cameraMotion=t<1?requestAnimationFrame(step):0;
+  }
+  cameraMotion=requestAnimationFrame(step);
+}
 function reset() {
-  if (focus !== DEFAULT_FOCUS) refocus(DEFAULT_FOCUS);
-  else { arrange(); $("announce").textContent = "View reset."; }
+  selectOnMap(null);
+  setView(framing());
+  $("announce").textContent="Map reset.";
 }
 $("reset").addEventListener("click", reset);
 $("zoom-in").addEventListener("click", () => zoom(1.3));
 $("zoom-out").addEventListener("click", () => zoom(1 / 1.3));
 fitButton.addEventListener("click", fitAll);
 castToggle.addEventListener("click", () => setCastCollapsed(!workspace.classList.contains("is-cast-collapsed")));
+$("cast-close").addEventListener("click", () => setCastCollapsed(true));
 castReopen.addEventListener("click", () => setCastCollapsed(false));
 fullscreenButton.addEventListener("click", () => setFullscreen(!document.documentElement.classList.contains(FULLSCREEN_CLASS)));
 exitFullscreen.addEventListener("click", () => setFullscreen(false));
@@ -620,18 +817,20 @@ function clearHover(id) {
   hoverId = null;
   refreshHighlight();
 }
-function setEdgeHover(edge) {
+function setEdgeHover(edge, fromDossier=false) {
   if (pinned) return;
-  if (suppressHover) return;
-  if (hoverEdge === edge) return;
+  if (suppressHover && !fromDossier) return;
+  if (hoverEdge === edge && edgeFromDossier===fromDossier) return;
   hoverEdge = edge;
+  edgeFromDossier=fromDossier;
   if (edge) hoverId = null;
   refreshHighlight();
 }
 
 function refreshHighlight() {
   const single = pinned ?? hoverEdge;
-  const isolating = Boolean(single || hoverId);
+  const litId = shown.has(hoverId)?hoverId:shown.has(mapSelection)?mapSelection:null;
+  const isolating = Boolean(single || litId);
   for (const host of [stage, castPanel]) {
     host.classList.toggle("has-hover", isolating);
     host.classList.toggle("has-pinned", Boolean(pinned));
@@ -640,9 +839,9 @@ function refreshHighlight() {
   if (single) {
     lit = new Set([single]);
     linked = new Set([single.data.a, single.data.b]);
-  } else if (hoverId) {
-    lit = new Set(edges.filter(e => e.on && (e.data.a === hoverId || e.data.b === hoverId)));
-    linked = new Set([hoverId, ...(adjacency.get(hoverId) ?? [])]);
+  } else if (litId) {
+    lit = new Set(edges.filter(e => e.on && (e.data.a === litId || e.data.b === litId)));
+    linked = new Set([litId, ...(adjacency.get(litId) ?? [])]);
   }
   for (const edge of edges) {
     edge.group.classList.toggle("is-lit", lit.has(edge));
@@ -657,12 +856,15 @@ function refreshHighlight() {
     button.classList.toggle("is-linked", Boolean(linked?.has(id)));
     button.classList.toggle("is-active", id === hoverId || Boolean(single && (single.data.a === id || single.data.b === id)));
   }
+  for(const row of $("map-evidence").querySelectorAll("[data-record]")){
+    row.classList.toggle("is-edge-hover",row.dataset.record===hoverEdge?.data.id);
+    row.classList.toggle("is-edge-pinned",row.dataset.record===pinned?.data.id);
+  }
   let listed = [];
   if (pinned) listed = [pinned];
-  else if (hoverEdge) listed = [hoverEdge];
-  else if (hoverId && hoverId !== focus) {
-    listed = edges.filter(e => e.on && (e.data.a === hoverId || e.data.b === hoverId))
-      .sort((m, n) => Number(Boolean(m.scope)) - Number(Boolean(n.scope)));
+  else if (hoverEdge&&!edgeFromDossier) {
+    const key=[hoverEdge.data.a,hoverEdge.data.b].sort().join("|");
+    listed=[hoverEdge,...edges.filter(e=>e.on&&e!==hoverEdge&&[e.data.a,e.data.b].sort().join("|")===key)];
   }
   named = listed[0] ?? null;
   renderRelation(listed);
@@ -714,12 +916,24 @@ function renderRelation(listed) {
       } else sources.append(label);
     });
     parts.push(sources);
+    const key=[data.a,data.b].sort().join("|");
+    const parallels=edges.filter(e=>e.on&&e!==edge&&[e.data.a,e.data.b].sort().join("|")===key);
+    if(parallels.length){
+      const section=el("div","parallel-records");
+      section.append(el("strong","","Other records between these characters"));
+      for(const item of parallels){
+        const btn=el("button","parallel-link",item.data.label+" · "+shownScope(item));btn.type="button";
+        btn.addEventListener("click",()=>{pin(item,pinnedSource);relation.querySelector(".relation-close")?.focus({preventScroll:true});});
+        section.append(btn);
+      }
+      parts.push(section);
+    }
     relation.replaceChildren(...parts);
   } else {
     relation.classList.remove("is-pinned");
-    const parts = [];
+    const parts = [el("span","relation-title",titleOf(data))];
     for (const item of listed) {
-      parts.push(el("strong", "relation-label", item.data.label));
+      parts.push(el("strong", "relation-label", RELATION_TYPES[item.data.type]+" · "+item.data.label));
       const scope = shownScope(item);
       if (scope) parts.push(el("small", "relation-scope", scope));
     }
@@ -737,6 +951,14 @@ function pin(edge, source = null) {
   hoverEdge = null;
   pinnedSource = source ?? (stage.contains(document.activeElement) ? document.activeElement : stage);
   refreshHighlight();
+  if(!source?.closest(".map-records")){
+    const scroller=$("map-details").parentElement, row=$("map-evidence").querySelector(".is-edge-pinned");
+    if(row&&!$("map-inspector").hidden){
+      const rr=row.getBoundingClientRect(), sr=scroller.getBoundingClientRect();
+      if(rr.top<sr.top)scroller.scrollTop+=rr.top-sr.top;
+      else if(rr.bottom>sr.bottom)scroller.scrollTop+=rr.bottom-sr.bottom;
+    }
+  }
   const data = edge.data, scope = shownScope(edge);
   $("announce").textContent = `${spokenOf(data)}: ${data.label}${scope ? `, ${scope}` : ""}. ${evidenceOf(edge)}`;
 }
@@ -757,7 +979,7 @@ function unpin(restoreFocus = false) {
 // Cycles the drawn links that belong to a focused character or a direct link.
 function cycleEvidence(id, source = null) {
   if (!id || !layout) return;
-  const list = edges.filter(e => e.on && (id === focus || e.data.a === id || e.data.b === id))
+  const list = edges.filter(e => e.on && (e.data.a === id || e.data.b === id))
     .sort((m, n) => Number(Boolean(m.scope)) - Number(Boolean(n.scope)));
   if (!list.length) { if (pinned) unpin(false); return; }
   const next = list[list.indexOf(pinned) + 1] ?? null;
@@ -795,18 +1017,21 @@ function placeRelation() {
   }
   const boxes = [];
   for (const [id, p] of shown) {
-    const level = layout.level.get(id);
-    if (level === undefined) continue;
-    const r = RADIUS[level] * view.scale + 4;
+    const r = radiusOf(id) * view.scale + 4;
     const nx = p.x * view.scale + view.x, ny = p.y * view.scale + view.y;
     // Include the name strip, not just the portrait disc, in label clearance.
-    const halfW = Math.max(r, (LABEL_HALF[level] ?? 56) * view.scale);
-    const top = ny - r, bottom = ny + r + (LABEL_BOTTOM[level] ?? 18) * view.scale;
+    const halfW = Math.max(r, 70 * view.scale);
+    const top = ny - r, bottom = ny + r + 22 * view.scale;
     boxes.push({ id, nx, top, halfW, bottom, weight: id === named.data.a || id === named.data.b ? 60 : 1 });
   }
   let best = null;
   for (const [x, y, px, py] of spots) {
     let cost = Math.hypot(x - px, y - py) * 2;
+    const dossier=$("map-inspector");
+    if(!dossier.hidden&&stage.clientWidth>600&&workspace.classList.contains("is-cast-collapsed")){
+      const d=dossier.getBoundingClientRect(),s=stage.getBoundingClientRect();
+      cost+=Math.max(0,Math.min(x+w,d.right-s.left)-Math.max(x-w,d.left-s.left))*Math.max(0,Math.min(y+h,d.bottom-s.top)-Math.max(y-h,d.top-s.top))*120;
+    }
     for (const box of boxes) {
       const dx = w + box.halfW - Math.abs(box.nx - x);
       const dy = Math.max(0, Math.min(y + h, box.bottom) - Math.max(y - h, box.top));
@@ -824,7 +1049,7 @@ function edgeAt(event) {
   let found = null, nearest = (event.pointerType === "mouse" ? 10 : 22) / view.scale;
   for (const edge of edges) {
     if (!edge.on) continue;
-    const line = trimmed(edge);
+    const line = edge.geometry ?? trimmed(edge);
     if (line.empty) continue;
     let from = line.p;
     for (let i = 1; i <= 24; i++) {
@@ -856,12 +1081,12 @@ stage.addEventListener("pointerdown", event => {
   pointers.set(event.pointerId, local(event));
 });
 stage.addEventListener("pointermove", event => {
-  if (!pointers.size && event.pointerType === "mouse" && !event.buttons && !stage.classList.contains("is-moving")
+  if (!pointers.size && event.pointerType === "mouse" && !event.buttons
     && !event.target.closest(".atlas-relation, button, summary")) {
     setEdgeHover(edgeAt(event));
   }
   const before = pointers.get(event.pointerId);
-  if (!before || stage.classList.contains("is-moving")) return;
+  if (!before) return;
   const now = local(event);
   const old = pointers.size === 2 ? spread() : null;
   pointers.set(event.pointerId, now);
@@ -885,11 +1110,12 @@ stage.addEventListener("click", event => {
   dragged = false;
 }, true);
 stage.addEventListener("click", event => {
-  if (event.target.closest(".node, .atlas-relation, a, button, summary") || stage.classList.contains("is-moving")) return;
+  if (event.target.closest(".node, .atlas-relation, a, button, summary")) return;
   const edge = edgeAt(event);
   if (edge && edge === pinned) unpin(false);
   else if (edge) pin(edge, stage);
   else if (pinned) unpin(false);
+  else if(mapSelection) selectOnMap(null);
 });
 stage.addEventListener("pointerleave", () => {
   if (pinned) return;
@@ -900,7 +1126,6 @@ stage.addEventListener("pointerleave", () => {
   }
 });
 stage.addEventListener("wheel", event => {
-  if (stage.classList.contains("is-moving")) return;
   event.preventDefault();
   const { x, y } = local(event);
   zoom(Math.exp(-Math.max(-120, Math.min(120, event.deltaY * (event.deltaMode ? 30 : 1))) * 0.0018), x, y);
@@ -910,7 +1135,7 @@ function evidenceKeys(event) {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (event.key !== "i" && event.key !== "I") return false;
   const button = event.target.closest?.(".node, .cast-node");
-  const id = button ? button.dataset.id : focus;
+  const id = button ? button.dataset.id : mapSelection;
   cycleEvidence(id, button ?? stage);
   return true;
 }
@@ -937,6 +1162,8 @@ document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   if (pinned) { unpin(true); return; }
   for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); return; }
+  if (!workspace.classList.contains("is-cast-collapsed")) { setCastCollapsed(true); return; }
+  if (mapSelection) { selectOnMap(null); return; }
   if (document.documentElement.classList.contains(FULLSCREEN_CLASS)) setFullscreen(false);
 });
 
@@ -966,7 +1193,22 @@ async function store(mode, work) {
 function facesOf(id) {
   return [nodes.get(id)?.face, cast.get(id)?.face].filter(Boolean);
 }
+let usePortraits=true;
+function updateInspectorPortrait(){
+  if(!mapSelection)return;
+  const holder=$("map-portrait"), url=usePortraits && urls.get(mapSelection);
+  if(!url){holder.replaceChildren(byId.get(mapSelection).initials);return;}
+  const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
+}
+$("toggle-portraits").addEventListener("click",()=>{
+  usePortraits=!usePortraits;
+  workspace.classList.toggle("hide-portraits",!usePortraits);
+  $("toggle-portraits").setAttribute("aria-pressed",String(usePortraits));
+  updateInspectorPortrait();
+});
 function countPortraits() {
+  $("toggle-portraits").hidden=urls.size===0;
+  updateInspectorPortrait();
   $("clear-images").hidden = urls.size === 0;
   for (const host of [stage, workspace, castPanel]) host.classList.toggle("has-portraits", urls.size > 0);
   updateFallbackTitles();
@@ -1106,8 +1348,8 @@ async function folderFiles(handle, depth = 0, found = []) {
   return found;
 }
 
-let imageTarget = focus;
-$("pick-image").addEventListener("click", () => { imageTarget = focus; $("image-input").click(); });
+let imageTarget = DEFAULT_FOCUS;
+$("pick-image").addEventListener("click", () => { imageTarget = mapSelection || DEFAULT_FOCUS; $("image-input").click(); });
 $("image-input").addEventListener("change", async event => {
   const [file] = event.target.files;
   event.target.value = "";
@@ -1160,7 +1402,6 @@ stage.tabIndex = 0;
 renderCast();
 renderLegend();
 countPortraits();
-shown = new Map(CHARACTERS.map(c => [c.id, { x: 0, y: 0 }]));
 arrange();
 let size = `${stage.clientWidth}x${stage.clientHeight}`;
 new ResizeObserver(() => {

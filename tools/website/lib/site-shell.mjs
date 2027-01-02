@@ -124,7 +124,7 @@ export function renderThemeControl() {
  * Canonical site header.
  * @param {{section?: "explore"|"research"|"about"|null, base?: string}} options
  */
-export function renderHeader({ section = null, base = ".", currentPath = null } = {}) {
+export function renderHeader({ section = null, base = ".", currentPath = null, workspaceLabel = null } = {}) {
   assertBase(base);
   assertSection(section);
   const current = (path) => currentPath !== null && String(currentPath).replace(/^\/+|\/+$/g, "") === String(path).replace(/^\/+|\/+$/g, "");
@@ -165,11 +165,11 @@ ${links}
   ].join("\n");
   return `<header class="eigetsu-site-header eigetsu-on-chrome">
   <a class="eigetsu-skip" href="#main">Skip to content</a>
-  <div class="eigetsu-site-header__inner">
+  <div class="eigetsu-site-header__inner${workspaceLabel ? " atlas-site-bar" : ""}">
     <a class="eigetsu-brand" href="${escapeHtml(href(base))}" aria-label="EIGETSU home">
       <img class="eigetsu-moon" src="${escapeHtml(base)}/shared/theme/moon.svg" alt="" width="34" height="34">
       <span class="eigetsu-wordmark">EIGETSU</span>
-    </a>
+    </a>${workspaceLabel ? `\n    <h1 class="atlas-tool-label">${escapeHtml(workspaceLabel)}</h1>` : ""}
     <div class="eigetsu-theme-slot">
 ${indent(THEME_CONTROL, 6)}
 ${indent(MOBILE_THEME_CONTROL, 6)}
