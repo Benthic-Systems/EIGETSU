@@ -356,7 +356,7 @@ export function chooseBends(relationships, position) {
   }
   const bends = new Map();
   for (const group of pairs.values()) {
-    const shifts = [0, 10, -10, 20, -20, 30, -30, 42, -42];
+    const shifts = [0, 10, -10, 20, -20, 30, -30, 42, -42, 56, -56, 72, -72, 90, -90, 112, -112];
     const offset = i => group.length > 1 ? (i ? 14 : -14) : 0;
     let best = null;
     for (const shift of shifts) {

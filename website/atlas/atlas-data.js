@@ -207,6 +207,10 @@ export const RELATIONSHIPS = [
   { id: "yoshinaka-jeanne", a: "yoshinaka", b: "jeanne", type: "conflict", label: "Hunts her as a cohort", sources: ["logbook"], note: "He also pursues Lancer, as the ogre's cohort." },
   { id: "cu-gilgamesh", a: "cu-chulainn", b: "gilgamesh", type: "conflict", label: "Instant dislike", sources: ["logbook"], note: "He takes against the Boss at their first meeting." },
 
+  // Evidence-backed additions from the relationship audit.
+  {"id": "saburou-iori-poison", "a": "saburou", "b": "iori", "type": "conflict", "directed": true, "close": 3, "label": "Poisons him", "sources": ["game-text"], "where": "After the Yokosuka battle (20340/0032, 20077/1786 and 5758)", "note": "Iori nearly dies from snake venom attributed to Assassin. The aftermath establishes the poisoning; the exact moment of the bite is not shown."},
+  {"id": "takeru-kaya-rescue", "a": "takeru", "b": "kaya", "type": "bond", "directed": true, "label": "Helps rescue her", "sources": ["game-text"], "where": "Chapter III, Kaya\u2019s abduction (20340/0045 and 0050)", "note": "Saber rushes with Iori to rescue Kaya and returns with them after her rescue. His exact motive is not stated in these summaries."},
+
   // Route endings.
   { id: "iori-chiemon-flames", a: "iori", b: "chiemon", type: "conflict", label: "Final battle", route: "flames", sources: ["logbook", "game-text"], where: "the top of Edo Castle", note: "Chiemon fuses with the vessel. Iori and Saber bring him down." },
   { id: "chiemon-jeanne-flames", a: "chiemon", b: "jeanne", type: "conflict", directed: true, label: "Sacrifices her", route: "flames", sources: ["logbook", "game-text"], where: "the top of Edo Castle", note: "He orders Lancer to become the offering that opens his gate of hell, and she obeys." },
@@ -222,6 +226,7 @@ export const RELATIONSHIPS = [
   { id: "chiemon-are-darkness", a: "chiemon", b: "are", type: "conflict", label: "Destroy each other", route: "darkness", sources: ["logbook", "game-text"], where: "the events after Iori's refusal", note: "Their duel costs Zheng his second contract. Chapter summaries place it after Iori's refusal." },
 
   // Downloadable episodes.
+  {"id": "ibuki-takeru-aid", "a": "ibuki", "b": "takeru", "type": "alliance", "directed": true, "label": "Offers her aid", "sources": ["game-text"], "where": "DLC 1, her visit after the championship (20340/1104)", "note": "Ibuki offers help to both Iori and Saber. This is the later offer of aid, not a tournament victory scenario.", "dlc": 1},
   { id: "gilgamesh-ibuki", a: "gilgamesh", b: "ibuki", type: "conflict", label: "Sealed her away", dlc: 1, sources: ["game-text", "articles"], where: "Ibuki-Douji's entrance at the championship", note: "The Boss seals her and builds the tournament to drain her power." },
   { id: "yasuhiro-ibuki", a: "yasuhiro", b: "ibuki", type: "origin", label: "Summoned her", dlc: 1, sources: ["game-text", "articles"], where: "Yasuhiro's side of the championship", note: "He calls her but cannot control her." },
   { id: "saburou-ibuki", a: "saburou", b: "ibuki", type: "bond", label: "Rescued him", dlc: 1, sources: ["articles"], note: "She once brought him back to the human world; he calls her elder sister." },

@@ -53,7 +53,7 @@ test("desktop: Iori first, cast bank, refocus, reset, pan, zoom and keyboard", {
   const { context, page, problems } = await open();
   assert.equal(await centre(page), "iori");
   const home = await transform(page);
-  assert.equal(await page.locator("#nodes .node").count(), 25, "Iori and his direct neighbours");
+  assert.equal(await page.locator("#nodes .node").count(), 26, "Iori and his direct neighbours");
   assert.equal(await page.locator(".cast-node").count(), 39, "every character is in the cast bank");
   assert.equal(await cast(page, "iori").getAttribute("aria-current"), "true");
   assert.equal(await page.locator("#cast-count").textContent(), "39");
@@ -169,8 +169,8 @@ test("layout, cast bank and themes hold at common sizes", { timeout: 90000 }, as
 
 test("phone: tap, cast grid, drag, pinch, and the shared menu", { timeout: 45000 }, async () => {
   const { context, page, problems } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  await cast(page, "takeru").tap();
-  assert.equal(await centre(page), "takeru");
+  await cast(page, "samson").tap();
+  assert.equal(await centre(page), "samson");
   assert.ok(await page.locator("#nodes .node.is-context").count() > 0, "low-degree view has muted one-hop context");
   await page.locator("#reset").tap();
   assert.equal(await centre(page), "iori");
@@ -450,7 +450,7 @@ test("only focus-incident relationships are drawn, with independent style channe
   const { context, page, problems } = await open();
   await page.mouse.move(5, 5);
   assert.deepEqual(await drawn(page), linksOf("iori", null));
-  assert.equal(await page.locator("#nodes .node").count(), 25, "Iori and his direct neighbours");
+  assert.equal(await page.locator("#nodes .node").count(), 26, "Iori and his direct neighbours");
 
   await page.locator("#legend summary").click();
   assert.equal(await page.locator("#legend-list li").count(), 7);
@@ -514,13 +514,13 @@ test("hover and keyboard focus isolate one-hop neighbours in both the stage and 
   assert.equal((await linked()).bank.length, 0);
 
   // A low-degree centre gains muted one-hop context without mixing in routes.
-  await cast(page, "takeru").click();
+  await cast(page, "samson").click();
   assert.ok(await page.locator("#nodes .node.is-context").count() > 0);
   assert.equal(await page.locator("#nodes .node.is-context .node-face").first()
     .evaluate(e => getComputedStyle(e).opacity < 1), true);
   assert.equal(await page.locator("#nodes .node.is-context .node-face").first()
     .evaluate(e => getComputedStyle(e).color !== getComputedStyle(document.querySelector(".node.is-focus .node-face")).color), true);
-  assert.deepEqual(await drawn(page), linksOf("takeru", null));
+  assert.deepEqual(await drawn(page), linksOf("samson", null));
   await page.locator("#reset").click();
   assert.deepEqual(problems, []);
   await context.close();
@@ -780,13 +780,13 @@ test("fit, hide cast and fullscreen widen the view and account for offstage char
   const { context, page, problems } = await open();
   const hostWidth = () => page.locator("#stage").evaluate(e => Math.round(e.getBoundingClientRect().width));
   const baseWidth = await hostWidth();
-  assert.match(await page.locator("#stage-status").textContent(), /^25 of 39 on stage/);
+  assert.match(await page.locator("#stage-status").textContent(), /^26 of 39 on stage/);
 
   await page.locator("#zoom-in").click();
   await page.locator("#zoom-in").click();
   assert.match(await page.locator("#stage-status").textContent(), /beyond stage/);
   await page.locator("#fit").click();
-  assert.match(await page.locator("#stage-status").textContent(), /^25 of 39 on stage/);
+  assert.match(await page.locator("#stage-status").textContent(), /^26 of 39 on stage/);
 
   await page.locator("#cast-toggle").click();
   assert.equal(await page.locator("#workspace").evaluate(e => e.classList.contains("is-cast-collapsed")), true);
@@ -816,7 +816,7 @@ test("fit, hide cast and fullscreen widen the view and account for offstage char
   await phone.page.locator("#zoom-in").tap();
   assert.match(await phone.page.locator("#stage-status").textContent(), /beyond stage — use Fit or pan/);
   await phone.page.locator("#fit").tap();
-  assert.match(await phone.page.locator("#stage-status").textContent(), /^25 of (39 on stage|25 shown)/);
+  assert.match(await phone.page.locator("#stage-status").textContent(), /^26 of (39 on stage|26 shown)/);
   const fitScaleValue = await scale(phone.page);
   assert.ok(fitScaleValue < 0.5, "Fit zooms out to show the whole constellation");
   await phone.page.locator("#cast-toggle").tap();
@@ -926,4 +926,17 @@ test("after screenshots: wide graph, dark theme, search, collapsed cast, fullscr
     assert.deepEqual(problems, []);
     await context.close();
   }
+});
+
+test("reviewed new relationships are visible, directed and correctly scoped", async () => {
+  const { context, page, problems } = await open();
+  assert.ok((await drawn(page)).includes("saburou-iori-poison"));
+  assert.equal(await page.locator('.edge[data-id="saburou-iori-poison"] .edge-line[marker-end]').count(), 1);
+  await cast(page, "takeru").click();
+  assert.ok((await drawn(page)).includes("takeru-kaya-rescue"));
+  assert.ok((await drawn(page)).includes("ibuki-takeru-aid"));
+  assert.equal(await page.locator('.edge[data-id="ibuki-takeru-aid"].is-dlc').count(), 1);
+  assert.equal(await page.locator('.edge[data-id="takeru-kaya-rescue"].is-route').count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
 });

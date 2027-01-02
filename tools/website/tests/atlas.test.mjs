@@ -59,14 +59,17 @@ test("identities stay distinct", () => {
   assert.deepEqual(between("takao", "musashi-teacher"), []);
   assert.equal(between("kaya", "ototachibana")[0].type, "origin");
   assert.equal(between("takeru", "ototachibana")[0].type, "family");
-  assert.deepEqual(between("takeru", "kaya"), []);
+  assert.deepEqual(between("takeru", "kaya").map(e => e.id), ["takeru-kaya-rescue"]);
+  assert.equal(between("takeru", "kaya")[0].directed, true);
+  assert.equal(between("takeru", "kaya")[0].type, "bond");
+  assert.equal(between("takeru", "kaya")[0].a, "takeru");
 });
 
 // Iori's circle is pinned, so a new direct link is a deliberate, sourced change.
 test("only supported characters link directly to Iori", () => {
   const distance = distances(CHARACTERS, RELATIONSHIPS, "iori");
   const outer = CHARACTERS.filter(c => distance.get(c.id) > 1).map(c => c.id).sort();
-  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "saburou", "samson", "souiken",
+  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "samson", "souiken",
     "takao", "takatoshi", "ushi-gozen", "yamabuki", "yasuhiro", "zhao-yun", "zhou-yu"]);
 });
 
@@ -141,7 +144,7 @@ test("closeness bands put Iori's four closest ties on the inner ring", () => {
 });
 
 test("low-degree centres gain muted one-hop context", () => {
-  for (const id of ["takeru", "zheng", "arjuna", "samson"]) {
+  for (const id of ["zheng", "arjuna", "samson"]) {
     const layout = constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, null), id);
     const count = direct(id).length;
     assert.ok(count <= LOW_DEGREE, `${id} is low degree`);
@@ -317,4 +320,17 @@ test("the page is registered, linked from Explore and self-contained", async () 
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i);
   const files = await readdir(new URL("website/atlas/", root));
   assert.deepEqual(files.filter(name => !/\.(?:js|css|html|md)$/.test(name)), [], "no images ship with the page");
+});
+
+test("new evidence-backed relationships are directed and distinguish rescue, poison and DLC aid", () => {
+  for (const [id, a, b, type, dlc] of [
+    ["saburou-iori-poison", "saburou", "iori", "conflict", undefined],
+    ["takeru-kaya-rescue", "takeru", "kaya", "bond", undefined],
+    ["ibuki-takeru-aid", "ibuki", "takeru", "alliance", 1],
+  ]) {
+    const e = RELATIONSHIPS.find(e => e.id === id);
+    assert.deepEqual([e.a, e.b, e.type, e.dlc, e.directed, e.route], [a, b, type, dlc, true, undefined]);
+    assert.ok(e.sources.includes("game-text") && e.where);
+  }
+  assert.deepEqual(between("takao", "iori"), []);
 });
