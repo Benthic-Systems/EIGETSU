@@ -18,6 +18,7 @@ const website=path.resolve(source,"../../../website");
 // the real app/sidecar/host lifecycle without game or artist files.
 const approvedFixtureModule = `
 import {createSyntheticIoriScene} from "./iori-scene-groups.js";
+export const APPROVED_INPUT_LIMIT = 10 * 1024 * 1024;
 export const APPROVED_SOURCE_PROFILES=[{version:"v2",meshes:"a".repeat(64),transforms:"b".repeat(64)}];
 export async function importApprovedIoriFiles(files){
   if(files.length!==2)return {ok:false,reason:"Fixture requires two files."};

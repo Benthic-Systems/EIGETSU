@@ -8,7 +8,7 @@ import {parseG1M} from "../src/formats.js";
 import {CHAIN} from "../src/autolink.js";
 import {APPROVED_SOURCE_PROFILES} from "../src/iori-approved-import.js";
 import {createIoriAppearance, meshFingerprint} from "../src/iori-appearance.js";
-import {LINK_LIMITS} from "../src/iori-appearance-source.js";
+import {LINK_LIMITS, LinkError, localSources} from "../src/iori-appearance-source.js";
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const pin = (fileId, bytes) => ({fileId, sha256:sha(bytes)});
@@ -326,7 +326,15 @@ test("114 repeated slots retain exact resolver order without duplicate container
 
 test("decoded appearance bytes are reserved before allocation, compressed images are owned slices", async () => {
   const large = await fixture({texture:g1t({widthExp:12,heightExp:12,blocks:Buffer.alloc(8*1024*1024)})});
-  await rejected(large.link(),"appearance-limit");
+  // A 4096x4096 RGBA reserve (64 MiB) plus UV bytes fits the 96 MiB limit
+  // while no other view is retained.
+  assert.equal((await large.link()).ok,true);
+  assert.equal(large.session.active.bytes,4096*4096*4+4*2*4);
+  // The retained view exhausts the combined budget: the next 64 MiB candidate
+  // fails closed and the prior view stays active.
+  await rejected(large.link(),"appearance-combined-limit");
+  assert.ok(large.session.active);
+  large.session.unlink();
   assert.equal(large.session.active,null);
   const small = await fixture({texture:g1t({format:0x5f,blocks:Buffer.alloc(16)})});
   assert.equal((await small.link()).ok,true);
@@ -386,4 +394,63 @@ test("a partial index, wrong-length read or host error cannot install a candidat
   assert.equal(f.session.active,old);
   f.ctx.indexComplete = false;
   assert.equal(f.session.active,null);
+});
+
+test("reservation budget is exact-limit, fail-closed oversize and combined-aware", async () => {
+  const f = await fixture();
+  const live = () => {}, signal = new AbortController().signal;
+  const bounded = localSources({folder:f.folder, objects:f.objects}, f.map.models,
+    f.host.read, live, signal, 100);
+  bounded.reserve(96);
+  bounded.reserve(4); // Exactly 100: the boundary itself is accepted.
+  assert.throws(() => bounded.reserve(1),
+    e => e instanceof LinkError && e.message === "appearance-combined-limit");
+  const full = localSources({folder:f.folder, objects:f.objects}, f.map.models,
+    f.host.read, live, signal);
+  full.reserve(LINK_LIMITS.appearance);
+  assert.throws(() => full.reserve(1),
+    e => e instanceof LinkError && e.message === "appearance-limit");
+  assert.equal(bounded.bytes(), 100, "a rejected reservation must not enter the retained-byte count");
+  assert.equal(full.bytes(), LINK_LIMITS.appearance, "the rejected byte is not retained");
+});
+
+test("combined budget rejects oversize candidates fail-closed and restores after unlink", async () => {
+  const f = await fixture({texture:g1t({widthExp:12,heightExp:12,blocks:Buffer.alloc(8*1024*1024)})});
+  assert.equal((await f.link()).ok,true);
+  const prior = f.session.active;
+  assert.equal(prior.bytes,4096*4096*4+4*2*4);
+  // The retained 64 MiB view leaves about 33.5 MiB: an identical candidate
+  // fails closed mid-plan without touching the prior view.
+  await rejected(f.link(),"appearance-combined-limit");
+  assert.equal(f.session.active,prior); // Negative control: prior view retained.
+  const controller = new AbortController();
+  const cancelled = f.link([],controller.signal);
+  controller.abort();
+  assert.deepEqual(await cancelled,{ok:false,reason:"cancelled"});
+  assert.equal(f.session.active,prior); // Cancellation keeps the accounting.
+  await rejected(f.link(),"appearance-combined-limit");
+  f.session.unlink();
+  assert.equal(f.session.active,null);
+  assert.equal((await f.link()).ok,true); // Unlink restores the full budget.
+  assert.equal(f.session.active.bytes,prior.bytes);
+});
+
+test("two pose switches swap handles with the combined budget reset by scope", async () => {
+  const neutral = await fixture({poseId:"pose-neutral"});
+  const np = await fixture({poseId:"pose-np"});
+  const disposed = [];
+  let ctx = neutral.ctx;
+  const session = createIoriAppearance({current:() => ctx,
+    readEntry:entry => (ctx === neutral.ctx ? neutral.host.read(entry) : np.host.read(entry)),
+    stage:value => ({value, dispose:() => disposed.push(value)})});
+  assert.equal((await session.replace(request(neutral.map))).ok,true);
+  const first = session.active;
+  ctx = np.ctx; // Pose switch invalidates the scope; the prior handle is released.
+  assert.equal((await session.replace(request(np.map))).ok,true);
+  const second = session.active;
+  assert.notEqual(second,first);
+  assert.equal(second.ranges[0].status,"linked");
+  assert.deepEqual(disposed,[first]);
+  session.close();
+  assert.deepEqual(disposed,[first,second]);
 });

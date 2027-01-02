@@ -624,7 +624,7 @@ export class ModelViewport {
       const ib=make(gl.ELEMENT_ARRAY_BUFFER,indices);
       if(skinned) {
         const jointBuffer=make(gl.ARRAY_BUFFER,m.skin.joints);bufs.push(jointBuffer);
-        gl.bindBuffer(gl.ARRAY_BUFFER,jointBuffer);gl.enableVertexAttribArray(this.skinAttrs[0]);gl.vertexAttribPointer(this.skinAttrs[0],4,gl.UNSIGNED_BYTE,false,0,0);
+        gl.bindBuffer(gl.ARRAY_BUFFER,jointBuffer);gl.enableVertexAttribArray(this.skinAttrs[0]);gl.vertexAttribPointer(this.skinAttrs[0],4,m.skin.joints.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,false,0,0);
         const weightBuffer=make(gl.ARRAY_BUFFER,m.skin.weights);bufs.push(weightBuffer);
         gl.bindBuffer(gl.ARRAY_BUFFER,weightBuffer);gl.enableVertexAttribArray(this.skinAttrs[1]);gl.vertexAttribPointer(this.skinAttrs[1],4,gl.FLOAT,false,0,0);
       }
@@ -671,8 +671,8 @@ export class ModelViewport {
       for(const binding of plan.bindings) {
         gl.bindBuffer(gl.ARRAY_BUFFER,streamBuffer(binding.stream));
         gl.enableVertexAttribArray(binding.location);
-        if(binding.integer)gl.vertexAttribIPointer(binding.location,binding.size,gl[binding.glType],0,0);
-        else gl.vertexAttribPointer(binding.location,binding.size,gl[binding.glType],binding.normalized,0,0);
+        if(binding.integer)gl.vertexAttribIPointer(binding.location,binding.size,(binding.stream==="joints"&&m.skin.joints.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl[binding.glType]),0,0);
+        else gl.vertexAttribPointer(binding.location,binding.size,(binding.stream==="joints"&&m.skin.joints.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl[binding.glType]),binding.normalized,0,0);
       }
       const indices=this.flatVaryings?rotateLeading(m.indices,m.leading):m.indices;
       const ib=make(gl.ELEMENT_ARRAY_BUFFER,indices);
@@ -708,6 +708,29 @@ export class ModelViewport {
     for(let i=0;i<3;i++){gl.bindBuffer(gl.ARRAY_BUFFER,bufs[i]);gl.enableVertexAttribArray(this.attrs[i]);gl.vertexAttribPointer(this.attrs[i],i===2?2:3,gl.FLOAT,false,0,0);}
     gl.bindVertexArray(null);return {vao,bufs,count:p.length/3};
   }
+  clearNativeMounts() {
+    const group=this.nativeMounts;if(!group)return;this.nativeMounts=null;
+    for(const tex of group.maps.values())this.gl.deleteTexture(tex);
+    this.disposeStudioScene(group);
+  }
+  presentNativeMounts(parts) {
+    const gl=this.gl,group={maps:new Map(),meshes:[],cloth:new Map(),props:[]};
+    if(this.disposed||gl.isContextLost?.())throw Error("Cannot mount during context loss.");
+    try{
+      for(const [id,image] of parts.imgs){
+        if(!image.rgba||image.rgba.byteLength!==image.width*image.height*4||Math.max(image.width,image.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw Error("Mount image is invalid.");
+        const tex=gl.createTexture();if(!tex)throw Error("Mount texture allocation failed.");group.maps.set(id,tex);
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,image.width,image.height,0,gl.RGBA,gl.UNSIGNED_BYTE,image.rgba);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      }
+      for(const m of parts.meshes){const gpu=this.upload(m);group.meshes.push(gpu);group.props.push(gpu);gpu.nativeMount=true;
+        gpu.nativeTexture=group.maps.get(m.nativeMapId)??null;gpu.nativeAlpha=m.nativeMapId?alphaClass(parts.imgs.get(m.nativeMapId)):"opaque";}
+      for(const m of parts.cloth??[]){const gpu=this.upload(m);group.meshes.push(gpu);group.cloth.set(m.index,gpu);}
+      if(gl.isContextLost?.()||gl.getError()!==gl.NO_ERROR)throw Error("GPU rejected the local mount group.");
+    }catch(e){for(const tex of group.maps.values())gl.deleteTexture(tex);this.disposeStudioScene(group);throw e;}
+    this.clearNativeMounts();this.nativeMounts=group;this.request();
+  }
   clearMeshes() {
     const gl=this.gl;for(const m of this.meshes){gl.deleteVertexArray(m.vao);for(const b of m.bufs)gl.deleteBuffer(b);gl.deleteBuffer(m.ib);gl.deleteBuffer(m.lb);}
     this.meshes=[];
@@ -737,8 +760,8 @@ export class ModelViewport {
       return {poseId:scene.poseId,meshes,partMeshes,partIdByMesh,box:bounds(boundSources),disposed:false};
     } catch(error) {this.disposeStudioScene({meshes,disposed:false});throw error;}
   }
-  stageStudioAppearance(group,plan,signal) {
-    return stageAppearance(this,group,plan,signal,{decodeBC7,alphaClass});
+  stageStudioAppearance(group,plan,signal,reviewedLargePlan=false) {
+    return stageAppearance(this,group,plan,signal,{decodeBC7,alphaClass,reviewedLargePlan});
   }
   disposeStudioScene(group) {
     if(!group||group.disposed)return;
@@ -1503,7 +1526,12 @@ export class ModelViewport {
     // Split the visible meshes into the opaque pass and a blended pass drawn
     // back to front, so semi-transparent textures do not hide behind each other.
     const visible=studioGroup?visibleStudioMeshes(studioGroup,this.studioVisiblePartIds):this.meshes.filter(m=>this.selected>=0?m.index===this.selected:!this.hidden?.has(m.index));
+    if(!studioGroup&&this.nativeMounts){
+      for(let i=0;i<visible.length;i++)visible[i]=this.nativeMounts.cloth.get(visible[i].index)??visible[i];
+      if(this.selected<0)visible.push(...this.nativeMounts.props);
+    }
     const alphaOf=m=>{
+      if(m.nativeMount)return m.nativeAlpha;
       if(studioGroup)return m.studioAlpha??"opaque";
       const key=m.material??0;
       if(this.materialTextures?.has(key))return this.materialAlpha?.get(key)??"opaque";
@@ -1535,16 +1563,16 @@ export class ModelViewport {
       // Automatic assignment gives each material its own texture; a manual
       // preview selection applies one texture to every mesh instead.
       const materialHasMap=!studioGroup&&this.materialTextures?.has(m.material??0);
-      const map=studioGroup?m.studioTexture:((materialHasMap?this.materialTextures.get(m.material??0):null)??this.texture);
+      const map=m.nativeMount?m.nativeTexture:studioGroup?m.studioTexture:((materialHasMap?this.materialTextures.get(m.material??0):null)??this.texture);
       const textured=!this.wire&&!!map&&!!m.hasUV;
       if(map){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map);}
       // A manual preview texture still belongs to the mesh's material, so
       // that material's sampler overrides keep applying.
-      if(studioGroup)this.applySampler(0,m.studioRole??ROLES.UNKNOWN);
+      if(studioGroup||m.nativeMount)this.applySampler(0,m.studioRole??ROLES.UNKNOWN);
       else this.applySampler(0,materialHasMap?this.materialRole(m.material??0):(this.textureRole??ROLES.UNKNOWN),m.material??0);
       gl.uniform1i(l.uTextured,textured?1:0);
       // The group<->material association is inferred, so this row is a guess.
-      const rampV=!studioGroup&&this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
+      const rampV=!m.nativeMount&&!studioGroup&&this.rampTexture?rampRowV(this.rampIndices?.[m.material],this.rampHeight):null;
       gl.uniform1i(l.uToon,this.toon&&rampV!==null?1:0);
       gl.uniform1f(l.uRampV,rampV??-1);
       gl.uniform4fv(l.uColor,this.wire?[.73,.63,.73,1]:textured?[1,1,1,1]:m.color);
@@ -1612,6 +1640,7 @@ export class ModelViewport {
   // A comparison or another secondary preview can be torn down independently
   // without touching the primary preview viewport.
   dispose() {
+    this.clearNativeMounts();
     if(this.disposed)return;
     this.disposed=true;
     this.invalidateMaterialStages();

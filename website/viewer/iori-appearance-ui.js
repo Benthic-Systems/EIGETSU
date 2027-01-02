@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createIoriAppearance, inspectStudioReview} from "./iori-appearance.js";
 import {LINK_LIMITS, LinkError} from "./iori-appearance-source.js";
+import {resolveMountingSources} from "./iori-mounting-autolink.js";
 import {sameArchiveFingerprints,sameDatabaseOrder,sameLooseDatabases} from "./folder-store.js";
 
 const idle = folder => folder?.connected === true && folder.finished === true &&
@@ -29,6 +30,7 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
   const root = $("studio-links"), file = $("studio-map"), pin = $("studio-pin");
   const message = $("studio-link-status"), controls = $("studio-bindings");
   const link = $("studio-link"), cancel = $("studio-cancel"), unlink = $("studio-unlink");
+  const auto = $("studio-source-resolve"), autoStatus = $("studio-source-status");
   const apply = $("studio-apply"), saved = new Map();
   let target = null, session = null, job = null, draft = null, selectors = [];
   const node = (tag, text) => {
@@ -39,6 +41,7 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
   function buttons() {
     const enabled = !!target && ready(context());
     link.disabled = !enabled || !!job;
+    if (auto) auto.disabled = !enabled || !!job;
     file.disabled = pin.disabled = !!job;
     cancel.hidden = !job;
     apply.hidden = !draft;
@@ -91,6 +94,7 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
   }
   function stop() {
     if (job) message.textContent = "Cancelled. Appearance unchanged.";
+    if (job && autoStatus) autoStatus.textContent = "Cancelled. Appearance unchanged.";
     job?.abort();
     job = null;
     session?.cancel();
@@ -106,6 +110,7 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
     session?.unlink();
     clearFields();
     render(null);
+    if (autoStatus) autoStatus.textContent = "";
     message.textContent = "Original appearance. Choose a pose map and pinned SHA-256 for this pose.";
     refresh();
   }
@@ -174,6 +179,60 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
       if (controller === job) { job = null; buttons(); }
     }
   }
+  // Folder candidate scan. Topology and resource-chain matches remain
+  // diagnostic until verified source-to-pose correspondence is available.
+  function renderAutoStatus(result) {
+    if (!autoStatus) return;
+    const counts = new Map();
+    for (const row of result.statuses) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+    const scan = result.scanned;
+    const notable = result.statuses.filter(row => row.status !== "no-exact-match").map(row =>
+      row.part + " mesh " + (row.mesh + 1) + ": " + row.status +
+      (row.matches ? " (" + row.matches.join(", ") + ")" : "") +
+      (row.detail ? " — " + row.detail : ""));
+    autoStatus.textContent = "Local source-candidate scan: scanned " + scan.candidates +
+      " referenced models, parsed " + scan.parsed +
+      (scan.capped ? ", candidate cap reached" : "") +
+      (scan.unreadable ? ", " + scan.unreadable + " unreadable" : "") + ". " +
+      [...counts].map(([status, count]) => status + " ×" + count).join(" · ") + ". " +
+      (notable.length ? notable.join("; ") + ". " : "") +
+      "Topology matches do not prove vertex identity. A verified source-to-pose correspondence is required before automatic mounting can apply.";
+  }
+  async function resolveAutomatic() {
+    if (!target || job || !ready(context())) return;
+    const controller = job = new AbortController(), {signal} = controller;
+    const {scene, version, group} = target, start = context();
+    const live = () => {
+      const c = context();
+      if (signal.aborted || controller !== job || group.disposed || !ready(c) ||
+        c.folder !== start.folder || c.folderGeneration !== start.folderGeneration ||
+        c.modelGeneration !== start.modelGeneration || c.group !== group) throw new LinkError("stale");
+    };
+    buttons();
+    if (autoStatus) autoStatus.textContent = "Scanning the indexed game folder for topology and resource candidates…";
+    let result;
+    try {
+      live();
+      await ensureIndex(signal);
+      live();
+      if (!context().indexComplete) throw new LinkError("incomplete-index");
+      const c = context();
+      result = await resolveMountingSources({scene, version, folder: c.folder, objects: c.objects,
+        readEntry, live, signal});
+      live();
+      if (!result.ok) throw new LinkError(result.reason);
+    } catch (error) {
+      if (signal.aborted || controller !== job) return;
+      if (autoStatus) autoStatus.textContent = "Automatic resolution failed (" +
+        (error instanceof LinkError ? error.message : "local read failed") + "). Appearance unchanged.";
+      if (controller === job) { job = null; buttons(); }
+      return;
+    }
+    renderAutoStatus(result);
+    message.textContent = "Source candidates were scanned. No appearance was changed because verified source-to-pose correspondence is not available.";
+    if (controller === job) { job = null; buttons(); }
+  }
+  if (auto) auto.addEventListener("click",() => resolveAutomatic());
   link.addEventListener("click",() => replace());
   apply.addEventListener("click",() => {
     if (!draft || job) return;
@@ -198,6 +257,7 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
     target = null;
     clearFields();
     render(null);
+    if (autoStatus) autoStatus.textContent = "";
     message.textContent = "Original appearance. Choose a pose map and pinned SHA-256 for this pose.";
     root.hidden = scene?.kind !== "approved-iori-scene/1";
     if (root.hidden) { saved.clear(); return; }
@@ -214,5 +274,18 @@ export function createStudioLinks({$, context, ensureIndex, readEntry, stage, re
     const previous = saved.get(scene);
     if (previous) return replace(previous);
   }
-  return {attach, stop, reset, availability, detach:() => attach(null)};
+  // One-click private review entry. The host supplies bundle bytes whose pins
+  // were already verified against the private trusted configuration; the SHA
+  // here comes from that configuration, never from the bundle itself. The
+  // normal replace() path keeps its stale, cancel and fallback behavior.
+  function quickLoad(reviewBytes, reviewedSha256, onSettled) {
+    if (!target || job || !ready(context())) return false;
+    clearFields();
+    const scope=target;
+    void replace({review: reviewBytes, reviewedSha256, overrides: []}).then(()=>{
+      if(target===scope && !job && typeof onSettled==="function") onSettled(message.textContent);
+    });
+    return true;
+  }
+  return {attach, stop, reset, availability, quickLoad, detach:() => attach(null)};
 }

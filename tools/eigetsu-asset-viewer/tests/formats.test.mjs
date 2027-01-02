@@ -1446,3 +1446,14 @@ test("G1T locates mip zero across slices with unequal mip sizes",()=>{
   assert.deepEqual([...decodeTexture(parsed,0,1).rgba.slice(0,4)],[6,5,4,255]);
   assert.deepEqual([...decodeTexture(parsed,0,2).rgba.slice(0,4)],[9,8,7,255]);
 });
+
+test("scalar float weights and 4xu16 palette entries preserve slots above 255",()=>{
+  const palettes=[Array.from({length:101},(_,i)=>i)],skeleton=101;
+  const m=parseG1M(g1m({blend:true,skeleton,palettes,weightType:0,jointType:7,jointValue:300}));
+  assert.ok(m.submeshes[0].skin.joints instanceof Uint16Array);
+  assert.deepEqual([...m.submeshes[0].skin.joints.slice(0,4)],[300,300,300,300]);
+  assert.deepEqual([...m.submeshes[0].skin.weights.slice(0,4)],[1,0,0,0]);
+  for(const jointValue of [301,303,65535]){
+    assert.equal(parseG1M(g1m({blend:true,skeleton,palettes,weightType:0,jointType:7,jointValue})).submeshes[0].skin,null);
+  }
+});

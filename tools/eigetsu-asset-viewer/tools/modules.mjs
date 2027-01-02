@@ -23,6 +23,8 @@ export const modules = [
   {file: "style.css", mime: CSS, browser: true},
   {file: "build-profile.js", mime: JS, browser: true, test: "public-build.test.mjs"},
   {file: "app.js", mime: JS, browser: true},
+  {file: "iori-native-mounts.js", mime: JS, browser: true, test: "iori-native-mounted.test.mjs"},
+  {file: "iori-cloth-follow.js", mime: JS, browser: true},
   {file: "file-types.js", mime: JS, browser: true, test: "catalog-previewability.test.mjs"},
   {file: "formats.js", mime: JS, browser: true, test: "formats.test.mjs"},
   {file: "kidsobjdb.js", mime: JS, browser: true, test: "kidsobjdb.test.mjs"},
@@ -47,6 +49,9 @@ export const modules = [
   {file: "texture-cache.js", mime: JS, browser: true, test: "texture-cache.test.mjs"},
   {file: "iori-appearance-renderer.js", mime: JS, browser: true},
   {file: "iori-appearance-ui.js", mime: JS, browser: true, test: "iori-appearance-integration.test.mjs"},
+  {file: "iori-mounting-autolink.js", mime: JS, browser: true, test: "iori-mounting-autolink.test.mjs"},
+  {file: "iori-private-review-presets.js", mime: JS, browser: true},
+  {file: "iori-private-bundle.js", mime: JS, browser: true, test: "iori-private-bundle.test.mjs"},
   {file: "iori-appearance-source.js", mime: JS, browser: true},
   {file: "iori-appearance.js", mime: JS, browser: true, test: "iori-appearance.test.mjs"},
   {file: "inflight.js", mime: JS, browser: true, test: "inflight.test.mjs"},
@@ -128,6 +133,7 @@ export const modules = [
 
 // Tests that span several modules, tooling or the whole viewer.
 export const sharedTests = [
+  "iori-private-gpu-budget.test.mjs", "iori-local-pose-responder.test.mjs",
   "preview-light.test.mjs",
   "compare.browser.mjs",
   "compare-texture-binding.browser.mjs",
@@ -137,6 +143,7 @@ export const sharedTests = [
   "catalog-partial-folder.browser.mjs",
   "renderer-studio-scene.test.mjs",
   "iori-review-candidate.test.mjs",
+  "iori-mount-autolink-acceptance.test.mjs",
   "stage-overlay-contrast.test.mjs",
   "preview-lighting.browser.mjs",
   "matte-preview.browser.mjs",
@@ -331,10 +338,11 @@ function removeRequiredBlock(html, pattern, label) {
 
 export function publicViewerHtml(source) {
   let html = String(source);
+  html = removeRequiredBlock(html, /^[ \t]*<section id="iori-native-panel"[\s\S]*?<\/section>\n/m, "the private native-pose panel");
   html = removeRequiredBlock(html, /^[ \t]*<symbol id="i-studio"[\s\S]*?<\/symbol>\n/m, "the Studio icon");
   html = removeRequiredBlock(html, /^[ \t]*<button id="studio-toggle"[\s\S]*?<\/button>\n/m, "the Studio toolbar control");
   html = removeRequiredBlock(html, /^[ \t]*<section id="studio-panel"[\s\S]*?^[ \t]*<\/section>\n(?=[ \t]*<\/div>\n[ \t]*<section id="folder-panel")/m, "the Studio workspace");
-  for (const id of ["studio-toggle", "studio-panel", "studio-title", "i-studio"]) {
+  for (const id of ["studio-toggle", "studio-panel", "studio-title", "i-studio", "iori-native-panel", "native-iori-frame"]) {
     if (html.includes('id="' + id + '"')) throw new Error("Public viewer build still contains Studio control " + id);
   }
   return html;
@@ -358,7 +366,9 @@ const repositoryOnlyTests = new Set([
   "dxbc-glsl.browser.mjs", "coherent-iori-46.browser.mjs", "stage-bossroom.browser.mjs",
   "explore-camera-defects.test.mjs", "wasm-translated-render.browser.mjs",
   "modules.test.mjs", "website.integration.mjs", "explore-nav-ux.browser.mjs",
-  "binding-audit.test.mjs", "binding-audit-fixtures.mjs", "binding-audit-compiler.test.mjs"
+  "binding-audit.test.mjs", "binding-audit-fixtures.mjs", "binding-audit-compiler.test.mjs",
+  // Private review-candidate material stays out of the public source archive.
+  "iori-private-bundle.test.mjs", "iori-private-gpu-budget.test.mjs", "iori-local-pose-responder.test.mjs"
 ]);
 export const sourceArchiveTests = viewerTests.filter(name => !repositoryOnlyTests.has(name));
 const sharedThemeMime = {css: CSS, js: JS, svg: "image/svg+xml"};

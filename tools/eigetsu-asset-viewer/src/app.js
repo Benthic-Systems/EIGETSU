@@ -60,7 +60,9 @@ import {manifest as WISH_CAPTION_MANIFEST} from "./wish-caption-manifest.js";
 import {resolveExactLocalMovie} from "./catalog-movie-match.js";
 import {stageAssignments,assignableTargets,stageAssignmentIndex,materialGroupMap,groupMaterialMap} from "./materials.js";
 import {jointRows,jointMatcher} from "./joints.js";
-import {bindPoseMap,computeWorlds} from "./skeleton.js";
+import {resolveMounts} from "./iori-native-mounts.js";
+import {applyClothFollow} from "./iori-cloth-follow.js";
+import {bindPoseMap,computeWorlds,multiply} from "./skeleton.js";
 import {materialRampIndices} from "./ramp.js";
 import {SAMPLER_POLICY_VERSION,ROLES,UNKNOWN_ENGINE_STATE,MATERIAL_EVIDENCE_ROWS,classifyMaterialRole,classifyTextureRole,roleForTextureSelection,mergeRoleClassifications,resolveSamplerPolicy,policySummary,roleLabel} from "./sampler-policy.js";
 import {sliceSelector,texturePngName} from "./texture-slices.js";
@@ -81,6 +83,8 @@ import {isPreviewableExtension,isKtsrExtension} from "./file-types.js";
 import {createSyntheticIoriScene,IoriSceneGroupLifecycle} from "./iori-scene-groups.js";
 import {createStudioLinks,completeScan} from "./iori-appearance-ui.js";
 import {importApprovedIoriFiles} from "./iori-approved-import.js";
+import {PRIVATE_REVIEW_PRESETS,NATIVE_IORI_CONFIG} from "./iori-private-review-presets.js";
+import {PRIVATE_BUNDLE_LIMITS,bundleImportFiles,parsePrivateReviewBundle} from "./iori-private-bundle.js";
 import {createIoriCharmHost} from "./iori-charm-host.js";
 import {readIoriCharmSidecar} from "./iori-charm-sidecar.js";
 import {PUBLIC_BUILD} from "./build-profile.js";
@@ -88,7 +92,7 @@ import {PUBLIC_BUILD} from "./build-profile.js";
 const $=id=>document.getElementById(id);
 function stripPublicStudioRoute(){
   if(!PUBLIC_BUILD)return;
-  for(const id of ["studio-toggle","studio-panel","i-studio"])$(id)?.remove();
+  for(const id of ["studio-toggle","studio-panel","i-studio","iori-native-panel"])$(id)?.remove();
   try{
     const url=new URL(location.href);
     if(url.searchParams.has("studio")){
@@ -120,6 +124,7 @@ let personal=[];
 try{personal=readPersonalLabels(localStorage.getItem(LABEL_KEY));}catch{}
 let libraryTab="files",catalogSelection=null,requestedCatalogHash=null;
 const completeObjectIndexes=new WeakSet();
+let nativeIoriActive=null;
 let studioLinks=null,studioObjects=null,studioObjectsGeneration=null,studioActiveScene=null,studioModelGeneration=0,studioImportGeneration=0;
 let studioCanvasDesiredHidden=null;
 const studioVisibility=new WeakMap();
@@ -1621,6 +1626,7 @@ function stopFolderWorker(){
   if(folderWorker){folderWorker.terminate();folderWorker=null;}
 }
 function resetFolder(){
+  nativeIoriActive=null;viewport?.clearNativeMounts();const nativePanel=$("iori-native-panel");if(nativePanel)nativePanel.hidden=true;
   clearMovieContactSheets();
   cancelCatalogOpen();
   meshGroupViews.get(previewModelItem)?.invalidateFolder?.();
@@ -4264,6 +4270,11 @@ function showModel(item,{keepCamera=false}={}){
     // Cloth anchors and motion can use a skeleton even when the mesh has no skin.
     const hasSkeleton=!item.demo && !!model.skeleton;
     vp.setSkeleton(hasSkeleton?model.skeleton:null,hasSkeleton?model.palettes:null,hasSkeleton?model.inverseBinds:null);
+    if(nativeIoriActive){
+      if(nativeIoriActive.item===item && nativeIoriActive.generation===folderGeneration && !currentMotion()){
+        vp.setPose(nativeIoriActive.pose);
+      }else{nativeIoriActive=null;vp.clearNativeMounts();const p=$("iori-native-panel");if(p)p.hidden=true;}
+    }
     updateModelMeshes(item,vp,keepCamera);
     // Re-rendering the same model keeps its uploaded material textures (and
     // restores their roles); any other model starts clean.
@@ -8240,6 +8251,7 @@ function applyMotionFrame(){
       blendFrame(motionFrame,motion.fps,blendMotion.fps,blendMotion.length)):null;
     const final=blend?blendPoses(pose,blend,motionBlendWeight,cachedBindPose(item.data.skeleton)):pose;
     motionMatched=final.size>0;
+    if(nativeIoriActive){nativeIoriActive=null;viewport.clearNativeMounts();$("iori-native-panel").hidden=true;}
     motionApplied=viewport.setPose(final);
     updateClothAnchoring();
     const percent=Math.round(motionBlendWeight*100);
@@ -10340,7 +10352,8 @@ studioLinks=PUBLIC_BUILD?noopStudioLinks:createStudioLinks({
     }
   },
   readEntry:readFolderEntryBytes,
-  stage:(group,plan,signal)=>viewport.stageStudioAppearance(group,plan,signal),
+  stage:(group,plan,signal)=>viewport.stageStudioAppearance(group,plan,signal,
+    PRIVATE_REVIEW_PRESETS.some(p=>p.poseId===plan.poseId && p.map===plan.reviewedSha256)),
   refresh:()=>{if(studioMode){viewport?.request();syncStatusCounts();$("studio-evidence").textContent=studioEvidenceText();}}
 });
 function studioRouteEnabled(){
@@ -10506,8 +10519,95 @@ async function showStudioPose(poseId,imported=undefined){
   renderStudioParts(scene,state);renderStudioCounts(scene,state.visiblePartIds);syncStudioCharmControls();
   void studioLinks.attach(scene,approvedStudioProfile?.version,viewport.studioSceneGroup);
   viewport?.request();return true;
-}function enterStudio({focus=true}={}){
-  if(PUBLIC_BUILD||compareIsActive()||libraryTab!=="files")return false;
+}
+const nativeIoriHost=()=>!PUBLIC_BUILD && NATIVE_IORI_CONFIG!==null && location.origin===NATIVE_IORI_CONFIG.origin && location.hostname==="127.0.0.1";
+const nativeIoriModelSHA=NATIVE_IORI_CONFIG?.modelSha256??null;
+const nativeIoriDigests=NATIVE_IORI_CONFIG?.digests??Object.freeze({});
+let nativeIoriJob=0,nativeIoriAbort=null;
+// Broadside NP reveals the hand and sheath that overlap from the ordinary bind-pose camera.
+function frameNativeIori(pose){
+  if(!viewport?.box||!nativeIoriActive)return;
+  const np=pose==="np-v2",vp=viewport,b=vp.box,center=np?[-1.2,68.5,11.6]:[0,90.7,5.4];
+  const aspect=Math.max(.01,(vp.canvas.clientWidth||1)/(vp.canvas.clientHeight||1));
+  vp.yaw=np?2.22:.32;vp.pitch=np?.08:.09;
+  vp.pan=center.map((x,i)=>(x-b.center[i])*b.scale);
+  vp.distance=Math.max(.35,Math.min(35,(Math.max(np?143:187,(np?157:146)/aspect)/(.828*.85)+(np?26:22))*b.scale));
+  vp.request();
+}
+async function openNativeIori(pose="neutral"){
+  if(!nativeIoriHost())return false;
+  if(!["neutral","np-v2"].includes(pose))return false;
+  const pane=$("iori-native-panel"),status=$("iori-native-status"),seq=++nativeIoriJob;
+  nativeIoriAbort?.abort();const abort=nativeIoriAbort=new AbortController();
+  pane.hidden=false;status.textContent="Opening Iori from your game folder…";
+  if(!folder.connected||folder.indexing||!folder.finished||!folder.complete){
+    status.textContent="Connect your game folder and wait for indexing. No JSON import is needed.";
+    if(!folder.connected)setLibraryTab("folder");return true;
+  }
+  const gen=folderGeneration;
+  try{
+    const candidates=folder.entries.filter(e=>e.ext==="g1m"&&(e.fileId||fileIdFromName(e.name))===NATIVE_IORI_CONFIG.modelId);
+    if(candidates.length!==1)throw Error("Local Iori model is missing or ambiguous.");
+    const entry=candidates[0],res=await fetch("/_private/iori/"+pose,{mode:"same-origin",cache:"no-store",redirect:"error",credentials:"omit",signal:abort.signal,headers:{"X-Eigetsu-Local-Pose":"1"}});
+    const size=Number(res.headers.get("Content-Length"));if(!res.ok||!Number.isInteger(size)||size<=0||size>131072)throw Error("The installed pose was not found.");
+    const bytes=new Uint8Array(await res.arrayBuffer());
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+    if(size!==bytes.length||hash!==nativeIoriDigests[pose])throw Error("Pose failed its byte check.");
+    const data=JSON.parse(new TextDecoder().decode(bytes));
+    if(data.schema!=="iori-local-joint-pose/1"||data.sourceSha256!==nativeIoriModelSHA||data.pose!==pose||data.jointCount!==467||!Array.isArray(data.rows)||data.rows.length>467)throw Error("Unexpected pose profile.");
+    if(seq!==nativeIoriJob||gen!==folderGeneration)return true;
+    if(previewModelItem?.folderKey!==entry.key||libraryTab!=="files")await openFolderEntry(entry,{save:false});
+    if(seq!==nativeIoriJob||gen!==folderGeneration)return true;
+    const item=previewModelItem,model=item?.data;
+    if(item?.folderKey!==entry.key||item?.sha256?.toLowerCase()!==nativeIoriModelSHA||model?.skeleton?.joints?.length!==467)throw Error("The installed body does not match this pose.");
+    const p=new Map();
+    for(const r of data.rows){
+      const vector=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
+      if(!Number.isInteger(r.joint)||r.joint<0||r.joint>=467||!Number.isInteger(r.globalId)||model.skeleton.mapping[r.globalId]!==r.joint||p.has(r.joint)||!vector(r.rotation,4)||!vector(r.translation,3)||!vector(r.scale,3))throw Error("Unexpected local bone identity or transform.");p.set(r.joint,r);
+    }
+    const resM=await fetch("/_private/iori/mounts",{mode:"same-origin",cache:"no-store",redirect:"error",credentials:"omit",signal:abort.signal,headers:{"X-Eigetsu-Local-Pose":"1"}});
+    if(!resM.ok||Number(resM.headers.get("Content-Length"))!==NATIVE_IORI_CONFIG.mountSize)throw Error("Mount recipe missing.");
+    const bytesM=new Uint8Array(await resM.arrayBuffer());
+    if((await sha256Bytes(bytesM)).toLowerCase()!==NATIVE_IORI_CONFIG.mountSha256)throw Error("Mount recipe mismatch.");
+    const live=()=>!abort.signal.aborted&&seq===nativeIoriJob&&gen===folderGeneration&&previewModelItem===item;
+    const fromFolder=async(ext,id,sha)=>{
+      if(!live())throw Error("View changed.");
+      const entries=folder.entries.filter(e=>e.ext===ext&&(e.fileId||fileIdFromName(e.name))===id);
+      if(entries.length!==1)throw Error("Local "+ext+" "+id+" missing or ambiguous.");
+      const e=entries[0],n=e.descriptor?.raw??e.file?.size??e.size;
+      if(!Number.isSafeInteger(n)||n<1||n>32*1024*1024)throw Error("Mount source size is invalid.");
+      const b=await readFolderEntryBytes(e);if(!live()||b.byteLength!==n||(await sha256Bytes(b)).toLowerCase()!==sha)throw Error("Mount source changed.");return b;};
+    const worlds=computeWorlds(model.skeleton.joints,p);
+    const parts=await resolveMounts(JSON.parse(new TextDecoder().decode(bytesM)),pose,worlds,fromFolder,decodeBC7,live);
+    const delta=worlds.map((w,i)=>multiply(w,viewport.invBind[i]));
+    const reco=clothReconstruction(model,true),surfaces=reconstructedClothMeshes(reco);
+    if(surfaces.length!==9)throw Error("Iori cloth surface set changed.");
+    parts.cloth=surfaces.map(m=>{
+      const r=reco.results.find(v=>v.mesh.index===m.sourceIndex);
+      // Panel 35 has an independent NP sculpt; moving the unsmoothed panel
+      // with its old parent was measurably worse than leaving it at rest.
+      if(pose==="np-v2"&&m.sourceIndex===35)return null;
+      const positions=applyClothFollow(m.sourceIndex,m.positions,r.parentLocal,delta);
+      return {...m,positions,normals:computeNormals(positions,m.indices)};
+    }).filter(Boolean);
+    if(!live())return true;
+    viewport.presentNativeMounts(parts);
+    if(!viewport.setPose(p))throw Error("The native skeleton is unavailable.");
+    const reframe=nativeIoriActive?.id!==pose;nativeIoriActive={item,generation:gen,pose:p,id:pose};if(reframe)frameNativeIori(pose);
+    updateClothAnchoring();viewport.request();
+    pane.hidden=false;status.textContent=(pose==="neutral"?"Neutral":"Blackbox NP")+" applied to Iori’s local skeleton. "+p.size+" joint overrides, 467 verified joints. 11 mounted parts from the game folder; all 11 textured. Hakama follows the legs; sculpted folds and strap fit are approximate.";
+    for(const el of pane.querySelectorAll("[data-native-pose]"))el.setAttribute("aria-pressed",String(el.dataset.nativePose===pose));
+  }catch(e){if(!abort.signal.aborted&&seq===nativeIoriJob)status.textContent="Pose not applied: "+e.message;}
+  return true;
+}
+$("native-iori-frame")?.addEventListener("click",()=>{if(nativeIoriActive)frameNativeIori(nativeIoriActive.id);});
+window.addEventListener("pagehide",()=>{++nativeIoriJob;nativeIoriAbort?.abort();});
+if(!PUBLIC_BUILD)for(const el of document.querySelectorAll("[data-native-pose]"))el.addEventListener("click",()=>openNativeIori(el.dataset.nativePose));
+
+function enterStudio({focus=true}={}){
+  if(PUBLIC_BUILD)return false;
+  if(nativeIoriHost()){void openNativeIori();return true;}
+  if(compareIsActive()||libraryTab!=="files")return false;
   if(studioMode)return true;
   studioMode=true;
   const workspace=document.querySelector(".workspace");
@@ -10583,6 +10683,95 @@ $("studio-approved-files").addEventListener("change",async event=>{
   if(!imported.ok){syncStudioCharmControls();$("studio-status").textContent="Local import rejected: "+imported.reason;return;}
   await showStudioPose("pose-neutral",imported);
 });
+// One-click private review: one local bundle file per pose. The bundle is
+// untrusted until every component matches a private trusted pin; the pins
+// come from configuration, never from the bundle. The folder permission flow
+// is untouched: connecting the folder remains the only unavoidable step.
+let studioOneClickPreset=null;
+// File handles selected by this user live only in this tab. No persistence,
+// new permission, upload, or trusted identity is inferred from a filename.
+const studioBundleFiles=new Map();
+const studioBundleNames=new Map([
+  ["iori-private-review-neutral-v1.json","neutral"],
+  ["iori-private-review-np-v2.json","np-v2"]
+]);
+for(const [buttonId,presetId] of [["studio-oneclick-neutral","neutral"],["studio-oneclick-np","np-v2"]]){
+  $(buttonId).disabled=!PRIVATE_REVIEW_PRESETS.some(p=>p.id===presetId);
+  $(buttonId).addEventListener("click",()=>{
+    if(!studioMode||!PRIVATE_REVIEW_PRESETS.some(p=>p.id===presetId))return;
+    if(studioBundleFiles.has(presetId)){void loadStudioPrivateFile(presetId,studioBundleFiles.get(presetId));return;}
+    studioOneClickPreset=presetId;
+    $("studio-oneclick-file").click();
+  });
+}
+$("studio-oneclick-file").addEventListener("change",async event=>{
+  const presetId=studioOneClickPreset,files=Array.from(event.target.files??[]);
+  studioOneClickPreset=null;
+  event.target.value="";
+  if(!presetId||!files.length)return;
+  if(files.length===1){await loadStudioPrivateFile(presetId,files[0]);return;}
+  const candidates=new Map();
+  for(const file of files){
+    const id=studioBundleNames.get(file.name);
+    if(files.length!==2||!id||candidates.has(id)||!file.size||file.size>PRIVATE_BUNDLE_LIMITS.file){
+      $("studio-oneclick-status").textContent="Choose the two named local review bundles, or one bundle for this pose.";return;
+    }
+    candidates.set(id,file);
+  }
+  // Never trust the second file: it is validated through exactly the same
+  // pinned importer when the other preset is first opened.
+  for(const [id,file] of candidates)studioBundleFiles.set(id,file);
+  await loadStudioPrivateFile(presetId,candidates.get(presetId));
+});
+async function loadStudioPrivateFile(presetId,file){
+  const token=++studioImportGeneration;
+  invalidateStudioCharm();
+  const status=$("studio-oneclick-status");
+  if(!presetId)return;
+  if(!file?.size||file.size>PRIVATE_BUNDLE_LIMITS.file){
+    status.textContent="One-click bundle rejected: select one local bundle file within the local size cap. Appearance unchanged.";
+    return;
+  }
+  const folderReady=folder.connected===true&&folder.finished===true&&folder.complete===true&&!folder.indexing;
+  if(!folderReady){
+    status.textContent="One unavoidable step: connect the game folder in the Folder workspace, then press this one-click button again.";
+    return;
+  }
+  if(!autoLinkEnabled){
+    status.textContent="One unavoidable step: enable automatic texture linking in Preview, then press this one-click button again.";
+    return;
+  }
+  status.textContent="Checking bundle bytes against private trusted pins…";
+  let bundle;
+  try{
+    bundle=await parsePrivateReviewBundle(new Uint8Array(await file.arrayBuffer()),
+      {presets:PRIVATE_REVIEW_PRESETS,expected:presetId});
+  }catch(error){
+    if(token!==studioImportGeneration||!studioMode)return;
+    if(studioBundleFiles.get(presetId)===file)studioBundleFiles.delete(presetId);
+    status.textContent="One-click bundle rejected ("+(error?.message||"invalid bundle")+
+      "). Appearance unchanged.";
+    return;
+  }
+  if(token!==studioImportGeneration||!studioMode)return;
+  studioBundleFiles.set(presetId,file);
+  status.textContent="Bundle verified against private pins. Importing the approved profile and linking the pinned candidate map…";
+  const imported=await importApprovedIoriFiles(bundleImportFiles(bundle));
+  if(token!==studioImportGeneration||!studioMode)return;
+  if(!imported.ok){status.textContent="Local import rejected: "+imported.reason;return;}
+  // showStudioPose takes one new import generation on entry. A later file
+  // selection or pose change must never receive the previous completion.
+  const displayedGeneration=token+1;
+  const presented=await showStudioPose(bundle.preset.poseId,imported);
+  if(!presented||!studioMode||displayedGeneration!==studioImportGeneration)return;
+  const started=studioLinks.quickLoad(bundle.map,bundle.preset.map,outcome=>{
+    if(displayedGeneration!==studioImportGeneration||!studioMode||studioActiveScene?.poseId!==bundle.preset.poseId)return;
+    status.textContent=bundle.preset.label+": "+outcome;
+  });
+  status.textContent=started?"One-click review loading for "+bundle.preset.label+
+    ". See the Model & textures status for the result."
+    :"One-click review could not start; the Model & textures status shows why.";
+}
 $("studio-charm-sidecar").addEventListener("change",async event=>{
   const file=event.target.files?.[0],scene=studioActiveScene;event.target.value="";
   if(!studioMode||scene?.kind!=="approved-iori-scene/1"||!file)return;
