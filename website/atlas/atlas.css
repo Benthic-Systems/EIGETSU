@@ -1,0 +1,161 @@
+@font-face { font-family: Inter; src: url("../fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Inter; src: url("../fonts/Inter-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("../fonts/CormorantGaramond-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--eigetsu-surface-canvas); color: var(--eigetsu-text-primary); font-family: var(--eigetsu-font-body); line-height: 1.5; }
+main:focus { outline: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+.atlas-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 1.25rem; max-width: 72rem; margin-inline: auto; padding: 0.25rem clamp(1rem, 4vw, 2rem) 0.75rem; }
+.atlas-head h1 { margin: 0; font: 400 clamp(1.9rem, 3.4vw, 2.5rem)/1.15 var(--eigetsu-font-display); }
+.atlas-head p { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.875rem; }
+
+/* The stage leaves the header and a strip of page visible, so a phone can
+   still scroll past it. */
+.atlas-stage {
+  position: relative;
+  height: max(26rem, calc(100svh - 12.5rem));
+  overflow: clip; /* never scrolls, even when the browser brings a focused character into view */
+  border-block: 1px solid var(--eigetsu-border-default);
+  background: var(--eigetsu-surface-sunken);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  margin-bottom: 2rem;
+}
+/* The shared reduced-motion rule shortens transitions instead of removing them,
+   which would make a position read right after a pan one frame old. */
+.atlas-world, .atlas-world * { transition-property: none; }
+.atlas-stage.is-panning { cursor: grabbing; }
+.atlas-world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
+.atlas-edges { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; }
+
+/* ---- Relationships --------------------------------------------------- */
+[data-type="contract"] { --edge: var(--eigetsu-accent-warm); }
+[data-type="family"] { --edge: var(--eigetsu-status-success-text); }
+[data-type="teaching"] { --edge: var(--eigetsu-status-info-text); }
+[data-type="alliance"] { --edge: var(--eigetsu-border-control); }
+[data-type="bond"] { --edge: var(--eigetsu-status-warning-text); }
+[data-type="conflict"] { --edge: var(--eigetsu-status-danger-text); }
+[data-type="origin"] { --edge: var(--eigetsu-text-primary); }
+.edge-line { fill: none; stroke: var(--edge); stroke-width: 1.5; opacity: 0.38; pointer-events: none; }
+.edge-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
+[data-type="contract"] .edge-line { stroke-width: 3; }
+[data-type="origin"] .edge-line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 6; }
+.is-scoped .edge-line { stroke-dasharray: 8 6; }
+.is-direct .edge-line, .is-lit .edge-line { opacity: 1; }
+.atlas-stage.has-hover .edge:not(.is-lit) .edge-line { opacity: 0.16; }
+
+.edge-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: 8.4rem;
+  padding: 0.05rem 0.4rem 0.1rem;
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-sunken);
+  color: var(--eigetsu-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+.edge-label.is-direct { color: var(--eigetsu-text-primary); }
+.edge-label small { display: block; font-size: 0.74rem; color: var(--eigetsu-text-secondary); }
+.edge-label.is-crowded { visibility: hidden; }
+.edge-label.is-lit { visibility: visible; z-index: 1; color: var(--eigetsu-text-primary); box-shadow: 0 0 0 1px var(--edge); }
+.atlas-stage.has-hover .edge-label:not(.is-lit) { opacity: 0.25; }
+.atlas-stage.is-moving .atlas-labels { visibility: hidden; }
+
+/* ---- Characters ------------------------------------------------------ */
+.node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  width: 8rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--eigetsu-text-primary);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.node-face {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  overflow: hidden;
+  border: 2px solid var(--eigetsu-border-control);
+  border-radius: 50%;
+  background: var(--eigetsu-surface-panel);
+  color: var(--eigetsu-text-secondary);
+  font: 400 1.5rem/1 var(--eigetsu-font-display);
+}
+.node-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; pointer-events: none; }
+.node-name, .node-role { max-width: 100%; padding-inline: 0.25rem; background: var(--eigetsu-surface-sunken); }
+.node-name { margin-top: 0.2rem; font-size: 0.94rem; font-weight: 700; line-height: 1.2; border-radius: var(--eigetsu-radius-sm); }
+.node-role { color: var(--eigetsu-text-secondary); font-size: 0.8rem; line-height: 1.25; text-wrap: balance; border-radius: var(--eigetsu-radius-sm); }
+.node:hover .node-face { border-color: var(--eigetsu-accent); background: var(--eigetsu-surface-raised); }
+.node:focus-visible { outline: none; }
+.node:focus-visible .node-face { outline: 3px solid var(--eigetsu-focus); outline-offset: 3px; }
+.node.is-focus { width: 10rem; z-index: 1; cursor: inherit; }
+.node.is-focus .node-face { width: 6rem; height: 6rem; border: 3px solid var(--eigetsu-accent-warm); font-size: 2.2rem; background: var(--eigetsu-surface-raised); color: var(--eigetsu-text-primary); }
+.node.is-focus .node-name { font-size: 1.1rem; }
+
+/* ---- Controls -------------------------------------------------------- */
+.atlas-tools, .atlas-legend { position: absolute; z-index: 2; cursor: default; user-select: text; -webkit-user-select: text; touch-action: auto; }
+.atlas-tools { top: 0.75rem; right: 0.75rem; display: flex; gap: 0.4rem; }
+.atlas-legend { left: 0.75rem; bottom: 0.75rem; }
+.atlas-stage :is(.atlas-tools, .atlas-panel) button, .atlas-menu > summary {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-raised);
+  color: var(--eigetsu-text-primary);
+  font: 700 0.84rem/1.2 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.atlas-stage :is(.atlas-tools, .atlas-panel) button:hover, .atlas-menu > summary:hover { border-color: var(--eigetsu-focus); }
+.atlas-tools > button[aria-label] { font-size: 1.15rem; }
+.atlas-menu { position: relative; }
+.atlas-legend { position: absolute; }
+.atlas-menu > summary { display: inline-flex; align-items: center; list-style: none; }
+.atlas-menu > summary::-webkit-details-marker { display: none; }
+.atlas-panel {
+  position: absolute;
+  width: min(17rem, calc(100vw - 1.5rem));
+  padding: 0.85rem;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-overlay);
+  box-shadow: var(--eigetsu-shadow-2);
+  font-size: 0.8rem;
+}
+.atlas-tools .atlas-panel { top: calc(100% + 0.4rem); right: 0; display: grid; gap: 0.45rem; }
+.atlas-legend .atlas-panel { bottom: calc(100% + 0.4rem); left: 0; }
+.atlas-panel p { margin: 0.3rem 0 0; color: var(--eigetsu-text-secondary); }
+.atlas-panel p:empty { display: none; }
+.atlas-panel a { color: var(--eigetsu-text-link); }
+.atlas-panel ul { display: grid; gap: 0.25rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.atlas-panel li { display: flex; align-items: center; gap: 0.6rem; }
+.atlas-panel li svg { flex: none; width: 2rem; height: 0.6rem; }
+.atlas-panel li .edge-line { opacity: 1; }
+.atlas-noscript { padding: 1rem; }
+
+@media (max-width: 600px) {
+  .atlas-head { padding-bottom: 0.5rem; }
+  .atlas-stage { height: max(24rem, calc(100svh - 13rem)); }
+}
+@media (forced-colors: active) {
+  .edge-line { stroke: CanvasText; }
+}

@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { CHARACTERS, DEFAULT_FOCUS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "../../../website/atlas/atlas-data.js";
+import { chooseBends, distances, matchPortraits, obstruction, radialLayout, validateAtlas } from "../../../website/atlas/atlas-core.js";
+
+const root = new URL("../../../", import.meta.url);
+const read = path => readFile(new URL(path, root), "utf8");
+const graph = { characters: CHARACTERS, relationships: RELATIONSHIPS, sources: SOURCES, routes: ROUTES, types: RELATION_TYPES, focus: DEFAULT_FOCUS };
+const between = (a, b) => RELATIONSHIPS.filter(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+
+test("the atlas data is sound", () => {
+  assert.deepEqual(validateAtlas(graph), []);
+});
+
+test("the integrity check catches broken data", () => {
+  const edge = RELATIONSHIPS[0];
+  const broken = change => validateAtlas({ ...graph, ...change }).join("\n");
+  assert.match(broken({ characters: [...CHARACTERS, CHARACTERS[0]] }), /duplicate character iori/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, edge] }), /duplicate relationship/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", b: "nobody" }] }), /unknown character nobody/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", sources: [] }] }), /lacks a known source/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", route: "made-up" }] }), /unknown route/);
+  assert.match(broken({ characters: [...CHARACTERS, { ...CHARACTERS[0], id: "loner" }] }), /loner is not connected/);
+});
+
+test("the seven original pairs are the only unscoped contracts", () => {
+  const pairs = RELATIONSHIPS.filter(e => e.type === "contract" && !e.route && !e.dlc).map(e => `${e.a}:${e.b}`);
+  assert.deepEqual(pairs.sort(), ["chiemon:jeanne", "dorothea:saburou", "iori:takeru", "takao:musashi-berserker",
+    "yasuhiro:are", "yui:ushi-gozen", "zheng:zhou-yu"]);
+});
+
+test("identities stay distinct", () => {
+  assert.equal(between("iori", "musashi-teacher")[0].type, "family");
+  assert.notEqual(between("iori", "musashi-berserker")[0].type, "family");
+  assert.equal(between("musashi-teacher", "musashi-berserker")[0].type, "origin");
+  assert.deepEqual(between("takao", "musashi-teacher"), []);
+  assert.equal(between("kaya", "ototachibana")[0].type, "origin");
+  assert.equal(between("takeru", "ototachibana")[0].type, "family");
+  assert.deepEqual(between("takeru", "kaya"), []);
+});
+
+// Iori's circle is pinned, so a new direct link is a deliberate, sourced change.
+test("only supported characters link directly to Iori", () => {
+  const distance = distances(CHARACTERS, RELATIONSHIPS, "iori");
+  const outer = CHARACTERS.filter(c => distance.get(c.id) > 1).map(c => c.id).sort();
+  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "kishimojin", "saburou", "samson", "souiken",
+    "takao", "takatoshi", "ushi-gozen", "yamabuki", "yasuhiro", "zhao-yun", "zhou-yu"]);
+});
+
+test("rogue Servants and every episode are represented", () => {
+  assert.equal(CHARACTERS.filter(c => c.kind === "rogue").length, 8);
+  for (const dlc of [1, 2, 3]) assert.ok(RELATIONSHIPS.some(e => e.dlc === dlc), `DLC ${dlc}`);
+  for (const route of Object.keys(ROUTES)) assert.ok(RELATIONSHIPS.some(e => e.route === route), route);
+});
+
+for (const [shape, stretch] of [["wide", { stretchX: 1.75, stretchY: 1 }], ["tall", { stretchX: 1, stretchY: 1.65 }]]) {
+  test(`every centre gives a readable ${shape} layout`, { concurrency: true }, () => {
+    for (const c of CHARACTERS) {
+      const { position, level } = radialLayout(CHARACTERS, RELATIONSHIPS, c.id, stretch);
+      assert.equal(position.size, CHARACTERS.length);
+      assert.deepEqual(position.get(c.id), { x: 0, y: 0 });
+      const distance = distances(CHARACTERS, RELATIONSHIPS, c.id);
+      const points = [...position];
+      for (const [id] of points) assert.equal(level.get(id), distance.get(id));
+      for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+        const gap = Math.hypot(points[i][1].x - points[j][1].x, points[i][1].y - points[j][1].y);
+        assert.ok(gap > 76, `${c.id}: ${points[i][0]} and ${points[j][0]} are ${gap.toFixed(0)}px apart`);
+      }
+      // A line through another portrait would suggest a link that is not there.
+      const bends = chooseBends(RELATIONSHIPS, position);
+      for (const e of RELATIONSHIPS) {
+        const depth = obstruction(e, bends.get(e.id), position, 32);
+        assert.ok(depth <= 12, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
+      }
+    }
+  });
+}
+
+test("the layout is deterministic", () => {
+  const once = () => JSON.stringify([...radialLayout(CHARACTERS, RELATIONSHIPS, "iori").position]);
+  assert.equal(once(), once());
+});
+
+test("portrait files match exact names and never guess", () => {
+  const { matched, ambiguous } = matchPortraits(CHARACTERS, ["Miyamoto Iori.png", "cu-chulainn.webp", "Cú Chulainn.png",
+    "Saber.jpg", "Miyamoto Musashi.png", "musashi-teacher.png", "iori-old.png", "notes.txt", "kaya.svg"]);
+  assert.deepEqual([...matched], [["iori", "Miyamoto Iori.png"], ["cu-chulainn", "cu-chulainn.webp"], ["takeru", "Saber.jpg"], ["musashi-teacher", "musashi-teacher.png"]]);
+  assert.deepEqual(ambiguous, ["Cú Chulainn.png", "Miyamoto Musashi.png"]);
+});
+
+test("the staged route is unlinked, noindex and self-contained", async () => {
+  const html = await read("website/atlas/index.html");
+  const registry = JSON.parse(await read("website/pages.json"));
+  const page = registry.pages.find(p => p.url === "/atlas/");
+  assert.equal(page.status, "planned");
+  assert.ok(html.includes(`<title>${page.title}</title>`));
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.match(html, /<main id="main" tabindex="-1">/);
+  assert.equal((html.match(/class="eigetsu-theme-control"/g) ?? []).length, 1);
+  assert.ok(!(await read("website/sitemap.xml")).includes("/atlas/"));
+  for (const other of ["website/index.html", "website/archive/index.html", "website/404.html"]) assert.doesNotMatch(await read(other), /atlas\//);
+  assert.match(html, /default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:;/);
+  assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:src|href)="https?:(?!\/\/benthic-systems\.github\.io\/EIGETSU\/atlas\/")/);
+  const css = await read("website/atlas/atlas.css");
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i);
+  const files = await readdir(new URL("website/atlas/", root));
+  assert.deepEqual(files.filter(name => !/\.(?:js|css|html|md)$/.test(name)), [], "no images ship with the page");
+});

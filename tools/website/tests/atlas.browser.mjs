@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Drives the built page over HTTP. Portrait images are generated here.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const site = fileURLToPath(new URL("../../../website/", import.meta.url));
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".json": "application/json" };
+const server = createServer(async (request, response) => {
+  const path = decodeURIComponent(new URL(request.url, "http://local").pathname);
+  const file = resolve(site, "." + path + (path.endsWith("/") ? "index.html" : ""));
+  try {
+    if (!file.startsWith(resolve(site) + sep)) throw new Error("outside");
+    const body = await readFile(file);
+    response.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" }).end(body);
+  } catch { response.writeHead(404).end(); }
+});
+await new Promise(done => server.listen(0, "127.0.0.1", done));
+const base = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch();
+test.after(async () => { await browser.close(); server.close(); });
+
+async function open(options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", error => problems.push(error.message));
+  page.on("console", message => { if (message.type() === "error") problems.push(message.text()); });
+  page.on("request", request => { if (!request.url().startsWith(base) && !request.url().startsWith("blob:")) problems.push("external " + request.url()); });
+  await page.goto(base + "/atlas/");
+  await page.locator(".node.is-focus").waitFor();
+  return { context, page, problems };
+}
+const centre = page => page.locator(".node.is-focus").getAttribute("data-id");
+const transform = page => page.locator("#world").evaluate(e => e.style.transform);
+const scale = async page => Number((await transform(page)).match(/scale\(([\d.]+)\)/)[1]);
+const node = (page, id) => page.locator(`.node[data-id="${id}"]`);
+
+test("desktop: Iori first, refocus, reset, pan, zoom and keyboard", { timeout: 45000 }, async () => {
+  const { context, page, problems } = await open();
+  assert.equal(await centre(page), "iori");
+  const home = await transform(page);
+  assert.equal(await page.locator(".node").count(), 37);
+  assert.match(await node(page, "kaya").getAttribute("aria-label"), /Adoptive siblings, with Miyamoto Iori/);
+
+  await node(page, "yui").click();
+  assert.equal(await centre(page), "yui");
+  assert.match(await page.locator("#announce").textContent(), /Yui Shousetsu is now the centre/);
+  await page.locator("#reset").click();
+  assert.equal(await centre(page), "iori");
+  assert.equal(await transform(page), home);
+
+  // Dragging from a character pans and does not select it.
+  const from = await node(page, "kaya").locator(".node-face").boundingBox();
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(from.x - 60, from.y - 40, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await centre(page), "iori");
+  assert.notEqual(await transform(page), home);
+  await node(page, "kaya").click();
+  assert.equal(await centre(page), "kaya", "a click still works after a drag");
+  await page.locator("#reset").click();
+
+  const start = await scale(page);
+  await page.locator("#zoom-in").click();
+  assert.ok(await scale(page) > start);
+  await page.mouse.move(500, 500);
+  await page.mouse.wheel(0, 400);
+  await page.waitForFunction(s => Number(document.querySelector("#world").style.transform.match(/scale\(([\d.]+)/)[1]) < s, start * 1.2);
+  await page.locator("#stage").focus();
+  await page.keyboard.press("0");
+  assert.equal(await transform(page), home);
+  await page.keyboard.press("ArrowRight");
+  assert.notEqual(await transform(page), home);
+
+  // Tabbing starts at the centre, and the focused character is on screen.
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "iori");
+  for (let i = 0; i < 36; i++) {
+    await page.keyboard.press("Tab");
+    const hidden = await page.evaluate(() => {
+      const box = document.activeElement.getBoundingClientRect(), area = document.querySelector("#stage").getBoundingClientRect();
+      const inside = box.left >= area.left && box.right <= area.right && box.top >= area.top && box.bottom <= area.bottom;
+      return inside && area.top >= 0 && area.bottom <= innerHeight + 1 ? "" : document.activeElement.dataset.id;
+    });
+    assert.equal(hidden, "", "every character is brought into view");
+  }
+  const chosen = await page.evaluate(() => document.activeElement.dataset.id);
+  await page.keyboard.press("Enter");
+  assert.equal(await centre(page), chosen);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), chosen, "focus survives the refocus");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("animated refocus settles on the chosen character", { timeout: 30000 }, async () => {
+  const { context, page } = await open({ reducedMotion: "no-preference" });
+  await node(page, "chiemon").click();
+  await page.waitForFunction(() => !document.querySelector("#stage").classList.contains("is-moving"));
+  const [face, area] = [await node(page, "chiemon").locator(".node-face").boundingBox(), await page.locator("#stage").boundingBox()];
+  assert.ok(Math.abs(face.x + face.width / 2 - (area.x + area.width / 2)) < 2);
+  await context.close();
+});
+
+test("layout and themes hold at common sizes", { timeout: 45000 }, async () => {
+  await Promise.all([[390, 844], [768, 1024], [1366, 768], [1920, 1080]].map(async ([width, height]) => {
+    const { context, page, problems } = await open({ viewport: { width, height } });
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(value => document.querySelector(`[data-eigetsu-theme-value="${value}"]`).click(), theme);
+      assert.equal(await page.locator("html").getAttribute("data-eigetsu-theme"), theme === "dark" ? "last-light" : "first-light");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px overflow`);
+    }
+    await page.locator("#legend summary").click();
+    assert.equal(await page.locator("#legend li").count(), 8);
+    const panel = await page.locator("#legend .atlas-panel").boundingBox(), area = await page.locator("#stage").boundingBox();
+    assert.ok(panel.x >= 0 && panel.y >= area.y && panel.x + panel.width <= width, `${width}px legend`);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#legend").evaluate(e => e.open), false);
+    assert.deepEqual(problems, []);
+    await context.close();
+  }));
+});
+
+test("phone: tap, drag, pinch, and the shared menu", { timeout: 45000 }, async () => {
+  const { context, page, problems } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await node(page, "takeru").locator(".node-face").tap();
+  assert.equal(await centre(page), "takeru");
+  await page.locator("#reset").tap();
+  assert.equal(await centre(page), "iori");
+
+  const touch = await context.newCDPSession(page);
+  const send = (type, points) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  const before = await transform(page);
+  await send("touchStart", [[200, 520]]);
+  for (const x of [180, 150, 120]) await send("touchMove", [[x, 520]]);
+  await send("touchEnd", []);
+  assert.notEqual(await transform(page), before);
+  assert.equal(await centre(page), "iori");
+
+  const unpinched = await scale(page);
+  await send("touchStart", [[170, 500], [220, 500]]);
+  for (const d of [10, 30, 50]) await send("touchMove", [[170 - d, 500], [220 + d, 500]]);
+  await send("touchEnd", []);
+  assert.ok(await scale(page) > unpinched * 1.3);
+
+  await page.locator("[data-eigetsu-menu-toggle]").tap();
+  assert.equal(await page.locator("[data-eigetsu-menu-toggle]").getAttribute("aria-expanded"), "true");
+  await page.locator('[data-eigetsu-nav-trigger][aria-controls="eigetsu-nav-explore"]').tap();
+  const link = page.locator('#eigetsu-nav-explore a[href="../archive/"]');
+  await link.waitFor({ state: "visible" });
+  // The open menu must sit above the graph.
+  const spot = await link.boundingBox();
+  assert.ok(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest("#eigetsu-nav-explore")), [spot.x + 20, spot.y + 10]));
+  await link.tap();
+  await page.waitForURL(base + "/archive/");
+  assert.deepEqual(problems.filter(p => !/^external|ERR_|Failed to load/.test(p)), []);
+  await context.close();
+});
+
+test("desktop navigation opens above the graph", { timeout: 30000 }, async () => {
+  const { context, page } = await open();
+  await page.locator('[aria-controls="eigetsu-nav-research"]').hover();
+  const last = page.locator("#eigetsu-nav-research a").last();
+  await last.waitFor({ state: "visible" });
+  const box = await last.boundingBox();
+  assert.ok(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest("#eigetsu-nav-research")), [box.x + 10, box.y + 10]));
+  await context.close();
+});
+
+test("local portraits: one image, a folder, bad files, reload and removal", { timeout: 45000 }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), "eigetsu-atlas-"));
+  const { context, page, problems } = await open();
+  try {
+    const png = Buffer.from((await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      canvas.getContext("2d").fillRect(8, 8, 48, 48);
+      return canvas.toDataURL("image/png");
+    })).split(",")[1], "base64");
+    await Promise.all(["yui.png", "Miyamoto Musashi.png", "stranger.png"].map(name => writeFile(join(folder, name), png)));
+    await writeFile(join(folder, "takao.png"), "not an image");
+
+    assert.equal(await page.locator(".node-face img").count(), 0);
+    assert.equal(await node(page, "iori").locator(".node-face").textContent(), "MI");
+    await page.locator("#portraits summary").click();
+    await page.locator("#image-input").setInputFiles({ name: "anything.png", mimeType: "image/png", buffer: png });
+    await node(page, "iori").locator("img").waitFor();
+
+    await page.locator("#folder-input").setInputFiles(folder);
+    await node(page, "yui").locator("img").waitFor();
+    await page.waitForFunction(() => /matched/.test(document.querySelector("#portrait-status").textContent));
+    const status = await page.locator("#portrait-status").textContent();
+    assert.match(status, /1 portrait matched/);
+    assert.match(status, /Miyamoto Musashi\.png/);
+    assert.match(status, /1 could not be read/);
+    assert.equal(await node(page, "takao").locator(".node-face").textContent(), "TD");
+    assert.equal(await page.locator(".node-face img").count(), 2);
+
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll(".node-face img").length === 2);
+    await page.locator("#portraits summary").click();
+    await page.locator("#clear-images").click();
+    await page.waitForFunction(() => /removed/.test(document.querySelector("#portrait-status").textContent));
+    await page.reload();
+    await page.locator(".node.is-focus").waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".node-face img").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+    await context.close();
+  }
+});

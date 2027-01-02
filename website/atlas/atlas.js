@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Character Atlas view: draws the graph as buttons over an SVG, and handles
+// refocus, pan, zoom and portraits the visitor picks from their own files.
+import { CHARACTERS, DEFAULT_FOCUS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
+import { bow, chooseBends, IMAGE_NAME, matchPortraits, pointAt, radialLayout, scopeText } from "./atlas-core.js";
+
+const $ = id => document.getElementById(id);
+const stage = $("stage"), world = $("world");
+const SVG = "http://www.w3.org/2000/svg";
+const byId = new Map(CHARACTERS.map(c => [c.id, c]));
+const nameOf = c => c.tag ? `${c.name} (${c.tag})` : c.name;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const MAX_SCALE = 2.2;
+
+let focus = DEFAULT_FOCUS;
+let layout = null;
+let shown = new Map();          // positions on screen, also mid-animation
+let view = { x: 0, y: 0, scale: 1 };
+let home = view;                // the framing used for a fresh layout
+let animation = 0;
+
+// ---- Elements -----------------------------------------------------------
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+};
+const svg = (tag, attributes) => {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+};
+
+const nodes = new Map(CHARACTERS.map(c => {
+  const button = el("button", "node");
+  button.type = "button";
+  button.dataset.id = c.id;
+  const face = el("span", "node-face", c.initials);
+  button.append(face, el("span", "node-name", nameOf(c)), el("span", "node-role", c.role));
+  button.addEventListener("click", () => refocus(c.id));
+  button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") highlight(c.id); });
+  button.addEventListener("pointerleave", () => highlight(null));
+  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { highlight(c.id); reveal(c.id); } });
+  button.addEventListener("blur", () => highlight(null));
+  return [c.id, { button, face }];
+}));
+
+const edges = RELATIONSHIPS.map(data => {
+  const scope = scopeText(data, ROUTES);
+  const group = svg("g", { class: scope ? "edge is-scoped" : "edge", "data-type": data.type, "data-id": data.id });
+  const line = svg("path", { class: "edge-line" });
+  const hit = svg("path", { class: "edge-hit" });
+  const title = svg("title", {});
+  const sources = data.sources.map(id => SOURCES[id].title).join("; ");
+  const summary = `${nameOf(byId.get(data.a))} and ${nameOf(byId.get(data.b))}: ${data.label}${scope ? ` (${scope})` : ""}\n${data.note}\nSource: ${sources}`;
+  title.textContent = summary;
+  hit.append(title);
+  group.append(line, hit);
+  $("edges").append(group);
+  const label = el("span", "edge-label", data.label);
+  label.dataset.type = data.type;
+  label.title = summary;
+  if (scope) label.append(el("small", "", scope));
+  $("labels").append(label);
+  const edge = { data, scope, group, line, hit, label, bend: 0 };
+  for (const target of [group, label]) {
+    target.addEventListener("pointerenter", () => highlight(null, edge));
+    target.addEventListener("pointerleave", () => highlight(null));
+  }
+  return edge;
+});
+for (const [type, name] of [...Object.entries(RELATION_TYPES), ["scoped", "One route or DLC only"]]) {
+  const item = el("li");
+  const sample = svg("svg", { "aria-hidden": "true", viewBox: "0 0 32 10" });
+  const group = svg("g", { class: type === "scoped" ? "is-scoped" : "", "data-type": type === "scoped" ? "alliance" : type });
+  group.append(svg("path", { class: "edge-line", d: "M2 5H30" }));
+  sample.append(group);
+  item.append(sample, name);
+  $("legend-list").append(item);
+}
+
+// ---- Geometry -----------------------------------------------------------
+const curve = edge => bow(shown.get(edge.data.a), shown.get(edge.data.b), edge.bend);
+
+function draw() {
+  for (const [id, { button }] of nodes) {
+    const { x, y } = shown.get(id);
+    // The disc, not the whole button, sits on the graph point.
+    button.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${id === focus ? -48 : -32}px)`;
+  }
+  for (const edge of edges) {
+    const { p, q, c } = curve(edge);
+    const d = `M${p.x.toFixed(1)} ${p.y.toFixed(1)}Q${c.x.toFixed(1)} ${c.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+    edge.line.setAttribute("d", d);
+    edge.hit.setAttribute("d", d);
+  }
+}
+
+// Every relationship keeps its label unless the label would cover a character
+// or another label; those appear when the character or line is highlighted.
+function placeLabels() {
+  const taken = [];
+  for (const [id, { button }] of nodes) {
+    const { x, y } = shown.get(id), top = id === focus ? 48 : 32;
+    const half = button.offsetWidth / 2;
+    taken.push({ l: x - top, r: x + top, t: y - top, b: y + top });
+    taken.push({ l: x - half + 6, r: x + half - 6, t: y + top, b: y - top + button.offsetHeight });
+  }
+  const overlap = box => taken.reduce((sum, o) =>
+    sum + Math.max(0, Math.min(box.r, o.r) - Math.max(box.l, o.l)) * Math.max(0, Math.min(box.b, o.b) - Math.max(box.t, o.t)), 0);
+  const direct = edge => edge.data.a === focus || edge.data.b === focus;
+  const size = edge => { const { p, q } = curve(edge); return Math.hypot(p.x - q.x, p.y - q.y); };
+  const order = [...edges].sort((m, n) => direct(n) - direct(m) || size(m) - size(n));
+  for (const edge of order) {
+    const line = curve(edge);
+    const w = edge.label.offsetWidth / 2 + 2, h = edge.label.offsetHeight / 2 + 2;
+    const reversed = edge.data.b === focus;
+    let best = null;
+    for (const step of [0.55, 0.6, 0.5, 0.65, 0.45, 0.7, 0.4, 0.75, 0.35, 0.3, 0.8, 0.25]) {
+      const at = pointAt(line, reversed ? 1 - step : step);
+      const box = { l: at.x - w, r: at.x + w, t: at.y - h, b: at.y + h };
+      const cost = overlap(box);
+      if (!best || cost < best.cost) best = { at, box, cost };
+      if (cost === 0) break;
+    }
+    const crowded = best.cost > (direct(edge) ? 260 : 0);
+    edge.label.style.transform = `translate(${best.at.x}px, ${best.at.y}px) translate(-50%, -50%)`;
+    edge.label.classList.toggle("is-crowded", crowded);
+    if (!crowded) taken.push(best.box);
+  }
+}
+
+// ---- Focus --------------------------------------------------------------
+function directEdges(id) {
+  return edges.filter(edge => edge.data.a === id || edge.data.b === id);
+}
+
+function describe() {
+  for (const [id, { button }] of nodes) {
+    const c = byId.get(id);
+    const links = directEdges(id).filter(edge => edge.data.a === focus || edge.data.b === focus);
+    const detail = id === focus ? "Current centre"
+      : links.length ? `${links.map(edge => edge.label.firstChild.data + (edge.scope ? `, ${edge.scope}` : "")).join("; ")}, with ${nameOf(byId.get(focus))}`
+      : `Linked to ${directEdges(id).map(edge => nameOf(byId.get(edge.data.a === id ? edge.data.b : edge.data.a))).join(", ")}`;
+    button.setAttribute("aria-label", `${nameOf(c)}, ${c.role}. ${detail}`);
+    button.classList.toggle("is-focus", id === focus);
+    if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
+  }
+  for (const edge of edges) {
+    const direct = edge.data.a === focus || edge.data.b === focus;
+    edge.group.classList.toggle("is-direct", direct);
+    edge.label.classList.toggle("is-direct", direct);
+  }
+  $("pick-image").textContent = `Choose image for ${byId.get(focus).short ?? nameOf(byId.get(focus))}`;
+}
+
+// Tab order follows the graph: the centre, then each ring clockwise.
+function orderNodes() {
+  const angle = ({ x, y }) => (Math.atan2(x, -y) + 2 * Math.PI) % (2 * Math.PI);
+  const active = document.activeElement;
+  const order = [...nodes.keys()].sort((m, n) =>
+    layout.level.get(m) - layout.level.get(n) || angle(layout.position.get(m)) - angle(layout.position.get(n)));
+  $("nodes").append(...order.map(id => nodes.get(id).button));
+  if (active?.classList.contains("node")) active.focus({ preventScroll: true });
+}
+
+function arrange({ animate = false } = {}) {
+  const aspect = stage.clientWidth / stage.clientHeight;
+  const clamp = value => Math.max(1, Math.min(1.75, value));
+  layout = radialLayout(CHARACTERS, RELATIONSHIPS, focus, { stretchX: clamp(aspect), stretchY: clamp(1 / aspect) });
+  const bends = chooseBends(RELATIONSHIPS, layout.position);
+  for (const edge of edges) edge.bend = bends.get(edge.data.id);
+  describe();
+  orderNodes();
+  highlight(null);
+  home = framing();
+  cancelAnimationFrame(animation);
+  const finish = () => {
+    shown = new Map(layout.position);
+    stage.classList.remove("is-moving");
+    setView(home);
+    draw();
+    placeLabels();
+  };
+  if (!animate || reduced.matches) { finish(); return; }
+  const from = new Map(shown), start = performance.now(), fromView = view;
+  stage.classList.add("is-moving");
+  const step = now => {
+    const t = Math.max(0, Math.min(1, (now - start) / 420)), ease = 1 - (1 - t) ** 3;
+    const mix = (a, b) => a + (b - a) * ease;
+    if (t === 1) { finish(); return; }
+    for (const [id, to] of layout.position) {
+      const old = from.get(id);
+      shown.set(id, { x: mix(old.x, to.x), y: mix(old.y, to.y) });
+    }
+    setView({ x: mix(fromView.x, home.x), y: mix(fromView.y, home.y), scale: mix(fromView.scale, home.scale) });
+    draw();
+    animation = requestAnimationFrame(step);
+  };
+  animation = requestAnimationFrame(step);
+}
+
+function refocus(id) {
+  if (id === focus) return;
+  focus = id;
+  arrange({ animate: true });
+  const count = new Set(directEdges(id).map(edge => edge.data.a === id ? edge.data.b : edge.data.a)).size;
+  $("announce").textContent = `${nameOf(byId.get(id))} is now the centre, with ${count} direct ${count === 1 ? "relationship" : "relationships"}.`;
+}
+
+function highlight(id, single = null) {
+  const on = id || single;
+  stage.classList.toggle("has-hover", Boolean(on));
+  for (const edge of edges) {
+    const lit = edge === single || (id && (edge.data.a === id || edge.data.b === id));
+    edge.group.classList.toggle("is-lit", Boolean(lit));
+    edge.label.classList.toggle("is-lit", Boolean(lit));
+  }
+}
+
+// ---- Pan and zoom -------------------------------------------------------
+function bounds() {
+  const points = [...layout.position.values()];
+  return {
+    l: Math.min(...points.map(p => p.x)) - 62, r: Math.max(...points.map(p => p.x)) + 62,
+    t: Math.min(...points.map(p => p.y)) - 40, b: Math.max(...points.map(p => p.y)) + 84,
+  };
+}
+const fitScale = () => {
+  const box = bounds();
+  return Math.min(stage.clientWidth / (box.r - box.l), stage.clientHeight / (box.b - box.t));
+};
+// Show everyone when names stay readable; otherwise centre on the focus and
+// let the outer cast be reached by panning or zooming out.
+function framing() {
+  const fit = fitScale(), readable = stage.clientWidth < 700 ? 0.78 : 0.82;
+  const scale = Math.min(1.15, Math.max(fit, readable));
+  const box = bounds(), all = fit >= readable;
+  return {
+    scale,
+    x: stage.clientWidth / 2 - (all ? (box.l + box.r) / 2 : 0) * scale,
+    y: stage.clientHeight / 2 - (all ? (box.t + box.b) / 2 : 10) * scale,
+  };
+}
+function setView({ x, y, scale }) {
+  const box = bounds(), w = stage.clientWidth, h = stage.clientHeight;
+  // Some of the graph always stays within reach of the middle of the stage.
+  view = {
+    scale,
+    x: Math.min(w / 2 - box.l * scale, Math.max(w / 2 - box.r * scale, x)),
+    y: Math.min(h / 2 - box.t * scale, Math.max(h / 2 - box.b * scale, y)),
+  };
+  world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+}
+function zoom(factor, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+  const scale = Math.min(MAX_SCALE, Math.max(Math.min(0.3, fitScale()), view.scale * factor));
+  const k = scale / view.scale;
+  setView({ scale, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k });
+}
+const pan = (dx, dy) => setView({ ...view, x: view.x + dx, y: view.y + dy });
+
+// Keyboard focus must never land off screen.
+function reveal(id) {
+  const box = nodes.get(id).button.getBoundingClientRect(), area = stage.getBoundingClientRect(), pad = 60;
+  pan(
+    Math.max(0, area.left + pad - box.left) - Math.max(0, box.right - area.right + pad),
+    Math.max(0, area.top + pad - box.top) - Math.max(0, box.bottom - area.bottom + pad));
+  // The browser may already have scrolled the page toward the old position.
+  stage.scrollIntoView({ block: "nearest", behavior: "instant" });
+}
+
+const pointers = new Map();
+let travelled = 0, dragged = false;
+const local = event => { const r = stage.getBoundingClientRect(); return { x: event.clientX - r.left, y: event.clientY - r.top }; };
+const spread = () => { const [a, b] = [...pointers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+
+stage.addEventListener("pointerdown", event => {
+  if (event.target.closest("[data-atlas-ui]") || (event.pointerType === "mouse" && event.button !== 0)) return;
+  if (!pointers.size) { travelled = 0; dragged = false; }
+  pointers.set(event.pointerId, local(event));
+});
+stage.addEventListener("pointermove", event => {
+  const before = pointers.get(event.pointerId);
+  if (!before || stage.classList.contains("is-moving")) return;
+  const now = local(event);
+  const old = pointers.size === 2 ? spread() : null;
+  pointers.set(event.pointerId, now);
+  travelled += Math.hypot(now.x - before.x, now.y - before.y);
+  if (travelled < 7) return;
+  if (!dragged) { dragged = true; stage.classList.add("is-panning"); }
+  for (const id of pointers.keys()) if (!stage.hasPointerCapture(id)) stage.setPointerCapture(id);
+  if (old) {
+    const next = spread();
+    pan(next.x - old.x, next.y - old.y);
+    zoom(next.d / old.d, next.x, next.y);
+  } else if (pointers.size === 1) pan(now.x - before.x, now.y - before.y);
+});
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, event => {
+  pointers.delete(event.pointerId);
+  if (!pointers.size) stage.classList.remove("is-panning");
+});
+// A drag that ends on a character is not a selection. Keyboard activation
+// has no pointer detail and always counts.
+stage.addEventListener("click", event => {
+  if (dragged && event.detail > 0) { event.preventDefault(); event.stopPropagation(); }
+  dragged = false;
+}, true);
+stage.addEventListener("wheel", event => {
+  if (event.target.closest("[data-atlas-ui]") || stage.classList.contains("is-moving")) return;
+  event.preventDefault();
+  const { x, y } = local(event);
+  zoom(Math.exp(-Math.max(-120, Math.min(120, event.deltaY * (event.deltaMode ? 30 : 1))) * 0.0018), x, y);
+}, { passive: false });
+stage.addEventListener("keydown", event => {
+  if (event.target.closest("[data-atlas-ui]") || event.ctrlKey || event.metaKey || event.altKey) return;
+  const act = {
+    ArrowLeft: () => pan(60, 0), ArrowRight: () => pan(-60, 0), ArrowUp: () => pan(0, 60), ArrowDown: () => pan(0, -60),
+    "+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": reset,
+  }[event.key];
+  if (act) { event.preventDefault(); act(); }
+});
+
+function reset() {
+  if (focus !== DEFAULT_FOCUS) refocus(DEFAULT_FOCUS);
+  else { arrange(); $("announce").textContent = "View reset."; }
+}
+$("reset").addEventListener("click", reset);
+$("zoom-in").addEventListener("click", () => zoom(1.3));
+$("zoom-out").addEventListener("click", () => zoom(1 / 1.3));
+
+const menus = [$("portraits"), $("legend")];
+document.addEventListener("pointerdown", event => { for (const menu of menus) if (!menu.contains(event.target)) menu.open = false; });
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+});
+
+// ---- Local portraits ----------------------------------------------------
+// Chosen images are kept as blobs in this browser only.
+const MAX_BYTES = 24 * 1024 * 1024, MAX_FILES = 5000, MAX_DEPTH = 4;
+const urls = new Map();
+const say = text => { $("portrait-status").textContent = text; };
+
+const database = new Promise((resolve, reject) => {
+  const request = indexedDB.open("eigetsu-atlas", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("portraits");
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+database.catch(() => {});       // portraits still work for this visit
+async function store(mode, work) {
+  const transaction = (await database).transaction("portraits", mode);
+  const result = work(transaction.objectStore("portraits"));
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve(result?.result);
+    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+function showInitials(id) {
+  nodes.get(id).face.replaceChildren(byId.get(id).initials);
+  if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
+  urls.delete(id);
+  $("clear-images").hidden = urls.size === 0;
+}
+async function showPortrait(id, blob) {
+  if (blob.size > MAX_BYTES) return false;
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  image.alt = "";
+  image.draggable = false;
+  image.src = url;
+  try { await image.decode(); } catch { URL.revokeObjectURL(url); return false; }
+  showInitials(id);
+  urls.set(id, url);
+  nodes.get(id).face.replaceChildren(image);
+  $("clear-images").hidden = false;
+  return true;
+}
+async function adopt(id, file) {
+  if (!await showPortrait(id, file)) return false;
+  try { await store("readwrite", table => table.put(file, id)); return true; } catch { return "visit"; }
+}
+
+async function useFolder(files) {
+  const named = new Map();
+  const repeated = new Set();
+  for (const file of files) { if (named.has(file.name)) repeated.add(file.name); else named.set(file.name, file); }
+  const { matched, ambiguous } = matchPortraits(CHARACTERS, named.keys());
+  let used = 0, failed = 0, visit = false;
+  for (const [id, name] of matched) {
+    if (repeated.has(name)) { ambiguous.push(name); continue; }
+    const done = await adopt(id, named.get(name));
+    if (done) used++; else failed++;
+    visit ||= done === "visit";
+  }
+  say([
+    used ? `${used} ${used === 1 ? "portrait" : "portraits"} matched by file name.` : "No file names matched a character.",
+    ambiguous.length ? `Skipped, could mean more than one image or character: ${ambiguous.slice(0, 4).join(", ")}.` : "",
+    failed ? `${failed} could not be read.` : "",
+    visit ? "They could not be saved for the next visit." : "",
+  ].filter(Boolean).join(" "));
+}
+
+async function folderFiles(handle, depth = 0, found = []) {
+  for await (const [name, child] of handle.entries()) {
+    if (found.length >= MAX_FILES) break;
+    if (child.kind === "directory") { if (depth < MAX_DEPTH) await folderFiles(child, depth + 1, found); }
+    else if (IMAGE_NAME.test(name)) found.push(await child.getFile());
+  }
+  return found;
+}
+
+let imageTarget = focus;
+$("pick-image").addEventListener("click", () => { imageTarget = focus; $("image-input").click(); });
+$("image-input").addEventListener("change", async event => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (!file) return;
+  const name = nameOf(byId.get(imageTarget));
+  const done = await adopt(imageTarget, file);
+  say(done === true ? `Portrait set for ${name}.` : done ? `Portrait set for ${name}, for this visit only.` : "That file could not be used as an image.");
+});
+$("pick-folder").addEventListener("click", async () => {
+  if (typeof showDirectoryPicker !== "function") { $("folder-input").click(); return; }
+  try {
+    const handle = await showDirectoryPicker({ mode: "read", id: "eigetsu-atlas" });
+    say("Looking for portraits…");
+    await useFolder(await folderFiles(handle));
+  } catch (error) {
+    if (error.name !== "AbortError") say("That folder could not be read.");
+  }
+});
+$("folder-input").addEventListener("change", async event => {
+  const files = [...event.target.files].filter(file => IMAGE_NAME.test(file.name)).slice(0, MAX_FILES);
+  event.target.value = "";
+  await useFolder(files);
+});
+$("clear-images").addEventListener("click", async () => {
+  for (const id of [...urls.keys()]) showInitials(id);
+  try { await store("readwrite", table => table.clear()); say("Portraits removed."); }
+  catch { say("Portraits hidden. Saved copies could not be removed."); }
+  $("pick-image").focus();
+});
+
+async function restorePortraits() {
+  try {
+    const ids = await store("readonly", table => table.getAllKeys());
+    for (const id of ids) {
+      if (!byId.has(id)) continue;
+      const blob = await store("readonly", table => table.get(id));
+      if (blob && !urls.has(id)) await showPortrait(id, blob);
+    }
+  } catch { /* storage is unavailable; initials remain */ }
+}
+
+// ---- Start --------------------------------------------------------------
+stage.tabIndex = 0;
+shown = new Map(CHARACTERS.map(c => [c.id, { x: 0, y: 0 }]));
+arrange();
+// Text sizes change once the site fonts arrive.
+document.fonts?.ready.then(() => { if (!stage.classList.contains("is-moving")) placeLabels(); });
+let size = `${stage.clientWidth}x${stage.clientHeight}`;
+new ResizeObserver(() => {
+  const next = `${stage.clientWidth}x${stage.clientHeight}`;
+  if (next !== size) { size = next; arrange(); }
+}).observe(stage);
+restorePortraits();
