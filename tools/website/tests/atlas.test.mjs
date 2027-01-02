@@ -2,8 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { CHARACTERS, CLOSENESS, DEFAULT_FOCUS, GROUPS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "../../../website/atlas/atlas-data.js";
-import { bow, chooseBends, closeness, constellationLayout, distances, dyads, groupOf, LOW_DEGREE, markOf, matchPortraits, obstruction, onRoute, partners, pointAt, routesOf, scopeText, trimCurve, validateAtlas } from "../../../website/atlas/atlas-core.js";
+import { CHARACTERS, CLOSENESS, DEFAULT_FOCUS, GROUPS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SCENARIOS, SOURCES } from "../../../website/atlas/atlas-data.js";
+import { overviewLayout, networkStats, recordContext, bow, chooseBends, closeness, distances, dyads, groupOf, markOf, matchPortraits, obstruction, inScope, onRoute, partners, pointAt, routesOf, scopeText, trimCurve, validateAtlas } from "../../../website/atlas/atlas-core.js";
 import { crop, readPortraits, SHEETS } from "../../../website/atlas/atlas-portraits.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
@@ -69,8 +69,8 @@ test("identities stay distinct", () => {
 test("only supported characters link directly to Iori", () => {
   const distance = distances(CHARACTERS, RELATIONSHIPS, "iori");
   const outer = CHARACTERS.filter(c => distance.get(c.id) > 1).map(c => c.id).sort();
-  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "samson", "souiken",
-    "takao", "takatoshi", "ushi-gozen", "yamabuki", "yasuhiro", "zhao-yun", "zhou-yu"]);
+  assert.deepEqual(outer, ["cai-yulian", "jeanne", "samson", "souiken",
+    "takatoshi", "ushi-gozen", "yamabuki", "zhao-yun", "zhou-yu"]);
 });
 
 test("rogue Servants and every episode are represented", () => {
@@ -81,92 +81,13 @@ test("rogue Servants and every episode are represented", () => {
   assert.equal(RELATIONSHIPS.filter(e => e.route && e.dlc).length, 0, "routes and DLC never mix on one line");
 });
 
-// A portrait disc and the name strip beneath it occupy space around the node point.
-const SIZE = { 0: { radius: 48, half: 80, height: 26 }, 1: { radius: 30, half: 70, height: 22 }, 2: { radius: 24, half: 56, height: 18 } };
-const strip = (point, size) => ({
-  x: point.x, hw: size.half, top: point.y + size.radius, bottom: point.y + size.radius + size.height,
-});
-const discGap = (p, q, a, b) => Math.hypot(p.x - q.x, p.y - q.y) - a.radius - b.radius;
-const discStrip = (centre, radius, stripBox) => {
-  const nx = Math.max(stripBox.x - stripBox.hw, Math.min(centre.x, stripBox.x + stripBox.hw));
-  const ny = Math.max(stripBox.top, Math.min(centre.y, stripBox.bottom));
-  return Math.hypot(centre.x - nx, centre.y - ny) - radius;
-};
-
-for (const [shape, aspect] of [["wide", 1.8], ["desktop", 1.5], ["square", 1.2]]) {
-  test(`every centre gives a readable ${shape} focus constellation`, { concurrency: true }, () => {
-    for (const c of CHARACTERS) {
-      const shared = onRoute(RELATIONSHIPS, null);
-      const layout = constellationLayout(CHARACTERS, shared, c.id, { aspect });
-      const neighbours = new Set(direct(c.id).flatMap(e => [e.a === c.id ? e.b : e.a]));
-      assert.equal(layout.position.size, neighbours.size + 1 + layout.context.length, c.id);
-      assert.deepEqual(layout.position.get(c.id), { x: 0, y: 0 });
-      assert.equal(layout.level.get(c.id), 0);
-      for (const [id, level] of layout.level) {
-        if (level === 1) assert.ok(direct(c.id).some(e => e.a === id || e.b === id), `${c.id}: ${id} is not a direct link`);
-        if (level === 2) assert.ok(layout.context.includes(id), `${c.id}: ${id} is context`);
-      }
-      const items = [...layout.position].map(([id, point]) => ({ id, point, size: SIZE[layout.level.get(id)] }));
-      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-        const a = items[i], b = items[j];
-        assert.ok(discGap(a.point, b.point, a.size, b.size) >= 44, `${c.id}: ${a.id} and ${b.id} discs crowd`);
-        assert.ok(discStrip(a.point, a.size.radius, strip(b.point, b.size)) >= 20, `${c.id}: ${a.id} covers ${b.id}'s name`);
-        assert.ok(discStrip(b.point, b.size.radius, strip(a.point, a.size)) >= 20, `${c.id}: ${b.id} covers ${a.id}'s name`);
-        const sa = strip(a.point, a.size), sb = strip(b.point, b.size);
-        const ox = Math.min(sa.x + sa.hw, sb.x + sb.hw) - Math.max(sa.x - sa.hw, sb.x - sb.hw);
-        const oy = Math.min(sa.bottom, sb.bottom) - Math.max(sa.top, sb.top);
-        assert.ok(ox <= -8 || oy <= -8, `${c.id}: ${a.id} and ${b.id} name strips crowd`);
-      }
-      const bends = chooseBends(shared.filter(e => e.a === c.id || e.b === c.id), layout.position);
-      for (const e of shared.filter(e => e.a === c.id || e.b === c.id)) {
-        const depth = obstruction(e, bends.get(e.id), layout.position, 34);
-        assert.ok(depth <= 12, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
-      }
-    }
-  });
-}
-
-test("closeness bands put Iori's four closest ties on the inner ring", () => {
-  assert.deepEqual(Object.keys(CLOSENESS).sort(), Object.keys(RELATION_TYPES).sort());
-  assert.equal(closeness({ type: "contract" }), 1);
-  assert.equal(closeness({ type: "contract", route: "any" }), 2);
-  assert.equal(closeness({ type: "alliance", dlc: 1 }), 3);
-  assert.equal(closeness({ type: "alliance", close: 1 }), 1);
-  const layout = constellationLayout(CHARACTERS, RELATIONSHIPS, "iori");
-  const band = id => [...layout.band].filter(([, b]) => b === id).map(([key]) => key).sort();
-  assert.deepEqual(band(1), ["crimson-codex", "kaya", "musashi-teacher", "takeru"]);
-  assert.deepEqual(band(2), ["chiemon", "dorothea", "kojirou", "musashi-berserker", "ototachibana", "sukenoshin", "sword-saint", "yui", "zheng"]);
-  assert.deepEqual(layout.rings.map(r => r.band), [1, 2, 3]);
-  const mean = ids => ids.map(id => Math.hypot(layout.position.get(id).x, layout.position.get(id).y))
-    .reduce((sum, n) => sum + n, 0) / ids.length;
-  assert.ok(mean(band(1)) < mean(band(2)));
-  assert.ok(mean(band(2)) < mean(band(3)));
-});
-
-test("low-degree centres gain muted one-hop context", () => {
-  for (const id of ["zheng", "arjuna", "samson"]) {
-    const layout = constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, null), id);
-    const count = direct(id).length;
-    assert.ok(count <= LOW_DEGREE, `${id} is low degree`);
-    assert.equal([...layout.level].filter(([, level]) => level === 1).length, count);
-    assert.ok(layout.context.length > 0, `${id} gains context`);
-    assert.ok(layout.contextRadius > Math.max(...layout.rings.map(r => r.radius)));
-    for (const other of layout.context) {
-      assert.equal(layout.level.get(other), 2);
-      assert.ok(!layout.band.has(other), "context is not assigned a closeness band");
-    }
-  }
-  const rich = constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, null), "iori");
-  assert.equal(rich.context.length, 0, "a well-connected centre has no context ring");
-});
-
 test("each ending adds only its own relationships to the shared ones", () => {
   const ids = route => onRoute(RELATIONSHIPS, route).map(e => e.id);
   const shared = ids(null);
   const extra = route => ids(route).filter(id => !shared.includes(id)).sort();
   assert.ok(onRoute(RELATIONSHIPS, null).every(e => !e.route));
-  assert.ok(onRoute(RELATIONSHIPS, null).some(e => e.dlc), "DLC links do not depend on the ending");
-  assert.deepEqual(extra("light"), ["chiemon-yui-light", "dorothea-saburou-light", "iori-yui-light", "iori-zheng-light", "zheng-are", "zheng-dorothea"]);
+  assert.ok(onRoute(RELATIONSHIPS, null).every(e => !e.dlc && !e.scenario), "shared contains no DLC or alternate scenes");
+  assert.deepEqual(extra("light"), ["are-takeru-light", "chiemon-yui-light", "dorothea-saburou-light", "iori-are-light", "iori-yui-light", "iori-zheng-light", "takeru-zheng-light", "zheng-are", "zheng-dorothea"]);
   assert.deepEqual(extra("flames"), ["chiemon-jeanne-flames", "dorothea-saburou-flames", "iori-chiemon-flames", "jeanne-yasuhiro", "kaya-jeanne-flames"]);
   assert.deepEqual(extra("darkness"), ["chiemon-are-darkness", "iori-chiemon-darkness", "iori-takeru-darkness", "iori-yui-darkness", "zheng-are"]);
   for (const route of Object.keys(ROUTES)) for (const id of shared) assert.ok(ids(route).includes(id), `${route} keeps ${id}`);
@@ -174,9 +95,6 @@ test("each ending adds only its own relationships to the shared ones", () => {
   assert.deepEqual(yui("light"), ["Rival who admires him", "Fights beside him"]);
   assert.deepEqual(yui("flames"), ["Rival who admires him"]);
   assert.deepEqual(yui("darkness"), ["Rival who admires him", "Loses her faith in him"]);
-  // Iori's graph does not move when the ending changes.
-  const places = route => JSON.stringify([...constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, route), "iori").position]);
-  for (const route of Object.keys(ROUTES)) assert.equal(places(route), places(null), route);
   assert.equal(scopeText({ route: "light" }, ROUTES), ROUTES.light);
   assert.equal(scopeText({ dlc: 2 }, ROUTES), "DLC 2");
 });
@@ -204,7 +122,7 @@ test("backstory and directed links say only what is supported", () => {
 });
 
 test("curves trim at portrait discs and the layout is deterministic", () => {
-  const once = () => JSON.stringify([...constellationLayout(CHARACTERS, RELATIONSHIPS, "iori").position]);
+  const once = () => JSON.stringify([...overviewLayout(CHARACTERS, RELATIONSHIPS).position]);
   assert.equal(once(), once());
   const line = bow({ x: 0, y: 0 }, { x: 200, y: 0 }, 0);
   const trimmed = trimCurve(line, 30, 40);
@@ -260,31 +178,6 @@ test("game portraits are read by exact archive, and a changed file is refused", 
   assert.throws(() => crop({ width: 8, height: 8, rgba: new Uint8ClampedArray(256) }, 4, 0, 8, 1), /outside/);
 });
 
-test("wide spacing and label clearance hold for every centre on every ending", () => {
-  for (const aspect of [0.95, 1.2, 1.5, 1.8]) {
-    for (const route of [null, ...Object.keys(ROUTES)]) {
-      const rels = onRoute(RELATIONSHIPS, route);
-      for (const c of CHARACTERS) {
-        const layout = constellationLayout(CHARACTERS, rels, c.id, { aspect });
-        const items = [...layout.position].map(([id, point]) => ({ id, point, size: SIZE[layout.level.get(id)] }));
-        for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-          const a = items[i], b = items[j];
-          assert.ok(discGap(a.point, b.point, a.size, b.size) >= 44, `${route ?? "shared"}/${c.id}/${aspect}: ${a.id},${b.id} discs crowd`);
-          assert.ok(discStrip(a.point, a.size.radius, strip(b.point, b.size)) >= 20, `${c.id}: ${a.id} covers ${b.id}'s name`);
-          assert.ok(discStrip(b.point, b.size.radius, strip(a.point, a.size)) >= 20, `${c.id}: ${b.id} covers ${a.id}'s name`);
-          const sa = strip(a.point, a.size), sb = strip(b.point, b.size);
-          const ox = Math.min(sa.x + sa.hw, sb.x + sb.hw) - Math.max(sa.x - sa.hw, sb.x - sb.hw);
-          const oy = Math.min(sa.bottom, sb.bottom) - Math.max(sa.top, sb.top);
-          assert.ok(ox <= -8 || oy <= -8, `${c.id}: ${a.id},${b.id} name strips crowd`);
-        }
-        const bends = chooseBends(rels.filter(e => e.a === c.id || e.b === c.id), layout.position);
-        for (const e of rels.filter(e => e.a === c.id || e.b === c.id)) {
-          assert.ok(obstruction(e, bends.get(e.id), layout.position, 34) <= 12, `${c.id}: ${e.id} crosses a portrait`);
-        }
-      }
-    }
-  }
-});
 
 test("the page is registered, linked from Explore and self-contained", async () => {
   const html = await read("website/atlas/index.html");
@@ -296,10 +189,10 @@ test("the page is registered, linked from Explore and self-contained", async () 
   assert.match(html, /href="\.\.\/atlas\/" aria-current="page"><span class="eigetsu-nav-link-label">Character Atlas</);
   assert.match(html, /<cite>Fate\/Grand Order<\/cite> collaboration is not included yet\./);
   assert.match(html, /<main id="main" class="atlas-page" tabindex="-1">/);
-  assert.match(html, /<div id="workspace" class="atlas-workspace">/);
+  assert.match(html, /<div id="workspace" class="atlas-workspace is-cast-collapsed">/);
   assert.match(html, /<aside id="cast"/);
   assert.match(html, /<div id="relation" class="atlas-relation" role="group"/);
-  assert.match(html, /Arrowheads point from the one who acts to the one acted on\./);
+  assert.match(html, /Arrowheads point to the recipient\./);
   const template = await read("tools/website/templates/atlas-main.html");
   assert.ok(html.includes(template.trim()), "generated Atlas page includes the current template");
   for (const id of ["fit", "cast-toggle", "cast-reopen", "fullscreen", "exit-fullscreen", "cast-search", "cast-focus-name", "stage-status"]) {
@@ -307,7 +200,7 @@ test("the page is registered, linked from Explore and self-contained", async () 
   }
   assert.match(html, /makeshift Takao–Musashi contract, also written out as/);
   const css = await read("website/atlas/atlas.css");
-  assert.match(css, /grid-template-columns: minmax\(0, 3fr\) minmax\(15rem, 1fr\)/, "75/25 workspace split");
+  assert.match(css, /height: 100dvh/, "Atlas fills the dynamic viewport");
   assert.match(css, /html\.atlas-fullscreen/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.equal((html.match(/class="eigetsu-theme-control"/g) ?? []).length, 1);
@@ -332,5 +225,94 @@ test("new evidence-backed relationships are directed and distinguish rescue, poi
     assert.deepEqual([e.a, e.b, e.type, e.dlc, e.directed, e.route], [a, b, type, dlc, true, undefined]);
     assert.ok(e.sources.includes("game-text") && e.where);
   }
-  assert.deepEqual(between("takao", "iori"), []);
+  assert.deepEqual(between("takao", "iori").map(e => [e.type, e.scenario]), [["interaction", "base-events"]]);
+});
+
+test("each piece of evidence has an exclusive chapter or named ending", () => {
+  const visible = (view, option) => inScope(RELATIONSHIPS, view, option);
+  assert.equal(visible("").length, 57);
+  assert.equal(visible("boss").length, 2);
+  assert.equal(visible("base-events").length, 2);
+  assert.equal(visible("base-events", "servant-control").length, 10);
+  for (const context of ["boss", "base-events"]) assert.ok(visible(context).every(e => e.scenario === context));
+  assert.ok(visible("base-events", "servant-control").every(e => e.scenario === "servant-control"));
+  for (const [i, count] of [4, 3, 6].entries()) {
+    const general = visible("dlc" + (i + 1)).filter(e=>!e.scenario);
+    assert.equal(general.length, count);
+    assert.ok(general.every(e => e.dlc === i + 1 && !e.scenario && !e.route));
+  }
+  const winners = Object.keys(SCENARIOS).filter(k => k.startsWith("keian-"));
+  assert.equal(winners.length, 7);
+  const championship=visible("dlc1");
+  assert.deepEqual(networkStats(championship),{records:18,pairs:16,characters:12});
+  assert.deepEqual(new Set(championship.filter(e=>e.scenario).map(e=>e.scenario)),new Set(winners));
+  assert.ok(championship.every(e=>e.dlc===1&&!e.route));
+  assert.equal(new Set(championship.map(e=>e.id)).size,18);
+  for (const winner of winners) {
+    const edges = visible("dlc1", winner);
+    assert.ok(SCENARIOS[winner].outcome && edges.length);
+    assert.ok(edges.every(e => e.scenario === winner && e.dlc === 1));
+  }
+  assert.deepEqual(visible("dlc2", winners[0]), []);
+  for (const [scenario, dlc, err] of [["bogus", 1, /unknown scenario/], [winners[0], 2, /conflicting scenario/]]) {
+    assert.match(validateAtlas({...graph, relationships: [...RELATIONSHIPS, {...RELATIONSHIPS[0], id:"new", scenario, dlc}]}).join(" "), err);
+  }
+});
+
+
+test("overview: scoped endpoints, deterministic positions and distinct-neighbour sizing", () => {
+  const scopes=[["all"],[""],...Object.keys(ROUTES).map(k=>[k]),["boss"],["base-events"],["base-events","servant-control"],["dlc1"],["dlc2"],["dlc3"],...Object.keys(SCENARIOS).filter(k=>k.startsWith("keian-")).map(k=>["dlc1",k])];
+  for(const args of scopes){
+    const edges=inScope(RELATIONSHIPS,...args), active=new Set(edges.flatMap(e=>[e.a,e.b]));
+    for(const aspect of [.65,1.85]){
+      const map=overviewLayout(CHARACTERS,edges,{aspect});
+      assert.deepEqual(new Set(map.position.keys()),active);
+      assert.deepEqual(overviewLayout(CHARACTERS,edges,{aspect}).position,map.position);
+      for(const [id,p] of map.position){
+        const others=new Set(edges.filter(e=>[e.a,e.b].includes(id)).map(e=>e.a===id?e.b:e.a));
+        assert.equal(map.degree.get(id),others.size);
+        assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y));
+        for(const [j,q] of map.position) if(id!==j) assert.ok(Math.hypot(p.x-q.x,p.y-q.y)>map.radii.get(id)+map.radii.get(j),"Portrait separation "+id+" "+j);
+      }
+    }
+  }
+  const edges=inScope(RELATIONSHIPS), map=overviewLayout(CHARACTERS,edges);
+  assert.ok(map.radii.get("iori")>map.radii.get("sword-saint"));
+  assert.deepEqual(overviewLayout(CHARACTERS,[...edges,{...edges[0],id:"duplicate-research-record"}]).radii,map.radii);
+});
+
+test("comprehensive view includes each original record and pair once; context labels remain specific",()=>{
+  const all=inScope(RELATIONSHIPS,"all");
+  assert.deepEqual(all,RELATIONSHIPS);
+  assert.deepEqual(networkStats(all),{records:116,pairs:99,characters:39});
+  for(const e of all) assert.ok(recordContext(e),e.id);
+  assert.equal(recordContext(all.find(e=>e.id==="iori-chiemon-darkness")),"Entreat the Darkness");
+  assert.match(recordContext(all.find(e=>e.id==="keian-lancer-final")),/Keian Command Championship.*Lancer faction/);
+  const map=overviewLayout(CHARACTERS,all,{aspect:1.65});
+  const shared=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,""),{aspect:1.65,anchor:map});
+  for(const [id,p] of shared.position)assert.deepEqual(p,map.position.get(id));
+  assert.equal(overviewLayout(CHARACTERS,[]).position.size,0);
+  const bends=chooseBends(all,map.position,map.radii);
+  const parallels=all.filter(e=>[e.a,e.b].sort().join("|")==="chiemon|iori");
+  assert.equal(new Set(parallels.map(e=>bends.get(e.id))).size,parallels.length);
+});
+
+test("all parallel record paths occupy separate physical curves, independent of direction", () => {
+  const scopes = [["all"], [""], ...Object.keys(ROUTES).map(k=>[k]), ["boss"], ["base-events"], ["base-events","servant-control"], ["dlc1"], ["dlc2"], ["dlc3"], ...Object.keys(SCENARIOS).filter(k=>k.startsWith("keian-")).map(k=>["dlc1",k])];
+  for (const aspect of [.65,1.65]) {
+    const anchor=overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    for(const scope of scopes){
+      const records=inScope(RELATIONSHIPS,...scope);
+      const map=overviewLayout(CHARACTERS,records,{aspect,anchor});
+      const bends=chooseBends(records,map.position,map.radii);
+      const pairs=new Map();
+      for(const e of records){
+        const key=[e.a,e.b].sort().join("|");
+        const control=bow(map.position.get(e.a),map.position.get(e.b),bends.get(e.id)).c;
+        const seen=pairs.get(key)??[];
+        assert.ok(seen.every(p=>Math.hypot(p.x-control.x,p.y-control.y)>1),e.id+" overlaps a parallel record at "+aspect+" "+scope);
+        seen.push(control);pairs.set(key,seen);
+      }
+    }
+  }
 });

@@ -117,7 +117,7 @@ const atlas = `<!doctype html>
   <script type="module" src="./atlas.js"></script>
 </head>
 <body>
-${renderHeader({ section: "explore", base: "..", currentPath: "atlas/" })}
+${renderHeader({ section: "explore", base: "..", currentPath: "atlas/", workspaceLabel: "Character Atlas" })}
 ${renderBreadcrumbs([{ label: "Explore", path: "" }, { label: "Character Atlas" }], { base: ".." })}
 ${atlasMain}${renderFooter({ base: ".." })}
 <script type="module" src="../shared/theme/theme.js"></script>

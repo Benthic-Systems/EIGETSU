@@ -5,9 +5,10 @@
 //
 // Edge fields: a / b (character ids), type (RELATION_TYPES), label, sources
 // (SOURCES ids), note (what the source supports) and, when it applies,
-// route (a ROUTES id, or a list of them) or dlc (1-3). Without either, a
-// relationship holds on every route. directed means a does it to b. where says in plain words which scene to
-// replay, and is required with the "game-text" source.
+// route (a ROUTES id or list of ids), dlc (1-3), or scenario (a SCENARIOS
+// id, with dlc also set for a DLC outcome). Unscoped ties show in Shared Story.
+// directed means a does it to b. where identifies a reproducible scene and
+// is required with the "game-text" source.
 //
 // close (1-3) overrides the distance from the centre that CLOSENESS gives the
 // type. It is an editorial layout choice, not a ranking taken from the game:
@@ -29,6 +30,11 @@ export const SOURCES = {
   },
   "game-text": {
     title: "Fate/Samurai Remnant, in-game text",
+    url: "https://www.koeitecmoamerica.com/fate-sr/",
+    level: "primary",
+  },
+  "game-gallery": {
+    title: "Fate/Samurai Remnant, in-game image gallery",
     url: "https://www.koeitecmoamerica.com/fate-sr/",
     level: "primary",
   },
@@ -62,6 +68,52 @@ export const ROUTES = {
   "darkness": "Entreat the Darkness",
 };
 
+// Optional base-game scenes and mutually exclusive DLC 1 outcomes. A DLC
+// outcome is not evidence for a relationship in another faction's story.
+export const SCENARIOS = {
+  boss: {
+    label: "Optional Boss ending",
+    outcome: "In this outcome, Gilgamesh, Iori and Saber set out together.",
+  },
+  "base-events": { label: "Other base-game events" },
+  "servant-control": { label: "Servant control episode" },
+  "keian-saber": {
+    label: "Saber faction",
+    dlc: 1,
+    outcome: "Iori and Saber enjoy the festival together.",
+  },
+  "keian-rider": {
+    label: "Rider faction",
+    dlc: 1,
+    outcome: "Shousetsu teaches children while Rider entertains them outside.",
+  },
+  "keian-berserker": {
+    label: "Berserker faction",
+    dlc: 1,
+    outcome: "Takao and Samson enjoy dango while Musashi shows off her catch.",
+  },
+  "keian-archer": {
+    label: "Archer faction",
+    dlc: 1,
+    outcome: "Zheng and Archer share a drink.",
+  },
+  "keian-lancer": {
+    label: "Lancer faction",
+    dlc: 1,
+    outcome: "Chiemon kneels before a stone cairn with flowers; Lancer stands nearby.",
+  },
+  "keian-assassin": {
+    label: "Assassin faction",
+    dlc: 1,
+    outcome: "Dorothea, Assassin and Giovanni are aboard a ship laden with treasure.",
+  },
+  "keian-caster": {
+    label: "Caster faction (special)",
+    dlc: 1,
+    outcome: "Ibuki takes an armful of gifts, with Yasuhiro and Caster behind her.",
+  },
+};
+
 export const RELATION_TYPES = {
   contract: "Contract",
   family: "Family",
@@ -70,9 +122,10 @@ export const RELATION_TYPES = {
   bond: "Friendship or regard",
   conflict: "Conflict",
   origin: "Identity or origin",
+  interaction: "Story interaction",
 };
 
-export const CLOSENESS = { contract: 1, family: 1, teaching: 2, origin: 2, bond: 2, conflict: 2, alliance: 3 };
+export const CLOSENESS = { contract: 1, family: 1, teaching: 2, origin: 2, bond: 2, conflict: 2, alliance: 3, interaction: 3 };
 
 // The cast bank groups, in display order, and the kinds each one holds.
 export const GROUPS = {
@@ -211,6 +264,24 @@ export const RELATIONSHIPS = [
   {"id": "saburou-iori-poison", "a": "saburou", "b": "iori", "type": "conflict", "directed": true, "close": 3, "label": "Poisons him", "sources": ["game-text"], "where": "After the Yokosuka battle (20340/0032, 20077/1786 and 5758)", "note": "Iori nearly dies from snake venom attributed to Assassin. The aftermath establishes the poisoning; the exact moment of the bite is not shown."},
   {"id": "takeru-kaya-rescue", "a": "takeru", "b": "kaya", "type": "bond", "directed": true, "label": "Helps rescue her", "sources": ["game-text"], "where": "Chapter III, Kaya\u2019s abduction (20340/0045 and 0050)", "note": "Saber rushes with Iori to rescue Kaya and returns with them after her rescue. His exact motive is not stated in these summaries."},
 
+  // Scene-specific events that should not imply permanent relationships.
+  { id: "takao-iori-briefing", a: "takao", b: "iori", type: "interaction", directed: true, scenario: "base-events", label: "Explains the Ritual", sources: ["game-text"], where: "Introduction to the Ritual (20340/0011, 0013-0014)", note: "Takao briefs Iori and asks for compensation. The scene does not establish an ongoing alliance." },
+  { id: "giovanni-iori-report", a: "giovanni", b: "iori", type: "interaction", directed: true, scenario: "base-events", label: "Brings news of Shousetsu", sources: ["game-text"], where: "Giovanni's visit and its aftermath (20340/0091, 0093)", note: "Giovanni comes to Iori with information about Shousetsu. Iori receives the report; Shousetsu is its subject." },
+  { id: "gilgamesh-iori-journey", a: "gilgamesh", b: "iori", type: "interaction", directed: true, scenario: "boss", label: "Invites Iori on a journey", sources: ["game-text", "game-gallery"], where: "The Boss's optional invitation and ending (20340/0234-0237, especially 0235)", note: "Gilgamesh addresses Iori and Saber together. The optional ending shows the three travelling together; the invitation is not an unconditional oath of service." },
+  { id: "gilgamesh-takeru-journey", a: "gilgamesh", b: "takeru", type: "interaction", directed: true, scenario: "boss", label: "Invites Saber on a journey", sources: ["game-text", "game-gallery"], where: "The Boss's optional invitation and ending (20340/0234-0237, especially 0235)", note: "Gilgamesh addresses Saber and Iori together. The optional ending shows the three travelling together; this is not a new Master and Servant contract." },
+
+  // The control episode is separate from the general cast bonds and endings.
+  { id: "yasuhiro-iori-confrontation", a: "yasuhiro", b: "iori", type: "conflict", scenario: "servant-control", label: "Opposing sides at Kan'ei-ji", close: 3, sources: ["game-text"], where: "Fight at Kan'ei-ji (20346/0025-0026; 20340/0072, 0074-0079)", note: "Iori and Saber fight against Servants controlled by Yasuhiro. This is a confrontation between their sides, not a personal duel." },
+  { id: "yasuhiro-saburou-control", a: "yasuhiro", b: "saburou", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Assassin", close: 3, sources: ["game-text", "game-gallery"], where: "Assassin under the spell (20340/0055, 0062; 20346/0025)", note: "The journal connects Assassin with the control spell, and Kouga Saburou appears red-eyed in the control illustration. This is not Rogue Assassin Li Shuwen." },
+  { id: "yasuhiro-li-shuwen-control", a: "yasuhiro", b: "li-shuwen", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Rogue Assassin", close: 3, sources: ["game-text", "game-gallery"], where: "Control episode and Rogue Assassin entry (20346/0025; 20340/0317)", note: "The journal records Rogue Assassin's controlled state; the illustration places red-eyed Li Shuwen behind Yasuhiro with the other controlled Servants." },
+  { id: "yasuhiro-arjuna-control", a: "yasuhiro", b: "arjuna", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Rogue Archer", close: 3, sources: ["game-text", "game-gallery"], where: "Rogue Archer's digression and release (20340/0205-0209, especially 0208)", note: "The journal identifies Rogue Archer as freed from Tsuchimikado's control. This is Arjuna, not Zheng's Archer." },
+  { id: "yasuhiro-aria-control", a: "yasuhiro", b: "aria", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Rogue Rider", close: 3, sources: ["game-text", "game-gallery"], where: "Group control at Kan'ei-ji (20340/0074-0079; 20346/0025) and its illustration", note: "The control account names Yasuhiro; the accompanying group illustration identifies Tamamo Aria by showing her red-eyed among the affected Servants." },
+  { id: "yasuhiro-cu-control", a: "yasuhiro", b: "cu-chulainn", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Rogue Lancer", close: 3, sources: ["game-text", "game-gallery"], where: "Group control at Kan'ei-ji (20340/0074-0079; 20346/0025) and its illustration", note: "The control account names Yasuhiro; the group illustration places the red-eyed Rogue Lancer among the affected Servants, distinct from Chiemon's Lancer." },
+  { id: "yasuhiro-samson-control", a: "yasuhiro", b: "samson", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Rogue Berserker", close: 3, sources: ["game-text", "game-gallery"], where: "Rogue Berserker encounter and group control (20340/0074-0076; 20346/0020, 0025)", note: "Samson appears red-eyed with the controlled Servants. This is the Rogue Berserker encounter, not participation in the tournament." },
+  { id: "yasuhiro-zhou-yu-control", a: "yasuhiro", b: "zhou-yu", type: "conflict", directed: true, scenario: "servant-control", label: "Controls Archer", close: 3, sources: ["game-text", "game-gallery"], where: "Archer's confrontation and Reluctant Blades (20340/0055, 0065; 20346/0022; 21318/0013)", note: "Zhou Yu appears red-eyed and is compelled to fight his own Master during the control episode. This does not replace his original contract." },
+  { id: "zheng-zhou-yu-compelled-fight", a: "zheng", b: "zhou-yu", type: "conflict", scenario: "servant-control", label: "Forced to fight each other", close: 3, sources: ["game-text", "game-gallery"], where: "Archer's confrontation and Reluctant Blades (20340/0065; 20346/0022; 21318/0013)", note: "The red-eyed Archer is made to fight Zheng. It is compelled conflict, not a voluntary betrayal or lasting feud." },
+  { id: "yoshinaka-yasuhiro-resistance", a: "yoshinaka", b: "yasuhiro", type: "conflict", directed: true, scenario: "servant-control", label: "Resists his control", close: 3, sources: ["game-text"], where: "Rogue Saber's digression (20340/0200-0203, especially 0200)", note: "Kiso Yoshinaka resists the spell and offers support against Yasuhiro. The journal does not count him among the controlled Servants." },
+
   // Route endings.
   { id: "iori-chiemon-flames", a: "iori", b: "chiemon", type: "conflict", label: "Final battle", route: "flames", sources: ["logbook", "game-text"], where: "the top of Edo Castle", note: "Chiemon fuses with the vessel. Iori and Saber bring him down." },
   { id: "chiemon-jeanne-flames", a: "chiemon", b: "jeanne", type: "conflict", directed: true, label: "Sacrifices her", route: "flames", sources: ["logbook", "game-text"], where: "the top of Edo Castle", note: "He orders Lancer to become the offering that opens his gate of hell, and she obeys." },
@@ -225,17 +296,39 @@ export const RELATIONSHIPS = [
   { id: "kaya-jeanne-flames", a: "jeanne", b: "kaya", type: "conflict", label: "Abducts her again", directed: true, route: "flames", sources: ["logbook"], note: "On Chiemon's order Lancer takes Kaya to Edo Castle." },
   { id: "chiemon-are-darkness", a: "chiemon", b: "are", type: "conflict", label: "Destroy each other", route: "darkness", sources: ["logbook", "game-text"], where: "the events after Iori's refusal", note: "Their duel costs Zheng his second contract. Chapter summaries place it after Iori's refusal." },
 
+  { id: "are-takeru-light", a: "are", b: "takeru", type: "conflict", route: "light", label: "Clash over Saber's history", sources: ["game-text"], where: "A Ray of Light finale (TEV07_03_002-003, 009, 014-016; 20077/4207-4208, 4214, 4219-4221; 21470/2484; 20346/0039-0041)", note: "Caster knows Saber's legend and challenges him over his history. Saber rejects Caster's attempt to erase it. This confrontation takes place as part of the route's party battle." },
+  { id: "iori-are-light", a: "iori", b: "are", type: "conflict", route: "light", label: "Opposing sides in the finale", sources: ["game-text"], where: "Confrontation over the vessel (20340/0107-0108; 20346/0039)", note: "Iori and Saber confront Caster and Zheng together, before the battle against the summoned Yasomagatsuhi." },
+  { id: "takeru-zheng-light", a: "takeru", b: "zheng", type: "conflict", route: "light", label: "Fight for the vessel", sources: ["game-text"], where: "Confrontation over the vessel (20340/0106-0109; 20346/0039; 19719/1121-1122)", note: "Saber and Iori confront Zheng and Caster. Their opposition in this finale is separate from their earlier cooperation." },
+
   // Downloadable episodes.
   {"id": "ibuki-takeru-aid", "a": "ibuki", "b": "takeru", "type": "alliance", "directed": true, "label": "Offers her aid", "sources": ["game-text"], "where": "DLC 1, her visit after the championship (20340/1104)", "note": "Ibuki offers help to both Iori and Saber. This is the later offer of aid, not a tournament victory scenario.", "dlc": 1},
   { id: "gilgamesh-ibuki", a: "gilgamesh", b: "ibuki", type: "conflict", label: "Sealed her away", dlc: 1, sources: ["game-text", "articles"], where: "Ibuki-Douji's entrance at the championship", note: "The Boss seals her and builds the tournament to drain her power." },
-  { id: "yasuhiro-ibuki", a: "yasuhiro", b: "ibuki", type: "origin", label: "Summoned her", dlc: 1, sources: ["game-text", "articles"], where: "Yasuhiro's side of the championship", note: "He calls her but cannot control her." },
+  { id: "yasuhiro-ibuki", a: "yasuhiro", b: "ibuki", type: "origin", label: "Summoned her", dlc: 1, scenario: "keian-caster", sources: ["game-text", "articles"], where: "Caster faction's special championship scenario (20340/1098-1103)", note: "He calls Ibuki but cannot control her. This is the special Caster faction story, not an ordinary tournament victory." },
   { id: "saburou-ibuki", a: "saburou", b: "ibuki", type: "bond", label: "Rescued him", dlc: 1, sources: ["articles"], note: "She once brought him back to the human world; he calls her elder sister." },
   { id: "iori-ibuki", a: "iori", b: "ibuki", type: "alliance", label: "Offers her help", dlc: 1, sources: ["game-text", "articles"], where: "her visit after the championship", note: "After the tournament she offers Iori and Saber her help." },
+
+  // Finals and commendations are conditional on the selected faction.
+  { id: "keian-saber-final", a: "iori", b: "dorothea", type: "conflict", dlc: 1, scenario: "keian-saber", label: "Opposing finalists", sources: ["game-text"], where: "Saber faction final (20340/1012)", note: "In Saber faction's version of the tournament, Iori and Saber face Dorothea and Assassin in the final." },
+  { id: "keian-saber-commendation", a: "ibuki", b: "iori", type: "bond", directed: true, dlc: 1, scenario: "keian-saber", label: "Commends the Saber faction", sources: ["game-text"], where: "Saber faction's commendation (20340/1018)", note: "Ibuki praises Iori and Saber in this outcome. This is separate from her later offer of aid." },
+  { id: "keian-rider-final", a: "yui", b: "zheng", type: "conflict", dlc: 1, scenario: "keian-rider", label: "Opposing finalists", sources: ["game-text"], where: "Rider faction final (20340/1028)", note: "In Rider faction's version of the tournament, Shousetsu and Rider face Zheng and Archer in the final." },
+  { id: "keian-rider-commendation", a: "ibuki", b: "yui", type: "bond", directed: true, dlc: 1, scenario: "keian-rider", label: "Commends the Rider faction", sources: ["game-text"], where: "Rider faction's commendation (20340/1030, 1032, 1034)", note: "Ibuki praises Shousetsu and Rider in this outcome. The commendation is addressed to the team." },
+  { id: "keian-berserker-final", a: "takao", b: "yui", type: "conflict", dlc: 1, scenario: "keian-berserker", label: "Opposing finalists", sources: ["game-text"], where: "Berserker faction final (20340/1044)", note: "Takao's side, with Musashi and Rogue Berserker, faces Shousetsu and Rider in this version of the final." },
+  { id: "keian-berserker-commendation", a: "ibuki", b: "takao", type: "bond", directed: true, dlc: 1, scenario: "keian-berserker", label: "Commends the Berserker faction", sources: ["game-text"], where: "Berserker faction's commendation (20340/1048)", note: "Ibuki praises Takao and the two Berserkers, Musashi and Samson, in this outcome." },
+  { id: "keian-archer-final", a: "zheng", b: "musashi-berserker", type: "conflict", dlc: 1, scenario: "keian-archer", label: "Opposing finalists", sources: ["game-text"], where: "Archer faction final (20340/1058)", note: "In Archer faction's version of the final, Zheng and Archer face Musashi and Rogue Berserker." },
+  { id: "keian-archer-trial", a: "ibuki", b: "zheng", type: "conflict", directed: true, dlc: 1, scenario: "keian-archer", label: "Sets the Archer faction a trial", sources: ["game-text"], where: "Archer faction's trial (20340/1062-1063)", note: "Ibuki puts Zheng and Archer through a trial in their faction's story." },
+  { id: "keian-archer-commendation", a: "ibuki", b: "zheng", type: "bond", directed: true, dlc: 1, scenario: "keian-archer", label: "Commends the Archer faction", sources: ["game-text"], where: "Archer faction's commendation (20340/1064)", note: "Ibuki praises Zheng and Archer after their trial; this is a team commendation, not a personal bond." },
+  { id: "keian-lancer-final", a: "chiemon", b: "iori", type: "conflict", dlc: 1, scenario: "keian-lancer", label: "Opposing finalists", sources: ["game-text"], where: "Lancer faction final (20340/1074)", note: "In Lancer faction's version of the final, Chiemon and Lancer face Iori and Saber." },
+  { id: "keian-lancer-commendation", a: "ibuki", b: "chiemon", type: "bond", directed: true, dlc: 1, scenario: "keian-lancer", label: "Commends the Lancer faction", sources: ["game-text"], where: "Lancer faction's commendation (20340/1079-1081)", note: "Ibuki praises Chiemon and Lancer in this outcome. Her praise is not an alliance with them." },
+  { id: "keian-assassin-final", a: "dorothea", b: "chiemon", type: "conflict", dlc: 1, scenario: "keian-assassin", label: "Opposing finalists", sources: ["game-text"], where: "Assassin faction final (20340/1090-1092, especially 1091)", note: "In Assassin faction's version of the final, Dorothea and Assassin face Chiemon and Lancer." },
+  { id: "keian-assassin-commendation", a: "ibuki", b: "dorothea", type: "bond", directed: true, dlc: 1, scenario: "keian-assassin", label: "Commends the Assassin faction", sources: ["game-text"], where: "Assassin faction's commendation (20340/1094-1095)", note: "Ibuki praises Dorothea and Assassin at the end of their scenario." },
+
   { id: "iori-munenori", a: "iori", b: "munenori", type: "alliance", label: "Joint investigation", dlc: 2, sources: ["official-dlc"], note: "Attacks Iori, apologizes, then offers to help find the street killer." },
   { id: "sukenoshin-munenori", a: "sukenoshin", b: "munenori", type: "bond", label: "Good friends", dlc: 2, sources: ["official-dlc"], note: "The official page calls them good friends." },
   { id: "munenori-musashi", a: "munenori", b: "musashi-berserker", type: "conflict", label: "Old duel, another world", dlc: 2, sources: ["official-dlc"], note: "They fought to the death in another world. This is the female Musashi." },
   { id: "yui-zhao-yun", a: "yui", b: "zhao-yun", type: "alliance", label: "Partners", dlc: 3, sources: ["official-dlc"], note: "Turned into a child, Shousetsu chooses to partner with Rogue Rider." },
   { id: "yui-kishimojin", a: "yui", b: "kishimojin", type: "bond", label: "Turned her into a child", dlc: 3, sources: ["game-text", "articles"], where: "the reunion in Iriya", note: "Meant as affection. Shousetsu offers to anchor her, but Kishimojin lets her go." },
   { id: "iori-kishimojin", a: "iori", b: "kishimojin", type: "alliance", label: "Becomes her anchor", dlc: 3, sources: ["game-text"], where: "the reunion in Iriya", note: "She asks Iori to keep her in this world so she can watch over Shousetsu from afar." },
+  { id: "zhao-zheng-dlc3", a: "zhao-yun", b: "zheng", type: "interaction", dlc: 3, label: "Fight together in one encounter", sources: ["game-text"], where: "Joint encounter in Bailong and the Crimson Demon (20340/1308-1310, especially 1310)", note: "Rogue Rider Zhao Yun helps Zheng and Archer fend off a separate threat. The journal does not establish an ongoing pact." },
+  { id: "zhao-zhou-yu-dlc3", a: "zhao-yun", b: "zhou-yu", type: "interaction", dlc: 3, label: "Fight together in one encounter", sources: ["game-text"], where: "Joint encounter in Bailong and the Crimson Demon (20340/1308-1310, especially 1310)", note: "Zhao Yun, Zheng and Archer fight off a separate threat together during this encounter." },
   { id: "zhao-yun-kishimojin", a: "zhao-yun", b: "kishimojin", type: "conflict", label: "Took his young prince", dlc: 3, sources: ["official-dlc", "game-text"], where: "the fight in Iriya", note: "He fights her to free the young prince Liu Shan." },
 ];

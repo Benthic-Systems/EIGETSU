@@ -3,8 +3,9 @@
 // layout, label text and local file-name matching. No DOM, so Node can test it.
 
 import { CLOSENESS, GROUPS, MARKS } from "./atlas-data.js";
+import * as catalogue from "./atlas-data.js";
 
-export function validateAtlas({ characters, relationships, sources, routes, types, focus }) {
+export function validateAtlas({ characters, relationships, sources, routes, types, focus, scenarios = catalogue.SCENARIOS ?? {} }) {
   const errors = [];
   const ids = new Set();
   for (const c of characters) {
@@ -26,6 +27,11 @@ export function validateAtlas({ characters, relationships, sources, routes, type
     if (!Object.hasOwn(types, e.type)) errors.push(`${e.id} has unknown type ${e.type}`);
     if (e.route && e.dlc) errors.push(`${e.id} has both a route and a DLC`);
     for (const route of routesOf(e)) if (!Object.hasOwn(routes, route)) errors.push(`${e.id} has unknown route ${route}`);
+    if (e.scenario !== undefined) {
+      const scenario = Object.hasOwn(scenarios, e.scenario) ? scenarios[e.scenario] : null;
+      if (!scenario) errors.push(`${e.id} has unknown scenario ${e.scenario}`);
+      else if (e.dlc !== scenario.dlc || e.route) errors.push(`${e.id} has conflicting scenario scope`);
+    }
     if (e.dlc !== undefined && ![1, 2, 3].includes(e.dlc)) errors.push(`${e.id} has unknown DLC ${e.dlc}`);
     if (e.close !== undefined && ![1, 2, 3].includes(e.close)) errors.push(`${e.id} has unknown closeness ${e.close}`);
     if (e.makeshift !== undefined && (typeof e.makeshift !== "boolean" || e.type !== "contract")) errors.push(`${e.id} has a makeshift flag off a contract`);
@@ -34,13 +40,13 @@ export function validateAtlas({ characters, relationships, sources, routes, type
     if (!e.sources?.length || e.sources.some(s => !Object.hasOwn(sources, s))) errors.push(`${e.id} lacks a known source`);
     if (Boolean(e.where) !== Boolean(e.sources?.includes("game-text"))) errors.push(`${e.id} needs a scene with in-game text, and only then`);
     for (const route of e.route ? routesOf(e) : [""]) {
-      const key = [[e.a, e.b].sort().join("|"), route, e.type].join("|");
+      const key = [[e.a, e.b].sort().join("|"), route, e.dlc ?? "", e.scenario ?? "", e.type].join("|");
       if (seen.has(key)) errors.push(`${e.id} repeats a pair in the same scope`);
       seen.add(key);
     }
   }
-  // Everyone must be reachable without choosing an ending.
-  const reached = distances(characters, onRoute(relationships, null), focus);
+  // Integrity is global; a character may exist only in a DLC or branch.
+  const reached = distances(characters, relationships, focus);
   for (const id of ids) if (!reached.has(id)) errors.push(`${id} is not connected`);
   return errors;
 }
@@ -62,11 +68,25 @@ export function distances(characters, relationships, focus) {
 
 export const routesOf = edge => edge.route ? [edge.route].flat() : [];
 
-// What one view shows: everything shared, and the chosen ending's own links.
-// Endings exclude each other, so no view ever mixes them.
-export const onRoute = (relationships, route) => relationships.filter(e => !e.route || routesOf(e).includes(route));
-
-export function scopeText(edge, routes) {
+// No general DLC events are silently attributed to an alternate faction ending.
+export const sharedEdge = e => !e.route && !e.dlc && !e.scenario;
+export function inScope(relationships, context = "", scenario = "") {
+  if (context === "all") return relationships.slice();
+  if (!context) return relationships.filter(sharedEdge);
+  if (context === "base-events" || context === "boss")
+    return relationships.filter(e => !e.route && !e.dlc && e.scenario === (context === "boss" ? "boss" : scenario === "servant-control" ? scenario : "base-events"));
+  if (["dlc1", "dlc2", "dlc3"].includes(context)) {
+    const dlc = Number(context.at(-1));
+    if (dlc === 1 && !scenario) return relationships.filter(e => e.dlc === 1 && !e.route);
+    if (scenario && (dlc !== 1 || !/^keian-(saber|rider|berserker|archer|lancer|assassin|caster)$/.test(scenario))) return [];
+    return relationships.filter(e => e.dlc === dlc && !e.route && (scenario ? e.scenario === scenario : !e.scenario));
+  }
+  if (!Object.hasOwn(catalogue.ROUTES, context)) return [];
+  return relationships.filter(e => sharedEdge(e) || (!e.dlc && !e.scenario && routesOf(e).includes(context)));
+}
+export const onRoute = (relationships, route) => inScope(relationships, route);
+export function scopeText(edge, routes, scenarios = catalogue.SCENARIOS ?? {}) {
+  if (edge.scenario) return scenarios[edge.scenario]?.label ?? edge.scenario;
   if (edge.route) return routesOf(edge).map(route => routes[route]).join(", ");
   return edge.dlc ? `DLC ${edge.dlc}` : "";
 }
@@ -74,7 +94,7 @@ export function scopeText(edge, routes) {
 // Broad bands, never an exact order: the nearest link between the two counts,
 // and a link that holds on one route or in one DLC only counts one band lower.
 export function closeness(edge) {
-  return edge.close ?? Math.min(3, CLOSENESS[edge.type] + (edge.route || edge.dlc ? 1 : 0));
+  return edge.close ?? Math.min(3, CLOSENESS[edge.type] + (edge.route || edge.dlc || edge.scenario ? 1 : 0));
 }
 
 export const groupOf = c => Object.keys(GROUPS).find(group => GROUPS[group].kinds.includes(c.kind));
@@ -83,7 +103,7 @@ export const markOf = c => c.also ?? (Object.hasOwn(MARKS, c.kind) ? c.kind : nu
 // The original seven pairs: contracts that hold on every route.
 export function partners(relationships) {
   const pairs = new Map();
-  for (const e of relationships) if (e.type === "contract" && !e.route && !e.dlc) pairs.set(e.a, e.b).set(e.b, e.a);
+  for (const e of relationships) if (e.type === "contract" && sharedEdge(e)) pairs.set(e.a, e.b).set(e.b, e.a);
   return pairs;
 }
 
@@ -92,191 +112,144 @@ export function dyads(relationships) {
   const order = new Map();
   const found = [];
   for (const e of relationships) {
-    if (e.type !== "contract" || e.route || e.dlc) continue;
+    if (e.type !== "contract" || !sharedEdge(e)) continue;
     if (!order.has(e.a)) order.set(e.a, found.length);
     found.push({ a: e.a, b: e.b, edge: e });
   }
   return found.sort((m, n) => order.get(m.a) - order.get(n.a));
 }
 
-const TURN = 2 * Math.PI;
-const MIN_ARC = 152;          // generous space between neighbours on a closeness ring
-const BAND_BASE = [0, 196, 320, 448];
-const RING_GAP = 148;
-const CONTEXT_GAP = 136;
-const CONTEXT_ARC = 140;
-const MAX_CONTEXT = 12;
-const EDGE_CLEAR = 58;        // keep a focus link clear of unmarked discs
-// The sizes below mirror atlas.css: focus, direct neighbour, one-hop context.
-// A node occupies its portrait disc and the name strip beneath it.
-const SIZES = {
-  0: { radius: 48, labelHalf: 80, labelHeight: 26 },
-  1: { radius: 30, labelHalf: 70, labelHeight: 22 },
-  2: { radius: 24, labelHalf: 56, labelHeight: 18 },
-};
-export const LOW_DEGREE = 3;
 
-// How far two placed nodes (discs plus name strips beneath them) crowd each other.
-function boxGap(ax, ay, ahw, top, bottom, bx, by, bhw, btop, bbottom, margin) {
-  const ox = Math.min(ax + ahw, bx + bhw) - Math.max(ax - ahw, bx - bhw);
-  const oy = Math.min(bottom, bbottom) - Math.max(top, btop);
-  if (ox > -margin && oy > -margin) return Math.max(0, ox + margin) * Math.max(0, oy + margin);
-  return 0;
-}
-function discStripGap(cx, cy, r, x, hw, top, bottom) {
-  const nx = Math.max(x - hw, Math.min(cx, x + hw));
-  const ny = Math.max(top, Math.min(cy, bottom));
-  return Math.hypot(cx - nx, cy - ny) - r;
-}
-function crowding(a, b) {
-  const sa = SIZES[a.level], sb = SIZES[b.level];
-  let cost = 0;
-  const discs = Math.hypot(a.x - b.x, a.y - b.y) - sa.radius - sb.radius;
-  if (discs < 28) cost += (28 - discs) ** 2 * 14;
-  const gapA = discStripGap(b.x, b.y, sb.radius, a.x, sa.labelHalf, a.y + sa.radius, a.y + sa.radius + sa.labelHeight);
-  if (gapA < 12) cost += (12 - gapA) ** 2 * 16;
-  const gapB = discStripGap(a.x, a.y, sa.radius, b.x, sb.labelHalf, b.y + sb.radius, b.y + sb.radius + sb.labelHeight);
-  if (gapB < 12) cost += (12 - gapB) ** 2 * 16;
-  const strips = boxGap(
-    a.x, a.y, sa.labelHalf, a.y + sa.radius, a.y + sa.radius + sa.labelHeight,
-    b.x, b.y, sb.labelHalf, b.y + sb.radius, b.y + sb.radius + sb.labelHeight, 10,
-  );
-  if (strips) cost += strips * 2.2;
-  return cost;
-}
-
-// The focus constellation: the focused character and their direct neighbours,
-// on concentric rings by closeness. A focus with at most LOW_DEGREE direct
-// links also receives a muted outer ring of one-hop context (characters beyond
-// the direct links), so the stage does not read as empty. The result is
-// deterministic and covers only characters whose position is returned.
-export function constellationLayout(characters, relationships, focus, { aspect = 1.5, contextLimit = MAX_CONTEXT } = {}) {
-  const id = new Map(characters.map((c, i) => [c.id, c]));
-  const index = new Map(characters.map((c, i) => [c.id, i]));
-  const groups = Object.keys(GROUPS);
-  const rank = key => {
-    const c = id.get(key);
-    return c ? groups.indexOf(groupOf(c)) : groups.length;
-  };
-  const sortIds = ids => [...ids].sort((m, n) => rank(m) - rank(n) || (index.get(m) ?? 0) - (index.get(n) ?? 0));
-
-  const adjacency = new Map(characters.map(c => [c.id, []]));
+// Deterministic, topology-first bounded Fruchterman–Reingold-inspired
+// layout, not a full ForceAtlas2 or stress-majorization implementation.
+// The four fixed seeds keep the settled network stable; crossings and
+// footprint-aware packing choose among the candidates. No focal character.
+function graphOf(characters, relationships) {
+  const active = new Set(relationships.flatMap(e => [e.a, e.b]));
+  const cast = characters.filter(c => active.has(c.id));
+  const index = new Map(cast.map((c,i) => [c.id,i]));
+  const adjacent = cast.map(() => new Set()), pairs = new Map();
   for (const e of relationships) {
-    if (!id.has(e.a) || !id.has(e.b)) continue;
-    adjacency.get(e.a).push(e);
-    adjacency.get(e.b).push(e);
+    const a=index.get(e.a), b=index.get(e.b);
+    if(a===undefined || b===undefined || a===b) continue;
+    adjacent[a].add(b); adjacent[b].add(a);
+    const key=Math.min(a,b)+":"+Math.max(a,b);
+    const weight=e.type==="contract"?1.65:closeness(e)===1?1.28:1;
+    if(!pairs.has(key)||pairs.get(key).weight<weight) pairs.set(key,{a,b,weight});
   }
-
-  // Each neighbour takes the closest band among its links to the focus.
-  const direct = new Map();
-  for (const e of adjacency.get(focus) ?? []) {
-    const other = e.a === focus ? e.b : e.a;
-    if (other === focus || !id.has(other)) continue;
-    const band = closeness(e);
-    direct.set(other, Math.min(direct.get(other) ?? 3, band));
+  const radii=cast.map((c,i)=>Math.min(47,19+7.8*(Math.sqrt(adjacent[i].size)-1)));
+  return {cast,index,adjacent,pairs:[...pairs.values()],radii};
+}
+function geometry(pts,radii){
+  let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
+  for(let i=0;i<pts.length;i++){
+    const p=pts[i], rad=radii[i], half=Math.max(rad,70);
+    l=Math.min(l,p.x-half);r=Math.max(r,p.x+half);t=Math.min(t,p.y-rad);b=Math.max(b,p.y+rad+22);
   }
-
-  const buckets = new Map([1, 2, 3].map(band => [band, []]));
-  for (const key of sortIds(direct.keys())) buckets.get(direct.get(key)).push(key);
-  const present = [1, 2, 3].filter(band => buckets.get(band).length);
-
-  // A gentle elliptical stretch keeps inner bands nearer than outer bands at
-  // every aspect ratio, while still using the width of a full-page canvas.
-  const root = Math.max(0.95, Math.min(1.22, 1 + (Math.max(0.72, Math.min(2.2, aspect)) - 1) * 0.18));
-  const stretchX = root, stretchY = 1 / root;
-  const at = (angle, radius) => ({ x: Math.sin(angle) * radius * stretchX, y: -Math.cos(angle) * radius * stretchY });
-
-  const radii = new Map();
-  let reach = 0;
-  for (const band of present) {
-    const count = buckets.get(band).length;
-    const fit = (count * MIN_ARC) / TURN;
-    const radius = Math.max(BAND_BASE[band], fit, reach ? reach + RING_GAP : 0);
-    radii.set(band, radius);
-    reach = radius;
+  return {l,r,t,b,w:r-l,h:b-t};
+}
+function separate(pts,radii, sweeps=48){
+  for(let s=0;s<sweeps;s++){
+    let collision=false;
+    for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){
+      const a=pts[i],b=pts[j],dx=b.x-a.x,dy=b.y-a.y;
+      const ox=144-Math.abs(dx),oy=radii[i]+radii[j]+35-Math.abs(dy);
+      if(ox<=0||oy<=0)continue;
+      collision=true;
+      if(ox<oy){const v=(dx<0?-1:1)*(ox+.2)/2;a.x-=v;b.x+=v;}
+      else{const v=(dy<0?-1:1)*(oy+.2)/2;a.y-=v;b.y+=v;}
+    }
+    if(!collision)break;
   }
-
-  // Place each ring at the rotation that keeps names clear of each other and
-  // the focus-to-ring links clearest of the portraits already placed inside.
-  const placed = [{ key: focus, x: 0, y: 0, level: 0 }];
-  const position = new Map([[focus, { x: 0, y: 0 }]]);
-  const band = new Map();
-  const level = new Map([[focus, 0]]);
-  const placeRing = (ids, radius, ringLevel = 1) => {
-    const count = ids.length;
-    let best = null;
-    for (let step = 0; step < 72; step++) {
-      const start = (step / 72) * TURN;
-      const points = ids.map((key, i) => ({ key, level: ringLevel, ...at(start + (i * TURN) / count, radius) }));
-      let cost = 0;
-      for (let i = 0; i < points.length; i++) {
-        const point = points[i];
-        for (const other of placed) {
-          cost += crowding(point, other);
-          if (ringLevel !== 1) continue;
-          const length2 = point.x * point.x + point.y * point.y || 1;
-          const t = Math.max(0, Math.min(1, (other.x * point.x + other.y * point.y) / length2));
-          const gap = Math.hypot(point.x * t - other.x, point.y * t - other.y);
-          if (gap < EDGE_CLEAR) cost += (EDGE_CLEAR - gap) ** 2 * 8;
-        }
-        for (let j = i + 1; j < points.length; j++) cost += crowding(point, points[j]);
+}
+function crossings(pts, pairs) {
+  const cross=(a,b,c)=> (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+  let hits=0;
+  for(let i=0;i<pairs.length;i++)for(let j=i+1;j<pairs.length;j++){
+    const a=pairs[i],b=pairs[j];
+    if(a.a===b.a||a.a===b.b||a.b===b.a||a.b===b.b)continue;
+    if(cross(pts[a.a],pts[a.b],pts[b.a])*cross(pts[a.a],pts[a.b],pts[b.b])<0&&cross(pts[b.a],pts[b.b],pts[a.a])*cross(pts[b.a],pts[b.b],pts[a.b])<0)hits++;
+  }
+  return hits;
+}
+function seededPositions(n, seed){
+  let state=seed>>>0;
+  const rnd=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296;};
+  const span=105*Math.sqrt(n);
+  return Array.from({length:n},()=>({x:(rnd()-.5)*span,y:(rnd()-.5)*span}));
+}
+function topologicalLayout(characters,relationships,{aspect=1.6}={}){
+  const g=graphOf(characters,relationships), {cast,adjacent,pairs,radii}=g,n=cast.length;
+  if(!n)return {position:new Map(),radii:new Map(),degree:new Map()};
+  if(n===1)return {position:new Map([[cast[0].id,{x:0,y:0}]]),radii:new Map([[cast[0].id,radii[0]]]),degree:new Map([[cast[0].id,0]])};
+  let best=null;
+  const k=n<9?125:138, desiredAspect=n<9?Math.min(1.25,aspect):Math.max(.62,Math.min(1.65,aspect));
+  for(let run=0;run<4;run++){
+    const pts=seededPositions(n,12345+run*5521);
+    for(let tick=0;tick<220;tick++){
+      const delta=pts.map(p=>({x:-p.x*.075,y:-p.y*.075}));
+      for(let i=0;i<n;i++) for(let j=i+1;j<n;j++){
+        const dx=pts[j].x-pts[i].x||.001,dy=pts[j].y-pts[i].y||.001,d=Math.hypot(dx,dy);
+        const force=k*k/d;
+        delta[i].x-=dx/d*force;delta[i].y-=dy/d*force;
+        delta[j].x+=dx/d*force;delta[j].y+=dy/d*force;
       }
-      if (!best || cost < best.cost - 1e-6) best = { cost, points };
-    }
-    for (const point of best.points) {
-      position.set(point.key, { x: point.x, y: point.y });
-      placed.push(point);
-    }
-  };
-  for (const bandNumber of present) {
-    const ids = buckets.get(bandNumber);
-    for (const key of ids) { band.set(key, bandNumber); level.set(key, 1); }
-    placeRing(ids, radii.get(bandNumber), 1);
-  }
-
-  // A sparse focus would leave an empty canvas: show one-hop context, muted.
-  let context = [];
-  if (direct.size <= LOW_DEGREE) {
-    const second = new Map();
-    for (const key of direct.keys()) for (const e of adjacency.get(key) ?? []) {
-      const other = e.a === key ? e.b : e.a;
-      if (other === focus || direct.has(other) || !id.has(other)) continue;
-      second.set(other, (second.get(other) ?? 0) + 1);
-    }
-    const ordered = [...second.keys()].sort((m, n) => second.get(n) - second.get(m) || rank(m) - rank(n) || index.get(m) - index.get(n));
-    // Keep the busiest bridges first; ties already fall back to cast order.
-    context = ordered.slice(0, Math.max(0, contextLimit));
-  }
-  let contextRadius = 0;
-  if (context.length) {
-    const fit = (context.length * CONTEXT_ARC) / TURN;
-    contextRadius = Math.max(reach ? reach + CONTEXT_GAP : CONTEXT_GAP, fit, 280);
-    let best = null;
-    for (let step = 0; step < 72; step++) {
-      const start = (step / 72) * TURN;
-      const points = context.map((key, i) => ({ key, level: 2, ...at(start + (i * TURN) / context.length, contextRadius) }));
-      let cost = 0;
-      for (let i = 0; i < points.length; i++) {
-        for (const other of placed) cost += crowding(points[i], other);
-        for (let j = i + 1; j < points.length; j++) cost += crowding(points[i], points[j]);
+      for(const e of pairs){
+        const a=pts[e.a],b=pts[e.b],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;
+        const f=d*d/k*e.weight/d;
+        delta[e.a].x+=dx*f;delta[e.a].y+=dy*f;delta[e.b].x-=dx*f;delta[e.b].y-=dy*f;
       }
-      if (!best || cost < best.cost - 1e-6) best = { cost, points };
+      const temp=k*.28*(1-tick/220)+.25;
+      for(let i=0;i<n;i++){
+        const v=delta[i],d=Math.hypot(v.x,v.y)||1,step=Math.min(temp,d*.08);
+        pts[i].x+=v.x/d*step;pts[i].y+=v.y/d*step;
+      }
     }
-    for (const point of best.points) {
-      position.set(point.key, { x: point.x, y: point.y });
-      level.set(point.key, 2);
+    // Orient rather than stretch: prefer the rotation closest to a compact,
+    // screen-aware aspect. A principal axis alone is poor for small graphs.
+    const cx=pts.reduce((s,p)=>s+p.x,0)/n,cy=pts.reduce((s,p)=>s+p.y,0)/n;
+    for(const p of pts){p.x-=cx;p.y-=cy;}
+    let oriented=null;
+    for(let j=0;j<12;j++){
+      const angle=j*Math.PI/12, cos=Math.cos(angle),sin=Math.sin(angle);
+      const p=pts.map(q=>({x:cos*q.x-sin*q.y,y:sin*q.x+cos*q.y}));separate(p,radii,30);
+      const box=geometry(p,radii);
+      const cost=Math.abs(Math.log(box.w/box.h/desiredAspect)) + Math.sqrt(box.w*box.h)/4000;
+      if(!oriented||cost<oriented.cost)oriented={p,box,cost};
     }
-    reach = Math.max(reach, contextRadius);
+    const pp=oriented.p, box=geometry(pp,radii);
+    const cross=crossings(pp,pairs),mean=pairs.reduce((s,e)=>s+Math.hypot(pp[e.a].x-pp[e.b].x,pp[e.a].y-pp[e.b].y),0)/Math.max(1,pairs.length);
+    const energy=cross*2+mean*.045+Math.sqrt(box.w*box.h)*.02+oriented.cost*20;
+    if(!best||energy<best.energy)best={pts:pp,energy};
   }
+  // A small expansion along the shorter screen axis, never a compression.
+  // Cap at 18% instead of stretching the graph to the entire viewport.
+  const box=geometry(best.pts,radii), goal=Math.max(.62,Math.min(1.65,aspect));
+  const sx=box.w/box.h<goal?Math.min(1.18,goal*box.h/box.w):1;
+  const sy=box.w/box.h>goal?Math.min(1.18,box.w/(goal*box.h)):1;
+  return {position:new Map(cast.map((c,i)=>[c.id,{x:best.pts[i].x*sx,y:best.pts[i].y*sy}])),radii:new Map(cast.map((c,i)=>[c.id,radii[i]])),degree:new Map(cast.map((c,i)=>[c.id,adjacent[i].size]))};
+}
 
-  const directOrder = present.flatMap(bandNumber => buckets.get(bandNumber));
-  const rings = present.map(bandNumber => ({
-    band: bandNumber, radius: radii.get(bandNumber), count: buckets.get(bandNumber).length,
-  }));
-  return {
-    position, level, band, rings, context, contextRadius,
-    direct: directOrder, stretchX, stretchY, at, reach, focus,
-  };
+/** Distinct pairs and documented records are separate quantities. */
+export function networkStats(relationships){
+  return {records:relationships.length, pairs:new Set(relationships.map(e=>[e.a,e.b].sort().join("|"))).size,
+    characters:new Set(relationships.flatMap(e=>[e.a,e.b])).size};
+}
+export const DLC_LABELS={1:"Keian Command Championship",2:"Yagyu Sword Chronicles",3:"Bailong and the Crimson Demon"};
+export function recordContext(edge, routes=catalogue.ROUTES, scenarios=catalogue.SCENARIOS){
+  if(edge.scenario) return (edge.dlc?DLC_LABELS[edge.dlc]+" · ":"")+(scenarios[edge.scenario]?.label??edge.scenario);
+  if(edge.route) return routesOf(edge).map(route=>routes[route]).join(", ");
+  return edge.dlc?DLC_LABELS[edge.dlc]:"Shared story";
+}
+export function overviewLayout(characters,relationships,{aspect=1.6, anchor=null}={}){
+  const g=graphOf(characters,relationships);
+  // Dense main-story contexts are the same map with inactive nodes removed.
+  // Degrees and sizes are always recalculated from the selected records.
+  if(anchor && g.cast.length>=20 && g.cast.every(c=>anchor.position.has(c.id))){
+    return {position:new Map(g.cast.map(c=>[c.id,anchor.position.get(c.id)])),
+      radii:new Map(g.cast.map((c,i)=>[c.id,g.radii[i]])),degree:new Map(g.cast.map((c,i)=>[c.id,g.adjacent[i].size]))};
+  }
+  return topologicalLayout(characters,relationships,{aspect});
 }
 
 function span(x, y) { return Math.sqrt(x * x + y * y); }
@@ -333,7 +306,7 @@ export function obstruction(edge, bend, position, radius = 34) {
   let sum = 0;
   for (const [id, o] of position) {
     if (id === edge.a || id === edge.b) continue;
-    const reach = o.x === 0 && o.y === 0 ? radius + 20 : radius;
+    const reach = radius instanceof Map ? (radius.get(id) ?? 34) + 5 : radius;
     let nearest = Infinity;
     for (let i = 1; i < 40; i++) {
       const at = pointAt(line, i / 40);
@@ -347,7 +320,7 @@ export function obstruction(edge, bend, position, radius = 34) {
 // The gentlest curve that clears everyone else. Two relationships between the
 // same pair always bow apart, and the shift stays modest so links never read
 // as detours through a third character.
-export function chooseBends(relationships, position) {
+export function chooseBends(relationships, position, radii = 34) {
   const pairs = new Map();
   for (const e of relationships) {
     if (!position.has(e.a) || !position.has(e.b)) continue;
@@ -357,10 +330,10 @@ export function chooseBends(relationships, position) {
   const bends = new Map();
   for (const group of pairs.values()) {
     const shifts = [0, 10, -10, 20, -20, 30, -30, 42, -42, 56, -56, 72, -72, 90, -90, 112, -112];
-    const offset = i => group.length > 1 ? (i ? 14 : -14) : 0;
+    const offset = i => (i - (group.length - 1) / 2) * 24;
     let best = null;
     for (const shift of shifts) {
-      const cost = group.reduce((sum, e, i) => sum + obstruction(e, shift + offset(i), position), 0) + Math.abs(shift) * 0.02;
+      const cost = group.reduce((sum, e, i) => sum + obstruction(e, shift + offset(i), position, radii), 0) + Math.abs(shift) * 0.02;
       if (!best || cost < best.cost) best = { cost, shift };
     }
     group.forEach((e, i) => bends.set(e.id, best.shift + offset(i)));
