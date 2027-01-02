@@ -848,7 +848,7 @@ test("Legend About exposes all five research references without external page re
 test("default spoiler protection preserves the Shared Story graph while masking identity and evidence surfaces",async()=>{
   const {context,page,problems}=await open({spoilerSafe:true});
   const rendered=()=>page.evaluate(()=>[document.body.innerText,...document.querySelectorAll("*")].flatMap(e=>typeof e==="string"?[e]:["aria-label","aria-description","title","alt","data-id","data-a","data-b","data-person","data-edge","data-record","data-dyad","href","src"].map(a=>e.getAttribute(a)||"")).join("\n"));
-  const forbidden=/Yamato Takeru|Ototachibana|ototachibana|Raikou|Ushi Gozen|ushi-gozen|Hieda-no-Are|Kouga Saburou|Zhou Yu|Jeanne d.Arc|Kiso Yoshinaka|Samson|Gilgamesh|Ibuki-Douji|Munenori|Zhao Yun|Kishimojin|Yagyu Sword Chronicles|Bailong and the Crimson Demon|Entreat the Darkness|Spouses in life|Possession|Tends his poison|Makeshift contract|Rogue Ruler/i;
+  const forbidden=/Yamato Takeru|Ototachibana|ototachibana|Raikou|Ushi Gozen|ushi-gozen|Hieda-no-Are|Kouga Saburou|Zhou Yu|Jeanne d.Arc|Kiso Yoshinaka|Samson|Arjuna|C[úu] Chulainn|Tamamo Aria|Circe|Li Shuwen|Gilgamesh|Ibuki-Douji|Munenori|Zhao Yun|Kishimojin|Yagyu Sword Chronicles|Bailong and the Crimson Demon|Entreat the Darkness|Spouses in life|Possession|Tends his poison|Makeshift contract|Rogue Ruler/i;
   assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
   assert.equal(await page.locator("#mobile-context option").count(),1);
   assert.equal(await page.locator("#routes input").count(),1);
@@ -873,7 +873,7 @@ test("default spoiler protection preserves the Shared Story graph while masking 
   assert.match(await page.locator("#map-inspector-name").innerText(),/^Hidden character/);
   assert.ok(await page.locator("#map-portrait.is-obscured").count());
   assert.ok(await page.locator("#map-evidence .map-evidence-link").count()>0);
-  assert.ok(await page.locator("#map-evidence .map-record-label").evaluateAll(es=>es.every(e=>e.textContent==="Hidden relationship")));
+  assert.ok(await page.locator("#map-evidence .map-record-label").evaluateAll(es=>es.every(e=>e.textContent==="Details withheld")));
   await page.locator("#map-evidence .map-evidence-link").first().click();
   assert.match(await page.locator("#relation").innerText(),/concealed by spoiler protection/);
   assert.equal(await page.locator("#relation a").count(),0);
@@ -1004,6 +1004,72 @@ test("revealed and protected Shared Story have identical node geometry and edge 
     await page.locator("#nodes .node").first().waitFor();
     const fullGraph=await snapshot(false);
     assert.deepEqual(protectedGraph,fullGraph,"same stage, camera, positions, degree radii, edge endpoints and paths at "+viewport.width);
+    assert.deepEqual(problems,[]);await context.close();
+  }
+});
+
+test("faction badges attach only to seven verified class connectors, and Keian tags are optional and scoped",async()=>{
+  const {context,page,problems}=await open({viewport:{width:1920,height:1080}});
+  assert.equal(await page.locator("#connector-labels .faction-label").count(),7);
+  const labels=await page.locator("#connector-labels .faction-label").allTextContents();
+  assert.deepEqual(labels.sort(),["Archer","Assassin","Berserker ≈","Caster","Lancer","Rider","Saber"]);
+  assert.ok(await page.locator("#connector-labels .faction-label:visible").count()>=6);
+  await page.locator('#routes input[value="light"]').check();
+  assert.match(await page.locator("#aggregate-note").innerText(),/9 ending-specific records · 57 shared records. 5 new pairs, 4 existing pairs with added records/);
+  assert.equal(await page.locator("#context-key").isVisible(),true);
+  await page.locator('#routes input[value="dlc1"]').check();
+  assert.equal(await page.locator("#outcome-tags").isVisible(),true);
+  assert.equal(await page.locator(".outcome-label:visible").count(),0);
+  const before=await drawn(page);
+  await page.locator("#outcome-tags").check();
+  assert.ok(await page.locator(".outcome-label:visible").count()>0);
+  assert.deepEqual(await drawn(page),before);
+  await page.locator('[data-faction="keian-caster"].championship-chip').click();
+  assert.deepEqual(await drawn(page),before);
+  assert.match(await page.locator("#championship-description").innerText(),/special/i);
+  assert.deepEqual(problems,[]);await context.close();
+});
+test("spoiler-protected edge hover stays silent and pinned evidence is generic; all classes stay searchable",async()=>{
+  const {context,page,problems}=await open({spoilerSafe:true});
+  await openCast(page);
+  for(const [name,count] of [["Arjuna","0"],["Rogue Archer","1"],["Tamamo Aria","0"],["Rogue Rider","1"],["Circe","0"],["Rogue Caster","1"]]){
+    await page.locator("#cast-search").fill(name);
+    assert.equal(await page.locator("#cast-count").innerText(),count,name);
+  }
+  await page.locator("#clear-cast-search").click();
+  await page.locator("#cast-close").click();
+  const id=await page.locator("#edges .edge.is-protected:not([hidden])").first().getAttribute("data-id");
+  const spot=await onLine(page,id);
+  await page.mouse.move(...spot);
+  assert.equal(await page.locator("#relation").isVisible(),false);
+  await page.locator('#nodes .node[data-id^="hidden-character"]').first().focus();
+  await page.keyboard.press("Enter");await page.keyboard.press("i");
+  assert.match(await page.locator("#relation").innerText(),/Protected relationship/);
+  assert.doesNotMatch(await page.locator("#relation").innerText(),/Hidden character/);
+  assert.deepEqual(problems,[]);await context.close();
+});
+test("small-viewport node captions avoid other portrait discs and reveal by zoom or focus",async()=>{
+  for(const viewport of [{width:320,height:568},{width:844,height:390}]){
+    const {context,page,problems}=await open({viewport});
+    const overlaps=await page.evaluate(()=>{
+      const entries=[...document.querySelectorAll("#nodes .node")];
+      let n=0;
+      for(const entry of entries){
+        const label=entry.querySelector(".node-name"),b=label.getBoundingClientRect();
+        if(label.hidden||getComputedStyle(label).visibility==="hidden")continue;
+        for(const other of entries){
+          if(entry===other)continue;
+          const f=other.querySelector(".node-face").getBoundingClientRect(),r=f.width/2,x=f.left+r,y=f.top+r;
+          if(Math.hypot(Math.max(b.left-x,0,x-b.right),Math.max(b.top-y,0,y-b.bottom))<r-0.5)n++;
+        }
+      }
+      return n;
+    });
+    assert.equal(overlaps,0,JSON.stringify(viewport));
+    const hidden=page.locator("#nodes .node:has(.node-name.is-thinned)").first();
+    if(await hidden.count()){
+      const id=await hidden.getAttribute("data-id");await node(page,id).focus();assert.equal(await node(page,id).locator(".node-name").evaluate(e=>getComputedStyle(e).visibility),"visible");
+    }
     assert.deepEqual(problems,[]);await context.close();
   }
 });

@@ -40,21 +40,21 @@ const known = {
   kaya:["kaya","Ogasawara Kaya","Kaya","Iori's sister","story","K",[]],
   "musashi-teacher":["iori-teacher","Miyamoto Musashi (Iori’s teacher)","Teacher Musashi","Swordsman","past","IT",[]],
   "crimson-codex":["crimson-codex","Crimson Codex","Crimson Codex","Living grimoire","story","Cx",[]],
-  // True names only when explicitly given in prerelease official material.
-  // All other class labels and permitted names are deliberately spelled out.
+  // All Servants use class-only names, even when a true name was promoted.
+  // Portrait eligibility is independently based on prerelease appearance.
   takeru:["class-saber","Saber","Saber","Servant","servant","S",[]],
   "zhou-yu":["class-archer","Archer","Archer","Servant","servant","A",[]],
   jeanne:["class-lancer","Lancer","Lancer","Servant","servant","L",[]],
   "ushi-gozen":["class-rider","Rider","Rider","Servant","servant","R",[]],
   are:["class-caster","Caster","Caster","Servant","servant","C",[]],
   saburou:["class-assassin","Assassin","Assassin","Servant","servant","As",[]],
-  "musashi-berserker":["class-berserker","Miyamoto Musashi","Musashi (Berserker)","Berserker-class Servant","servant","B",["Berserker"]],
+  "musashi-berserker":["class-berserker","Berserker","Berserker","Servant","servant","B",[]],
   yoshinaka:["rogue-saber","Rogue Saber","Rogue Saber","Rogue Servant","rogue","RS",[]],
-  arjuna:["rogue-archer","Arjuna","Arjuna","Rogue Archer","rogue","RA",["Rogue Archer"]],
-  "cu-chulainn":["rogue-lancer","Cú Chulainn","Cú Chulainn","Rogue Lancer","rogue","RL",["Rogue Lancer"]],
-  aria:["rogue-rider","Tamamo Aria","Aria","Rogue Rider","rogue","RR",["Rogue Rider"]],
-  circe:["rogue-caster","Circe","Circe","Rogue Caster","rogue","RC",["Rogue Caster"]],
-  "li-shuwen":["rogue-assassin","Li Shuwen","Li Shuwen","Rogue Assassin","rogue","RAs",["Rogue Assassin"]],
+  arjuna:["rogue-archer","Rogue Archer","Rogue Archer","Rogue Servant","rogue","RA",[]],
+  "cu-chulainn":["rogue-lancer","Rogue Lancer","Rogue Lancer","Rogue Servant","rogue","RL",[]],
+  aria:["rogue-rider","Rogue Rider","Rogue Rider","Rogue Servant","rogue","RR",[]],
+  circe:["rogue-caster","Rogue Caster","Rogue Caster","Rogue Servant","rogue","RC",[]],
+  "li-shuwen":["rogue-assassin","Rogue Assassin","Rogue Assassin","Rogue Servant","rogue","RAs",[]],
   samson:["rogue-berserker","Rogue Berserker","Rogue Berserker","Rogue Servant","rogue","RB",[]],
   gilgamesh:["boss-person","Boss","Boss","Character","story","?",[]],
 };

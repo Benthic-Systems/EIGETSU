@@ -108,13 +108,13 @@
     <div id="chapter-detail" class="atlas-chapter-detail" hidden>
       <label id="variant-label" for="scenario-select">Faction ending</label>
       <select id="scenario-select"></select>
-      <p id="outcome" hidden></p><div id="championship-chips" role="group" aria-label="Emphasize faction outcome" hidden></div><p id="championship-description" hidden></p>
+      <p id="outcome" hidden></p><div id="championship-chips" role="group" aria-label="Emphasize faction outcome" hidden></div><p id="championship-description" hidden></p><label id="outcome-tags-control" hidden><input id="outcome-tags" type="checkbox"> Outcome tags</label>
       <details id="championship-outcomes" class="atlas-menu" hidden><summary>Compare outcomes</summary><div class="atlas-panel"><p>These alternate outcomes are mutually exclusive, not a single timeline.</p><button id="championship-all" type="button" data-faction="" aria-pressed="true">All seven</button><ul id="championship-outcome-list"></ul></div></details>
     </div>
   </div>
   <header class="atlas-head">
     <div class="atlas-readout-focus"><strong id="stage-name">Shared story</strong><span id="stage-links"></span></div>
-    <p id="aggregate-note" class="atlas-aggregate-note" role="note">Names and details hidden; links can still hint at spoilers.</p>
+    <div class="atlas-context-detail"><p id="aggregate-note" class="atlas-aggregate-note" role="note">Names and details hidden; links can still hint at spoilers.</p><div id="context-key" class="context-key" hidden><span class="key-foundation"><i></i><span id="key-foundation"></span></span><span class="key-specific"><i></i><span id="key-specific"></span></span></div></div>
     <div class="atlas-tools" role="group" aria-label="Atlas panels">
       <button id="cast-toggle" type="button" aria-expanded="false" aria-controls="cast" title="Search the cast by name, alias or class">Cast</button>
       <button id="fullscreen" type="button" aria-label="Full window" title="Full window" aria-pressed="false">Full window</button>
@@ -136,16 +136,15 @@
       <details id="legend" class="atlas-menu">
         <summary title="Read the network legend">Legend</summary>
         <div class="atlas-panel">
-          <h3>Lines</h3><ul id="legend-list"></ul>
-          <h3>Markers</h3><ul id="legend-channels"></ul>
-          <h3>Characters</h3><div class="legend-size-example" aria-hidden="true"><i></i><i></i><i></i><span>Fewer → more distinct connections</span></div>
-          <p>Portrait size = distinct connections; colour = cast role. Distance is not relationship strength. Cast includes characters without links here.</p>
+          <details class="legend-section" open><summary>Relationship types</summary><ul id="legend-list"></ul></details>
+          <details class="legend-section" open><summary>Direction and narrative scope</summary><ul id="legend-channels"></ul></details>
+          <details class="legend-section"><summary>Reading the network</summary><div class="legend-size-example" aria-hidden="true"><i></i><i></i><i></i><span>Fewer → more distinct connections</span></div>
+          <p>Portrait size = distinct connections; colour = cast role. Distance is not relationship strength. Labels on contract connectors identify the class pairing, not the affiliations of nearby nodes. Cast includes characters without links here.</p></details><details class="legend-section"><summary>Character markers</summary>
           <div class="atlas-role-key"><span data-role="pair">Masters and paired Servants</span><span data-role="rogue">Rogues</span><span data-role="story">Supporting cast</span><span data-role="past">Iori's past</span><span data-role="dlc">DLC</span></div>
-          <h3>Portrait marks</h3>
-          <ul id="legend-marks"></ul>
-          <h3>Keyboard</h3><ul class="keyboard-key"><li>Arrows: pan</li><li>+/−: zoom</li><li>F: fit</li><li>0: reset</li><li>I: cycle evidence</li><li>Escape: dismiss</li></ul>
+          <ul id="legend-marks"></ul></details>
+          <details class="legend-section"><summary>Keyboard shortcuts</summary><ul class="keyboard-key"><li>Arrows: pan</li><li>+/−: zoom</li><li>F: fit</li><li>0: reset</li><li>I: cycle evidence</li><li>Escape: dismiss</li></ul></details>
           <details class="atlas-legend-method"><summary>About this map · Sources &amp; methodology</summary>
-          <p>Node size reflects distinct neighbours, not affection or canonical importance. Main endings retain Shared story positions and sizes. The layout is deterministic and topology-based; proximity does not establish a relationship.</p>
+          <p>Node size reflects distinct neighbours, not affection or canonical importance. Main endings retain Shared story positions and sizes. The deterministic layout uses documented class contracts as placement anchors, with unique graph affinities guiding independent cast. Connector labels identify verified Master–Servant pairings only; proximity neither establishes an affiliation nor a relationship.</p>
           <h3>Research references</h3>
           <ol id="atlas-references">
             <li><a href="https://mathbeveridge.github.io/publication/2016-network-of-thrones" target="_blank" rel="noopener noreferrer">Beveridge &amp; Shan (2016), <cite>Network of Thrones</cite></a><small>Visual inspiration for narrative networks.</small></li>
@@ -155,10 +154,10 @@
             <li><a href="https://arxiv.org/abs/2507.04852" target="_blank" rel="noopener noreferrer">Yan et al. (2025), <cite>Dialogue-Based Multi-Dimensional Relationship Extraction from Novels</cite> (CREDI)</a><small>Research inspiration for dialogue-grounded, multidimensional evidence retrieval.</small></li>
           </ol>
           <p>These references inform the design and evidence-review approach, not individual canonical claims. The relationship-retrieval papers were not reproduced or benchmarked here; each published link has its own source and context.</p><p>Select a character to highlight their direct links without moving the map. Select a line for its evidence; I cycles the links of the keyboard-focused character. Escape dismisses the evidence card.</p>
-          <p>The three main endings exclude each other. Each ending highlights records specific to its context while retaining the shared story. The Championship view combines its seven mutually exclusive faction outcomes for comparison, not as one timeline. Other DLC are separate. Every line and dossier record names its original context. Parallel lines represent separate records; select one to inspect the others.</p>
+          <p>Multiple records between the same pair are separate evidence entries, not necessarily new relationships; pair counts may overlap across contexts. The three main endings exclude each other. Each ending highlights records specific to its context while retaining the shared story. The Championship view combines its seven mutually exclusive faction outcomes for comparison, not as one timeline. Other DLC are separate. Every line and dossier record names its original context. Parallel lines represent separate records; select one to inspect the others.</p>
           <p id="atlas-scope">Based on <cite>Fate/Samurai Remnant</cite> and its DLC. The <cite>Fate/Grand Order</cite> collaboration is not included yet.</p>
           <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence and source links.</p>
-          <p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract, also written out as “makeshift”.</p>
+          <p>Outcome tags identify individual records belonging to a Championship scenario; multiple records may connect the same pair. The Caster outcome is a special scenario, not an ordinary tournament victory.</p><p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract, also written out as “makeshift”.</p>
           <p>Use Fit when some portraits are beyond the stage, Full window for an uninterrupted graph, and the Cast menu search to find a name, alias or class. Arrow keys pan; plus and minus zoom; 0 resets.</p><p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a>.</p></details>
         </div>
       </details>
@@ -184,6 +183,7 @@
         </svg>
         <div id="nodes" class="atlas-nodes"></div>
       </div>
+      <div id="connector-labels" class="connector-labels" aria-hidden="true"></div>
       <div id="relation" class="atlas-relation" role="group" aria-label="Relationship details" hidden></div>
       <p id="fullscreen-context" class="atlas-fullscreen-context" role="note"></p>
       <button id="exit-fullscreen" type="button" class="atlas-exit-fullscreen" hidden>Exit full window</button>

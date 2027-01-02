@@ -327,9 +327,9 @@ test("spoiler-safe projection preserves Shared Story topology while concealing n
   assert.equal(safe.RELATIONSHIPS.filter(e=>e.type==="contract").length,7);
   assert.equal(safe.RELATIONSHIPS.filter(e=>e.protected).length,47);
   const classes=safe.CHARACTERS.filter(c=>c.kind==="servant"||c.kind==="rogue");
-  const revealedNames=["Miyamoto Musashi","Arjuna","Cú Chulainn","Tamamo Aria","Circe","Li Shuwen"];
-  assert.ok(classes.every(c=>revealedNames.includes(c.name)||/^(Rogue )?(Saber|Archer|Lancer|Rider|Caster|Assassin|Berserker)$/.test(c.name)));
-  for(const name of revealedNames)assert.ok(classes.some(c=>c.name===name));
+  assert.equal(classes.length,14);
+  assert.ok(classes.every(c=>/^(Rogue )?(Saber|Archer|Lancer|Rider|Caster|Assassin|Berserker)$/.test(c.name)));
+  assert.ok(classes.every(c=>c.aliases.length===0&&c.name===c.short));
   assert.equal(safe.CHARACTERS.find(c=>c.id==="yasuhiro").name,"Tsuchimikado Yasuhiro");
   assert.ok(safe.CHARACTERS.find(c=>c.id===safe.geometry.characterIds.get("sukenoshin")).masked);
   assert.equal(safe.geometry.portraitIds.size,23);

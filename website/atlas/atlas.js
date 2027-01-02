@@ -119,6 +119,26 @@ const edges = RELATIONSHIPS.map(data => {
 });
 
 // ---- Characters ---------------------------------------------------------
+// Connector labels identify only documented ritual contract records. Other
+// cast members never acquire faction affiliation from layout proximity.
+const contractClass=new Map(dyads(catalogue.RELATIONSHIPS).map(({edge})=>[
+  spoilerSafe?safeCatalogue.geometry.recordIds.get(edge.id):edge.id,
+  edge.id.slice("contract-".length).replace(/^./,char=>char.toUpperCase()),
+]));
+const connectorLabels=new Map();
+const connectorLayer=$("connector-labels");
+for(const edge of edges){
+  const label=contractClass.get(edge.data.id);
+  const outcome=(!spoilerSafe&&edge.data.scenario?.startsWith("keian-"))?catalogue.SCENARIOS[edge.data.scenario]?.label:null;
+  if(!label&&!outcome)continue;
+  const badge=el("span",label?"connector-label faction-label":"connector-label outcome-label",
+    label?label+(edge.data.makeshift?" ≈":""):outcome.replace(/ faction$/,""));
+  badge.hidden=true;
+  connectorLayer.append(badge);
+  connectorLabels.set(edge,{badge,label,outcome});
+}
+let showOutcomeTags=false;
+$("outcome-tags").addEventListener("change",event=>{showOutcomeTags=event.target.checked;updateLabels();});
 const nodes = new Map(CHARACTERS.map(c => {
   const button = el("button", "node");
   button.type = "button";
@@ -138,8 +158,8 @@ const nodes = new Map(CHARACTERS.map(c => {
   button.addEventListener("click", () => selectOnMap(c.id));
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") setHover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") clearHover(c.id); });
-  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { reveal(c.id); setHover(c.id); } });
-  button.addEventListener("blur", () => clearHover(c.id));
+  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { reveal(c.id); setHover(c.id); } updateLabels(); });
+  button.addEventListener("blur", () => {clearHover(c.id);requestAnimationFrame(updateLabels);});
   return [c.id, { button, face, name }];
 }));
 
@@ -216,12 +236,13 @@ function renderCast() {
         row.dataset.dyad = `${a}|${b}`;
         if (edge.makeshift) row.dataset.makeshift = "true";
         row.setAttribute("role", "group");
-        row.setAttribute("aria-label", `${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${spoilerSafe?"ritual pairing":edge.makeshift ? "makeshift contract" : "formal contract"}`);
+        row.setAttribute("aria-label", `${contractClass.get(edge.id)} faction: ${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${spoilerSafe?"ritual pairing":edge.makeshift ? "makeshift contract" : "formal contract"}`);
         const bridge = el("span", "cast-bridge");
         bridge.setAttribute("aria-hidden", "true");
         bridge.append(bridgeSvg(edge.makeshift));
         const left = castButton(byId.get(a)), right = castButton(byId.get(b));
         row.append(left, bridge, right);
+        row.append(el("span","cast-faction-name",contractClass.get(edge.id)+" faction"));
         if (edge.makeshift) row.append(el("span", "cast-bridge-text", "\u2248 makeshift"));
         list.append(row);
         cast.set(a, { button: left, face: left.querySelector(".cast-face"), group: key });
@@ -517,8 +538,13 @@ function arrange(keepView = false, preservePin=false) {
   const note=$("aggregate-note");
   note.hidden=false;
   const specificCount=visible.filter(specific).length;
+  const keyPanel=$("context-key");
+  keyPanel.hidden=!(Object.hasOwn(ROUTES,route)||route==="dlc1");
+  $("key-foundation").textContent=route==="dlc1"?"Common setup":"Shared story";
+  $("key-specific").textContent=route==="dlc1"?"Outcome records":"Ending-specific";
+
   note.textContent=spoilerSafe?"Names and details hidden; links can still hint at spoilers.":route==="dlc1" ? championshipMessage(specificCount) :
-    Object.hasOwn(ROUTES,route) ? specificCount+" ending-specific records emphasized; shared story stays visible." :
+    Object.hasOwn(ROUTES,route) ? endingComparisonText(visible) :
     route==="boss" ? "Optional ending, shown on its own." : route==="base-events" ? "Not assigned to a main ending." : route.startsWith("dlc") ? "Separate DLC story." : "Choose an ending to highlight what it adds.";
   $("fullscreen-context").textContent=route==="dlc1" ? championshipFullscreen() :
     Object.hasOwn(ROUTES,route) ? contextLabels.get(route)+" — "+specificCount+" ending-specific records emphasized" :
@@ -534,6 +560,14 @@ function arrange(keepView = false, preservePin=false) {
   if(oldPinned?.on)pin(oldPinned,oldSource?.isConnected?oldSource:null);
 }
 
+function endingComparisonText(records){
+  const shared=records.filter(sharedEdge), local=records.filter(e=>!sharedEdge(e));
+  const foundation=networkStats(shared),specific=networkStats(local);
+  const pairs=edges=>new Set(edges.map(e=>[e.a,e.b].sort().join("|")));
+  const existing=pairs(shared),localPairs=pairs(local);
+  const newlyLinked=[...localPairs].filter(k=>!existing.has(k)).length;
+  return specific.records+" ending-specific records · "+foundation.records+" shared records. "+newlyLinked+" new pairs, "+(specific.pairs-newlyLinked)+" existing pairs with added records.";
+}
 function updateReadout(){
   const stat=networkStats(visible);
   $("stage-links").textContent=
@@ -584,13 +618,16 @@ function renderMapInspector() {
     section.append(el("h3","",label+" · "+members.length));
     for(const edge of members) {
       const key=edge.data.a===mapSelection?edge.data.b:edge.data.a, other=byId.get(key);
-      const row=el("div","map-row"),neighbor=el("button","map-neighbor",shortOf(other));
+      const row=el("div","map-row"),neighbor=el("button","map-neighbor");
+      const portrait=el("span","map-neighbor-face");portrait.dataset.personFace=key;portrait.setAttribute("aria-hidden","true");
+      paintDossierFace(portrait,key);
+      neighbor.append(portrait,el("span","map-neighbor-name",shortOf(other)));
       neighbor.type="button";neighbor.dataset.person=key;neighbor.title="Select "+nameOf(other);
       neighbor.addEventListener("click",()=>{selectOnMap(key);$("map-inspector-name").focus({preventScroll:true});});
       const btn=el("button","map-evidence-link");
       const direction=edge.data.directed?(edge.data.a===mapSelection?"Outgoing · ":"Incoming · "):"";
-      btn.append(el("span","map-record-label",edge.data.label),el("small","map-record-scope",direction+shownScope(edge)));
-      btn.type="button";btn.dataset.edge=edge.data.id;btn.title="Inspect source: "+edge.data.label;
+      btn.append(el("span","map-record-label",spoilerSafe&&edge.data.protected?"Details withheld":edge.data.label),el("small","map-record-scope",direction+shownScope(edge)));
+      btn.type="button";btn.dataset.edge=edge.data.id;btn.title=spoilerSafe&&edge.data.protected?"Protected record":"Inspect source: "+edge.data.label;
       btn.addEventListener("click",()=>{pin(edge,btn);relation.querySelector(".relation-close")?.focus({preventScroll:true});});
       row.dataset.record=edge.data.id;
       row.dataset.type=type;
@@ -656,11 +693,11 @@ for(const faction of (spoilerSafe?[]:factions)){
   const branch=el("button","championship-emphasis",entry.label);
   branch.type="button";branch.dataset.faction="keian-"+faction;branch.setAttribute("aria-pressed","false");
   branch.addEventListener("click",()=>chooseBranch(branch.dataset.faction));
-  item.append(branch,el("p","",entry.outcome));
+  item.append(branch,el("p","",(faction==="caster"?"Special Caster scenario, not an ordinary victory. ":"")+entry.outcome));
   $("championship-outcome-list").append(item);
 }
 function championshipMessage(count){
-  return "Seven mutually exclusive faction outcomes; "+(branchEmphasis?(catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized ("+count+" records); all outcomes remain visible."):(count+" outcome records emphasized."))+" Not a single timeline.";
+  return "Seven mutually exclusive faction outcomes; "+(branchEmphasis?(catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized ("+count+(count===1?" record":" records")+"); all outcomes remain visible."):(count+" outcome records emphasized."))+" Not a single timeline.";
 }
 function championshipFullscreen(){
   return branchEmphasis?"Championship - "+catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized; all outcomes visible":"Championship - seven mutually exclusive faction outcomes";
@@ -677,9 +714,9 @@ function chooseBranch(value,restoreFocus=true){
   for(const b of document.querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
   const count=visible.filter(isSpecific).length;
   $("aggregate-note").textContent=championshipMessage(count);
-  $("championship-description").textContent=branchEmphasis?catalogue.SCENARIOS[branchEmphasis]?.outcome:"";
+  $("championship-description").textContent=branchEmphasis?(branchEmphasis==="keian-caster"?"Special Caster scenario, not an ordinary victory. ":"")+catalogue.SCENARIOS[branchEmphasis]?.outcome:"";
   $("championship-description").hidden=!branchEmphasis;
-  if(mapSelection)renderMapInspector();refreshHighlight();
+  if(mapSelection)renderMapInspector();refreshHighlight();updateLabels();
   $("fullscreen-context").textContent=championshipFullscreen();
   $("championship-outcomes").open=false;
   if(restoreFocus&&!document.activeElement?.closest("#championship-chips"))$("championship-outcomes").querySelector("summary").focus({preventScroll:true});
@@ -688,6 +725,9 @@ $("championship-all").addEventListener("click",()=>chooseBranch(""));
 for(const faction of (spoilerSafe?[]:["",...factions.map(f=>"keian-"+f)])){
   const b=el("button","championship-chip",faction?faction.slice(6).replace(/^./,x=>x.toUpperCase())+(faction==="keian-caster"?" (special)":""):"All seven");
   b.type="button";b.dataset.faction=faction;b.setAttribute("aria-pressed",String(!faction));
+  const count=RELATIONSHIPS.filter(e=>e.dlc===1&&e.scenario&&(faction?e.scenario===faction:true)).length;
+  b.title=count+" outcome records";
+  b.append(el("small","outcome-count",String(count)));
   b.addEventListener("click",()=>chooseBranch(faction));$("championship-chips").append(b);
 }
 const mobileContext = $("mobile-context"), scenarioSelect = $("scenario-select");
@@ -698,6 +738,7 @@ function renderVariants() {
   $("chapter-detail").hidden = !tournament && !events;
   $("championship-chips").hidden=!tournament;
   $("championship-description").hidden=true;
+  $("outcome-tags-control").hidden=!tournament;
   $("variant-label").hidden = scenarioSelect.hidden = !events;
   $("championship-outcomes").hidden=!tournament;
   $("championship-outcomes").open=false;
@@ -789,32 +830,83 @@ function setView({ x, y, scale }, moving=false) {
   };
   world.style.setProperty("--map-hit-diameter", 28 / scale + "px");
   world.style.transform = `translate(${view.x.toFixed(1)}px, ${view.y.toFixed(1)}px) scale(${view.scale})`;
-  updateStatus();
+  updateLabels();updateStatus();
   placeRelation();
 }
 // Honest stage accounting: offstage characters are never silently missing.
 function updateLabels(){
+  if(!layout)return;
   const font=Math.max(11,Math.min(14,12.8*view.scale));
   world.style.setProperty("--screen-label-size",font/view.scale+"px");
   world.style.setProperty("--screen-label-gap",3/view.scale+"px");
   world.style.setProperty("--screen-label-padding",4/view.scale+"px");
-  const compact=stage.clientWidth<=900;
-  const rank=id=>(id===mapSelection?1000:0)+(adjacency.get(mapSelection)?.has(id)?100:0)+(layout.degree.get(id)||0);
-  const accepted=[];
-  const facePoints=[...shown].map(([id,point])=>({id,x:point.x*view.scale+view.x,y:point.y*view.scale+view.y}));
-  for(const [id,point] of [...shown].sort(([a],[b])=>rank(b)-rank(a)||a.localeCompare(b))){
-    const entry=nodes.get(id),label=entry.name, nearest=Math.min(...facePoints.filter(p=>p.id!==id).map(p=>Math.hypot(p.x-(point.x*view.scale+view.x),p.y-(point.y*view.scale+view.y))));
-    entry.button.style.setProperty("--map-hit-diameter",Math.max(0,Math.min(28,nearest-1))/view.scale+"px");
-    if(label.hidden)continue;
-    const x=point.x*view.scale+view.x,y=(point.y+radiusOf(id))*view.scale+view.y+3;
-    const half=label.offsetWidth*view.scale/2;
-    const shift=Math.max(0,half+4-x)-Math.max(0,x+half+4-stage.clientWidth);
-    label.style.translate=(shift/view.scale)+"px 0";
-    const box={l:x+shift-half,r:x+shift+half,t:y,b:y+font*1.35};
-    const collides=accepted.some(a=>box.l<a.r+3&&box.r>a.l-3&&box.t<a.b+2&&box.b>a.t-2);
-    label.classList.toggle("is-thinned",compact&&collides&&id!==mapSelection);
-    if(!compact||!collides||id===mapSelection)accepted.push(box);
+  const active=document.activeElement,focusId=active?.classList.contains("node")?active.dataset.id:null;
+  const rank=id=>(id===mapSelection?1000:0)+(id===focusId?2000:0)+(adjacency.get(mapSelection)?.has(id)?100:0)+(layout.degree.get(id)||0);
+  const accepted=[],writes=[];
+  const w=stage.clientWidth,h=stage.clientHeight;
+  const facePoints=[...shown].map(([id,point])=>({id,x:point.x*view.scale+view.x,y:point.y*view.scale+view.y,r:radiusOf(id)*view.scale}));
+  const overlap=(a,b)=>a.l<b.r+2&&a.r>b.l-2&&a.t<b.b+2&&a.b>b.t-2;
+  const overlapFace=(box,id)=>facePoints.some(p=>p.id!==id&&Math.hypot(
+    Math.max(box.l-p.x,0,p.x-box.r),Math.max(box.t-p.y,0,p.y-box.b))<p.r+2);
+  const inside=box=>box.l>=2&&box.r<=w-2&&box.t>=2&&box.b<=h-2;
+  const labelBox=(x,y,half,h)=>({l:x-half,r:x+half,t:y,b:y+h});
+  // Read dimensions in one batch, after exposing candidate connector badges,
+  // then calculate all placements and write once. Avoid repeated style/layout
+  // flushes during zoom or pan, which would make the readable labels costly.
+  const badges=[...connectorLabels].map(([edge,record])=>{
+    const {badge,label,outcome}=record;
+    const visible=edge.on&&(label||(route==="dlc1"&&showOutcomeTags&&outcome))&&shown.has(edge.data.a)&&shown.has(edge.data.b);
+    badge.hidden=!visible;
+    return {edge,badge,outcome,visible};
+  });
+  const badgeSizes=badges.map(r=>({...r,half:r.visible?r.badge.offsetWidth/2:0,height:r.visible?r.badge.offsetHeight:0}));
+  const names=[...shown].sort(([a],[b])=>rank(b)-rank(a)||a.localeCompare(b)).map(([id,point])=>{
+    const entry=nodes.get(id),label=entry.name;
+    return {id,point,entry,label,half:label.hidden?0:label.offsetWidth*view.scale/2,height:label.hidden?0:label.offsetHeight*view.scale,hidden:label.hidden};
+  });
+  // Give selected and keyboard-focused names first refusal.
+  const placeName=({id,point,entry,label,half,height,hidden})=>{
+    const x=point.x*view.scale+view.x;
+    const nearest=Math.min(...facePoints.filter(p=>p.id!==id).map(p=>Math.hypot(p.x-x,p.y-(point.y*view.scale+view.y))));
+    const hit=Math.max(0,Math.min(28,nearest-1))/view.scale+"px";
+    writes.push(()=>entry.button.style.setProperty("--map-hit-diameter",hit));
+    if(hidden)return;
+    const y=(point.y+radiusOf(id))*view.scale+view.y+3;
+    const shift=Math.max(0,half+4-x)-Math.max(0,x+half+4-w);
+    const candidates=[[shift,0],[shift,-2*radiusOf(id)*view.scale-height-7]];
+    const forced=id===mapSelection||id===focusId;
+    const picked=candidates.find(([dx,dy])=>{
+      const box=labelBox(x+dx,y+dy,half,height);
+      return inside(box)&&!overlapFace(box,id)&&!accepted.some(a=>overlap(box,a));
+    });
+    const [dx,dy]=picked??candidates[0];
+    writes.push(()=>{
+      label.style.translate=(dx/view.scale)+"px "+(dy/view.scale)+"px";
+      label.classList.toggle("is-thinned",!picked&&!forced);
+    });
+    if(picked||forced)accepted.push(labelBox(x+dx,y+dy,half,height));
+  };
+  names.filter(({id})=>rank(id)>=1000).forEach(placeName);
+  // Class/outcome labels sit on the actual connector, not cast regions.
+  for(const {edge,badge,outcome,visible,half,height} of badgeSizes){
+    if(!visible)continue;
+    const line=trimmed(edge);
+    if(line.empty){writes.push(()=>badge.hidden=true);continue;}
+    let spot=null;
+    for(const t of [.5,.38,.62,.24,.76,.12,.88]){
+      const at=pointAt(line,t),x=at.x*view.scale+view.x,y=at.y*view.scale+view.y;
+      const box=labelBox(x,y-height/2,half,height);
+      if(inside(box)&&!overlapFace(box)&&!accepted.some(a=>overlap(box,a))){spot={x,y,box};break;}
+    }
+    if(spot)accepted.push(spot.box);
+    writes.push(()=>{
+      badge.hidden=!spot;
+      if(spot){badge.style.left=spot.x+"px";badge.style.top=spot.y+"px";}
+      badge.classList.toggle("is-context-muted",route==="dlc1"&&branchEmphasis&&edge.data.scenario!==branchEmphasis&&Boolean(outcome));
+    });
   }
+  names.filter(({id})=>rank(id)<1000).forEach(placeName);
+  writes.forEach(write=>write());
 }
 function updateStatus() {
   const area=stage.getBoundingClientRect();
@@ -936,6 +1028,7 @@ function clearHover(id) {
 }
 function setEdgeHover(edge, fromDossier=false) {
   if (pinned) return;
+  if(spoilerSafe&&edge?.data.protected&&!fromDossier)edge=null;
   if (suppressHover && !fromDossier) return;
   if (hoverEdge === edge && edgeFromDossier===fromDossier) return;
   hoverEdge = edge;
@@ -979,7 +1072,7 @@ function refreshHighlight() {
   }
   let listed = [];
   if (pinned) listed = [pinned];
-  else if (hoverEdge&&!edgeFromDossier) {
+  else if (hoverEdge&&!edgeFromDossier&&!spoilerSafe) {
     const key=[hoverEdge.data.a,hoverEdge.data.b].sort().join("|");
     listed=[hoverEdge,...edges.filter(e=>e.on&&e!==hoverEdge&&[e.data.a,e.data.b].sort().join("|")===key)];
   }
@@ -1008,17 +1101,14 @@ function renderRelation(listed) {
   if (pinned) {
     relation.classList.add("is-pinned");
     const head = el("div", "relation-head");
-    const title = el("span", "relation-title", [data.a,data.b].map(id=>{const c=byId.get(id);return shortOf(c)===c.name?c.name:shortOf(c)+" ("+c.name+")";}).join(data.directed?" → ":" and "));
+    const title = el("span", "relation-title", (spoilerSafe&&data.protected)?"Protected relationship":[data.a,data.b].map(id=>{const c=byId.get(id);return shortOf(c)===c.name?c.name:shortOf(c)+" ("+c.name+")";}).join(data.directed?" → ":" and "));
     const close = el("button", "relation-close", "\u00d7");
     close.type = "button";
     close.setAttribute("aria-label", "Close relationship details");
     close.addEventListener("click", event => { event.stopPropagation(); unpin(true); });
     head.append(title, close);
-    const parts = [
-      head,
-      el("span", "relation-type", RELATION_TYPES[data.type]),
-      el("strong", "relation-label", data.label),
-    ];
+    const parts = [head];
+    if(!(spoilerSafe&&data.protected))parts.push(el("span","relation-type",RELATION_TYPES[data.type]),el("strong","relation-label",data.label));
     const scope = shownScope(edge);
     if (scope) parts.push(el("small", "relation-scope", scope));
     if (data.caveat) parts.push(el("p", "relation-caveat", data.caveat));
@@ -1041,7 +1131,7 @@ function renderRelation(listed) {
     parts.push(sources);
     const key=[data.a,data.b].sort().join("|");
     const parallels=edges.filter(e=>e.on&&e!==edge&&[e.data.a,e.data.b].sort().join("|")===key);
-    if(parallels.length){
+    if(parallels.length&&!(spoilerSafe&&data.protected)){
       const section=el("div","parallel-records");
       section.append(el("strong","","Other records between these characters"));
       for(const item of parallels){
@@ -1083,7 +1173,7 @@ function pin(edge, source = null) {
     }
   }
   const data = edge.data, scope = shownScope(edge);
-  $("announce").textContent = `${spokenOf(data)}: ${data.label}${scope ? `, ${scope}` : ""}. ${evidenceOf(edge)}`;
+  $("announce").textContent = spoilerSafe&&data.protected?"Relationship details are concealed by spoiler protection.":`${spokenOf(data)}: ${data.label}${scope ? `, ${scope}` : ""}. ${evidenceOf(edge)}`;
 }
 function unpin(restoreFocus = false) {
   const source = pinnedSource;
@@ -1330,12 +1420,16 @@ function facesOf(id) {
   return [nodes.get(id)?.face, cast.get(id)?.face].filter(Boolean);
 }
 let usePortraits=true;
+function paintDossierFace(holder,id){
+  const character=byId.get(id),url=usePortraits&&urls.get(id);
+  holder.classList.toggle("is-obscured",Boolean(character?.masked));
+  if(!url){holder.replaceChildren(character?.initials??"?");return;}
+  const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
+}
 function updateInspectorPortrait(){
   if(!mapSelection)return;
-  const holder=$("map-portrait"), url=usePortraits && urls.get(mapSelection);
-  holder.classList.toggle("is-obscured",Boolean(byId.get(mapSelection)?.masked));
-  if(!url){holder.replaceChildren(byId.get(mapSelection).initials);return;}
-  const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
+  paintDossierFace($("map-portrait"),mapSelection);
+  for(const holder of $("map-evidence").querySelectorAll("[data-person-face]"))paintDossierFace(holder,holder.dataset.personFace);
 }
 $("toggle-portraits").addEventListener("click",()=>{
   usePortraits=!usePortraits;
@@ -1563,10 +1657,10 @@ stage.tabIndex = 0;
 renderCast();
 renderLegend();
 if(spoilerSafe){
-  $("atlas-help").textContent="This spoiler-protected graph keeps the Shared Story topology, with publicly promoted names, class labels and withheld identities and relationship details. Connectivity itself can imply spoilers. Select a character to highlight connections. Cast includes neutral placeholders. Select a line for permitted introductory notes or a concealed record; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
+  $("atlas-help").textContent="This spoiler-protected graph keeps the Shared Story topology, with publicly promoted Master and supporting cast names, class-only Servants, and withheld identities and relationship details. Connectivity itself can imply spoilers. Select a character to highlight connections. Cast includes neutral placeholders. Select a line for permitted introductory notes or a concealed record; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
   const about=$("legend").querySelector(".atlas-legend-method");
   for(const paragraph of about.querySelectorAll("p"))paragraph.remove();
-  const intro=el("p","","Spoiler protection preserves the full Shared Story graph and its connections, but uses names and appearances revealed in official pre-release marketing, class labels where true identities were not disclosed, and neutral placeholders. Only reviewed local game portrait crops can appear; custom images are withheld. Protected relationship details, identities, routes and DLC are withheld. The visible topology can still imply spoilers. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
+  const intro=el("p","","Spoiler protection preserves the full Shared Story graph and its connections, but uses Master and supporting cast names and appearances reviewed from official pre-release marketing, class-only Servant names, and neutral placeholders. The layout groups the seven public ritual pairings around their contract connectors; nearby independent characters are positioned by graph affinity, not identified as faction members. Only reviewed local game portrait crops can appear; custom images are withheld. Protected relationship details, identities, routes and DLC are withheld. The visible topology can still imply spoilers. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
   about.insertBefore(intro,about.querySelector("h3"));
   about.append(el("p","","Research references inform layout and evidence review; they are not sources for individual game claims."));
   const legal=el("p","","Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. ");const link=el("a","","Licensing and rights");link.href="../about/#licensing";legal.append(link);about.append(legal);
