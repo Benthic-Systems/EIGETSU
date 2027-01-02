@@ -4,10 +4,13 @@
       <h1>Character Atlas</h1>
       <p class="atlas-sub">Full spoilers. Select a character or a line.</p>
     </div>
-    <div class="atlas-tools">
+    <div class="atlas-tools" role="toolbar" aria-label="Atlas view controls">
       <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
       <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button id="fit" type="button" title="Fit every shown character on the stage">Fit</button>
       <button id="reset" type="button">Reset</button>
+      <button id="cast-toggle" type="button" aria-expanded="true" aria-controls="cast">Hide cast</button>
+      <button id="fullscreen" type="button" aria-pressed="false">Fullscreen</button>
       <details id="portraits" class="atlas-menu">
         <summary>Portraits</summary>
         <div class="atlas-panel">
@@ -35,7 +38,8 @@
           <p>Endings exclude each other. Links that hang on an earlier choice say so or are left out. Muted outer portraits in a sparse view are one step beyond the direct links.</p>
           <p id="atlas-scope">Based on <cite>Fate/Samurai Remnant</cite> and its DLC. The <cite>Fate/Grand Order</cite> collaboration is not included yet.</p>
           <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence and source links.</p>
-          <p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract.</p>
+          <p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract, also written out as “makeshift”.</p>
+          <p>Use Fit when some portraits are beyond the stage, Hide cast or Fullscreen for the whole graph, and the cast search to find a name, alias or class.</p>
         </div>
       </details>
       <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
@@ -49,10 +53,11 @@
       <div id="routes"></div>
     </fieldset>
     <p class="atlas-hint">Closest ties sit nearest the centre. Arrowheads point from the one who acts to the one acted on.</p>
+    <p id="stage-status" class="atlas-status" role="status" aria-live="polite"></p>
   </div>
   <div id="workspace" class="atlas-workspace">
     <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
-      <p id="atlas-help" class="sr-only">Each circled character is a button. Activating one makes that character the centre and shows their direct relationships. In the cast bank, every character is grouped under a heading and can also be chosen. Arrow keys pan, plus and minus zoom, and 0 resets while the stage has focus. On a focused character, I or i shows each relationship's evidence in turn. The Ending choice changes which relationships are drawn. Escape closes an open evidence card or menu.</p>
+      <p id="atlas-help" class="sr-only">Each circled character is a button. Activating one makes that character the centre and shows their direct relationships. In the cast bank, every character is grouped under a heading and can also be chosen. Arrow keys pan, plus and minus zoom, and 0 resets while the stage has focus. Fit shows every portrait on the stage. On a focused character, I or i shows each relationship's evidence in turn. The Ending choice changes which relationships are drawn. Escape closes an open evidence card or menu, or leaves fullscreen.</p>
       <div id="world" class="atlas-world">
         <svg class="atlas-edges" aria-hidden="true" focusable="false">
           <defs id="edge-defs"></defs>
@@ -62,15 +67,24 @@
         <div id="nodes" class="atlas-nodes"></div>
       </div>
       <div id="relation" class="atlas-relation" role="group" aria-label="Relationship details" hidden></div>
+      <button id="exit-fullscreen" type="button" class="atlas-exit-fullscreen" hidden>Exit fullscreen</button>
       <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
     </section>
     <aside id="cast" class="atlas-cast" aria-labelledby="cast-title">
       <div class="atlas-cast-head">
-        <h2 id="cast-title">Cast</h2>
-        <p class="atlas-cast-meta"><span id="cast-count">39</span> characters</p>
+        <div class="atlas-cast-title-row">
+          <h2 id="cast-title">Cast</h2>
+          <p class="atlas-cast-meta"><span id="cast-count">39</span> characters</p>
+        </div>
+        <p class="atlas-cast-current">Centred on <strong id="cast-focus-name">Miyamoto Iori</strong></p>
+        <div class="atlas-cast-search">
+          <label for="cast-search" class="sr-only">Search the cast by name, alias or class</label>
+          <input id="cast-search" type="search" placeholder="Search names, aliases or class" autocomplete="off">
+        </div>
       </div>
       <div id="cast-bank" class="atlas-bank"></div>
     </aside>
+    <button id="cast-reopen" type="button" class="atlas-cast-reopen" aria-controls="cast" hidden>Cast</button>
   </div>
   <p id="announce" class="sr-only" role="status"></p>
 </main>
