@@ -213,6 +213,7 @@
     highlights: [
       "Redesigned Asset Viewer workspaces and toolbar menus for clearer Game folder, Catalog, Preview and Compare navigation.",
       "Refreshed the shared landing page, Explore and Research menus, and responsive viewer shell.",
+      "Explore the initial Character Atlas with focused relationship graphs, grouped cast navigation and separate main-story endings.",
       "Kept pending Dialogue Reader searches when switching modes and improved local folder discovery and provenance.",
       "Added bounded synthetic diagnostics for metadata provenance and research replay order; game rendering fidelity remains unverified."
     ],
@@ -225,6 +226,10 @@
       { name: "Dialogue Viewer", notes: [
         { title: "Reader search handoff", text: "A typed Reader query is committed before switching to Research so the pending debounce is not lost, and Clear remains scoped to Reader mode." },
         { title: "Local folder discovery", text: "Hardened local archive discovery, source lifecycle cancellation and provenance checks; full local archive acceptance and canonical story order remain unverified." }
+      ] },
+      { name: "Character Atlas", notes: [
+        { title: "Relationship graph", text: "Explore 39 characters with focus-based relationship links, a grouped cast bank, keyboard and touch navigation, and locally linked portraits. Relationship coverage is a first pass and continues to be reviewed." },
+        { title: "Story context", text: "Select the shared story or one of the three main endings. Full story and DLC spoilers are indicated; spoiler-safe browsing and the Fate/Grand Order collaboration are future work." }
       ] },
       { name: "Website", notes: [
         { title: "Landing and shared navigation", text: "Refined the landing sections, shared Explore and Research menus, theme boot, and mobile shell across the website and viewer." },

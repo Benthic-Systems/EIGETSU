@@ -75,6 +75,17 @@ test("status text is readable on its own surface and on the canvas", async () =>
   }
 });
 
+test("First Light relationship inks stay readable on every atlas surface", async () => {
+  const { first } = await themeMaps();
+  const inks = ["accent-warm", "status-success-text", "status-info-text", "border-control",
+    "status-warning-text", "status-danger-text", "text-primary"];
+  const surfaces = ["surface-canvas", "surface-panel", "surface-raised", "surface-sunken"];
+  for (const ink of inks) for (const surface of surfaces) {
+    const ratio = contrast(token(first, ink), token(first, surface));
+    assert.ok(ratio >= 4.5, `First Light ${ink} on ${surface} = ${ratio.toFixed(2)} < 4.5`);
+  }
+});
+
 test("the five published anchors are documented as atmosphere, not a UI", async () => {
   const {first} = await themeMaps();
   const anchors = ["#74818B", "#929B9F", "#B5B0A8", "#D5C8B6", "#35424B"];

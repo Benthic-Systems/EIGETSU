@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#EDE6DA">
+  <script src="../shared/theme/theme-boot.js"></script>
+  <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
+  <link rel="stylesheet" href="../shared/theme/tokens.css">
+  <link rel="stylesheet" href="../shared/theme/themes.css">
+  <link rel="stylesheet" href="../shared/theme/components.css">
+  <link rel="stylesheet" href="../shared/site/site-shell.css">
+  <meta name="description" content="An interactive web of character relationships in Fate/Samurai Remnant. Contains full story spoilers.">
+  <title>Character Atlas · EIGETSU</title>
+  <link rel="canonical" href="https://benthic-systems.github.io/EIGETSU/atlas/">
+  <meta property="og:title" content="Character Atlas · EIGETSU">
+  <meta property="og:description" content="An interactive web of character relationships in Fate/Samurai Remnant. Contains full story spoilers.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://benthic-systems.github.io/EIGETSU/atlas/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="stylesheet" href="./atlas.css">
+  <script type="module" src="./atlas.js"></script>
+</head>
+<body>
+<header class="eigetsu-site-header eigetsu-on-chrome">
+  <a class="eigetsu-skip" href="#main">Skip to content</a>
+  <div class="eigetsu-site-header__inner">
+    <a class="eigetsu-brand" href="../" aria-label="EIGETSU home">
+      <img class="eigetsu-moon" src="../shared/theme/moon.svg" alt="" width="34" height="34">
+      <span class="eigetsu-wordmark">EIGETSU</span>
+    </a>
+    <div class="eigetsu-theme-slot">
+      <div class="eigetsu-theme-control" role="group" aria-label="Colour theme">
+        <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">Light</button>
+        <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System</button>
+      </div>
+      <select class="eigetsu-theme-select" data-eigetsu-theme-select aria-label="Colour theme">
+        <option value="light">First Light</option>
+        <option value="dark">Last Light</option>
+        <option value="system">System theme</option>
+      </select>
+      <div class="eigetsu-mobile-theme">
+        <button class="eigetsu-mobile-theme__toggle" type="button" aria-label="Choose colour theme" title="Choose colour theme" aria-expanded="false" aria-controls="eigetsu-mobile-theme-options" data-eigetsu-theme-toggle>
+          <svg class="eigetsu-theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.3A9 9 0 0 1 8.7 3.5a9 9 0 1 0 11.8 11.8Z"/></svg>
+          <svg class="eigetsu-theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>
+        </button>
+        <div class="eigetsu-mobile-theme__options" id="eigetsu-mobile-theme-options" role="group" aria-label="Colour theme" hidden>
+          <button type="button" data-eigetsu-theme-value="light" aria-pressed="false">First Light <span>Light</span></button>
+          <button type="button" data-eigetsu-theme-value="dark" aria-pressed="false">Last Light <span>Dark</span></button>
+          <button type="button" data-eigetsu-theme-value="system" aria-pressed="true">System <span>Device setting</span></button>
+        </div>
+      </div>
+    </div>
+    <button class="eigetsu-menu-toggle" type="button" aria-expanded="false" aria-controls="eigetsu-primary-nav" data-eigetsu-menu-toggle>Menu</button>
+    <nav class="eigetsu-primary-nav" id="eigetsu-primary-nav" aria-label="Primary">
+      <ul>
+        <li class="eigetsu-nav-group is-current">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-explore" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">Explore</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <div class="eigetsu-nav-panel" id="eigetsu-nav-explore" data-eigetsu-nav-panel>
+            <p class="eigetsu-nav-purpose">Browse local media, dialogue and translation tools.</p>
+            <ul class="eigetsu-nav-links">
+              <li><a href="../"><span class="eigetsu-nav-link-label">Explore overview</span></a></li>
+              <li><a href="../viewer/"><span class="eigetsu-nav-link-label">Asset Viewer</span></a></li>
+              <li><a href="../dialogue/"><span class="eigetsu-nav-link-label">Dialogue Viewer</span></a></li>
+              <li><a href="../archive/"><span class="eigetsu-nav-link-label">Image Archive</span></a></li>
+              <li><a href="../atlas/" aria-current="page"><span class="eigetsu-nav-link-label">Character Atlas</span></a></li>
+              <li><a href="../research/tools/translation/"><span class="eigetsu-nav-link-label">Translation Hub</span></a></li>
+            </ul>
+          </div>
+        </li>
+        <li class="eigetsu-nav-group">
+          <button class="eigetsu-nav-trigger" type="button" aria-expanded="false" aria-controls="eigetsu-nav-research" data-eigetsu-nav-trigger><span class="eigetsu-nav-trigger__label">Research</span><span class="eigetsu-nav-chevron" aria-hidden="true"></span></button>
+          <div class="eigetsu-nav-panel" id="eigetsu-nav-research" data-eigetsu-nav-panel>
+            <p class="eigetsu-nav-purpose">Read methods, datasets, tools and publications.</p>
+            <ul class="eigetsu-nav-links">
+              <li><a href="../research/"><span class="eigetsu-nav-link-label">Research overview</span></a></li>
+              <li><a href="../research/computer-graphics/"><span class="eigetsu-nav-link-label">Computer Graphics</span></a></li>
+              <li><a href="../research/dialogue-narrative/"><span class="eigetsu-nav-link-label">Dialogue and Narrative</span></a></li>
+              <li><a href="../research/game-data-formats/"><span class="eigetsu-nav-link-label">Game Data and Formats</span></a></li>
+              <li><a href="../research/community-modding/"><span class="eigetsu-nav-link-label">Community and Modding</span></a></li>
+              <li><a href="../research/tools/"><span class="eigetsu-nav-link-label">Development Tools</span></a></li>
+              <li><a href="../research/tools/dialogue-workbench/"><span class="eigetsu-nav-link-label">Dialogue Workbench</span></a></li>
+              <li><a href="../research/publications/"><span class="eigetsu-nav-link-label">Searchable Publications</span></a></li>
+            </ul>
+          </div>
+        </li>
+        <li><a href="../about/">About</a></li>
+        <li><button type="button" class="eigetsu-whats-new-link" data-eigetsu-whats-new hidden>What's New</button></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<nav class="eigetsu-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    <li><a href="../">Explore</a></li>
+    <li aria-current="page">Character Atlas</li>
+  </ol>
+</nav>
+<main id="main" class="atlas-page" tabindex="-1">
+  <header class="atlas-head">
+    <div class="atlas-title">
+      <h1>Character Atlas</h1>
+      <p class="atlas-sub">Full spoilers. Select a character or a line.</p>
+    </div>
+    <div class="atlas-tools">
+      <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button id="reset" type="button">Reset</button>
+      <details id="portraits" class="atlas-menu">
+        <summary>Portraits</summary>
+        <div class="atlas-panel">
+          <button id="pick-game" type="button">Choose game folder</button>
+          <button id="pick-image" type="button">Choose image for Iori</button>
+          <button id="pick-folder" type="button">Choose image folder</button>
+          <button id="clear-images" type="button" hidden>Remove portraits</button>
+          <p>Portraits come from your own copy of <cite>Fate/Samurai Remnant</cite>. Choose its installation folder. They stay in this browser.</p>
+          <p>You can also use your own images. In a folder, files match by character name, such as <code>miyamoto-iori.png</code>.</p>
+          <p id="portrait-status" role="status"></p>
+        </div>
+      </details>
+      <details id="legend" class="atlas-menu">
+        <summary>Legend</summary>
+        <div class="atlas-panel">
+          <h3>Relationships</h3>
+          <ul id="legend-list"></ul>
+          <h3>Additional channels</h3>
+          <ul id="legend-channels"></ul>
+          <h3>Closeness bands</h3>
+          <ul id="legend-bands"></ul>
+          <h3>Portrait marks</h3>
+          <ul id="legend-marks"></ul>
+          <p>Lines show only the centred character's direct links. Point at or focus anyone to isolate their links. Select a line for its evidence; I cycles a focused character's links; Esc or the close button dismisses the card.</p>
+          <p>Endings exclude each other. Links that hang on an earlier choice say so or are left out. Muted outer portraits in a sparse view are one step beyond the direct links.</p>
+          <p id="atlas-scope">Based on <cite>Fate/Samurai Remnant</cite> and its DLC. The <cite>Fate/Grand Order</cite> collaboration is not included yet.</p>
+          <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence and source links.</p>
+          <p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract.</p>
+        </div>
+      </details>
+      <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+      <input id="game-input" type="file" webkitdirectory multiple hidden>
+      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    </div>
+  </header>
+  <div class="atlas-controls">
+    <fieldset class="atlas-routes">
+      <legend>Ending</legend>
+      <div id="routes"></div>
+    </fieldset>
+    <p class="atlas-hint">Closest ties sit nearest the centre. Arrowheads point from the one who acts to the one acted on.</p>
+  </div>
+  <div id="workspace" class="atlas-workspace">
+    <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
+      <p id="atlas-help" class="sr-only">Each circled character is a button. Activating one makes that character the centre and shows their direct relationships. In the cast bank, every character is grouped under a heading and can also be chosen. Arrow keys pan, plus and minus zoom, and 0 resets while the stage has focus. On a focused character, I or i shows each relationship's evidence in turn. The Ending choice changes which relationships are drawn. Escape closes an open evidence card or menu.</p>
+      <div id="world" class="atlas-world">
+        <svg class="atlas-edges" aria-hidden="true" focusable="false">
+          <defs id="edge-defs"></defs>
+          <g id="bands"></g>
+          <g id="edges"></g>
+        </svg>
+        <div id="nodes" class="atlas-nodes"></div>
+      </div>
+      <div id="relation" class="atlas-relation" role="group" aria-label="Relationship details" hidden></div>
+      <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
+    </section>
+    <aside id="cast" class="atlas-cast" aria-labelledby="cast-title">
+      <div class="atlas-cast-head">
+        <h2 id="cast-title">Cast</h2>
+        <p class="atlas-cast-meta"><span id="cast-count">39</span> characters</p>
+      </div>
+      <div id="cast-bank" class="atlas-bank"></div>
+    </aside>
+  </div>
+  <p id="announce" class="sr-only" role="status"></p>
+</main>
+<footer class="eigetsu-site-footer">
+  <div class="eigetsu-site-footer__inner">
+    <div class="eigetsu-site-footer__about">
+      <p>EIGETSU is a community research and tooling project for Fate/Samurai Remnant.</p>
+      <p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous.</p>
+    </div>
+    <nav class="eigetsu-site-footer__nav" aria-label="Footer">
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Explore</h2>
+        <ul>
+          <li><a href="../viewer/">Asset Viewer</a></li>
+          <li><a href="../dialogue/">Dialogue Viewer</a></li>
+          <li><a href="../archive/">Image Archive</a></li>
+          <li><a href="../atlas/">Character Atlas</a></li>
+          <li><a href="../research/tools/translation/">Translation Hub</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">Research</h2>
+        <ul>
+          <li><a href="../research/computer-graphics/">Computer Graphics</a></li>
+          <li><a href="../research/dialogue-narrative/">Dialogue and Narrative Research</a></li>
+          <li><a href="../research/game-data-formats/">Game Data and Formats</a></li>
+          <li><a href="../research/community-modding/">Community and Modding</a></li>
+          <li><a href="../research/tools/">Development Tools</a></li>
+          <li><a href="../research/publications/">Searchable Publications</a></li>
+        </ul>
+      </div>
+      <div class="eigetsu-site-footer__column">
+        <h2 class="eigetsu-site-footer__heading">About</h2>
+        <ul>
+          <li><a href="../about/#overview">Project Overview</a></li>
+          <li><a href="../about/#roadmap">Roadmap</a></li>
+          <li><a href="../about/#contributing">Contributing</a></li>
+          <li><a href="../about/#credits">Credits and Acknowledgements</a></li>
+          <li><a href="../about/#licensing">Licensing</a></li>
+        </ul>
+      </div>
+    </nav>
+    <p class="eigetsu-site-footer__legal">
+      <a href="../about/#licensing">Licensing and rights</a> ·
+      <a href="https://github.com/Benthic-Systems/EIGETSU">Source on GitHub</a>
+    </p>
+  </div>
+</footer>
+<script type="module" src="../shared/theme/theme.js"></script>
+<script src="../shared/site/site-menu.js"></script>
+</body>
+</html>

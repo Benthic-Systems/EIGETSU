@@ -48,12 +48,12 @@
   --eigetsu-border-subtle: #DDD3C4;
   --eigetsu-border-default: #C9BEAD;
   --eigetsu-border-strong: #A79B89;
-  --eigetsu-border-control: #857A6B;
+  --eigetsu-border-control: #566068;
 
   --eigetsu-accent: #455761;
   --eigetsu-accent-hover: #45565F;
   --eigetsu-accent-soft: #DCE2E3;
-  --eigetsu-accent-warm: #8F7358;
+  --eigetsu-accent-warm: #80503A;
 
   --eigetsu-action-fill: #35424B;
   --eigetsu-action-fill-hover: #2A353C;
@@ -70,16 +70,16 @@
   --eigetsu-chrome-action-fill: #D5C8B6;
   --eigetsu-chrome-action-text: #2E3941;
 
-  --eigetsu-status-success-text: #47604C;
+  --eigetsu-status-success-text: #3D634A;
   --eigetsu-status-success-surface: #E3EADF;
   --eigetsu-status-success-border: #A9BBA4;
-  --eigetsu-status-warning-text: #74573C;
+  --eigetsu-status-warning-text: #7A5820;
   --eigetsu-status-warning-surface: #F0E4D2;
   --eigetsu-status-warning-border: #CDAF88;
-  --eigetsu-status-danger-text: #744741;
+  --eigetsu-status-danger-text: #7C3A3A;
   --eigetsu-status-danger-surface: #EFDFDB;
   --eigetsu-status-danger-border: #C39A93;
-  --eigetsu-status-info-text: #4E606A;
+  --eigetsu-status-info-text: #3F5A70;
   --eigetsu-status-info-surface: #DFE7E8;
   --eigetsu-status-info-border: #A6B8BD;
 

@@ -44,6 +44,16 @@
       "source": "website/archive/"
     },
     {
+      "id": "character-atlas",
+      "url": "/atlas/",
+      "title": "Character Atlas · EIGETSU",
+      "section": "explore",
+      "parent": "explore-home",
+      "status": "live",
+      "owner": "Website maintainers",
+      "source": "website/atlas/"
+    },
+    {
       "id": "research-home",
       "url": "/research/",
       "title": "Research · EIGETSU",

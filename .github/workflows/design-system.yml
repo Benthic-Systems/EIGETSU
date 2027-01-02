@@ -46,7 +46,7 @@ jobs:
       - name: Cross-page visual contract
         run: node --test tools/website-visual.test.mjs
       - name: Website accessibility and shell contracts
-        run: node --test tools/website/tests/accessibility.test.mjs tools/website/tests/site-shell.test.mjs tools/website/tests/about.test.mjs
+        run: node --test tools/website/tests/accessibility.test.mjs tools/website/tests/site-shell.test.mjs tools/website/tests/about.test.mjs tools/website/tests/atlas.test.mjs
       - name: Static files are current
         run: node tools/website/build-static.mjs --check
       - name: Install pinned browser test dependencies
@@ -56,6 +56,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Responsive browser smoke test
         run: node --test tools/website/tests/phase-g.browser.mjs
+      - name: Character Atlas browser test
+        run: node --test tools/website/tests/atlas.browser.mjs
       - name: Dialogue website copy is current
         run: node tools/dialogue-viewer/build-website.cjs --check
       - name: Synthetic provenance scanner diagnostics

@@ -20,8 +20,8 @@ test("landing template exposes four live tool cards and Research access", async 
 
 test("footer Explore column includes Translation Hub", () => {
   const explore = FOOTER_COLUMNS.find(c => c.label === "Explore");
-  assert.deepEqual(explore.links.map(l => l.label), ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Translation Hub"]);
-  assert.equal(explore.links[3].path, "research/tools/translation/");
+  assert.deepEqual(explore.links.map(l => l.label), ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Character Atlas", "Translation Hub"]);
+  assert.equal(explore.links[4].path, "research/tools/translation/");
   const footer = renderFooter({ base: "." });
   assert.match(footer, /Translation Hub/);
 });
