@@ -1,47 +1,64 @@
 <main id="main" class="atlas-page" tabindex="-1">
-  <header class="atlas-head">
-    <div class="atlas-title">
-      <p class="atlas-sub">Full story &amp; DLC spoilers</p>
+  <div class="atlas-controls">
+    <fieldset class="atlas-routes">
+      <legend class="sr-only">Story context</legend>
+      <div id="routes"></div><div class="spoiler-control"><span id="spoiler-caption">Spoiler protection on</span><button id="spoiler-toggle" type="button" aria-pressed="true" aria-describedby="spoiler-caption">Show full story</button></div>
+      <label class="atlas-mobile-scope"><span>Story view</span><select id="mobile-context" aria-label="Story view"></select></label>
+    </fieldset>
+    <div id="chapter-detail" class="atlas-chapter-detail" hidden>
+      <label id="variant-label" for="scenario-select">Faction ending</label>
+      <select id="scenario-select"></select>
+      <p id="outcome" hidden></p><div id="championship-chips" role="group" aria-label="Emphasize faction outcome" hidden></div><p id="championship-description" hidden></p><label id="outcome-tags-control" hidden><input id="outcome-tags" type="checkbox"> Outcome tags</label>
+      <details id="championship-outcomes" class="atlas-menu" hidden><summary>Compare outcomes</summary><div class="atlas-panel"><p>These alternate outcomes are mutually exclusive, not a single timeline.</p><button id="championship-all" type="button" data-faction="" aria-pressed="true">All seven</button><ul id="championship-outcome-list"></ul></div></details>
     </div>
-    <div class="atlas-tools" role="group" aria-label="Atlas view controls">
-      <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
-      <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-      <button id="fit" type="button" title="Fit current network without clearing selection">Fit</button>
-      <button id="reset" type="button" aria-label="Reset" title="Reset camera and clear selection">Reset</button>
+  </div>
+  <header class="atlas-head">
+    <div class="atlas-readout-focus"><strong id="stage-name">Shared story</strong><span id="stage-links"></span></div>
+    <div class="atlas-context-detail"><p id="aggregate-note" class="atlas-aggregate-note" role="note">Names and details hidden; links can still hint at spoilers.</p><div id="context-key" class="context-key" hidden><span class="key-foundation"><i></i><span id="key-foundation"></span></span><span class="key-specific"><i></i><span id="key-specific"></span></span></div></div>
+    <div class="atlas-tools" role="group" aria-label="Atlas panels">
       <button id="cast-toggle" type="button" aria-expanded="false" aria-controls="cast" title="Search the cast by name, alias or class">Cast</button>
-      <button id="fullscreen" type="button" aria-label="Fullscreen" title="Fullscreen" aria-pressed="false">Fullscreen</button>
+      <button id="fullscreen" type="button" aria-label="Full window" title="Full window" aria-pressed="false">Full window</button>
       <details id="portraits" class="atlas-menu">
         <summary title="Manage character portraits">Portraits</summary>
         <div class="atlas-panel">
+          <strong id="portrait-count">No portraits loaded</strong><p id="portrait-safe-note" hidden>Only verified portraits matching publicly promoted appearances can be loaded from the game folder. Custom and unreviewed images stay hidden; saved images are not deleted.</p>
+          <p>Images stay in this browser and are never uploaded.</p>
+          <button id="toggle-portraits" type="button" aria-pressed="true" hidden>Show portraits — On</button>
           <button id="pick-game" type="button">Choose game folder</button>
           <button id="pick-image" type="button">Choose image for Iori</button>
           <button id="pick-folder" type="button">Choose image folder</button>
-          <button id="toggle-portraits" type="button" aria-pressed="true" hidden>Show portraits</button>
-          <button id="clear-images" type="button" hidden>Remove portraits</button>
           <p>Portraits come from your own copy of <cite>Fate/Samurai Remnant</cite>. Choose its installation folder. They stay in this browser.</p>
           <p>You can also use your own images. In a folder, files match by character name, such as <code>miyamoto-iori.png</code>.</p>
           <p id="portrait-status" role="status"></p>
+          <div class="portrait-removal"><button id="clear-images" type="button" hidden>Remove all portraits</button><div id="confirm-removal" hidden><p id="removal-message"></p><button id="confirm-remove" type="button">Remove</button><button id="cancel-remove" type="button">Cancel</button></div></div>
         </div>
       </details>
       <details id="legend" class="atlas-menu">
         <summary title="Read the network legend">Legend</summary>
         <div class="atlas-panel">
-          <h3>Reading the network</h3><div class="legend-size-example" aria-hidden="true"><i></i><i></i><i></i><span>Fewer → more distinct connections</span></div>
-          <p>Portrait size = distinct connections; colour = cast role. Distance is not relationship strength. Cast includes characters without links here.</p>
-          <div class="atlas-role-key"><span data-role="pair">Masters &amp; Servants</span><span data-role="rogue">Rogues</span><span data-role="story">Supporting cast</span><span data-role="past">Past</span><span data-role="dlc">DLC cast</span></div>
-          <details class="atlas-legend-method"><summary>Layout &amp; sources</summary><p>The map shows every recorded link in this story view. Larger portraits have more distinct neighbours, not repeated records or personal importance. The three main endings retain the Shared story portrait sizes for comparison; other contexts use their own connections. The colours group cast roles; they do not add relationships. Distance between portraits is not a measure of affection. Characters without a recorded link in the current story are still available in Cast.</p><p>Layout inspiration: <a href="https://mathbeveridge.github.io/publication/2016-network-of-thrones" target="_blank" rel="noopener noreferrer">Network of Thrones</a> (Beveridge &amp; Shan, 2016).</p>
-          </details><h3>Relationships</h3>
-          <ul id="legend-list"></ul>
-          <h3>Additional channels</h3>
-          <ul id="legend-channels"></ul>
-          <h3>Portrait marks</h3>
-          <ul id="legend-marks"></ul>
-          <details class="atlas-legend-method"><summary>Context, evidence &amp; keyboard</summary><p>Select a character to highlight their direct links without moving the map. Select a line for its evidence; I cycles the links of the keyboard-focused character. Escape dismisses the evidence card.</p>
-          <p>The three main endings exclude each other. Each ending highlights records specific to its context while retaining the shared story. The Championship view combines its seven mutually exclusive faction outcomes for comparison, not as one timeline. Other DLC are separate. Every line and dossier record names its original context. Parallel lines represent separate records; select one to inspect the others.</p>
+          <details class="legend-section" open><summary>Relationship types</summary><ul id="legend-list"></ul></details>
+          <details class="legend-section" open><summary>Direction and narrative scope</summary><ul id="legend-channels"></ul></details>
+          <details class="legend-section"><summary>Reading the network</summary><div class="legend-size-example" aria-hidden="true"><i></i><i></i><i></i><span>Fewer → more distinct connections</span></div>
+          <p>Portrait size = distinct connections; colour = cast role. Distance is not relationship strength. Labels on contract connectors identify the class pairing, not the affiliations of nearby nodes. Cast includes characters without links here.</p></details><details class="legend-section"><summary>Character markers</summary>
+          <div class="atlas-role-key"><span data-role="pair">Masters and paired Servants</span><span data-role="rogue">Rogues</span><span data-role="story">Supporting cast</span><span data-role="past">Iori's past</span><span data-role="dlc">DLC</span></div>
+          <ul id="legend-marks"></ul></details>
+          <details class="legend-section"><summary>Keyboard shortcuts</summary><ul class="keyboard-key"><li>Arrows: pan</li><li>+/−: zoom</li><li>F: fit</li><li>0: reset</li><li>I: cycle evidence</li><li>Escape: dismiss</li></ul></details>
+          <details class="atlas-legend-method"><summary>About this map · Sources &amp; methodology</summary>
+          <p>Node size reflects distinct neighbours, not affection or canonical importance. Main endings retain Shared story positions and sizes. The deterministic layout uses documented class contracts as placement anchors, with unique graph affinities guiding independent cast. Connector labels identify verified Master–Servant pairings only; proximity neither establishes an affiliation nor a relationship.</p>
+          <h3>Research references</h3>
+          <ol id="atlas-references">
+            <li><a href="https://mathbeveridge.github.io/publication/2016-network-of-thrones" target="_blank" rel="noopener noreferrer">Beveridge &amp; Shan (2016), <cite>Network of Thrones</cite></a><small>Visual inspiration for narrative networks.</small></li>
+            <li><a href="https://doi.org/10.1002/spe.4380211102" target="_blank" rel="noopener noreferrer">Fruchterman &amp; Reingold (1991), <cite>Graph Drawing by Force-directed Placement</cite></a><small>Inspired the adapted, deterministic topology layout; not an exact reproduction.</small></li>
+            <li><a href="https://doi.org/10.1371/journal.pone.0098679" target="_blank" rel="noopener noreferrer">Jacomy et al. (2014), <cite>ForceAtlas2</cite></a><small>Inspired an evaluated layout candidate; not the adopted solver.</small></li>
+            <li><a href="https://arxiv.org/abs/2505.24553" target="_blank" rel="noopener noreferrer">Chun et al. (2025), <cite>CREFT: Sequential Multi-Agent LLM for Character Relation Extraction</cite></a><small>Research inspiration for staged character and relationship review.</small></li>
+            <li><a href="https://arxiv.org/abs/2507.04852" target="_blank" rel="noopener noreferrer">Yan et al. (2025), <cite>Dialogue-Based Multi-Dimensional Relationship Extraction from Novels</cite> (CREDI)</a><small>Research inspiration for dialogue-grounded, multidimensional evidence retrieval.</small></li>
+          </ol>
+          <p>These references inform the design and evidence-review approach, not individual canonical claims. The relationship-retrieval papers were not reproduced or benchmarked here; each published link has its own source and context.</p><p>Select a character to highlight their direct links without moving the map. Select a line for its evidence; I cycles the links of the keyboard-focused character. Escape dismisses the evidence card.</p>
+          <p>Multiple records between the same pair are separate evidence entries, not necessarily new relationships; pair counts may overlap across contexts. The three main endings exclude each other. Each ending highlights records specific to its context while retaining the shared story. The Championship view combines its seven mutually exclusive faction outcomes for comparison, not as one timeline. Other DLC are separate. Every line and dossier record names its original context. Parallel lines represent separate records; select one to inspect the others.</p>
           <p id="atlas-scope">Based on <cite>Fate/Samurai Remnant</cite> and its DLC. The <cite>Fate/Grand Order</cite> collaboration is not included yet.</p>
           <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence and source links.</p>
-          <p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract, also written out as “makeshift”.</p>
-          <p>Use Fit when some portraits are beyond the stage, Fullscreen for an uninterrupted graph, and the Cast menu search to find a name, alias or class. Arrow keys pan; plus and minus zoom; 0 resets.</p></details>
+          <p>Outcome tags identify individual records belonging to a Championship scenario; multiple records may connect the same pair. The Caster outcome is a special scenario, not an ordinary tournament victory.</p><p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract, also written out as “makeshift”.</p>
+          <p>Use Fit when some portraits are beyond the stage, Full window for an uninterrupted graph, and the Cast menu search to find a name, alias or class. Arrow keys pan; plus and minus zoom; 0 resets.</p><p>Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. <a href="../about/#licensing">Licensing and rights</a>.</p></details>
         </div>
       </details>
       <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
@@ -49,25 +66,14 @@
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
-  <div class="atlas-controls">
-    <fieldset class="atlas-routes">
-      <legend class="sr-only">Story context</legend>
-      <div id="routes"></div>
-      <label class="atlas-mobile-scope"><span>Story view</span><select id="mobile-context" aria-label="Story view"></select></label>
-    </fieldset>
-    <div id="chapter-detail" class="atlas-chapter-detail" hidden>
-      <label id="variant-label" for="scenario-select">Faction ending</label>
-      <select id="scenario-select"></select>
-      <p id="outcome" hidden></p>
-      <details id="championship-outcomes" class="atlas-menu" hidden><summary>Seven faction outcomes</summary><div class="atlas-panel"><p>These alternate outcomes are mutually exclusive, not a single timeline.</p><button id="championship-all" type="button" data-faction="" aria-pressed="true">All branches</button><ul id="championship-outcome-list"></ul></div></details>
-    </div>
-  </div>
-  <div class="atlas-readout">
-    <div class="atlas-readout-focus"><span class="atlas-eyebrow">Network</span><strong id="stage-name">Shared story</strong><span id="stage-links"></span></div>
-    <p id="stage-status" class="atlas-status" role="status" aria-live="polite"></p>
-  </div>
-  <p id="aggregate-note" class="atlas-aggregate-note" role="note">Shared story. Select a main ending to highlight its additional records.</p>
   <div id="workspace" class="atlas-workspace is-cast-collapsed">
+    <div class="canvas-controls" role="group" aria-label="Graph camera">
+      <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+      <button id="fit" type="button" title="Fit current network without clearing selection">Fit</button>
+      <button id="reset" type="button" aria-label="Reset" title="Reset camera and clear selection">Reset</button>
+      <p id="stage-status" class="atlas-status"></p><button id="unlinked-cast" type="button" hidden></button>
+    </div>
     <section id="stage" class="atlas-stage is-overview" aria-label="Character relationship graph" aria-describedby="atlas-help">
       <p id="atlas-help" class="sr-only">Every recorded link in the selected story is shown. Select a character to highlight their connections without moving or hiding others. Size counts distinct neighbours, retaining Shared story sizes in main ending comparisons; colour marks cast role. Cast opens a searchable directory. Arrowheads point to the recipient. Select a line for evidence; I cycles the links of the keyboard-focused character. Arrow keys pan, plus and minus zoom, 0 resets, and Fit brings the whole graph into view. Escape closes evidence or clears selection.</p>
       <div id="world" class="atlas-world">
@@ -77,14 +83,15 @@
         </svg>
         <div id="nodes" class="atlas-nodes"></div>
       </div>
+      <div id="connector-labels" class="connector-labels" aria-hidden="true"></div>
       <div id="relation" class="atlas-relation" role="group" aria-label="Relationship details" hidden></div>
       <p id="fullscreen-context" class="atlas-fullscreen-context" role="note"></p>
-      <button id="exit-fullscreen" type="button" class="atlas-exit-fullscreen" hidden>Exit fullscreen</button>
+      <button id="exit-fullscreen" type="button" class="atlas-exit-fullscreen" hidden>Exit full window</button>
       <div id="no-links" class="atlas-no-links" hidden><span>No recorded links in this story view.</span></div>
       <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
     </section>
     <aside id="map-inspector" class="atlas-map-inspector" aria-label="Selected character relationships" hidden>
-      <div class="map-identity"><div class="map-inspector-head"><span id="map-portrait" class="map-portrait" aria-hidden="true"></span><strong id="map-inspector-name" tabindex="-1"></strong><button id="clear-map-selection" type="button" aria-label="Clear character selection">Clear</button></div>
+      <div class="map-identity"><div class="dock-actions"><button id="return-cast" type="button">‹ Cast</button><button id="expand-dossier" type="button" aria-expanded="false" aria-controls="map-details">Expand</button><button id="clear-map-selection" type="button" aria-label="Clear character selection">×</button></div><div class="map-inspector-head"><span id="map-portrait" class="map-portrait" aria-hidden="true"></span><strong id="map-inspector-name" tabindex="-1"></strong></div>
       <p id="map-role" class="map-profile"></p><p id="map-alias" class="map-profile" hidden></p><p id="map-scope" class="map-profile"></p>
       <div class="map-stat-grid"><span><strong id="map-stat-connections">0</strong> connections</span><span><strong id="map-stat-records">0</strong> records</span></div></div>
       <div class="map-records"><details id="map-details" open><summary id="map-count">Relationships</summary><div id="map-evidence"></div></details></div>
@@ -101,9 +108,15 @@
           <input id="cast-search" type="search" placeholder="Search names, aliases or class" autocomplete="off">
         </div>
       </div>
-      <div id="cast-bank" class="atlas-bank"></div>
+      <div id="cast-bank" class="atlas-bank"></div><button id="clear-cast-search" type="button" hidden>Clear search</button>
     </aside>
     <button id="cast-reopen" type="button" class="atlas-cast-reopen" aria-controls="cast" hidden>Cast</button>
   </div>
+  <dialog id="spoiler-confirm" aria-labelledby="spoiler-heading" aria-describedby="spoiler-warning">
+    <h2 id="spoiler-heading">Show full story?</h2>
+    <p id="spoiler-warning">This reveals true names, character portraits, hidden identities, all story endings, DLC outcomes and detailed relationship evidence. Your choice is remembered on this browser. The Shared Story network stays visible even with protection on, and its connections can imply spoilers. Protection changes displayed identities and details; it does not secure static source data or other website pages.</p>
+    <div class="spoiler-actions"><button id="spoiler-cancel" type="button" autofocus>Keep protection</button><button id="spoiler-reveal" type="button">Reveal full story</button></div>
+    <p id="spoiler-error" role="status" hidden>Browser storage is unavailable. Spoiler protection remains enabled.</p>
+  </dialog>
   <p id="announce" class="sr-only" role="status"></p>
 </main>

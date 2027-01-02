@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { CHARACTERS, CLOSENESS, DEFAULT_FOCUS, GROUPS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SCENARIOS, SOURCES } from "../../../website/atlas/atlas-data.js";
-import { overviewLayout, networkStats, recordContext, bow, chooseBends, closeness, distances, dyads, groupOf, markOf, matchPortraits, obstruction, inScope, onRoute, partners, pointAt, routesOf, scopeText, trimCurve, validateAtlas } from "../../../website/atlas/atlas-core.js";
+import { overviewLayout, factionLayoutGroups, networkStats, recordContext, bow, chooseBends, closeness, distances, dyads, groupOf, markOf, matchPortraits, obstruction, inScope, onRoute, partners, pointAt, routesOf, scopeText, trimCurve, validateAtlas } from "../../../website/atlas/atlas-core.js";
 import { crop, readPortraits, SHEETS } from "../../../website/atlas/atlas-portraits.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
@@ -314,5 +314,104 @@ test("all parallel record paths occupy separate physical curves, independent of 
         seen.push(control);pairs.set(key,seen);
       }
     }
+  }
+});
+
+
+test("spoiler-safe projection preserves Shared Story topology while concealing names and protected evidence",async()=>{
+  const {createSpoilerSafeCatalogue,projectLayout,projectBends}=await import("../../../website/atlas/atlas-spoilers.js");
+  const safe=createSpoilerSafeCatalogue(),shared=inScope(RELATIONSHIPS,"");
+  assert.equal(safe.CHARACTERS.length,CHARACTERS.length);
+  assert.equal(new Set(safe.CHARACTERS.map(c=>c.id)).size,CHARACTERS.length);
+  assert.equal(safe.RELATIONSHIPS.length,shared.length);
+  assert.equal(safe.RELATIONSHIPS.filter(e=>e.type==="contract").length,7);
+  assert.equal(safe.RELATIONSHIPS.filter(e=>e.protected).length,47);
+  const classes=safe.CHARACTERS.filter(c=>c.kind==="servant"||c.kind==="rogue");
+  assert.equal(classes.length,14);
+  assert.ok(classes.every(c=>/^(Rogue )?(Saber|Archer|Lancer|Rider|Caster|Assassin|Berserker)$/.test(c.name)));
+  assert.ok(classes.every(c=>c.aliases.length===0&&c.name===c.short));
+  assert.equal(safe.CHARACTERS.find(c=>c.id==="yasuhiro").name,"Tsuchimikado Yasuhiro");
+  assert.ok(safe.CHARACTERS.find(c=>c.id===safe.geometry.characterIds.get("sukenoshin")).masked);
+  assert.equal(safe.geometry.portraitIds.size,23);
+  assert.ok(!safe.geometry.portraitIds.has("ototachibana")&&!safe.geometry.portraitIds.has("ushi-gozen"));
+  assert.ok(safe.CHARACTERS.filter(c=>c.masked).every(c=>c.initials==="?"&&/^hidden-character-/.test(c.id)&&c.aliases.length===0));
+  assert.ok(safe.RELATIONSHIPS.every(e=>!e.route&&!e.dlc&&!e.scenario&&!e.where&&!e.makeshift&&!e.directed));
+  assert.ok(safe.RELATIONSHIPS.filter(e=>e.protected).every(e=>e.type==="interaction"&&e.label==="Hidden relationship"&&e.sources[0]==="withheld"));
+  assert.equal(Object.keys(safe.ROUTES).length,0);
+  assert.equal(safe.SOURCES.introductory.url,undefined);
+  assert.equal(safe.SOURCES.withheld.url,undefined);
+  assert.doesNotMatch(JSON.stringify(safe),/Ototachibana|ototachibana|Yamato Takeru|takeru|Ushi Gozen|Raikou|Gilgamesh|Zhou Yu|Jeanne d.Arc|Possession|Spouses in life/i);
+  for(const original of shared){
+    const record=safe.RELATIONSHIPS.find(e=>e.id===safe.geometry.recordIds.get(original.id));
+    assert.equal(record.a,safe.geometry.characterIds.get(original.a));
+    assert.equal(record.b,safe.geometry.characterIds.get(original.b));
+  }
+  for(const aspect of [.65,1.65]){
+    const anchor=overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    const raw=overviewLayout(CHARACTERS,shared,{aspect,anchor});
+    const layout=projectLayout(raw,safe.geometry);
+    assert.equal(layout.position.size,raw.position.size);
+    for(const [id,point] of raw.position){
+      const projected=safe.geometry.characterIds.get(id);
+      assert.deepEqual(layout.position.get(projected),point);
+      assert.equal(layout.radii.get(projected),raw.radii.get(id));
+      assert.equal(layout.degree.get(projected),raw.degree.get(id));
+    }
+    const rawBends=chooseBends(shared,raw.position,raw.radii),mapped=projectBends(rawBends,safe.geometry);
+    assert.deepEqual([...rawBends].map(([id,value])=>[safe.geometry.recordIds.get(id),value]),[...mapped]);
+  }
+});
+test("class placement anchors are exactly the documented contract pairs; nearby cast are only placement affinities",()=>{
+  const shared=inScope(RELATIONSHIPS), {anchors,placement}=factionLayoutGroups(CHARACTERS,RELATIONSHIPS);
+  assert.deepEqual(anchors,dyads(shared));
+  assert.equal(anchors.length,7);
+  const byId=new Map(CHARACTERS.map(c=>[c.id,c])), owners=new Map();
+  anchors.forEach(({a,b,edge},i)=>{
+    assert.equal(byId.get(a).kind,"master");assert.equal(byId.get(b).kind,"servant");
+    assert.equal(placement.get(a),i);assert.equal(placement.get(b),i);
+    assert.equal(Boolean(edge.makeshift),a==="takao");
+    owners.set(a,i);owners.set(b,i);
+  });
+  for(const c of CHARACTERS){
+    if(owners.has(c.id))continue;
+    const distinct=new Set(shared.filter(e=>e.a===c.id||e.b===c.id).map(e=>e.a===c.id?e.b:e.a));
+    const counts=anchors.map(()=>0);
+    for(const n of distinct)if(owners.has(n))counts[owners.get(n)]++;
+    const max=Math.max(...counts);
+    assert.equal(placement.get(c.id),max>0&&counts.filter(v=>v===max).length===1?counts.indexOf(max):undefined);
+  }
+  assert.deepEqual(factionLayoutGroups(CHARACTERS,[...RELATIONSHIPS,{...shared[0],id:"duplicate"}]).placement,placement);
+  assert.equal(factionLayoutGroups(CHARACTERS,inScope(RELATIONSHIPS,"dlc1")).anchors.length,0);
+});
+
+test("class layout preserves dense route coordinates and improves shared-pair crossing and placement separation proxies",()=>{
+  const shared=inScope(RELATIONSHIPS);
+  const pairs=[...new Map(shared.map(e=>[[e.a,e.b].sort().join("|"),e])).values()];
+  const {placement}=factionLayoutGroups(CHARACTERS,RELATIONSHIPS);
+  for(const aspect of [.65,1.65]){
+    const anchor=overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    const map=overviewLayout(CHARACTERS,shared,{aspect,anchor});
+    assert.deepEqual(overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect}).position,anchor.position);
+    for(const route of Object.keys(ROUTES)){
+      const ending=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,route),{aspect,anchor});
+      for(const [id,p] of ending.position)assert.deepEqual(p,anchor.position.get(id));
+    }
+    const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    const points=[...map.position];let crossings=0,inside=0,outside=0,ni=0,no=0;
+    for(let i=0;i<pairs.length;i++)for(let j=i+1;j<pairs.length;j++){
+      const {a,b}=pairs[i],{a:c,b:d}=pairs[j];
+      if(new Set([a,b,c,d]).size<4)continue;
+      const p=map.position.get(a),q=map.position.get(b),r=map.position.get(c),s=map.position.get(d);
+      if(cross(p,q,r)*cross(p,q,s)<0&&cross(r,s,p)*cross(r,s,q)<0)crossings++;
+    }
+    for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+      const [a,p]=points[i],[b,q]=points[j],d=Math.hypot(p.x-q.x,p.y-q.y);
+      if(placement.has(a)&&placement.get(a)===placement.get(b)){inside+=d;ni++;}
+      else{outside+=d;no++;}
+    }
+    // Conservative thresholds below the accepted layout: the prior shared map
+    // gave 48/51 straight nonincident pair crossings and 1.48/1.44 ratios.
+    assert.ok(crossings<=35,"crossing regression: "+crossings);
+    assert.ok((outside/no)/(inside/ni)>1.70,"placement separation regression");
   }
 });

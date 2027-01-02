@@ -2,13 +2,40 @@
 // Character Atlas view: a story-scoped network with a cast directory.
 // Plain SVG and HTML buttons. Portraits stay in the visitor's browser.
 import * as catalogue from "./atlas-data.js";
-import { CHARACTERS, DEFAULT_FOCUS, GROUPS, MARKS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
+import { DEFAULT_FOCUS } from "./atlas-data.js";
+import { readSpoilerProtection, saveSpoilerProtection, createSpoilerSafeCatalogue, projectLayout, projectBends } from "./atlas-spoilers.js";
+const spoilerSafe=readSpoilerProtection(window);
+const safeCatalogue=spoilerSafe?createSpoilerSafeCatalogue():null;
+const { CHARACTERS,GROUPS,MARKS,RELATION_TYPES,RELATIONSHIPS,ROUTES,SOURCES }=safeCatalogue??catalogue;
 import {
-  bow, chooseBends, overviewLayout, dyads, fileKey, groupOf, IMAGE_NAME, markOf, matchPortraits,
+  bow, chooseBends, overviewLayout, dyads, fileKey, groupOf as originalGroupOf, IMAGE_NAME, markOf, matchPortraits,
   inScope, sharedEdge, pointAt, scopeText, trimCurve, networkStats, recordContext,
 } from "./atlas-core.js";
 
 const $ = id => document.getElementById(id);
+const groupOf=c=>c.masked?"hidden":originalGroupOf(c);
+document.documentElement.classList.toggle("atlas-spoiler-safe",spoilerSafe);
+const spoilerToggle=$("spoiler-toggle"), spoilerConfirm=$("spoiler-confirm");
+spoilerToggle.setAttribute("aria-pressed",String(spoilerSafe));
+spoilerToggle.textContent=spoilerSafe?"Show full story":"Hide spoilers";
+$("spoiler-caption").textContent=spoilerSafe?"Spoiler protection on":"Full story & DLC spoilers";
+spoilerToggle.title=spoilerSafe?"Reveal true names, unabridged story and DLC details":"Return to spoiler-safe overview";
+spoilerToggle.addEventListener("click",()=>{
+  if(spoilerSafe){$("spoiler-error").hidden=true;spoilerConfirm.showModal();$("spoiler-cancel").focus();}
+  else {
+    if(saveSpoilerProtection(window,true))location.reload();
+    else { const url=new URL(location.href);url.searchParams.set("spoilers","safe");location.replace(url); }
+  }
+});
+$("spoiler-cancel").addEventListener("click",()=>spoilerConfirm.close());
+spoilerConfirm.addEventListener("close",()=>spoilerToggle.focus({preventScroll:true}));
+$("spoiler-reveal").addEventListener("click",()=>{
+  if(saveSpoilerProtection(window,false)){
+    const url=new URL(location.href);url.searchParams.delete("spoilers");
+    if(url.href!==location.href)location.replace(url);else location.reload();
+  }
+  else $("spoiler-error").hidden=false;
+});
 const stage = $("stage"), world = $("world"), workspace = $("workspace"), castPanel = $("cast");
 const nodesLayer = $("nodes"), edgesLayer = $("edges"), defs = $("edge-defs");
 const relation = $("relation"), fitButton = $("fit"), castToggle = $("cast-toggle"), castReopen = $("cast-reopen");
@@ -29,10 +56,10 @@ let layout = null;
 let shown = new Map();
 const anchors=new Map(), maps=new Map();
 const mainContext = value => value === "" || Object.hasOwn(ROUTES,value);
-const mainIds = new Set(["", ...Object.keys(ROUTES)].flatMap(key=>inScope(RELATIONSHIPS,key).flatMap(e=>[e.a,e.b])));
+const mainIds = new Set(["", ...Object.keys(catalogue.ROUTES)].flatMap(key=>inScope(catalogue.RELATIONSHIPS,key).flatMap(e=>[e.a,e.b])).map(id=>spoilerSafe?safeCatalogue.geometry.characterIds.get(id):id));
 let mainFrame = null;
 let view = { x: 0, y: 0, scale: 1 };
-let cameraMotion=0;
+let cameraMotion=0, layoutRatio=1, statusTimer=0, size=null;
 const gentleMotion=matchMedia("(prefers-reduced-motion: no-preference)");
 
 // ---- Elements -----------------------------------------------------------
@@ -74,6 +101,7 @@ function makeMarks(flags) {
 
 const edges = RELATIONSHIPS.map(data => {
   const g = svg("g", { class: "edge", "data-type": data.type, "data-id": data.id, "data-a": data.a, "data-b": data.b });
+  if(data.protected)g.classList.add("is-protected");
   if (data.route || (data.scenario && !data.dlc)) g.classList.add("is-route");
   if (data.dlc) g.classList.add("is-dlc");
   if (data.makeshift) g.classList.add("is-makeshift");
@@ -91,6 +119,26 @@ const edges = RELATIONSHIPS.map(data => {
 });
 
 // ---- Characters ---------------------------------------------------------
+// Connector labels identify only documented ritual contract records. Other
+// cast members never acquire faction affiliation from layout proximity.
+const contractClass=new Map(dyads(catalogue.RELATIONSHIPS).map(({edge})=>[
+  spoilerSafe?safeCatalogue.geometry.recordIds.get(edge.id):edge.id,
+  edge.id.slice("contract-".length).replace(/^./,char=>char.toUpperCase()),
+]));
+const connectorLabels=new Map();
+const connectorLayer=$("connector-labels");
+for(const edge of edges){
+  const label=contractClass.get(edge.data.id);
+  const outcome=(!spoilerSafe&&edge.data.scenario?.startsWith("keian-"))?catalogue.SCENARIOS[edge.data.scenario]?.label:null;
+  if(!label&&!outcome)continue;
+  const badge=el("span",label?"connector-label faction-label":"connector-label outcome-label",
+    label?label+(edge.data.makeshift?" ≈":""):outcome.replace(/ faction$/,""));
+  badge.hidden=true;
+  connectorLayer.append(badge);
+  connectorLabels.set(edge,{badge,label,outcome});
+}
+let showOutcomeTags=false;
+$("outcome-tags").addEventListener("change",event=>{showOutcomeTags=event.target.checked;updateLabels();});
 const nodes = new Map(CHARACTERS.map(c => {
   const button = el("button", "node");
   button.type = "button";
@@ -98,7 +146,9 @@ const nodes = new Map(CHARACTERS.map(c => {
   button.dataset.role = groupOf(c);
   const face = el("span", "node-face", c.initials);
   face.dataset.initials=c.initials;
-  const name = el("span", "node-name", shortOf(c));
+  face.classList.toggle("is-obscured",Boolean(c.masked));
+  const name = el("span", "node-name", c.masked ? "" : shortOf(c));
+  name.hidden=Boolean(c.masked);
   button.append(face, name);
   if (markOf(c)) {
     const mark = el("span", "node-mark");
@@ -108,32 +158,35 @@ const nodes = new Map(CHARACTERS.map(c => {
   button.addEventListener("click", () => selectOnMap(c.id));
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") setHover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") clearHover(c.id); });
-  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { reveal(c.id); setHover(c.id); } });
-  button.addEventListener("blur", () => clearHover(c.id));
+  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { reveal(c.id); setHover(c.id); } updateLabels(); });
+  button.addEventListener("blur", () => {clearHover(c.id);requestAnimationFrame(updateLabels);});
   return [c.id, { button, face, name }];
 }));
 
 const cast = new Map();
 const dyadRows = new Map();
 const closedGroups = new Set();
+let lastCastPerson=null, onlyUnlinked=false;
 let castMatches = new Set(CHARACTERS.map(c => c.id));
 const castSections = new Map();
 function castButton(c) {
   const button = el("button", "cast-node");
   button.type = "button";
   button.dataset.id = c.id;
+  button.dataset.role = groupOf(c);
   const face = el("span", "cast-face", c.initials);
   face.dataset.initials=c.initials;
+  face.classList.toggle("is-obscured",Boolean(c.masked));
   const name = el("span", "cast-name", shortOf(c));
   const identity = el("span","cast-identity");
-  identity.append(name,el("small","cast-context-status","No links here"));
+  identity.append(name,el("small","cast-context-status",spoilerSafe?"Details withheld":"No links here"),el("small","cast-match-reason"));
   button.append(face, identity);
   if (markOf(c)) {
     const mark = el("span", "cast-mark");
     mark.dataset.mark = markOf(c);
     button.append(mark);
   }
-  button.addEventListener("click", () => { setCastCollapsed(true); selectOnMap(c.id); locateCharacter(c.id); $("map-inspector-name").focus({preventScroll:true}); });
+  button.addEventListener("click", () => { lastCastPerson=c.id; setCastCollapsed(true,false); selectOnMap(c.id); locateCharacter(c.id); $("map-inspector-name").focus({preventScroll:true}); });
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") setHover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") clearHover(c.id); });
   button.addEventListener("focus", () => { if (button.matches(":focus-visible")) setHover(c.id); });
@@ -183,12 +236,13 @@ function renderCast() {
         row.dataset.dyad = `${a}|${b}`;
         if (edge.makeshift) row.dataset.makeshift = "true";
         row.setAttribute("role", "group");
-        row.setAttribute("aria-label", `${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${edge.makeshift ? "makeshift contract" : "formal contract"}`);
+        row.setAttribute("aria-label", `${contractClass.get(edge.id)} faction: ${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${spoilerSafe?"ritual pairing":edge.makeshift ? "makeshift contract" : "formal contract"}`);
         const bridge = el("span", "cast-bridge");
         bridge.setAttribute("aria-hidden", "true");
         bridge.append(bridgeSvg(edge.makeshift));
         const left = castButton(byId.get(a)), right = castButton(byId.get(b));
         row.append(left, bridge, right);
+        row.append(el("span","cast-faction-name",contractClass.get(edge.id)+" faction"));
         if (edge.makeshift) row.append(el("span", "cast-bridge-text", "\u2248 makeshift"));
         list.append(row);
         cast.set(a, { button: left, face: left.querySelector(".cast-face"), group: key });
@@ -221,24 +275,31 @@ const searchIndex = new Map(CHARACTERS.map(c => [c.id, searchText(c)]));
 
 function applyCastFilter() {
   const terms = castSearch.value.normalize("NFKD").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const searching = terms.length > 0;
-  const matches = new Set(CHARACTERS.filter(c => terms.every(term => searchIndex.get(c.id).includes(term))).map(c => c.id));
+  const searching = terms.length > 0 || onlyUnlinked;
+  const matches = new Set(CHARACTERS.filter(c => (!onlyUnlinked||!shown.has(c.id)) && terms.every(term => searchIndex.get(c.id).includes(term))).map(c => c.id));
   castMatches = matches;
   for (const [id, entry] of cast) {
     entry.button.hidden = searching && !matches.has(id);
-    entry.button.classList.toggle("is-match", searching && matches.has(id));
+    const c=byId.get(id), name=[c.name,c.short,c.id,...c.aliases].filter(Boolean).map(fileKey).join(" ");
+    const reason=entry.button.querySelector(".cast-match-reason");
+    reason.textContent=searching&&matches.has(id)&&!terms.every(t=>name.includes(t)) ? ("Matches: "+[c.role,GROUPS[groupOf(c)].name,markOf(c)?MARKS[markOf(c)]:""].filter(x=>x&&terms.some(t=>fileKey(x).includes(t))).join(" · ")) : "";
+    entry.button.classList.toggle("is-match", searching && matches.has(id)&&!reason.textContent);
   }
-  for (const [key, { toggle, list, members }] of castSections) {
+  for (const [key, { section, toggle, list, members }] of castSections) {
     const inGroup = searching ? members.some(id => matches.has(id)) : !closedGroups.has(key);
     list.hidden = !inGroup;
     toggle.setAttribute("aria-expanded", String(inGroup));
-    toggle.parentElement.hidden = searching && !inGroup;
+    section.hidden=searching&&!inGroup;
+    const count=members.filter(id=>matches.has(id)).length;
+    toggle.querySelector(".cast-group-count").textContent=searching?count+" of "+members.length:String(members.length);
     if (key === "pair") for (const row of list.querySelectorAll(".cast-dyad")) {
       const [a, b] = row.dataset.dyad.split("|");
       row.hidden = searching && !matches.has(a) && !matches.has(b);
+      row.classList.toggle("is-single",searching&&matches.has(a)!==matches.has(b));
     }
   }
   $("cast-bank").querySelector(".atlas-cast-empty").hidden = !searching || matches.size > 0;
+  $("clear-cast-search").hidden=!searching;
   updateCastCount();
 }
 function updateCastCount() {
@@ -246,12 +307,13 @@ function updateCastCount() {
   const count = $("cast-count");
   count.textContent = String(shown);
   count.parentElement.replaceChildren(count, document.createTextNode(
-    castSearch.value.trim() ? ` of ${total} found` : " characters"));
+    (castSearch.value.trim()||onlyUnlinked) ? ` of ${total} found` : " characters"));
 }
 
 // ---- Legend -------------------------------------------------------------
 function renderLegend() {
   for (const [type, name] of Object.entries(RELATION_TYPES)) {
+    if(spoilerSafe&&!RELATIONSHIPS.some(edge=>edge.type===type))continue;
     const item = el("li");
     const s = sample("0 0 36 12");
     const g = svg("g", { "data-type": type });
@@ -272,7 +334,7 @@ function renderLegend() {
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H29", "marker-end": "url(#arrow-conflict)" }));
     s.append(g);
   });
-  channel("Alternate ending or other base-game event: a diamond marks its scope.", s => {
+  if(!spoilerSafe)channel("Alternate ending or other base-game event: a diamond marks its scope.", s => {
     const g = svg("g", { "data-type": "bond" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ route: true });
@@ -280,7 +342,7 @@ function renderLegend() {
     g.append(marks);
     s.append(g);
   });
-  channel("DLC only: an outlined square sits on the line.", s => {
+  if(!spoilerSafe)channel("DLC only: an outlined square sits on the line.", s => {
     const g = svg("g", { "data-type": "alliance" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ dlc: 1 });
@@ -288,7 +350,7 @@ function renderLegend() {
     g.append(marks);
     s.append(g);
   });
-  channel("Makeshift contract: \u2248 sits on the line and on its cast bridge.", s => {
+  if(!spoilerSafe)channel("Makeshift contract: \u2248 sits on the line and on its cast bridge.", s => {
     const g = svg("g", { "data-type": "contract" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ makeshift: true });
@@ -296,7 +358,7 @@ function renderLegend() {
     g.append(marks);
     s.append(g);
   });
-  channel("Formal contract: a solid bridge in the cast bank.", s => {
+  channel(spoilerSafe?"Ritual pairing: a solid bridge in Cast.":"Formal contract: a solid bridge in the cast bank.", s => {
     const g = svg("g", { class: "legend-bridge" });
     g.append(svg("path", { class: "bridge-line", d: "M4 7H36" }));
     s.append(g);
@@ -331,9 +393,9 @@ document.addEventListener("keydown", event => {
 }, true);
 
 const radiusOf = id => layout.radii.get(id) ?? 22;
-const shownScope = edge => recordContext(edge.data);
+const shownScope = edge => spoilerSafe?"Shared story · protected":recordContext(edge.data);
 const sourceText = edge => edge.sources.join("; ");
-const evidenceOf = edge => `${recordContext(edge.data)}. ${edge.data.note} Source: ${sourceText(edge)}.`;
+const evidenceOf = edge => `${shownScope(edge)}. ${edge.data.note} Source: ${sourceText(edge)}.`;
 const titleOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "\u2192" : "and"} ${nameOf(byId.get(b))}`;
 const spokenOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "to" : "and"} ${nameOf(byId.get(b))}`;
 const curve = edge => bow(shown.get(edge.data.a), shown.get(edge.data.b), edge.bend);
@@ -361,7 +423,7 @@ function draw() {
     edge.marks.style.display = "";
     edge.marks.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`);
   }
-  updateStatus();
+  updateLabels();updateStatus();
   placeRelation();
 }
 
@@ -376,7 +438,8 @@ function describe(scopeChanged = true) {
     button.setAttribute("aria-label", `${full.includes(shortOf(c)) ? "" : `${shortOf(c)}: `}${full}. ${detail}`);
     if (links.length) button.setAttribute("aria-description", links.map(evidenceOf).join(" "));
     else button.removeAttribute("aria-description");
-    button.title = `${nameOf(c)} · ${layout.degree.get(id) ?? 0} connections`;
+    if(c.masked)button.removeAttribute("title");
+    else button.title = `${nameOf(c)} · ${layout.degree.get(id) ?? 0} connections`;
     }
     button.classList.toggle("is-map-selected",id===mapSelection);
     button.setAttribute("aria-pressed",String(id===mapSelection));
@@ -385,7 +448,7 @@ function describe(scopeChanged = true) {
     const c=byId.get(id);
     const unavailable=!shown.has(id);
     button.classList.toggle("is-unlinked",unavailable);
-    button.setAttribute("aria-label", nameOf(c)+", "+c.role+(unavailable?". No recorded links in this context; select for other contexts.":""));
+    button.setAttribute("aria-label", nameOf(c)+", "+c.role+(unavailable?(spoilerSafe?". Details withheld by spoiler protection.":". No recorded links in this context; select for other contexts."):""));
       button.classList.toggle("is-current",id===mapSelection);
     button.setAttribute("aria-pressed",String(id===mapSelection));
   }
@@ -403,33 +466,43 @@ function orderNodes() {
 }
 
 // ---- Story network arrangement ----------------------------------------------
-function arrange(keepView = false) {
+function arrange(keepView = false, preservePin=false) {
+  const oldPinned=preservePin?pinned:null, oldSource=pinnedSource;
   visible = inScope(RELATIONSHIPS, route, scenario);
   adjacency = new Map(CHARACTERS.map(c => [c.id, new Set()]));
   for (const e of visible) { adjacency.get(e.a).add(e.b); adjacency.get(e.b).add(e.a); }
   // Keep one settled canonical map for each device orientation. Main
   // endings and Shared story use its positions, with scoped degrees; sparse
   // episodes get an independent compact map. Resizing within a class only fits.
-  const stageRatio=stage.clientWidth / Math.max(1,stage.clientHeight);
+  const stageRatio=layoutRatio;
   const aspect=stageRatio<.9?.65:1.65;
   const wide=stageRatio>=1.6, anchorKey=aspect+":"+wide;
   if(!anchors.has(anchorKey)){
-    const anchor=overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    const anchor=overviewLayout(catalogue.CHARACTERS,catalogue.RELATIONSHIPS,{aspect});
     // The desktop frame had unused horizontal space; retain relative topology
     // while adding measured separation without reducing the vertical fit.
     if(wide)for(const point of anchor.position.values())point.x*=1.15;
     anchors.set(anchorKey,anchor);
   }
-  const canonical=anchors.get(anchorKey);
+  const canonicalRaw=anchors.get(anchorKey);
+  const canonical=spoilerSafe?projectLayout(canonicalRaw,safeCatalogue.geometry):canonicalRaw;
   mainFrame=mainContext(route)?{position:new Map([...canonical.position].filter(([id])=>mainIds.has(id))),radii:canonical.radii}:null;
   const key=anchorKey+":"+route+":"+scenario;
   if(!maps.has(key)){
-    const map=overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
-    if(mainContext(route)){
-      const shared=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
-      for(const [id,radius] of shared.radii)if(map.radii.has(id))map.radii.set(id,radius);
+    if(spoilerSafe){
+      // Protected Shared Story retains the revealed graph's exact geometry;
+      // only presentation records and IDs are replaced.
+      const raw=inScope(catalogue.RELATIONSHIPS,"","");
+      const rawMap=overviewLayout(catalogue.CHARACTERS,raw,{aspect,anchor:canonicalRaw});
+      maps.set(key,{map:projectLayout(rawMap,safeCatalogue.geometry),bends:projectBends(chooseBends(raw,rawMap.position,rawMap.radii),safeCatalogue.geometry)});
+    }else{
+      const map=overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
+      if(mainContext(route)){
+        const shared=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
+        for(const [id,radius] of shared.radii)if(map.radii.has(id))map.radii.set(id,radius);
+      }
+      maps.set(key,{map,bends:chooseBends(visible,map.position,map.radii)});
     }
-    maps.set(key,{map,bends:chooseBends(visible,map.position,map.radii)});
   }
   const cached=maps.get(key);layout=cached.map;
   const drawn = visible;
@@ -456,19 +529,24 @@ function arrange(keepView = false) {
   named = null;
   relation.hidden = true;
   relation.replaceChildren();
-  relation.classList.remove("is-pinned");
+  stage.append(relation); relation.classList.remove("is-inline","is-pinned");
   delete relation.dataset.type;
   delete relation.dataset.id;
-  $("stage-name").textContent = mapSelection ? nameOf(byId.get(mapSelection)) : contextLabels.get(route);
+  $("stage-name").textContent = contextLabels.get(route);
   updateReadout();
   $("no-links").hidden = drawn.length > 0;
   const note=$("aggregate-note");
-  note.hidden=!mainContext(route)&&route!=="dlc1";
+  note.hidden=false;
   const specificCount=visible.filter(specific).length;
-  note.textContent=route==="dlc1" ? championshipMessage(specificCount) :
-    Object.hasOwn(ROUTES,route) ? specificCount+" ending-specific records emphasized; shared story stays visible." :
-    "Shared story. Select a main ending to highlight its additional records.";
-  $("fullscreen-context").textContent=route==="dlc1" ? "Championship — seven mutually exclusive faction outcomes" :
+  const keyPanel=$("context-key");
+  keyPanel.hidden=!(Object.hasOwn(ROUTES,route)||route==="dlc1");
+  $("key-foundation").textContent=route==="dlc1"?"Common setup":"Shared story";
+  $("key-specific").textContent=route==="dlc1"?"Outcome records":"Ending-specific";
+
+  note.textContent=spoilerSafe?"Names and details hidden; links can still hint at spoilers.":route==="dlc1" ? championshipMessage(specificCount) :
+    Object.hasOwn(ROUTES,route) ? endingComparisonText(visible) :
+    route==="boss" ? "Optional ending, shown on its own." : route==="base-events" ? "Not assigned to a main ending." : route.startsWith("dlc") ? "Separate DLC story." : "Choose an ending to highlight what it adds.";
+  $("fullscreen-context").textContent=route==="dlc1" ? championshipFullscreen() :
     Object.hasOwn(ROUTES,route) ? contextLabels.get(route)+" — "+specificCount+" ending-specific records emphasized" :
     (scenario?catalogue.SCENARIOS[scenario]?.label:contextLabels.get(route));
   shown = new Map(layout.position);
@@ -477,12 +555,22 @@ function arrange(keepView = false) {
   describe();
   refreshHighlight();
   setView(keepView ? view : framing());
-  draw();
+  draw();updateLabels();
+  size={w:stage.clientWidth,h:stage.clientHeight};
+  if(oldPinned?.on)pin(oldPinned,oldSource?.isConnected?oldSource:null);
 }
 
+function endingComparisonText(records){
+  const shared=records.filter(sharedEdge), local=records.filter(e=>!sharedEdge(e));
+  const foundation=networkStats(shared),specific=networkStats(local);
+  const pairs=edges=>new Set(edges.map(e=>[e.a,e.b].sort().join("|")));
+  const existing=pairs(shared),localPairs=pairs(local);
+  const newlyLinked=[...localPairs].filter(k=>!existing.has(k)).length;
+  return specific.records+" ending-specific records · "+foundation.records+" shared records. "+newlyLinked+" new pairs, "+(specific.pairs-newlyLinked)+" existing pairs with added records.";
+}
 function updateReadout(){
   const stat=networkStats(visible);
-  $("stage-links").textContent=mapSelection?(adjacency.get(mapSelection)?.size||0)+" connections":
+  $("stage-links").textContent=
     stat.records+" records · "+stat.pairs+" pairs";
   $("stage-links").title=stat.records+" documented relationship records between "+stat.pairs+" unique connected character pairs.";
 }
@@ -492,6 +580,7 @@ function isSpecific(e){
 function placeDossier(){
   // Keep a stable right dock (bottom sheet on phones), not a moving tooltip.
   $("map-inspector").classList.remove("dock-left");
+  updateStatus();
 }
 function dossierOcclusion(id){
   const panel=$("map-inspector"), node=nodes.get(id)?.button;
@@ -499,7 +588,7 @@ function dossierOcclusion(id){
   const d=panel.getBoundingClientRect(), n=node.getBoundingClientRect();
   if(n.right+8<=d.left||n.left-8>=d.right||n.bottom+8<=d.top||n.top-8>=d.bottom)return null;
   const dx=d.left-n.right-14, dy=d.top-n.bottom-14;
-  return window.matchMedia("(max-width:600px)").matches?{x:0,y:dy}:{x:dx,y:0};
+  return phoneSheet()?{x:0,y:dy}:{x:dx,y:0};
 }
 function ensureDossierVisible(id){
   const delta=dossierOcclusion(id);
@@ -526,16 +615,19 @@ function renderMapInspector() {
     const members=links.filter(e=>e.data.type===type);
     if(!members.length)continue;
     const section=el("section","map-group");
-    section.append(el("h3","",label));
+    section.append(el("h3","",label+" · "+members.length));
     for(const edge of members) {
       const key=edge.data.a===mapSelection?edge.data.b:edge.data.a, other=byId.get(key);
-      const row=el("div","map-row"),neighbor=el("button","map-neighbor",shortOf(other));
+      const row=el("div","map-row"),neighbor=el("button","map-neighbor");
+      const portrait=el("span","map-neighbor-face");portrait.dataset.personFace=key;portrait.setAttribute("aria-hidden","true");
+      paintDossierFace(portrait,key);
+      neighbor.append(portrait,el("span","map-neighbor-name",shortOf(other)));
       neighbor.type="button";neighbor.dataset.person=key;neighbor.title="Select "+nameOf(other);
       neighbor.addEventListener("click",()=>{selectOnMap(key);$("map-inspector-name").focus({preventScroll:true});});
       const btn=el("button","map-evidence-link");
       const direction=edge.data.directed?(edge.data.a===mapSelection?"Outgoing · ":"Incoming · "):"";
-      btn.append(el("span","map-record-label",edge.data.label),el("small","map-record-scope",direction+shownScope(edge)));
-      btn.type="button";btn.dataset.edge=edge.data.id;btn.title="Inspect source: "+edge.data.label;
+      btn.append(el("span","map-record-label",spoilerSafe&&edge.data.protected?"Details withheld":edge.data.label),el("small","map-record-scope",direction+shownScope(edge)));
+      btn.type="button";btn.dataset.edge=edge.data.id;btn.title=spoilerSafe&&edge.data.protected?"Protected record":"Inspect source: "+edge.data.label;
       btn.addEventListener("click",()=>{pin(edge,btn);relation.querySelector(".relation-close")?.focus({preventScroll:true});});
       row.dataset.record=edge.data.id;
       row.dataset.type=type;
@@ -544,14 +636,14 @@ function renderMapInspector() {
       row.addEventListener("pointerleave",event=>{if(event.pointerType==="mouse"&&hoverEdge===edge&&edgeFromDossier)setEdgeHover(null,true);});
       row.addEventListener("focusin",()=>setEdgeHover(edge,true));
       row.addEventListener("focusout",event=>{if(!row.contains(event.relatedTarget)&&hoverEdge===edge&&edgeFromDossier)setEdgeHover(null,true);});
-      row.append(neighbor,btn);section.append(row);
+      row.append(neighbor,btn);btn.setAttribute("aria-expanded","false");section.append(row);
     }
     groups.push(section);
   }
   if(!links.length){
     const empty=el("div","map-empty");
-    empty.append(el("p","","No relationship is recorded for this character in this context."));
-    const choices=[["",""],...Object.keys(ROUTES).map(k=>[k,""]),["boss",""],["base-events",""],["base-events","servant-control"],["dlc1",""],["dlc2",""],["dlc3",""]];
+    empty.append(el("p","",spoilerSafe?"No links are shown here; later details remain concealed.":"No relationship is recorded for this character in this context."));
+    const choices=spoilerSafe?[]:[["",""],...Object.keys(ROUTES).map(k=>[k,""]),["boss",""],["base-events",""],["base-events","servant-control"],["dlc1",""],["dlc2",""],["dlc3",""]];
     for(const [key,variant] of choices){
       if(key===route&&variant===scenario)continue;
       if(!inScope(RELATIONSHIPS,key,variant).some(e=>e.a===mapSelection||e.b===mapSelection))continue;
@@ -563,6 +655,7 @@ function renderMapInspector() {
     }
     groups.push(empty);
   }
+  if(relation.parentElement!==stage)stage.append(relation);
   $("map-evidence").replaceChildren(...groups);
   placeDossier();
 }
@@ -571,11 +664,12 @@ function selectOnMap(id) {
   if (pinned) unpin(false);
   const changed=mapSelection!==id;
   mapSelection=id; hoverId=null; hoverEdge=null; edgeFromDossier=false;
-  $("stage-name").textContent=id ? nameOf(byId.get(id)) : contextLabels.get(route);
+  $("stage-name").textContent=contextLabels.get(route);
   updateReadout();
   $("map-details").open=true;
   describe(false); renderMapInspector(); refreshHighlight();
-  if(changed)$("map-evidence").parentElement.parentElement.scrollTop=0;
+  if(changed){$("map-evidence").parentElement.parentElement.scrollTop=0;setSheet(id&&!shown.has(id)?"half":"peek");}
+  updateStatus();
   if(id)ensureDossierVisible(id);
   $("announce").textContent=id ? nameOf(byId.get(id))+" selected. Other characters and relationships remain on the map." : "Selection cleared.";
 }
@@ -585,7 +679,7 @@ $("clear-map-selection").addEventListener("click",()=>{
   hoverId=null;refreshHighlight();
 });
 // A story context is a single choice, not a set of additive filters.
-const contexts = [
+const contexts = spoilerSafe?[["Story",[["","Shared story"]]]]:[
   ["Story", [["", "Shared story"], ["base-events", "Other events"]]],
   ["Endings", [...Object.entries(ROUTES), ["boss", "Boss ending"]]],
   ["DLC", [["dlc1", "Keian Command Championship"], ["dlc2", "Yagyu Sword Chronicles"], ["dlc3", "Bailong and the Crimson Demon"]]],
@@ -593,60 +687,75 @@ const contexts = [
 const contextLabels = new Map(contexts.flatMap(([, rows]) => rows));
 const factions = ["saber", "archer", "lancer", "rider", "berserker", "assassin", "caster"];
 const storedVariants = new Map();
-for(const faction of factions){
+for(const faction of (spoilerSafe?[]:factions)){
   const entry=catalogue.SCENARIOS["keian-"+faction];
   const item=el("li","");
   const branch=el("button","championship-emphasis",entry.label);
   branch.type="button";branch.dataset.faction="keian-"+faction;branch.setAttribute("aria-pressed","false");
   branch.addEventListener("click",()=>chooseBranch(branch.dataset.faction));
-  item.append(branch,el("p","",entry.outcome));
+  item.append(branch,el("p","",(faction==="caster"?"Special Caster scenario, not an ordinary victory. ":"")+entry.outcome));
   $("championship-outcome-list").append(item);
 }
 function championshipMessage(count){
-  return "Seven mutually exclusive faction outcomes; "+(branchEmphasis?(catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized ("+count+" records); all outcomes remain visible."):(count+" outcome records emphasized."))+" Not a single timeline.";
+  return "Seven mutually exclusive faction outcomes; "+(branchEmphasis?(catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized ("+count+(count===1?" record":" records")+"); all outcomes remain visible."):(count+" outcome records emphasized."))+" Not a single timeline.";
 }
 function championshipFullscreen(){
   return branchEmphasis?"Championship - "+catalogue.SCENARIOS[branchEmphasis]?.label+" emphasized; all outcomes visible":"Championship - seven mutually exclusive faction outcomes";
 }
-function chooseBranch(value){
+function chooseBranch(value,restoreFocus=true){
   branchEmphasis=value===branchEmphasis?"":value;
-  if(mapSelection)selectOnMap(null);
+  if(relation.parentElement!==stage)stage.append(relation);
   const focusIds=new Set(visible.filter(isSpecific).flatMap(e=>[e.a,e.b]));
   for(const [id,{button}] of nodes)button.classList.toggle("is-context-node",focusIds.has(id));
   for(const edge of edges){
     edge.group.classList.toggle("is-foundation",!isSpecific(edge.data));
     edge.group.classList.toggle("is-context-record",isSpecific(edge.data));
   }
-  for(const b of $("championship-outcomes").querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
+  for(const b of document.querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
   const count=visible.filter(isSpecific).length;
   $("aggregate-note").textContent=championshipMessage(count);
+  $("championship-description").textContent=branchEmphasis?(branchEmphasis==="keian-caster"?"Special Caster scenario, not an ordinary victory. ":"")+catalogue.SCENARIOS[branchEmphasis]?.outcome:"";
+  $("championship-description").hidden=!branchEmphasis;
+  if(mapSelection)renderMapInspector();refreshHighlight();updateLabels();
   $("fullscreen-context").textContent=championshipFullscreen();
   $("championship-outcomes").open=false;
-  $("championship-outcomes").querySelector("summary").focus({preventScroll:true});
+  if(restoreFocus&&!document.activeElement?.closest("#championship-chips"))$("championship-outcomes").querySelector("summary").focus({preventScroll:true});
 }
 $("championship-all").addEventListener("click",()=>chooseBranch(""));
+for(const faction of (spoilerSafe?[]:["",...factions.map(f=>"keian-"+f)])){
+  const b=el("button","championship-chip",faction?faction.slice(6).replace(/^./,x=>x.toUpperCase())+(faction==="keian-caster"?" (special)":""):"All seven");
+  b.type="button";b.dataset.faction=faction;b.setAttribute("aria-pressed",String(!faction));
+  const count=RELATIONSHIPS.filter(e=>e.dlc===1&&e.scenario&&(faction?e.scenario===faction:true)).length;
+  b.title=count+" outcome records";
+  b.append(el("small","outcome-count",String(count)));
+  b.addEventListener("click",()=>chooseBranch(faction));$("championship-chips").append(b);
+}
 const mobileContext = $("mobile-context"), scenarioSelect = $("scenario-select");
 const optionEl = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
 function renderVariants() {
   const tournament = route === "dlc1", events = route === "base-events";
   const boss = route === "boss";
-  $("chapter-detail").hidden = !tournament && !events && !boss;
+  $("chapter-detail").hidden = !tournament && !events;
+  $("championship-chips").hidden=!tournament;
+  $("championship-description").hidden=true;
+  $("outcome-tags-control").hidden=!tournament;
   $("variant-label").hidden = scenarioSelect.hidden = !events;
   $("championship-outcomes").hidden=!tournament;
   $("championship-outcomes").open=false;
-  for(const b of $("championship-outcomes").querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
+  for(const b of document.querySelectorAll("[data-faction]"))b.setAttribute("aria-pressed",String(b.dataset.faction===branchEmphasis));
   $("outcome").hidden=true;
-  if(tournament || (!events&&!boss))return;
+  if(tournament || !events)return;
   const variants = [["", "Other encounters"], ["servant-control", "Servant control"]];
   $("variant-label").textContent = tournament ? "Faction ending" : "Scene";
   scenarioSelect.replaceChildren(...variants.map(([id, name]) => optionEl(id, name)));
   scenarioSelect.value = scenario;
-  const detail = catalogue.SCENARIOS?.[boss ? "boss" : scenario]?.outcome ?? "";
+  const detail = spoilerSafe?"":catalogue.SCENARIOS?.[boss ? "boss" : scenario]?.outcome ?? "";
   $("outcome").hidden = !detail;
   $("outcome").textContent = detail;
 }
 function chooseRoute(value, variant = null) {
-  if (!contextLabels.has(value)) return;
+  if (!contextLabels.has(value) || (spoilerSafe&&value!=="")) return;
+  closeAtlasMenus();
   const keepView=mainContext(route)&&mainContext(value);
   const previousSelection=mapSelection;
   branchEmphasis="";
@@ -675,7 +784,9 @@ for (const [group, rows] of contexts) {
     input.checked = input.defaultChecked = value === route;
     input.autocomplete = "off";
     input.addEventListener("change", () => chooseRoute(value));
-    option.append(input, el("span", "", name));
+    const tab=el("span","",name);tab.dataset.short=({dlc1:"Keian",dlc2:"Yagyu",dlc3:"Bailong"})[value]||name;
+    if(value.startsWith("dlc"))tab.classList.add("has-short-label");
+    input.setAttribute("aria-label",name);option.title=name;option.append(input,tab);
     section.append(option);
     optgroup.append(optionEl(value, name));
   }
@@ -697,10 +808,17 @@ function bounds() {
   if (!Number.isFinite(l)) return { l: -100, r: 100, t: -100, b: 100 };
   return { l: l - 14, r: r + 14, t: t - 14, b: b + 14 };
 }
-const fitScale = box => Math.min(stage.clientWidth / Math.max(1, box.r - box.l), stage.clientHeight / Math.max(1, box.b - box.t));
+const phoneSheet=()=>matchMedia("(max-width:600px) and (min-height:531px)").matches;
+function safeArea() {
+  let w=stage.clientWidth,h=stage.clientHeight;
+  const dock=!workspace.classList.contains("is-cast-collapsed")?castPanel:!$("map-inspector").hidden?$("map-inspector"):null;
+  if(dock && dock.getClientRects().length){if(phoneSheet())h=Math.max(80,dock.getBoundingClientRect().top-stage.getBoundingClientRect().top);else w=Math.max(80,dock.getBoundingClientRect().left-stage.getBoundingClientRect().left);}
+  return {w,h:Math.max(60,h-42)};
+}
+const fitScale = (box,area={w:stage.clientWidth,h:stage.clientHeight}) => Math.min(area.w / Math.max(1, box.r - box.l), area.h / Math.max(1, box.b - box.t));
 function framing() {
-  const box=bounds(),scale=Math.min(1.6,fitScale(box));
-  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:stage.clientHeight/2-(box.t+box.b)*scale/2};
+  const box=bounds(),scale=Math.min(1.6,fitScale(box,{w:Math.max(100,stage.clientWidth-12),h:Math.max(100,stage.clientHeight-42)}));
+  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:(stage.clientHeight-42)/2-(box.t+box.b)*scale/2};
 }
 function setView({ x, y, scale }, moving=false) {
   if(!moving){cancelAnimationFrame(cameraMotion);cameraMotion=0;}
@@ -710,49 +828,133 @@ function setView({ x, y, scale }, moving=false) {
     x: Math.min(w / 2 - box.l * scale, Math.max(w / 2 - box.r * scale, x)),
     y: Math.min(h / 2 - box.t * scale, Math.max(h / 2 - box.b * scale, y)),
   };
-  world.style.setProperty("--map-hit-diameter", Math.min(74, 26 / scale) + "px");
+  world.style.setProperty("--map-hit-diameter", 28 / scale + "px");
   world.style.transform = `translate(${view.x.toFixed(1)}px, ${view.y.toFixed(1)}px) scale(${view.scale})`;
-  updateStatus();
+  updateLabels();updateStatus();
   placeRelation();
 }
 // Honest stage accounting: offstage characters are never silently missing.
+function updateLabels(){
+  if(!layout)return;
+  const font=Math.max(11,Math.min(14,12.8*view.scale));
+  world.style.setProperty("--screen-label-size",font/view.scale+"px");
+  world.style.setProperty("--screen-label-gap",3/view.scale+"px");
+  world.style.setProperty("--screen-label-padding",4/view.scale+"px");
+  const active=document.activeElement,focusId=active?.classList.contains("node")?active.dataset.id:null;
+  const rank=id=>(id===mapSelection?1000:0)+(id===focusId?2000:0)+(adjacency.get(mapSelection)?.has(id)?100:0)+(layout.degree.get(id)||0);
+  const accepted=[],writes=[];
+  const w=stage.clientWidth,h=stage.clientHeight;
+  const facePoints=[...shown].map(([id,point])=>({id,x:point.x*view.scale+view.x,y:point.y*view.scale+view.y,r:radiusOf(id)*view.scale}));
+  const overlap=(a,b)=>a.l<b.r+2&&a.r>b.l-2&&a.t<b.b+2&&a.b>b.t-2;
+  const overlapFace=(box,id)=>facePoints.some(p=>p.id!==id&&Math.hypot(
+    Math.max(box.l-p.x,0,p.x-box.r),Math.max(box.t-p.y,0,p.y-box.b))<p.r+2);
+  const inside=box=>box.l>=2&&box.r<=w-2&&box.t>=2&&box.b<=h-2;
+  const labelBox=(x,y,half,h)=>({l:x-half,r:x+half,t:y,b:y+h});
+  // Read dimensions in one batch, after exposing candidate connector badges,
+  // then calculate all placements and write once. Avoid repeated style/layout
+  // flushes during zoom or pan, which would make the readable labels costly.
+  const badges=[...connectorLabels].map(([edge,record])=>{
+    const {badge,label,outcome}=record;
+    const visible=edge.on&&(label||(route==="dlc1"&&showOutcomeTags&&outcome))&&shown.has(edge.data.a)&&shown.has(edge.data.b);
+    badge.hidden=!visible;
+    return {edge,badge,outcome,visible};
+  });
+  const badgeSizes=badges.map(r=>({...r,half:r.visible?r.badge.offsetWidth/2:0,height:r.visible?r.badge.offsetHeight:0}));
+  const names=[...shown].sort(([a],[b])=>rank(b)-rank(a)||a.localeCompare(b)).map(([id,point])=>{
+    const entry=nodes.get(id),label=entry.name;
+    return {id,point,entry,label,half:label.hidden?0:label.offsetWidth*view.scale/2,height:label.hidden?0:label.offsetHeight*view.scale,hidden:label.hidden};
+  });
+  // Give selected and keyboard-focused names first refusal.
+  const placeName=({id,point,entry,label,half,height,hidden})=>{
+    const x=point.x*view.scale+view.x;
+    const nearest=Math.min(...facePoints.filter(p=>p.id!==id).map(p=>Math.hypot(p.x-x,p.y-(point.y*view.scale+view.y))));
+    const hit=Math.max(0,Math.min(28,nearest-1))/view.scale+"px";
+    writes.push(()=>entry.button.style.setProperty("--map-hit-diameter",hit));
+    if(hidden)return;
+    const y=(point.y+radiusOf(id))*view.scale+view.y+3;
+    const shift=Math.max(0,half+4-x)-Math.max(0,x+half+4-w);
+    const candidates=[[shift,0],[shift,-2*radiusOf(id)*view.scale-height-7]];
+    const forced=id===mapSelection||id===focusId;
+    const picked=candidates.find(([dx,dy])=>{
+      const box=labelBox(x+dx,y+dy,half,height);
+      return inside(box)&&!overlapFace(box,id)&&!accepted.some(a=>overlap(box,a));
+    });
+    const [dx,dy]=picked??candidates[0];
+    writes.push(()=>{
+      label.style.translate=(dx/view.scale)+"px "+(dy/view.scale)+"px";
+      label.classList.toggle("is-thinned",!picked&&!forced);
+    });
+    if(picked||forced)accepted.push(labelBox(x+dx,y+dy,half,height));
+  };
+  names.filter(({id})=>rank(id)>=1000).forEach(placeName);
+  // Class/outcome labels sit on the actual connector, not cast regions.
+  for(const {edge,badge,outcome,visible,half,height} of badgeSizes){
+    if(!visible)continue;
+    const line=trimmed(edge);
+    if(line.empty){writes.push(()=>badge.hidden=true);continue;}
+    let spot=null;
+    for(const t of [.5,.38,.62,.24,.76,.12,.88]){
+      const at=pointAt(line,t),x=at.x*view.scale+view.x,y=at.y*view.scale+view.y;
+      const box=labelBox(x,y-height/2,half,height);
+      if(inside(box)&&!overlapFace(box)&&!accepted.some(a=>overlap(box,a))){spot={x,y,box};break;}
+    }
+    if(spot)accepted.push(spot.box);
+    writes.push(()=>{
+      badge.hidden=!spot;
+      if(spot){badge.style.left=spot.x+"px";badge.style.top=spot.y+"px";}
+      badge.classList.toggle("is-context-muted",route==="dlc1"&&branchEmphasis&&edge.data.scenario!==branchEmphasis&&Boolean(outcome));
+    });
+  }
+  names.filter(({id})=>rank(id)<1000).forEach(placeName);
+  writes.forEach(write=>write());
+}
 function updateStatus() {
-  const area = stage.getBoundingClientRect();
-  let visible = 0;
-  for (const [id, point] of shown) {
-    const x = point.x * view.scale + view.x, y = point.y * view.scale + view.y;
-    if (x >= 0 && x <= area.width && y >= 0 && y <= area.height) visible++;
+  const area=stage.getBoundingClientRect();
+  const dock=!workspace.classList.contains("is-cast-collapsed")?castPanel:!$("map-inspector").hidden?$("map-inspector"):null;
+  const dockBox=dock?.getBoundingClientRect();
+  const controls=document.querySelector(".canvas-controls").getBoundingClientRect();
+  const inside=(x,y,r)=>r&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+  let count=0,offscreen=0,behind=0;
+  for(const point of shown.values()){
+    const x=point.x*view.scale+view.x+area.left,y=point.y*view.scale+view.y+area.top;
+    if(!inside(x,y,area))offscreen++;
+    else if(inside(x,y,dockBox)||inside(x,y,controls))behind++;else count++;
   }
   const total=shown.size,unlinked=CHARACTERS.length-total;
-  stageStatus.textContent=visible+" characters visible"+(visible<total?" / "+(total-visible)+" offscreen":"")+(unlinked?" / "+unlinked+" without links here":"");
-  stageStatus.title=total+" of "+CHARACTERS.length+" cast members have a recorded link in this story. "+(unlinked?"No recorded link here: "+CHARACTERS.filter(c=>!shown.has(c.id)).map(shortOf).join(", ")+". ":"")+"Everyone remains available in Cast. Use Fit or pan to see offscreen connections.";
+  const message=count+" of "+CHARACTERS.length+" shown"+(offscreen?" · "+offscreen+" offscreen":"")+(behind?" · "+behind+" behind panel":"");
+  stageStatus.textContent=message;
+  stageStatus.title=spoilerSafe?total+" characters have Shared Story links shown; identities and details may be withheld.":total+" of "+CHARACTERS.length+" cast members have a recorded link in this story.";
+  $("unlinked-cast").hidden=!unlinked;$("unlinked-cast").textContent=unlinked+(spoilerSafe?" not shown here":" not linked here");
+  clearTimeout(statusTimer);statusTimer=setTimeout(()=>{stageStatus.setAttribute("aria-label",message);},180);
 }
 function fitAll() {
-  const box=bounds(), scale=Math.min(MAX_SCALE,fitScale(box));
-  setView({scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:stage.clientHeight/2-(box.t+box.b)*scale/2});
-  $("announce").textContent = `Fit ${shown.size} characters on the stage.`;
+  const box=bounds(),area=safeArea(),scale=Math.min(MAX_SCALE,fitScale(box,area));
+  setView({scale,x:area.w/2-(box.l+box.r)*scale/2,y:area.h/2-(box.t+box.b)*scale/2});
+  $("announce").textContent="Fit graph to unobstructed area.";
 }
-function setCastCollapsed(collapsed) {
+function setCastCollapsed(collapsed,restoreFocus=true) {
   if (workspace.classList.contains("is-cast-collapsed") === collapsed) return;
   workspace.classList.toggle("is-cast-collapsed", collapsed);
   castToggle.setAttribute("aria-expanded", String(!collapsed));
   castReopen.hidden = !collapsed || !document.documentElement.classList.contains(FULLSCREEN_CLASS);
-  if (collapsed) (document.documentElement.classList.contains(FULLSCREEN_CLASS) ? castReopen : castToggle).focus({preventScroll:true});
-  else castSearch.focus({preventScroll:true});
+  if(collapsed&&restoreFocus)(mapSelection?$("return-cast"):castToggle).focus({preventScroll:true});
+  else if(!collapsed){if(lastCastPerson&&cast.get(lastCastPerson)?.button.getClientRects().length)cast.get(lastCastPerson).button.focus({preventScroll:true});else castSearch.focus({preventScroll:true});}
+  updateStatus();
   clearHover(hoverId);
+  if(pinned)refreshHighlight();
 
 }
 function setFullscreen(on) {
   if (document.documentElement.classList.contains(FULLSCREEN_CLASS) === on) return;
   document.documentElement.classList.toggle(FULLSCREEN_CLASS, on);
   fullscreenButton.setAttribute("aria-pressed", String(on));
-  fullscreenButton.textContent = on ? "Exit fullscreen" : "Fullscreen";
+  fullscreenButton.textContent = on ? "Exit full window" : "Full window";
+  fullscreenButton.setAttribute("aria-label",fullscreenButton.textContent);
   exitFullscreen.hidden = !on;
   castReopen.hidden = !on || !workspace.classList.contains("is-cast-collapsed");
-  (on ? exitFullscreen : fullscreenButton).focus({ preventScroll: true });
-  arrange();
+  fullscreenButton.focus({ preventScroll: true });
 }
-function zoom(factor, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+function zoom(factor, cx = safeArea().w / 2, cy = safeArea().h / 2) {
   const scale = Math.min(MAX_SCALE, Math.max(Math.min(0.3, fitScale(bounds())), view.scale * factor));
   const k = scale / view.scale;
   setView({ scale, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k });
@@ -790,6 +992,7 @@ function locateCharacter(id){
 }
 function reset() {
   selectOnMap(null);
+  if(route==="dlc1"&&branchEmphasis)chooseBranch("",false);
   setView(framing());
   $("announce").textContent="Map reset.";
 }
@@ -802,7 +1005,13 @@ $("cast-close").addEventListener("click", () => setCastCollapsed(true));
 castReopen.addEventListener("click", () => setCastCollapsed(false));
 fullscreenButton.addEventListener("click", () => setFullscreen(!document.documentElement.classList.contains(FULLSCREEN_CLASS)));
 exitFullscreen.addEventListener("click", () => setFullscreen(false));
-castSearch.addEventListener("input", applyCastFilter);
+castSearch.addEventListener("input",()=>{onlyUnlinked=false;applyCastFilter();});
+$("clear-cast-search").addEventListener("click",()=>{onlyUnlinked=false;castSearch.value="";applyCastFilter();castSearch.focus();});
+$("unlinked-cast").addEventListener("click",()=>{onlyUnlinked=true;castSearch.value="";applyCastFilter();setCastCollapsed(false);});
+$("return-cast").addEventListener("click",()=>setCastCollapsed(false));
+function setSheet(mode){const panel=$("map-inspector");panel.dataset.sheet=mode;$("expand-dossier").textContent=mode==="peek"?"Expand":mode==="half"?"Full":"Collapse";$("expand-dossier").setAttribute("aria-expanded",String(mode!=="peek"));updateStatus();requestAnimationFrame(updateStatus);}
+$("expand-dossier").addEventListener("click",()=>setSheet(({peek:"half",half:"full",full:"peek"})[$("map-inspector").dataset.sheet]||"half"));
+
 
 // ---- Isolation and the evidence card ------------------------------------
 function setHover(id) {
@@ -819,6 +1028,7 @@ function clearHover(id) {
 }
 function setEdgeHover(edge, fromDossier=false) {
   if (pinned) return;
+  if(spoilerSafe&&edge?.data.protected&&!fromDossier)edge=null;
   if (suppressHover && !fromDossier) return;
   if (hoverEdge === edge && edgeFromDossier===fromDossier) return;
   hoverEdge = edge;
@@ -862,16 +1072,21 @@ function refreshHighlight() {
   }
   let listed = [];
   if (pinned) listed = [pinned];
-  else if (hoverEdge&&!edgeFromDossier) {
+  else if (hoverEdge&&!edgeFromDossier&&!spoilerSafe) {
     const key=[hoverEdge.data.a,hoverEdge.data.b].sort().join("|");
     listed=[hoverEdge,...edges.filter(e=>e.on&&e!==hoverEdge&&[e.data.a,e.data.b].sort().join("|")===key)];
   }
   named = listed[0] ?? null;
   renderRelation(listed);
+  updateLabels();
   stage.classList.toggle("on-line", Boolean(hoverEdge));
 }
 
 function renderRelation(listed) {
+  for(const btn of $("map-evidence").querySelectorAll(".map-evidence-link"))btn.setAttribute("aria-expanded","false");
+  const row=pinned&&workspace.classList.contains("is-cast-collapsed")&&$("map-evidence").querySelector('[data-record="'+pinned.data.id+'"]');
+  if(row){row.append(relation);relation.classList.add("is-inline");row.querySelector(".map-evidence-link").setAttribute("aria-expanded","true");if(phoneSheet()&&$("map-inspector").dataset.sheet==="peek")setSheet("half");}
+  else{if(relation.parentElement!==stage)stage.append(relation);relation.classList.remove("is-inline");}
   if (!listed.length) {
     relation.hidden = true;
     relation.classList.remove("is-pinned");
@@ -886,25 +1101,22 @@ function renderRelation(listed) {
   if (pinned) {
     relation.classList.add("is-pinned");
     const head = el("div", "relation-head");
-    const title = el("span", "relation-title", titleOf(data));
+    const title = el("span", "relation-title", (spoilerSafe&&data.protected)?"Protected relationship":[data.a,data.b].map(id=>{const c=byId.get(id);return shortOf(c)===c.name?c.name:shortOf(c)+" ("+c.name+")";}).join(data.directed?" → ":" and "));
     const close = el("button", "relation-close", "\u00d7");
     close.type = "button";
     close.setAttribute("aria-label", "Close relationship details");
     close.addEventListener("click", event => { event.stopPropagation(); unpin(true); });
     head.append(title, close);
-    const parts = [
-      head,
-      el("span", "relation-type", RELATION_TYPES[data.type]),
-      el("strong", "relation-label", data.label),
-    ];
+    const parts = [head];
+    if(!(spoilerSafe&&data.protected))parts.push(el("span","relation-type",RELATION_TYPES[data.type]),el("strong","relation-label",data.label));
     const scope = shownScope(edge);
     if (scope) parts.push(el("small", "relation-scope", scope));
     if (data.caveat) parts.push(el("p", "relation-caveat", data.caveat));
     parts.push(el("p", "relation-note", data.note));
-    const sources = el("p", "relation-sources");
-    sources.append("Source: ");
+    const sources = el("div", "relation-sources");
+    sources.append(el("strong","","Sources"));
     data.sources.forEach((id, index) => {
-      if (index) sources.append("; ");
+      const line=el("div","relation-source");
       const info = SOURCES[id];
       const label = info.title + (id === "game-text" ? ` (${data.where})` : "");
       if (info.url) {
@@ -912,13 +1124,14 @@ function renderRelation(listed) {
         link.href = info.url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        sources.append(link);
-      } else sources.append(label);
+        link.textContent+=" ↗";line.append(link);
+      } else line.append(label);
+      line.append(el("small","",info.level||""));sources.append(line);
     });
     parts.push(sources);
     const key=[data.a,data.b].sort().join("|");
     const parallels=edges.filter(e=>e.on&&e!==edge&&[e.data.a,e.data.b].sort().join("|")===key);
-    if(parallels.length){
+    if(parallels.length&&!(spoilerSafe&&data.protected)){
       const section=el("div","parallel-records");
       section.append(el("strong","","Other records between these characters"));
       for(const item of parallels){
@@ -960,7 +1173,7 @@ function pin(edge, source = null) {
     }
   }
   const data = edge.data, scope = shownScope(edge);
-  $("announce").textContent = `${spokenOf(data)}: ${data.label}${scope ? `, ${scope}` : ""}. ${evidenceOf(edge)}`;
+  $("announce").textContent = spoilerSafe&&data.protected?"Relationship details are concealed by spoiler protection.":`${spokenOf(data)}: ${data.label}${scope ? `, ${scope}` : ""}. ${evidenceOf(edge)}`;
 }
 function unpin(restoreFocus = false) {
   const source = pinnedSource;
@@ -989,7 +1202,7 @@ function cycleEvidence(id, source = null) {
 
 // The details card sits on the stage, clear of the two portraits it describes.
 function placeRelation() {
-  if (!named || relation.hidden || !layout) return;
+  if (!named || relation.hidden || !layout || relation.classList.contains("is-inline")) return;
   const w = relation.offsetWidth / 2, h = relation.offsetHeight / 2;
   if (!w || !h) return;
   const sw = stage.clientWidth, sh = stage.clientHeight;
@@ -1110,6 +1323,7 @@ stage.addEventListener("click", event => {
   dragged = false;
 }, true);
 stage.addEventListener("click", event => {
+  if(dismissedMenu){dismissedMenu=false;return;}
   if (event.target.closest(".node, .atlas-relation, a, button, summary")) return;
   const edge = edgeAt(event);
   if (edge && edge === pinned) unpin(false);
@@ -1154,18 +1368,28 @@ castPanel.addEventListener("keydown", event => {
   if (evidenceKeys(event)) event.preventDefault();
 });
 
-const menus = [$("portraits"), $("legend")];
-document.addEventListener("pointerdown", event => {
-  for (const menu of menus) if (!menu.contains(event.target)) menu.open = false;
-});
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  if (pinned) { unpin(true); return; }
-  for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); return; }
-  if (!workspace.classList.contains("is-cast-collapsed")) { setCastCollapsed(true); return; }
-  if (mapSelection) { selectOnMap(null); return; }
-  if (document.documentElement.classList.contains(FULLSCREEN_CLASS)) setFullscreen(false);
-});
+const menus=[$("portraits"),$("legend"),$("championship-outcomes")];
+function closeAtlasMenus(except=null){for(const menu of menus)if(menu!==except)menu.open=false;}
+function shellTrigger(){return [...document.querySelectorAll(".atlas-site-bar [data-eigetsu-nav-trigger][aria-expanded=true],.atlas-site-bar [data-eigetsu-theme-toggle][aria-expanded=true],.atlas-site-bar [data-eigetsu-menu-toggle][aria-expanded=true]")].find(e=>e.getClientRects().length);}
+for(const menu of menus)menu.addEventListener("toggle",()=>{if(menu.open){closeAtlasMenus(menu);const trigger=shellTrigger();if(trigger)trigger.click();}else if(menu.id==="portraits")cancelRemoval(false);});
+let dismissedMenu=false;
+document.addEventListener("pointerdown",event=>{dismissedMenu=false;for(const menu of menus)if(menu.open&&!menu.contains(event.target)){dismissedMenu=stage.contains(event.target);menu.open=false;}});
+document.addEventListener("click",event=>{if(event.target.closest(".atlas-site-bar"))closeAtlasMenus();});
+document.addEventListener("keydown",event=>{
+  if(event.key!=="Escape"||document.querySelector("dialog[open]"))return;
+  const shell=shellTrigger();
+  if(shell){shell.click();shell.focus({preventScroll:true});if(shell.getAttribute("aria-expanded")==="true")shell.click();}
+  else {
+    const menu=menus.find(m=>m.open);
+    if(menu){menu.open=false;menu.querySelector("summary").focus({preventScroll:true});}
+    else if(pinned)unpin(true);
+    else if(!workspace.classList.contains("is-cast-collapsed"))setCastCollapsed(true);
+    else if(mapSelection){const prev=mapSelection;selectOnMap(null);(nodes.get(prev)?.button.isConnected?nodes.get(prev).button:stage).focus({preventScroll:true});}
+    else if(document.documentElement.classList.contains(FULLSCREEN_CLASS))setFullscreen(false);
+    else return;
+  }
+  event.preventDefault();event.stopImmediatePropagation();
+},true);
 
 // ---- Local portraits ----------------------------------------------------
 // Chosen images are kept as blobs in this browser only. Both the stage and
@@ -1175,13 +1399,15 @@ const urls = new Map();
 const chosen = new Set();       // characters whose image the visitor picked
 const say = text => { $("portrait-status").textContent = text; };
 
+const publicPortraits=safeCatalogue?.geometry.portraitIds;
+const publicPortraitIds=new Set(publicPortraits?.values());
 const database = new Promise((resolve, reject) => {
   const request = indexedDB.open("eigetsu-atlas", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("portraits");
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
-database.catch(() => {});       // portraits still work for this visit
+database?.catch(() => {});       // portraits still work for this visit
 async function store(mode, work) {
   const transaction = (await database).transaction("portraits", mode);
   const result = work(transaction.objectStore("portraits"));
@@ -1194,29 +1420,36 @@ function facesOf(id) {
   return [nodes.get(id)?.face, cast.get(id)?.face].filter(Boolean);
 }
 let usePortraits=true;
+function paintDossierFace(holder,id){
+  const character=byId.get(id),url=usePortraits&&urls.get(id);
+  holder.classList.toggle("is-obscured",Boolean(character?.masked));
+  if(!url){holder.replaceChildren(character?.initials??"?");return;}
+  const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
+}
 function updateInspectorPortrait(){
   if(!mapSelection)return;
-  const holder=$("map-portrait"), url=usePortraits && urls.get(mapSelection);
-  if(!url){holder.replaceChildren(byId.get(mapSelection).initials);return;}
-  const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
+  paintDossierFace($("map-portrait"),mapSelection);
+  for(const holder of $("map-evidence").querySelectorAll("[data-person-face]"))paintDossierFace(holder,holder.dataset.personFace);
 }
 $("toggle-portraits").addEventListener("click",()=>{
   usePortraits=!usePortraits;
   workspace.classList.toggle("hide-portraits",!usePortraits);
   $("toggle-portraits").setAttribute("aria-pressed",String(usePortraits));
+  $("toggle-portraits").textContent="Show portraits — "+(usePortraits?"On":"Off");
   updateInspectorPortrait();
 });
 function countPortraits() {
+  $("portrait-count").textContent=spoilerSafe?`${urls.size} public portraits loaded`:urls.size?urls.size+" of "+CHARACTERS.length+" portraits loaded":"No portraits loaded";
   $("toggle-portraits").hidden=urls.size===0;
   updateInspectorPortrait();
-  $("clear-images").hidden = urls.size === 0;
+  $("clear-images").hidden = spoilerSafe || urls.size === 0;
   for (const host of [stage, workspace, castPanel]) host.classList.toggle("has-portraits", urls.size > 0);
   updateFallbackTitles();
 }
 function updateFallbackTitles() {
   const any = urls.size > 0;
   for (const c of CHARACTERS) {
-    const text = urls.has(c.id) ? ""
+    const text = spoilerSafe ? (urls.has(c.id)?"":publicPortraitIds.has(c.id)?"No verified public portrait loaded":c.masked?"Character concealed by spoiler protection":"Portrait withheld by spoiler protection") : urls.has(c.id) ? ""
       : `Initials for ${nameOf(c)}: ${any ? "no verified portrait exists" : "no portrait loaded"}.`;
     for (const face of facesOf(c.id)) {
       if (text) face.title = text;
@@ -1234,6 +1467,7 @@ function showInitials(id) {
   countPortraits();
 }
 async function showPortrait(id, blob) {
+  if(spoilerSafe&&!publicPortraitIds.has(id))return false;
   if (blob.size > MAX_BYTES) return false;
   const url = URL.createObjectURL(blob);
   const image = new Image();
@@ -1261,6 +1495,7 @@ async function adopt(id, file) {
 }
 
 async function useFolder(files) {
+  if(spoilerSafe)return;
   const named = new Map();
   const repeated = new Set();
   for (const file of files) { if (named.has(file.name)) repeated.add(file.name); else named.set(file.name, file); }
@@ -1289,16 +1524,19 @@ async function useGame(open) {
   say("Reading portraits from the game files…");
   const { readPortraits, SHEETS } = await import("./atlas-portraits.js");
   let used = 0, visit = false;
+  const sheets=spoilerSafe?SHEETS.map(sheet=>({...sheet,sprites:Object.fromEntries(Object.entries(sheet.sprites).filter(([id])=>publicPortraits.has(id)))})).filter(sheet=>Object.keys(sheet.sprites).length):SHEETS;
   const { missing, changed } = await readPortraits(open, async (id, { side, pixels }) => {
+    const displayId=spoilerSafe?publicPortraits.get(id):id;
     const canvas = el("canvas");
     canvas.width = canvas.height = side;
     canvas.getContext("2d").putImageData(new ImageData(pixels, side), 0, 0);
     const blob = await new Promise(done => canvas.toBlob(done));
-    if (!chosen.has(id) && !await showPortrait(id, blob)) return;
+    if (!chosen.has(id) && !await showPortrait(displayId, blob)) return;
     used++;
     try { await store("readwrite", table => table.put(blob, GAME + id)); } catch { visit = true; }
-  });
+  },sheets);
   if (used) store("readwrite", table => table.delete(REMOVED)).catch(() => {});
+  if(spoilerSafe){say(`${used} verified public portraits loaded. Unreviewed and custom images remain withheld.`);return used;}
   const known = new Set(SHEETS.flatMap(sheet => Object.keys(sheet.sprites)));
   const without = CHARACTERS.filter(c => !known.has(c.id)).map(c => c.id);
   say(!used && !changed.length ? "No game files were found there. Choose the folder that holds FateSamuraiRemnant.exe." : [
@@ -1349,8 +1587,9 @@ async function folderFiles(handle, depth = 0, found = []) {
 }
 
 let imageTarget = DEFAULT_FOCUS;
-$("pick-image").addEventListener("click", () => { imageTarget = mapSelection || DEFAULT_FOCUS; $("image-input").click(); });
+$("pick-image").addEventListener("click", () => { if(spoilerSafe)return;imageTarget = mapSelection || DEFAULT_FOCUS; $("image-input").click(); });
 $("image-input").addEventListener("change", async event => {
+  if(spoilerSafe){event.target.value="";return;}
   const [file] = event.target.files;
   event.target.value = "";
   if (!file) return;
@@ -1359,6 +1598,7 @@ $("image-input").addEventListener("change", async event => {
   say(done === true ? `Portrait set for ${name}.` : done ? `Portrait set for ${name}, for this visit only.` : "That file could not be used as an image.");
 });
 $("pick-folder").addEventListener("click", async () => {
+  if(spoilerSafe)return;
   if (typeof showDirectoryPicker !== "function") { $("folder-input").click(); return; }
   try {
     const handle = await showDirectoryPicker({ mode: "read", id: "eigetsu-atlas" });
@@ -1369,11 +1609,17 @@ $("pick-folder").addEventListener("click", async () => {
   }
 });
 $("folder-input").addEventListener("change", async event => {
+  if(spoilerSafe){event.target.value="";return;}
   const files = [...event.target.files].filter(file => IMAGE_NAME.test(file.name)).slice(0, MAX_FILES);
   event.target.value = "";
   await useFolder(files);
 });
-$("clear-images").addEventListener("click", async () => {
+function cancelRemoval(focus=true){$("confirm-removal").hidden=true;$("clear-images").hidden=urls.size===0;if(focus)$("clear-images").focus();}
+$("clear-images").addEventListener("click",()=>{$("clear-images").hidden=true;$("confirm-removal").hidden=false;$("removal-message").textContent="Remove "+urls.size+" saved "+(urls.size===1?"image?":"images?");$("cancel-remove").focus();});
+$("cancel-remove").addEventListener("click",()=>cancelRemoval());
+$("confirm-remove").addEventListener("click",async () => {
+  if(spoilerSafe)return;
+  $("confirm-removal").hidden=true;
   for (const id of [...urls.keys()]) showInitials(id);
   chosen.clear();
   try { await store("readwrite", table => { table.clear(); return table.put(true, REMOVED); }); say("Portraits removed."); }
@@ -1383,6 +1629,15 @@ $("clear-images").addEventListener("click", async () => {
 
 async function restorePortraits() {
   try {
+    if(spoilerSafe){
+      if(await store("readonly",table=>table.get(REMOVED)))return;
+      for(const [raw,id] of publicPortraits){
+        const blob=await store("readonly",table=>table.get(GAME+raw));
+        if(blob&&!urls.has(id))await showPortrait(id,blob);
+      }
+      if(!urls.size){const handle=await rememberedGame();if(handle)await useGame(await archiveOpener(handle));}
+      return;
+    }
     const keys = await store("readonly", table => table.getAllKeys());
     for (const c of CHARACTERS) {
       const key = [c.id, GAME + c.id].find(k => keys.includes(k));
@@ -1401,11 +1656,32 @@ async function restorePortraits() {
 stage.tabIndex = 0;
 renderCast();
 renderLegend();
+if(spoilerSafe){
+  $("atlas-help").textContent="This spoiler-protected graph keeps the Shared Story topology, with publicly promoted Master and supporting cast names, class-only Servants, and withheld identities and relationship details. Connectivity itself can imply spoilers. Select a character to highlight connections. Cast includes neutral placeholders. Select a line for permitted introductory notes or a concealed record; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
+  const about=$("legend").querySelector(".atlas-legend-method");
+  for(const paragraph of about.querySelectorAll("p"))paragraph.remove();
+  const intro=el("p","","Spoiler protection preserves the full Shared Story graph and its connections, but uses Master and supporting cast names and appearances reviewed from official pre-release marketing, class-only Servant names, and neutral placeholders. The layout groups the seven public ritual pairings around their contract connectors; nearby independent characters are positioned by graph affinity, not identified as faction members. Only reviewed local game portrait crops can appear; custom images are withheld. Protected relationship details, identities, routes and DLC are withheld. The visible topology can still imply spoilers. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
+  about.insertBefore(intro,about.querySelector("h3"));
+  about.append(el("p","","Research references inform layout and evidence review; they are not sources for individual game claims."));
+  const legal=el("p","","Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. ");const link=el("a","","Licensing and rights");link.href="../about/#licensing";legal.append(link);about.append(legal);
+  $("legend").querySelector('.atlas-role-key [data-role="dlc"]').remove();
+  const hiddenKey=el("span","","Hidden characters");hiddenKey.dataset.role="hidden";$("legend").querySelector(".atlas-role-key").append(hiddenKey);
+  $("portrait-safe-note").hidden=false;
+  for(const id of ["pick-folder","pick-image","toggle-portraits","clear-images"])$(id).hidden=true;
+  for(const paragraph of $("portraits").querySelectorAll(".atlas-panel > p"))if(paragraph.id!=="portrait-safe-note"&&paragraph.id!=="portrait-status")paragraph.hidden=true;
+  $("portrait-count").textContent="0 public portraits loaded";
+}
 countPortraits();
-arrange();
-let size = `${stage.clientWidth}x${stage.clientHeight}`;
-new ResizeObserver(() => {
-  const next = `${stage.clientWidth}x${stage.clientHeight}`;
-  if (next !== size) { size = next; arrange(); }
+layoutRatio=stage.clientWidth/Math.max(1,stage.clientHeight);arrange();
+let viewport={w:innerWidth,h:innerHeight};
+const layoutClass=r=>r<.9?"portrait":r>=1.6?"wide":"landscape";
+new ResizeObserver(()=>{
+  const next={w:stage.clientWidth,h:stage.clientHeight};
+  if(next.w===size.w&&next.h===size.h)return;
+  const previous=size;size=next;
+  const resized=viewport.w!==innerWidth||viewport.h!==innerHeight;viewport={w:innerWidth,h:innerHeight};
+  const ratio=next.w/Math.max(1,next.h);
+  if(resized&&layoutClass(ratio)!==layoutClass(layoutRatio)){layoutRatio=ratio;arrange(false,true);}
+  else setView({...view,x:view.x+(next.w-previous.w)/2,y:view.y+(next.h-previous.h)/2});
 }).observe(stage);
 restorePortraits();

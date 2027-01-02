@@ -249,6 +249,15 @@
   document.head.appendChild(data);
 
   function initWhatsNew() {
+    // Atlas release notes may describe late-story research. Wait for its
+    // deferred presentation module before deciding whether to mount them.
+    if (document.querySelector(".atlas-page")) {
+      if (document.readyState !== "complete") {
+        window.addEventListener("load", initWhatsNew, { once: true });
+        return;
+      }
+      if (document.documentElement.classList.contains("atlas-spoiler-safe")) return;
+    }
     var releases = window.EIGETSU_RELEASES;
     var current = Array.isArray(releases) && releases[0];
     var build = window.EIGETSU_RELEASE_BUILD;
