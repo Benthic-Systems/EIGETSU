@@ -414,13 +414,15 @@ html.atlas-fullscreen .eigetsu-breadcrumbs,
 html.atlas-fullscreen .eigetsu-site-footer,
 html.atlas-fullscreen .atlas-head,
 html.atlas-fullscreen .atlas-controls { display: none; }
+/* Eliminate the platform scrollbar gutter while the fixed workspace is active. */
+html.atlas-fullscreen, html.atlas-fullscreen body { overflow: hidden; }
 html.atlas-fullscreen .atlas-page { padding: 0; }
 html.atlas-fullscreen .atlas-workspace {
   position: fixed;
   inset: 0;
   z-index: 60;
-  width: 100vw;
-  height: 100dvh;
+  width: auto;
+  height: auto;
   border: 0;
 }
 html.atlas-fullscreen .atlas-exit-fullscreen { display: inline-flex; align-items: center; }

@@ -800,8 +800,14 @@ test("fit, hide cast and fullscreen widen the view and account for offstage char
   assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), true);
   assert.equal(await page.locator("#fullscreen").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("#exit-fullscreen").isVisible(), true);
+  // Wait for the platform scrollbar/layout update, then insist on the same full viewport.
+  await page.waitForFunction(() => {
+    const r = document.querySelector("#workspace").getBoundingClientRect();
+    return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2 && Math.abs(r.x) < 2 && Math.abs(r.y) < 2;
+  });
   const area = await page.locator("#workspace").boundingBox();
   assert.ok(Math.abs(area.width - 1440) < 2 && Math.abs(area.height - 900) < 2, "fullscreen fills the viewport");
+  assert.ok(Math.abs(area.x) < 2 && Math.abs(area.y) < 2, "fullscreen begins at viewport origin");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), false);
   await page.locator("#fullscreen").click();
