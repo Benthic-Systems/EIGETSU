@@ -1,6 +1,9 @@
-<main id="main" tabindex="-1">
-  <div class="atlas-head">
-    <h1>Character Atlas</h1>
+<main id="main" class="atlas-page" tabindex="-1">
+  <header class="atlas-head">
+    <div class="atlas-title">
+      <h1>Character Atlas</h1>
+      <p class="atlas-sub">Full spoilers. Select a character or a line.</p>
+    </div>
     <div class="atlas-tools">
       <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
       <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
@@ -20,36 +23,54 @@
       <details id="legend" class="atlas-menu">
         <summary>Legend</summary>
         <div class="atlas-panel">
+          <h3>Relationships</h3>
           <ul id="legend-list"></ul>
+          <h3>Additional channels</h3>
+          <ul id="legend-channels"></ul>
+          <h3>Closeness bands</h3>
+          <ul id="legend-bands"></ul>
+          <h3>Portrait marks</h3>
           <ul id="legend-marks"></ul>
-          <p>Lines show the links of the centred character. Point at anyone else to preview theirs.</p>
-          <p>Endings exclude each other. Links that hang on an earlier choice say so or are left out.</p>
+          <p>Lines show only the centred character's direct links. Point at or focus anyone to isolate their links. Select a line for its evidence; I cycles a focused character's links; Esc or the close button dismisses the card.</p>
+          <p>Endings exclude each other. Links that hang on an earlier choice say so or are left out. Muted outer portraits in a sparse view are one step beyond the direct links.</p>
           <p id="atlas-scope">Based on <cite>Fate/Samurai Remnant</cite> and its DLC. The <cite>Fate/Grand Order</cite> collaboration is not included yet.</p>
-          <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence.</p>
-          <p>Initials in a dashed ring mean there is no verified portrait.</p>
+          <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence and source links.</p>
+          <p>Initials in a dashed ring mean there is no verified portrait. In the cast bank, a solid bridge is a formal contract and ≈ marks the makeshift Takao–Musashi contract.</p>
         </div>
       </details>
       <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
       <input id="game-input" type="file" webkitdirectory multiple hidden>
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
-  </div>
-  <div class="atlas-sub">
-    <p>Full spoilers. Select a character or a line.</p>
+  </header>
+  <div class="atlas-controls">
     <fieldset class="atlas-routes">
-      <legend class="sr-only">Ending</legend>
+      <legend>Ending</legend>
       <div id="routes"></div>
     </fieldset>
+    <p class="atlas-hint">Closest ties sit nearest the centre. Arrowheads point from the one who acts to the one acted on.</p>
   </div>
-  <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
-    <p id="atlas-help" class="sr-only">Each character is a button. Activating one makes that character the centre and draws their relationships. Arrow keys pan, plus and minus zoom, and 0 resets while the graph has focus. On a character linked to the centre, I shows the evidence for each link in turn. The Ending choice above the graph changes which relationships are drawn.</p>
-    <div id="world" class="atlas-world">
-      <svg class="atlas-edges" aria-hidden="true" focusable="false"><g id="sectors"></g><g id="pairs"></g><g id="edges"></g></svg>
-      <div id="sector-names" aria-hidden="true"></div>
-      <div id="nodes" class="atlas-nodes"></div>
-    </div>
-    <div id="relation" class="atlas-relation" aria-hidden="true" hidden></div>
-    <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
-  </section>
+  <div id="workspace" class="atlas-workspace">
+    <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
+      <p id="atlas-help" class="sr-only">Each circled character is a button. Activating one makes that character the centre and shows their direct relationships. In the cast bank, every character is grouped under a heading and can also be chosen. Arrow keys pan, plus and minus zoom, and 0 resets while the stage has focus. On a focused character, I or i shows each relationship's evidence in turn. The Ending choice changes which relationships are drawn. Escape closes an open evidence card or menu.</p>
+      <div id="world" class="atlas-world">
+        <svg class="atlas-edges" aria-hidden="true" focusable="false">
+          <defs id="edge-defs"></defs>
+          <g id="bands"></g>
+          <g id="edges"></g>
+        </svg>
+        <div id="nodes" class="atlas-nodes"></div>
+      </div>
+      <div id="relation" class="atlas-relation" role="group" aria-label="Relationship details" hidden></div>
+      <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
+    </section>
+    <aside id="cast" class="atlas-cast" aria-labelledby="cast-title">
+      <div class="atlas-cast-head">
+        <h2 id="cast-title">Cast</h2>
+        <p class="atlas-cast-meta"><span id="cast-count">39</span> characters</p>
+      </div>
+      <div id="cast-bank" class="atlas-bank"></div>
+    </aside>
+  </div>
   <p id="announce" class="sr-only" role="status"></p>
 </main>

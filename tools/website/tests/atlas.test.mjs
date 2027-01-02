@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { CHARACTERS, CLOSENESS, DEFAULT_FOCUS, GROUPS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "../../../website/atlas/atlas-data.js";
-import { chooseBends, closeness, distances, groupOf, markOf, matchPortraits, obstruction, onRoute, partners, radialLayout, routesOf, validateAtlas } from "../../../website/atlas/atlas-core.js";
+import { bow, chooseBends, closeness, constellationLayout, distances, dyads, groupOf, LOW_DEGREE, markOf, matchPortraits, obstruction, onRoute, partners, pointAt, routesOf, scopeText, trimCurve, validateAtlas } from "../../../website/atlas/atlas-core.js";
 import { crop, readPortraits, SHEETS } from "../../../website/atlas/atlas-portraits.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
@@ -11,6 +11,7 @@ const root = new URL("../../../", import.meta.url);
 const read = path => readFile(new URL(path, root), "utf8");
 const graph = { characters: CHARACTERS, relationships: RELATIONSHIPS, sources: SOURCES, routes: ROUTES, types: RELATION_TYPES, focus: DEFAULT_FOCUS };
 const between = (a, b) => RELATIONSHIPS.filter(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+const direct = (id, route = null) => onRoute(RELATIONSHIPS, route).filter(e => e.a === id || e.b === id);
 
 test("the atlas data is sound", () => {
   assert.deepEqual(validateAtlas(graph), []);
@@ -18,6 +19,8 @@ test("the atlas data is sound", () => {
 
 test("the integrity check catches broken data", () => {
   const edge = RELATIONSHIPS[0];
+  const contract = RELATIONSHIPS.find(e => e.type === "contract");
+  const plain = RELATIONSHIPS.find(e => e.type !== "contract");
   const broken = change => validateAtlas({ ...graph, ...change }).join("\n");
   assert.match(broken({ characters: [...CHARACTERS, CHARACTERS[0]] }), /duplicate character iori/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, edge] }), /duplicate relationship/);
@@ -26,14 +29,24 @@ test("the integrity check catches broken data", () => {
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", route: "made-up" }] }), /unknown route/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", close: 4 }] }), /unknown closeness 4/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", sources: ["game-text"] }] }), /needs a scene/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...plain, id: "x", makeshift: true }] }), /makeshift flag off a contract/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...contract, id: "x", makeshift: "yes" }] }), /makeshift flag off a contract/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", caveat: "" }] }), /empty caveat/);
   assert.match(broken({ characters: [...CHARACTERS, { ...CHARACTERS[0], id: "loner" }] }), /loner is not connected/);
 });
 
-test("the seven original pairs are the only unscoped contracts", () => {
+test("the seven contracts and their makeshift distinction stay exact", () => {
   const pairs = RELATIONSHIPS.filter(e => e.type === "contract" && !e.route && !e.dlc).map(e => `${e.a}:${e.b}`);
   assert.equal(partners(RELATIONSHIPS).size, 14);
   assert.deepEqual(pairs.sort(), ["chiemon:jeanne", "dorothea:saburou", "iori:takeru", "takao:musashi-berserker",
     "yasuhiro:are", "yui:ushi-gozen", "zheng:zhou-yu"]);
+  assert.deepEqual(dyads(RELATIONSHIPS).map(d => `${d.a}:${d.b}`), ["iori:takeru", "zheng:zhou-yu", "chiemon:jeanne",
+    "yui:ushi-gozen", "yasuhiro:are", "dorothea:saburou", "takao:musashi-berserker"]);
+  const makeshift = RELATIONSHIPS.filter(e => e.makeshift).map(e => e.id);
+  assert.deepEqual(makeshift, ["contract-berserker"]);
+  assert.equal(dyads(RELATIONSHIPS).at(-1).edge.makeshift, true);
+  assert.ok(dyads(RELATIONSHIPS).slice(0, -1).every(d => !d.edge.makeshift));
+  assert.equal(between("dorothea", "yui")[0].caveat, "Dorothea is alive at that point only if Iori helped her earlier.");
 });
 
 test("identities stay distinct", () => {
@@ -61,64 +74,87 @@ test("rogue Servants and every episode are represented", () => {
   assert.equal(CHARACTERS.filter(c => c.kind === "rogue").length, 8);
   for (const dlc of [1, 2, 3]) assert.ok(RELATIONSHIPS.some(e => e.dlc === dlc), `DLC ${dlc}`);
   for (const route of Object.keys(ROUTES)) assert.ok(RELATIONSHIPS.some(e => routesOf(e).includes(route)), route);
+  assert.ok(RELATIONSHIPS.some(e => e.directed), "directed links exist");
+  assert.equal(RELATIONSHIPS.filter(e => e.route && e.dlc).length, 0, "routes and DLC never mix on one line");
 });
 
-const inside = (p, shape) => shape.reduce((odd, a, i) => {
-  const b = shape[(i + 1) % shape.length];
-  return (a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !odd : odd;
-}, false);
+// A portrait disc and the name strip beneath it occupy space around the node point.
+const SIZE = { 0: { radius: 48, half: 70, height: 22 }, 1: { radius: 28, half: 58, height: 18 }, 2: { radius: 22, half: 46, height: 15 } };
+const strip = (point, size) => ({
+  x: point.x, hw: size.half, top: point.y + size.radius, bottom: point.y + size.radius + size.height,
+});
+const discGap = (p, q, a, b) => Math.hypot(p.x - q.x, p.y - q.y) - a.radius - b.radius;
+const discStrip = (centre, radius, stripBox) => {
+  const nx = Math.max(stripBox.x - stripBox.hw, Math.min(centre.x, stripBox.x + stripBox.hw));
+  const ny = Math.max(stripBox.top, Math.min(centre.y, stripBox.bottom));
+  return Math.hypot(centre.x - nx, centre.y - ny) - radius;
+};
 
-for (const [shape, stretch] of [["wide", { stretchX: 1.75, stretchY: 1 }], ["tall", { stretchX: 1, stretchY: 1.65 }]]) {
-  test(`every centre gives a readable ${shape} layout`, { concurrency: true }, () => {
+for (const [shape, aspect] of [["wide", 1.8], ["desktop", 1.5], ["square", 1.2]]) {
+  test(`every centre gives a readable ${shape} focus constellation`, { concurrency: true }, () => {
     for (const c of CHARACTERS) {
       const shared = onRoute(RELATIONSHIPS, null);
-      const { position, level, band, sectors } = radialLayout(CHARACTERS, shared, c.id, { ...stretch, web: RELATIONSHIPS });
-      assert.equal(position.size, CHARACTERS.length);
-      assert.deepEqual(position.get(c.id), { x: 0, y: 0 });
-      const distance = distances(CHARACTERS, shared, c.id);
-      const points = [...position];
-      for (const [id] of points) assert.equal(level.get(id), distance.get(id));
-      // The closest band is always nearest. Outer rings are ellipses, which can
-      // overlap in plain distance, so those move outward on average.
-      const away = key => points.filter(([id]) => id !== c.id && (band.get(id) ?? 4) === key).map(([, p]) => Math.hypot(p.x, p.y));
-      const mean = list => list.reduce((sum, n) => sum + n, 0) / list.length;
-      const present = [1, 2, 3].map(away).filter(list => list.length);
-      assert.ok(Math.max(...present[0]) < Math.min(Infinity, ...present.slice(1).flat(), ...away(4)), `${c.id}: the closest band is nearest`);
-      for (let i = 1; i < present.length; i++) assert.ok(mean(present[i - 1]) < mean(present[i]), `${c.id}: bands move outward`);
-      for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
-        const gap = Math.hypot(points[i][1].x - points[j][1].x, points[i][1].y - points[j][1].y);
-        assert.ok(gap > 110, `${c.id}: ${points[i][0]} and ${points[j][0]} are ${gap.toFixed(0)}px apart`);
+      const layout = constellationLayout(CHARACTERS, shared, c.id, { aspect });
+      const neighbours = new Set(direct(c.id).flatMap(e => [e.a === c.id ? e.b : e.a]));
+      assert.equal(layout.position.size, neighbours.size + 1 + layout.context.length, c.id);
+      assert.deepEqual(layout.position.get(c.id), { x: 0, y: 0 });
+      assert.equal(layout.level.get(c.id), 0);
+      for (const [id, level] of layout.level) {
+        if (level === 1) assert.ok(direct(c.id).some(e => e.a === id || e.b === id), `${c.id}: ${id} is not a direct link`);
+        if (level === 2) assert.ok(layout.context.includes(id), `${c.id}: ${id} is context`);
       }
-      // Beyond the closest ring, everyone stands in their own group's sector,
-      // and a Master and Servant are never far apart.
-      const nearest = Math.min(...band.values());
-      for (const [id, p] of points) if (id !== c.id && band.get(id) !== nearest) {
-        assert.ok(inside(p, sectors.find(s => s.group === groupOf(CHARACTERS.find(x => x.id === id))).outline), `${c.id}: ${id} is in its sector`);
+      const items = [...layout.position].map(([id, point]) => ({ id, point, size: SIZE[layout.level.get(id)] }));
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+        const a = items[i], b = items[j];
+        assert.ok(discGap(a.point, b.point, a.size, b.size) >= 20, `${c.id}: ${a.id} and ${b.id} discs crowd`);
+        assert.ok(discStrip(a.point, a.size.radius, strip(b.point, b.size)) >= 0, `${c.id}: ${a.id} covers ${b.id}'s name`);
+        assert.ok(discStrip(b.point, b.size.radius, strip(a.point, a.size)) >= 0, `${c.id}: ${b.id} covers ${a.id}'s name`);
+        const sa = strip(a.point, a.size), sb = strip(b.point, b.size);
+        const ox = Math.min(sa.x + sa.hw, sb.x + sb.hw) - Math.max(sa.x - sa.hw, sb.x - sb.hw);
+        const oy = Math.min(sa.bottom, sb.bottom) - Math.max(sa.top, sb.top);
+        assert.ok(ox <= 0 || oy <= 0, `${c.id}: ${a.id} and ${b.id} name strips overlap`);
       }
-      for (const [a, b] of partners(RELATIONSHIPS)) {
-        const p = position.get(a), q = position.get(b);
-        assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 400, `${c.id}: ${a} and ${b} stand together`);
-      }
-      // A line through another portrait would suggest a link that is not there.
-      const bends = chooseBends(shared, position);
+      const bends = chooseBends(shared.filter(e => e.a === c.id || e.b === c.id), layout.position);
       for (const e of shared.filter(e => e.a === c.id || e.b === c.id)) {
-        const depth = obstruction(e, bends.get(e.id), position, 40);
-        assert.ok(depth <= 12, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
+        const depth = obstruction(e, bends.get(e.id), layout.position, 34);
+        assert.ok(depth <= 16, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
       }
     }
   });
 }
 
-test("closeness is a broad editorial band", () => {
+test("closeness bands put Iori's four closest ties on the inner ring", () => {
   assert.deepEqual(Object.keys(CLOSENESS).sort(), Object.keys(RELATION_TYPES).sort());
   assert.equal(closeness({ type: "contract" }), 1);
   assert.equal(closeness({ type: "contract", route: "any" }), 2);
   assert.equal(closeness({ type: "alliance", dlc: 1 }), 3);
   assert.equal(closeness({ type: "alliance", close: 1 }), 1);
-  const { band } = radialLayout(CHARACTERS, RELATIONSHIPS, "iori");
-  const inBand = key => [...band].filter(([, b]) => b === key).map(([id]) => id).sort();
-  assert.deepEqual(inBand(1), ["crimson-codex", "kaya", "musashi-teacher", "takeru"]);
-  assert.deepEqual(inBand(2), ["chiemon", "dorothea", "kojirou", "musashi-berserker", "ototachibana", "sukenoshin", "sword-saint", "yui", "zheng"]);
+  const layout = constellationLayout(CHARACTERS, RELATIONSHIPS, "iori");
+  const band = id => [...layout.band].filter(([, b]) => b === id).map(([key]) => key).sort();
+  assert.deepEqual(band(1), ["crimson-codex", "kaya", "musashi-teacher", "takeru"]);
+  assert.deepEqual(band(2), ["chiemon", "dorothea", "kojirou", "musashi-berserker", "ototachibana", "sukenoshin", "sword-saint", "yui", "zheng"]);
+  assert.deepEqual(layout.rings.map(r => r.band), [1, 2, 3]);
+  const mean = ids => ids.map(id => Math.hypot(layout.position.get(id).x, layout.position.get(id).y))
+    .reduce((sum, n) => sum + n, 0) / ids.length;
+  assert.ok(mean(band(1)) < mean(band(2)));
+  assert.ok(mean(band(2)) < mean(band(3)));
+});
+
+test("low-degree centres gain muted one-hop context", () => {
+  for (const id of ["takeru", "zheng", "arjuna", "samson"]) {
+    const layout = constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, null), id);
+    const count = direct(id).length;
+    assert.ok(count <= LOW_DEGREE, `${id} is low degree`);
+    assert.equal([...layout.level].filter(([, level]) => level === 1).length, count);
+    assert.ok(layout.context.length > 0, `${id} gains context`);
+    assert.ok(layout.contextRadius > Math.max(...layout.rings.map(r => r.radius)));
+    for (const other of layout.context) {
+      assert.equal(layout.level.get(other), 2);
+      assert.ok(!layout.band.has(other), "context is not assigned a closeness band");
+    }
+  }
+  const rich = constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, null), "iori");
+  assert.equal(rich.context.length, 0, "a well-connected centre has no context ring");
 });
 
 test("each ending adds only its own relationships to the shared ones", () => {
@@ -136,8 +172,10 @@ test("each ending adds only its own relationships to the shared ones", () => {
   assert.deepEqual(yui("flames"), ["Rival who admires him"]);
   assert.deepEqual(yui("darkness"), ["Rival who admires him", "Loses her faith in him"]);
   // Iori's graph does not move when the ending changes.
-  const places = route => JSON.stringify([...radialLayout(CHARACTERS, onRoute(RELATIONSHIPS, route), "iori", { stretchX: 1.75, web: RELATIONSHIPS }).position]);
+  const places = route => JSON.stringify([...constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, route), "iori").position]);
   for (const route of Object.keys(ROUTES)) assert.equal(places(route), places(null), route);
+  assert.equal(scopeText({ route: "light" }, ROUTES), ROUTES.light);
+  assert.equal(scopeText({ dlc: 2 }, ROUTES), "DLC 2");
 });
 
 test("groups and marks cover everyone once", () => {
@@ -162,9 +200,14 @@ test("backstory and directed links say only what is supported", () => {
   assert.match(link("kaya-chiemon").note, /hosts the fifteenth Servant/);
 });
 
-test("the layout is deterministic", () => {
-  const once = () => JSON.stringify([...radialLayout(CHARACTERS, RELATIONSHIPS, "iori").position]);
+test("curves trim at portrait discs and the layout is deterministic", () => {
+  const once = () => JSON.stringify([...constellationLayout(CHARACTERS, RELATIONSHIPS, "iori").position]);
   assert.equal(once(), once());
+  const line = bow({ x: 0, y: 0 }, { x: 200, y: 0 }, 0);
+  const trimmed = trimCurve(line, 30, 40);
+  assert.equal(trimmed.empty, false);
+  assert.ok(trimmed.p.x >= 29 && trimmed.q.x <= 161);
+  assert.ok(Math.abs(pointAt(line, 0.5).x - 100) < 0.001);
 });
 
 test("portrait files match exact names and never guess", () => {
@@ -223,7 +266,11 @@ test("the page is registered, linked from Explore and self-contained", async () 
   assert.doesNotMatch(html, /noindex/);
   assert.match(html, /href="\.\.\/atlas\/" aria-current="page"><span class="eigetsu-nav-link-label">Character Atlas</);
   assert.match(html, /<cite>Fate\/Grand Order<\/cite> collaboration is not included yet\./);
-  assert.match(html, /<main id="main" tabindex="-1">/);
+  assert.match(html, /<main id="main" class="atlas-page" tabindex="-1">/);
+  assert.match(html, /<div id="workspace" class="atlas-workspace">/);
+  assert.match(html, /<aside id="cast"/);
+  assert.match(html, /<div id="relation" class="atlas-relation" role="group"/);
+  assert.match(html, /Arrowheads point from the one who acts to the one acted on\./);
   assert.equal((html.match(/class="eigetsu-theme-control"/g) ?? []).length, 1);
   assert.ok((await read("website/sitemap.xml")).includes("/EIGETSU/atlas/"));
   for (const other of ["index", "404", "about/index", "archive/index", "viewer/index", "dialogue/index", "research/index", "research/tools/index", "research/tools/translation/index", "research/tools/dialogue-workbench/index"]) {

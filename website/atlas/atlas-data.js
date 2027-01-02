@@ -74,12 +74,12 @@ export const RELATION_TYPES = {
 
 export const CLOSENESS = { contract: 1, family: 1, teaching: 2, origin: 2, bond: 2, conflict: 2, alliance: 3 };
 
-// The sectors of the graph, clockwise, and the kinds each one holds.
+// The cast bank groups, in display order, and the kinds each one holds.
 export const GROUPS = {
-  pair: { name: "Masters and Servants", kinds: ["master", "servant"] },
+  pair: { name: "Masters and paired Servants", kinds: ["master", "servant"] },
+  rogue: { name: "Rogues", kinds: ["rogue"] },
   story: { name: "Supporting cast", kinds: ["story"] },
   dlc: { name: "DLC", kinds: ["dlc"] },
-  rogue: { name: "Rogue Servants", kinds: ["rogue"] },
   past: { name: "Iori's past", kinds: ["past"] },
 };
 // The small mark on a portrait.
@@ -106,7 +106,7 @@ export const CHARACTERS = [
   { id: "ushi-gozen", name: "Ushi Gozen", role: "Rider, also Raikou", kind: "servant", initials: "UG", aliases: ["Minamoto-no-Raikou", "Raikou", "Rider"] },
   { id: "are", name: "Hieda-no-Are", role: "Caster", kind: "servant", initials: "HA", aliases: ["Caster"] },
   { id: "saburou", name: "Kouga Saburou", short: "Saburou", role: "Assassin", kind: "servant", initials: "KS", aliases: ["Koga Saburo", "Assassin"] },
-  { id: "musashi-berserker", name: "Miyamoto Musashi", short: "Musashi", tag: "female", role: "Berserker", kind: "servant", initials: "MM", aliases: ["Berserker", "Musashi female"] },
+  { id: "musashi-berserker", name: "Miyamoto Musashi", short: "Musashi (female)", tag: "female", role: "Berserker", kind: "servant", initials: "MM", aliases: ["Berserker", "Musashi female"] },
 
   { id: "yoshinaka", name: "Kiso Yoshinaka", short: "Yoshinaka", role: "Rogue Saber", kind: "rogue", initials: "KY", aliases: ["Minamoto-no-Yoshinaka"] },
   { id: "arjuna", name: "Arjuna", role: "Rogue Archer", kind: "rogue", initials: "Ar", aliases: ["Rogue Archer"] },
@@ -146,7 +146,7 @@ export const RELATIONSHIPS = [
   { id: "contract-rider", a: "yui", b: "ushi-gozen", type: "contract", label: "Master and Servant", sources: ["logbook"], note: "One Servant under two identities: Raikou, later revealed as Ushi Gozen." },
   { id: "contract-caster", a: "yasuhiro", b: "are", type: "contract", label: "Master and Servant", sources: ["logbook"], note: "Yasuhiro holds the Command Spells; Caster treats him as a collaborator." },
   { id: "contract-assassin", a: "dorothea", b: "saburou", type: "contract", label: "Master and Servant", sources: ["logbook"], note: "Dorothea summoned Assassin." },
-  { id: "contract-berserker", a: "takao", b: "musashi-berserker", type: "contract", label: "Makeshift contract", sources: ["logbook"], note: "They act as Master and Servant, but the Logbook says no formal contract was formed." },
+  { id: "contract-berserker", a: "takao", b: "musashi-berserker", type: "contract", label: "Makeshift contract", makeshift: true, sources: ["logbook"], note: "They act as Master and Servant, but the Logbook says no formal contract was formed." },
 
   // Around Iori.
   { id: "iori-kaya", a: "iori", b: "kaya", type: "family", label: "Adoptive siblings", sources: ["logbook", "articles"], note: "Both were adopted by Musashi; Kaya later joined the Ogasawara family." },
@@ -191,7 +191,7 @@ export const RELATIONSHIPS = [
   { id: "zheng-cai", a: "zheng", b: "cai-yulian", type: "alliance", label: "Serves him", sources: ["game-text", "logbook-index"], where: "her introduction to Iori", note: "A monk in Zheng's service whose people patrol Edo for him." },
   { id: "zheng-dorothea", a: "zheng", b: "dorothea", type: "bond", label: "Restores his resolve", route: "light", sources: ["logbook"], note: "She visits him after his defeat and her words renew his vow." },
   { id: "dorothea-giovanni", a: "dorothea", b: "giovanni", type: "alliance", label: "Attendant", sources: ["logbook", "game-text"], where: "his visit before the decisive battle", note: "Giovanni is Dorothea's attendant and brings her news of Shousetsu." },
-  { id: "dorothea-yui", a: "dorothea", b: "yui", type: "conflict", label: "Takes her into custody", sources: ["logbook", "game-text"], where: "the aftermath of Rider's defeat", note: "The Coyett family takes Shousetsu in on Dorothea's word. Dorothea is alive at that point only if Iori helped her earlier." },
+  { id: "dorothea-yui", a: "dorothea", b: "yui", type: "conflict", label: "Takes her into custody", sources: ["logbook", "game-text"], where: "the aftermath of Rider's defeat", caveat: "Dorothea is alive at that point only if Iori helped her earlier.", note: "The Coyett family takes Shousetsu in on Dorothea's word." },
   { id: "chiemon-yui", a: "chiemon", b: "yui", type: "alliance", label: "Uneasy alliance", sources: ["logbook"], note: "Each treats the other as a pawn until Shousetsu ends it." },
   { id: "chiemon-souiken", a: "chiemon", b: "souiken", type: "teaching", label: "Taught him magecraft", sources: ["material"], note: "Souiken taught Chiemon the basics." },
   { id: "yui-souiken", a: "yui", b: "souiken", type: "origin", label: "Created her", sources: ["logbook", "material"], note: "Shousetsu is a homunculus made by Souiken." },

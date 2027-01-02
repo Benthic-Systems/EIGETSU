@@ -133,11 +133,11 @@ Values are the prototype's measured set. "Ratio" is against the theme's canvas u
 | `--eigetsu-border-subtle` | `#DDD3C4` | `#333C45` | separators |
 | `--eigetsu-border-default` | `#C9BEAD` | `#454E57` | panel borders |
 | `--eigetsu-border-strong` | `#A79B89` | `#5E676F` | emphasised dividers |
-| `--eigetsu-border-control` | `#857A6B` | `#707980` | input/control boundary - >=3:1 PASS |
+| `--eigetsu-border-control` | `#566068` | `#707980` | input/control boundary and alliance ink - >=3:1 PASS; First Light 5.18 / 5.56 / 4.56 / 4.91 on canvas / panel / raised / sunken |
 | `--eigetsu-accent` | `#455761` | `#CFA078` | accent text and icons - 6.07 / 6.60 PASS; 4.58 / 4.82 on selected |
 | `--eigetsu-accent-hover` | `#45565F` | `#DDB48F` | accent hover |
 | `--eigetsu-accent-soft` | `#DCE2E3` | `#3A302B` | accent wash |
-| `--eigetsu-accent-warm` | `#8F7358` | `#AD7954` | warm accent, horizon references |
+| `--eigetsu-accent-warm` | `#80503A` | `#AD7954` | warm accent, horizon references, contract ink - First Light 5.42 / 5.81 / 4.76 / 5.13 on canvas / panel / raised / sunken |
 | `--eigetsu-action-fill` | `#35424B` | `#62453D` | primary button |
 | `--eigetsu-action-fill-hover` | `#2A353C` | `#735349` | primary hover |
 | `--eigetsu-action-text` | `#EDE6DA` | `#DDD2C3` | primary label - 8.33 / 5.78 PASS |
@@ -147,16 +147,16 @@ Values are the prototype's measured set. "Ratio" is against the theme's canvas u
 | `--eigetsu-selected-text` | `#2E3941` | `#DDD2C3` | 7.18 / 7.58 PASS - primary text only |
 | `--eigetsu-selected-border` | `#A79B89` | `#AD7954` | selected outline |
 | `--eigetsu-highlight` | `#E8D3B8` | `#6A4E3B` | search match |
-| `--eigetsu-status-success-text` | `#47604C` | `#B4C6AC` | with icon + label |
+| `--eigetsu-status-success-text` | `#3D634A` | `#B4C6AC` | with icon + label; family ink - First Light 5.49 / 5.90 / 4.83 / 5.20 on canvas / panel / raised / sunken |
 | `--eigetsu-status-success-surface` | `#E3EADF` | `#29332B` | |
 | `--eigetsu-status-success-border` | `#A9BBA4` | `#4C5F4A` | |
-| `--eigetsu-status-warning-text` | `#74573C` | `#DFC09A` | with icon + label |
+| `--eigetsu-status-warning-text` | `#7A5820` | `#DFC09A` | with icon + label; bond ink - First Light 5.22 / 5.60 / 4.59 / 4.94 on canvas / panel / raised / sunken |
 | `--eigetsu-status-warning-surface` | `#F0E4D2` | `#332A1F` | |
 | `--eigetsu-status-warning-border` | `#CDAF88` | `#6B5638` | |
-| `--eigetsu-status-danger-text` | `#744741` | `#DFAFA7` | with icon + label |
+| `--eigetsu-status-danger-text` | `#7C3A3A` | `#DFAFA7` | with icon + label; conflict ink - First Light 6.71 / 7.20 / 5.90 / 6.35 on canvas / panel / raised / sunken |
 | `--eigetsu-status-danger-surface` | `#EFDFDB` | `#332423` | |
 | `--eigetsu-status-danger-border` | `#C39A93` | `#6B4440` | |
-| `--eigetsu-status-info-text` | `#4E606A` | `#B4C3C9` | with icon + label |
+| `--eigetsu-status-info-text` | `#3F5A70` | `#B4C3C9` | with icon + label; teaching ink - First Light 5.82 / 6.25 / 5.12 / 5.51 on canvas / panel / raised / sunken |
 | `--eigetsu-status-info-surface` | `#DFE7E8` | `#243138` | |
 | `--eigetsu-status-info-border` | `#A6B8BD` | `#465C66` | |
 | `--eigetsu-atmosphere-horizon` | dawn gradient | sunset gradient | hero / horizon only |
@@ -171,6 +171,8 @@ Values are the prototype's measured set. "Ratio" is against the theme's canvas u
 | `--eigetsu-studio-checker-b` | `#383D40` | `#383D40` | |
 | `--eigetsu-studio-line` | `#4A5054` | `#4A5054` | grid / guides |
 | `--eigetsu-studio-text` | `#D8D8D4` | `#D8D8D4` | stage labels |
+
+First Light relationship inks (contract `accent-warm`, family `status-success-text`, teaching `status-info-text`, alliance `border-control`, bond `status-warning-text`, conflict `status-danger-text`, origin `text-primary`) are measured at 4.5:1 or more on `surface-canvas`, `surface-panel`, `surface-raised` and `surface-sunken`; `tools/design-system/contrast.test.mjs` enforces this. These First Light values were darkened in January 2027 for the Character Atlas redesign without changing Last Light.
 
 The studio values are near-neutral greys (maximum channel spread 10/255 in the prototype; equal-RGB greys are recommended before production). They are identical in both themes so an asset is judged under the same surround regardless of the user's theme.
 

@@ -8,48 +8,108 @@ body { margin: 0; background: var(--eigetsu-surface-canvas); color: var(--eigets
 main:focus { outline: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
-.atlas-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 1.25rem; max-width: 72rem; margin-inline: auto; padding: 0.25rem clamp(1rem, 4vw, 2rem) 0.75rem; }
-.atlas-head h1 { margin: 0; font: 400 clamp(1.9rem, 3.4vw, 2.5rem)/1.15 var(--eigetsu-font-display); }
-.atlas-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1.25rem; max-width: 72rem; margin-inline: auto; padding: 0 clamp(1rem, 4vw, 2rem) 0.75rem; }
-.atlas-sub p { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.875rem; }
+.atlas-page { max-width: 80rem; margin-inline: auto; padding: 0 clamp(0.75rem, 3vw, 1.5rem) 1.5rem; }
+.atlas-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding-top: 0.25rem; }
+.atlas-title h1 { margin: 0; font: 400 clamp(1.65rem, 3vw, 2.35rem)/1.1 var(--eigetsu-font-display); }
+.atlas-title .atlas-sub { margin: 0.1rem 0 0; color: var(--eigetsu-text-secondary); font-size: 0.82rem; }
+.atlas-tools { position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-left: auto; }
+.atlas-tools button, .atlas-menu > summary {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-raised);
+  color: var(--eigetsu-text-primary);
+  font: 700 0.82rem/1.2 var(--eigetsu-font-body);
+  cursor: pointer;
+}
+.atlas-tools button:hover, .atlas-menu > summary:hover { border-color: var(--eigetsu-focus); }
+.atlas-tools > button[aria-label] { font-size: 1.15rem; }
+.atlas-menu > summary { display: inline-flex; align-items: center; list-style: none; }
+.atlas-menu > summary::-webkit-details-marker { display: none; }
+.atlas-panel {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  width: min(24rem, calc(100vw - 1.5rem));
+  max-height: calc(100svh - 11rem);
+  overflow-y: auto;
+  padding: 0.85rem;
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-md);
+  background: var(--eigetsu-surface-overlay);
+  box-shadow: var(--eigetsu-shadow-2);
+  font-size: 0.8rem;
+}
+#portraits .atlas-panel { display: grid; gap: 0.45rem; }
+.atlas-panel button { width: 100%; }
+.atlas-panel h3 { margin: 0.45rem 0 0.3rem; font: 700 0.82rem/1.2 var(--eigetsu-font-body); color: var(--eigetsu-text-primary); }
+.atlas-panel h3:first-child { margin-top: 0; }
+.atlas-panel p { margin: 0.35rem 0 0; color: var(--eigetsu-text-secondary); }
+.atlas-panel p:empty { display: none; }
+.atlas-panel a { color: var(--eigetsu-text-link); }
+.atlas-panel ul { display: grid; gap: 0.3rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
+.atlas-panel li { display: flex; align-items: center; gap: 0.55rem; }
+.atlas-panel li svg { flex: none; width: 2.4rem; height: 0.75rem; }
+.atlas-panel li .edge-line { opacity: 1; }
+#legend-marks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#legend-marks li { gap: 0.3rem; font-size: 0.76rem; }
+#legend-bands li { font-size: 0.78rem; }
+.band-swatch { flex: none; width: 0.9rem; height: 0.9rem; border: 1px solid var(--eigetsu-border-control); border-radius: 50%; }
+.band-swatch[data-band="1"] { border-color: var(--eigetsu-accent-warm); background: var(--eigetsu-accent-warm); }
+.band-swatch[data-band="2"] { border-color: var(--eigetsu-border-control); background: var(--eigetsu-border-control); }
+.band-swatch[data-band="3"] { border-color: var(--eigetsu-border-default); background: var(--eigetsu-surface-raised); }
+
+.atlas-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.25rem; padding: 0.3rem 0 0.6rem; }
 .atlas-routes { min-width: 0; margin: 0; padding: 0; border: 0; }
+.atlas-routes legend { padding: 0 0 0.2rem; color: var(--eigetsu-text-secondary); font-size: 0.76rem; font-weight: 700; }
 #routes { display: flex; border: 1px solid var(--eigetsu-border-control); border-radius: var(--eigetsu-radius-sm); background: var(--eigetsu-surface-raised); }
 .route { position: relative; display: grid; flex: auto; cursor: pointer; }
 .route + .route { border-left: 1px solid var(--eigetsu-border-default); }
 .route input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.route span { display: grid; place-items: center; min-height: 40px; padding: 0 0.85rem; font-size: 0.84rem; font-weight: 700; text-align: center; }
+.route span { display: grid; place-items: center; min-height: 38px; padding: 0 0.7rem; font-size: 0.8rem; font-weight: 700; text-align: center; }
 .route:first-child span { border-radius: var(--eigetsu-radius-sm) 0 0 var(--eigetsu-radius-sm); }
 .route:last-child span { border-radius: 0 var(--eigetsu-radius-sm) var(--eigetsu-radius-sm) 0; }
 .route:hover span { background: var(--eigetsu-surface-panel); }
 .route input:checked + span { background: var(--eigetsu-action-fill); color: var(--eigetsu-action-text); }
 .route input:focus-visible + span { outline: 3px solid var(--eigetsu-focus); outline-offset: 2px; }
+.atlas-hint { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.78rem; }
 
-/* The stage leaves the header and a strip of page visible, so a phone can
-   still scroll past it. */
+/* ---- Workspace -------------------------------------------------------- */
+.atlas-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(20rem, 24vw, 24.5rem);
+  height: clamp(26rem, calc(100svh - 16rem), 46rem);
+  border: 1px solid var(--eigetsu-border-default);
+  border-radius: var(--eigetsu-radius-md);
+  overflow: clip;
+  background: var(--eigetsu-surface-sunken);
+}
 .atlas-stage {
   position: relative;
-  height: max(26rem, calc(100svh - 14.9rem));
-  overflow: clip; /* never scrolls, even when the browser brings a focused character into view */
-  border-block: 1px solid var(--eigetsu-border-default);
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
   background: var(--eigetsu-surface-sunken);
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  margin-bottom: 2rem;
 }
-/* The shared reduced-motion rule shortens transitions instead of removing them,
-   which would make a position read right after a pan one frame old. */
 .atlas-world, .atlas-world * { transition-property: none; }
 .atlas-stage.is-panning { cursor: grabbing; }
 .atlas-world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
 .atlas-edges { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; }
+#edges .edge[hidden] { display: none; }
 
-/* ---- Groups ---------------------------------------------------------- */
-.sector { fill: var(--eigetsu-surface-canvas); opacity: 0.6; }
-.pair { fill: none; stroke: var(--eigetsu-accent-warm); stroke-width: 76; stroke-linecap: round; opacity: 0.14; }
-.sector-name { position: absolute; top: 0; left: 0; color: var(--eigetsu-text-secondary); font: 400 1.35rem/1.2 var(--eigetsu-font-display); white-space: nowrap; pointer-events: none; }
-.atlas-stage.is-moving :is(.sector, .sector-name) { visibility: hidden; }
+/* Concentric closeness bands: broad context, never a ranked order. */
+.band { fill: none; stroke: var(--eigetsu-border-default); stroke-width: 1; stroke-dasharray: 3 7; opacity: 0.55; }
+.band[data-band="1"] { stroke: var(--eigetsu-accent-warm); opacity: 0.5; }
+.band[data-band="2"] { stroke: var(--eigetsu-border-control); opacity: 0.4; }
+.band[data-band="3"] { opacity: 0.35; }
+.band.is-context { stroke: var(--eigetsu-border-control); stroke-dasharray: 2 9; opacity: 0.3; }
+.atlas-stage.is-moving .band { visibility: hidden; }
 
 /* ---- Relationships --------------------------------------------------- */
 [data-type="contract"] { --edge: var(--eigetsu-accent-warm); }
@@ -59,48 +119,78 @@ main:focus { outline: none; }
 [data-type="bond"] { --edge: var(--eigetsu-status-warning-text); }
 [data-type="conflict"] { --edge: var(--eigetsu-status-danger-text); }
 [data-type="origin"] { --edge: var(--eigetsu-text-primary); }
-.edge-line { fill: none; stroke: var(--edge); stroke-width: 1.5; opacity: 0; pointer-events: none; }
+.edge-halo { fill: none; stroke: var(--edge); stroke-width: 0; opacity: 0; pointer-events: none; }
+.edge-line { fill: none; stroke: var(--edge); stroke-width: 1.8; opacity: 0; pointer-events: none; }
 [data-type="contract"] .edge-line { stroke-width: 3; }
-[data-type="origin"] .edge-line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 6; }
-.is-scoped .edge-line { stroke-dasharray: 8 6; }
-.is-dlc .edge-line { stroke-dasharray: 2 5; }
-.is-direct .edge-line, .is-lit .edge-line { opacity: 1; }
-.atlas-stage.has-hover .is-direct:not(.is-lit) .edge-line { opacity: 0.08; }
+[data-type="alliance"] .edge-line { stroke-dasharray: 9 5; }
+[data-type="origin"] .edge-line { stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 0.1 6; }
+.edge.is-direct .edge-line, .edge.is-lit .edge-line { opacity: 1; }
+.edge.is-lit .edge-halo { stroke-width: 9; opacity: 0.12; }
+.edge.is-pinned .edge-line { stroke-width: 3.6; }
+.edge.is-pinned .edge-halo { stroke-width: 14; opacity: 0.2; }
+.atlas-stage.has-hover .edge:not(.is-lit) .edge-line { opacity: 0.07; }
+.atlas-stage.has-hover .edge:not(.is-lit) .edge-halo { opacity: 0; }
+.arrow-marker path { fill: var(--edge); stroke: none; }
+.edge-mark { pointer-events: none; }
+.edge-mark.is-route-mark { fill: var(--eigetsu-surface-sunken); stroke: var(--edge); stroke-width: 1.6; }
+.edge-mark.is-dlc-mark { fill: var(--eigetsu-surface-sunken); stroke: var(--edge); stroke-width: 1.4; }
+.edge-mark.is-makeshift-mark path { fill: none; stroke: var(--edge); stroke-width: 1.5; stroke-linecap: round; }
 
-/* The one relationship being pointed at or selected. */
+/* ---- Evidence card --------------------------------------------------- */
 .atlas-relation {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   top: 0;
   left: 0;
   display: grid;
   width: max-content;
-  max-width: min(20rem, calc(100% - 1rem));
-  padding: 0.25rem 0.65rem 0.3rem;
+  max-width: min(21rem, calc(100% - 1rem));
+  padding: 0.3rem 0.65rem;
   border: 1px solid var(--edge);
   border-radius: var(--eigetsu-radius-sm);
   background: var(--eigetsu-surface-overlay);
   box-shadow: var(--eigetsu-shadow-2);
   color: var(--eigetsu-text-primary);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   line-height: 1.3;
   text-align: center;
   pointer-events: none;
 }
-.atlas-relation :is(span, small, p) { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.78rem; }
-.atlas-relation.is-pinned { gap: 0.15rem; padding: 0.55rem 0.8rem 0.65rem; cursor: auto; pointer-events: auto; }
-.atlas-relation p { margin-top: 0.2rem; }
+.atlas-relation :is(.relation-title, .relation-type, .relation-label, .relation-scope, .relation-caveat, .relation-note, .relation-sources) { margin: 0; }
+.atlas-relation .relation-label { font-size: 0.9rem; }
+.atlas-relation .relation-type, .atlas-relation .relation-scope, .atlas-relation .relation-note, .atlas-relation .relation-sources { color: var(--eigetsu-text-secondary); font-size: 0.76rem; font-weight: 400; }
+.atlas-relation .relation-type { font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.atlas-relation .relation-caveat { margin-top: 0.2rem; color: var(--eigetsu-status-warning-text); font-size: 0.76rem; }
+.atlas-relation .relation-note { margin-top: 0.25rem; }
+.atlas-relation .relation-sources a { color: var(--eigetsu-text-link); }
+.atlas-relation.is-pinned { gap: 0.12rem; padding: 0.5rem 0.75rem 0.6rem; text-align: left; cursor: auto; pointer-events: auto; }
+.atlas-relation .relation-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.atlas-relation .relation-title { font-weight: 700; }
+.atlas-relation .relation-close {
+  flex: none;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 0.35rem;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: var(--eigetsu-radius-sm);
+  background: var(--eigetsu-surface-raised);
+  color: var(--eigetsu-text-primary);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.atlas-relation .relation-close:hover { border-color: var(--eigetsu-focus); }
 .atlas-stage.is-moving .atlas-relation { visibility: hidden; }
 .atlas-stage.on-line { cursor: pointer; }
 
-/* ---- Characters ------------------------------------------------------ */
+/* ---- Stage characters ------------------------------------------------ */
 .node {
   position: absolute;
   top: 0;
   left: 0;
   display: grid;
   justify-items: center;
-  width: 9rem;
+  width: 8rem;
   padding: 0;
   border: 0;
   background: none;
@@ -108,106 +198,146 @@ main:focus { outline: none; }
   font: inherit;
   text-align: center;
   cursor: pointer;
+  pointer-events: none; /* only the portrait and name take the pointer, so short lines can be tapped */
 }
-/* Only the portrait and name take the pointer, so short lines can be tapped. */
-.node { pointer-events: none; }
 .node-face, .node-name { pointer-events: auto; }
 .node-face {
   display: grid;
   place-items: center;
-  width: 5rem;
-  height: 5rem;
+  width: 3.5rem;
+  height: 3.5rem;
   overflow: hidden;
   border: 2px solid var(--eigetsu-border-control);
   border-radius: 50%;
   background: var(--eigetsu-surface-panel);
   color: var(--eigetsu-text-secondary);
-  font: 400 1.5rem/1 var(--eigetsu-font-display);
+  font: 400 1.15rem/1 var(--eigetsu-font-display);
 }
 .node-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; pointer-events: none; }
-.atlas-stage.has-portraits .node-face:not(:has(img)) { border-style: dashed; }
-.node-name { margin-top: 0.2rem; padding-inline: 0.3rem; border-radius: var(--eigetsu-radius-sm); background: var(--eigetsu-surface-sunken); font-size: 1rem; font-weight: 700; line-height: 1.25; white-space: nowrap; }
-/* Everyone beyond the centre's own links stays reachable but quiet. */
-.node.is-outer { width: 6rem; }
-.node.is-outer .node-face { width: 3.25rem; height: 3.25rem; border-width: 1px; font-size: 1.1rem; }
-.node.is-outer:not(.is-linked, :hover, :focus-visible) .node-face img { opacity: 0.45; filter: grayscale(0.7); }
-.node.is-outer:not(.is-linked, :hover, :focus-visible) .node-name { visibility: hidden; }
-/* Pointing at someone leaves only them and the people they are linked to. */
+.node-name { margin-top: 0.2rem; padding: 0.05rem 0.3rem; border-radius: var(--eigetsu-radius-sm); background: var(--eigetsu-surface-sunken); font-size: 0.9rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.has-portraits .node-face:not(.has-image), .has-portraits .cast-face:not(.has-image) { border-style: dashed; }
+.node.is-focus { width: 11rem; z-index: 1; cursor: inherit; }
+.node.is-focus .node-face { width: 6rem; height: 6rem; border: 3px solid var(--eigetsu-accent-warm); background: var(--eigetsu-surface-raised); color: var(--eigetsu-text-primary); font-size: 2rem; }
+.node.is-focus .node-name { font-size: 1.1rem; }
+.node.is-context { width: 6.5rem; }
+.node.is-context .node-face { width: 2.75rem; height: 2.75rem; border-width: 1px; border-color: var(--eigetsu-border-default); background: var(--eigetsu-surface-sunken); color: var(--eigetsu-text-secondary); font-size: 0.9rem; opacity: 0.62; }
+.node.is-context .node-face img { opacity: 0.5; filter: grayscale(0.7); }
+.node.is-context .node-name { font-size: 0.76rem; font-weight: 400; color: var(--eigetsu-text-secondary); opacity: 0.72; }
 .atlas-stage.has-hover .node:not(.is-linked) { opacity: 0.2; }
-.atlas-stage.has-hover .pair { opacity: 0.05; }
-/* Master, Servant or rogue Servant, on the edge of the portrait. */
-.node-mark { box-sizing: border-box; width: 0.95rem; height: 0.95rem; border: 2px solid var(--eigetsu-surface-canvas); background: var(--eigetsu-text-primary); }
-.node-mark[data-mark="master"] { transform: rotate(45deg) scale(0.85); }
-.node-mark:is([data-mark="servant"], [data-mark="rogue"]) { border-radius: 50%; }
-.node-mark[data-mark="rogue"] { border-color: var(--eigetsu-text-primary); background: var(--eigetsu-surface-canvas); }
-.node .node-mark { position: absolute; top: 3.75rem; left: calc(50% + 1.35rem); }
-.node.is-outer .node-mark { top: 2.4rem; left: calc(50% + 0.75rem); opacity: 0.55; }
-.node.is-focus .node-mark { top: 5.8rem; left: calc(50% + 2.2rem); }
-.node:hover .node-face { border-color: var(--eigetsu-accent); background: var(--eigetsu-surface-raised); }
+.node.is-linked .node-face { border-color: var(--eigetsu-focus); }
+.node:hover .node-face, .node:focus-visible .node-face { border-color: var(--eigetsu-focus); background: var(--eigetsu-surface-raised); }
 .node:focus-visible { outline: none; }
 .node:focus-visible .node-face { outline: 3px solid var(--eigetsu-focus); outline-offset: 3px; }
-.node.is-focus { width: 11rem; z-index: 1; cursor: inherit; }
-.node.is-focus .node-face { width: 7.5rem; height: 7.5rem; border: 3px solid var(--eigetsu-accent-warm); font-size: 2.2rem; background: var(--eigetsu-surface-raised); color: var(--eigetsu-text-primary); }
-.node.is-focus .node-name { font-size: 1.2rem; }
 
-/* ---- Controls -------------------------------------------------------- */
-/* The controls sit above the graph, so they never cover a character. */
-.atlas-tools { position: relative; z-index: 2; display: flex; align-self: center; gap: 0.4rem; margin-left: auto; }
-.atlas-tools button, .atlas-menu > summary {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.8rem;
-  border: 1px solid var(--eigetsu-border-control);
+.node-mark, .cast-mark { box-sizing: border-box; width: 0.85rem; height: 0.85rem; border: 2px solid var(--eigetsu-surface-canvas); background: var(--eigetsu-text-primary); }
+.node-mark[data-mark="master"], .cast-mark[data-mark="master"] { transform: rotate(45deg) scale(0.85); }
+.node-mark:is([data-mark="servant"], [data-mark="rogue"]), .cast-mark:is([data-mark="servant"], [data-mark="rogue"]) { border-radius: 50%; }
+.node-mark[data-mark="rogue"], .cast-mark[data-mark="rogue"] { border-color: var(--eigetsu-text-primary); background: var(--eigetsu-surface-canvas); }
+.node .node-mark { position: absolute; top: 2.15rem; left: calc(50% + 1.15rem); }
+.node.is-focus .node-mark { top: 3.8rem; left: calc(50% + 2.05rem); }
+.node.is-context .node-mark { top: 1.6rem; left: calc(50% + 0.85rem); opacity: 0.6; }
+.cast-node { position: relative; }
+
+/* ---- Anchored cast bank ---------------------------------------------- */
+.atlas-cast {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--eigetsu-border-default);
+  background: var(--eigetsu-surface-panel);
+}
+.atlas-cast-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--eigetsu-border-default);
+  background: var(--eigetsu-surface-panel);
+}
+.atlas-cast-head h2 { margin: 0; font: 400 1.4rem/1.1 var(--eigetsu-font-display); }
+.atlas-cast-meta { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.75rem; }
+.atlas-bank { padding: 0 0.75rem 1rem; }
+.cast-group { padding: 0.65rem 0 0.5rem; }
+.cast-group + .cast-group { border-top: 1px solid var(--eigetsu-border-subtle); }
+.cast-group h3 { margin: 0 0 0.45rem; color: var(--eigetsu-text-secondary); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.cast-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.4rem; }
+.cast-dyads { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+.cast-dyad { display: grid; grid-template-columns: minmax(0, 1fr) 1.5rem minmax(0, 1fr); align-items: center; }
+.cast-bridge { display: grid; place-items: center; width: 1.5rem; height: 0.85rem; }
+.cast-bridge svg { width: 1.5rem; height: 0.75rem; }
+.bridge-line { fill: none; stroke: var(--eigetsu-accent-warm); stroke-width: 2; }
+.bridge-glyph { fill: var(--eigetsu-accent-warm); font: 700 0.85rem/1 var(--eigetsu-font-body); }
+.cast-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.3rem 0.15rem;
+  border: 1px solid transparent;
   border-radius: var(--eigetsu-radius-sm);
-  background: var(--eigetsu-surface-raised);
+  background: none;
   color: var(--eigetsu-text-primary);
-  font: 700 0.84rem/1.2 var(--eigetsu-font-body);
+  font: inherit;
+  text-align: center;
   cursor: pointer;
 }
-.atlas-tools button:hover, .atlas-menu > summary:hover { border-color: var(--eigetsu-focus); }
-.atlas-tools > button[aria-label] { font-size: 1.15rem; }
-.atlas-menu > summary { display: inline-flex; align-items: center; list-style: none; }
-.atlas-menu > summary::-webkit-details-marker { display: none; }
-.atlas-panel {
-  position: absolute;
-  top: calc(100% + 0.4rem);
-  right: 0;
-  width: min(17rem, calc(100vw - 1.5rem));
-  padding: 0.85rem;
-  border: 1px solid var(--eigetsu-border-default);
-  border-radius: var(--eigetsu-radius-md);
-  background: var(--eigetsu-surface-overlay);
-  box-shadow: var(--eigetsu-shadow-2);
-  font-size: 0.8rem;
+.cast-node:hover, .cast-node.is-linked { border-color: var(--eigetsu-border-control); background: var(--eigetsu-surface-raised); }
+.cast-node.is-current { border-color: var(--eigetsu-accent-warm); background: var(--eigetsu-surface-raised); }
+.cast-node:focus-visible { outline: 3px solid var(--eigetsu-focus); outline-offset: 1px; }
+.cast-face {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  overflow: hidden;
+  border: 1px solid var(--eigetsu-border-control);
+  border-radius: 50%;
+  background: var(--eigetsu-surface-sunken);
+  color: var(--eigetsu-text-secondary);
+  font: 400 0.85rem/1 var(--eigetsu-font-display);
 }
-.atlas-panel { max-height: calc(100svh - 13.5rem); overflow-y: auto; }
-#portraits .atlas-panel { display: grid; gap: 0.45rem; }
-.atlas-panel p { margin: 0.3rem 0 0; color: var(--eigetsu-text-secondary); }
-.atlas-panel p:empty { display: none; }
-.atlas-panel a { color: var(--eigetsu-text-link); }
-.atlas-panel ul { display: grid; gap: 0.25rem; margin: 0 0 0.5rem; padding: 0; list-style: none; }
-.atlas-panel li { display: flex; align-items: center; gap: 0.6rem; }
-.atlas-panel #legend-marks { grid-template-columns: repeat(3, auto); justify-content: space-between; }
-.atlas-panel #legend-marks li { gap: 0.35rem; }
-.atlas-panel li svg { flex: none; width: 2rem; height: 0.6rem; }
-.atlas-panel li .edge-line { opacity: 1; }
+.cast-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
+.cast-name { font-size: 0.76rem; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+.cast-mark { position: absolute; top: 0.25rem; left: calc(50% + 0.7rem); width: 0.7rem; height: 0.7rem; }
+.atlas-cast.has-hover .cast-node:not(.is-linked) { opacity: 0.32; }
+.atlas-cast.has-hover .cast-node.is-linked { background: var(--eigetsu-surface-raised); border-color: var(--eigetsu-focus); }
 .atlas-noscript { padding: 1rem; }
 
+@media (max-width: 900px) {
+  .atlas-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(22rem, 48svh, 34rem) auto; height: auto; overflow: visible; }
+  .atlas-stage { border-bottom: 1px solid var(--eigetsu-border-default); }
+  .atlas-cast { border-left: 0; overflow-y: visible; }
+  .cast-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cast-dyads { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 600px) {
-  .node-name { font-size: 1.12rem; }
-  .atlas-head { padding-bottom: 0.5rem; }
-  .atlas-sub { padding-bottom: 0.5rem; }
-  .atlas-sub p { font-size: 0.8rem; }
+  .atlas-page { padding-inline: 0.6rem; }
+  .atlas-head { padding-top: 0.15rem; }
+  .atlas-title h1 { font-size: 1.5rem; }
+  .atlas-title .atlas-sub { font-size: 0.76rem; }
+  .atlas-tools { justify-content: flex-end; width: auto; gap: 0.25rem; }
+  .atlas-tools button, .atlas-menu > summary { min-height: 40px; min-width: 40px; padding: 0 0.55rem; font-size: 0.78rem; }
+  .atlas-controls { gap: 0.3rem 0.6rem; padding-bottom: 0.4rem; }
   .atlas-routes { width: 100%; }
-  #routes { display: grid; grid-template-columns: 1fr 1fr; }
-  .route span { min-height: 44px; padding: 0 0.4rem; }
+  #routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .route span { min-height: 40px; padding: 0 0.3rem; font-size: 0.76rem; }
   .route:nth-child(n) span { border-radius: 0; }
   .route:nth-child(odd) { border-left: 0; }
   .route:nth-child(n + 3) { border-top: 1px solid var(--eigetsu-border-default); }
-  .atlas-tools { justify-content: space-between; width: 100%; margin: 0.4rem 0 0; }
-  .atlas-tools > button, .atlas-menu > summary { padding-inline: 0.6rem; }
-  .atlas-stage { height: max(24rem, calc(100svh - 20rem)); }
+  .atlas-hint { font-size: 0.72rem; }
+  .atlas-workspace { grid-template-rows: clamp(19rem, 44svh, 26rem) auto; }
+  .cast-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cast-dyads { grid-template-columns: minmax(0, 1fr); }
+  .node-name { font-size: 0.85rem; }
+  .node.is-focus .node-name { font-size: 1rem; }
+  .atlas-relation.is-pinned { max-height: 7.5rem; overflow-y: auto; font-size: 0.78rem; }
 }
 @media (forced-colors: active) {
   .edge-line { stroke: CanvasText; }
+  .band { stroke: CanvasText; }
 }
