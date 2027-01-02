@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { RELATIONSHIPS } from "../../../website/atlas/atlas-data.js";
+import { RELATIONSHIPS, ROUTES } from "../../../website/atlas/atlas-data.js";
+import { onRoute } from "../../../website/atlas/atlas-core.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
 const site = fileURLToPath(new URL("../../../website/", import.meta.url));
@@ -47,7 +48,7 @@ test("desktop: Iori first, refocus, reset, pan, zoom and keyboard", { timeout: 4
   const { context, page, problems } = await open();
   assert.equal(await centre(page), "iori");
   const home = await transform(page);
-  assert.equal(await page.locator(".node").count(), 37);
+  assert.equal(await page.locator(".node").count(), 39);
   assert.match(await node(page, "kaya").getAttribute("aria-label"), /Adoptive siblings, with Miyamoto Iori/);
 
   await node(page, "yui").click();
@@ -84,7 +85,7 @@ test("desktop: Iori first, refocus, reset, pan, zoom and keyboard", { timeout: 4
   // Tabbing starts at the centre, and the focused character is on screen.
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "iori");
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 38; i++) {
     await page.keyboard.press("Tab");
     const hidden = await page.evaluate(() => {
       const box = document.activeElement.getBoundingClientRect(), area = document.querySelector("#stage").getBoundingClientRect();
@@ -121,7 +122,7 @@ test("layout and themes hold at common sizes", { timeout: 45000 }, async () => {
     // Short lines must stay within reach of a pointer.
     for (const id of ["iori-kaya", "iori-codex", "iori-musashi-teacher", "iori-takeru-darkness"]) assert.ok(await onLine(page, id), `${width}px ${id}`);
     await page.locator("#legend summary").click();
-    assert.equal(await page.locator("#legend li").count(), 8);
+    assert.equal(await page.locator("#legend li").count(), 12);
     const panel = await page.locator("#legend .atlas-panel").boundingBox(), area = await page.locator("#stage").boundingBox();
     assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= width, `${width}px legend`);
     const tools = await page.locator(".atlas-tools").boundingBox();
@@ -266,7 +267,7 @@ test("game portraits: folder input, picked image wins, removal, and the Asset Vi
     await mkdir(join(folder, "b6e28c40"));
     await writeFile(join(folder, "b6e28c40", sheet.archive), archive);
     await page.locator("#game-input").setInputFiles(folder);
-    await status("2 of 37 portraits loaded");
+    await status("2 of 39 portraits loaded");
     await status("No verified portrait exists for");
     assert.equal(await colour("iori"), "200,0,0");
     assert.equal(await colour("takeru"), "0,200,0");
@@ -282,7 +283,7 @@ test("game portraits: folder input, picked image wins, removal, and the Asset Vi
     await page.locator("#image-input").setInputFiles({ name: "mine.png", mimeType: "image/png", buffer: blue });
     await status("Portrait set for Miyamoto Iori");
     await page.locator("#game-input").setInputFiles(folder);
-    await status("2 of 37 portraits loaded");
+    await status("2 of 39 portraits loaded");
     const mine = await colour("iori");
     assert.notEqual(mine, "200,0,0", "a picked image is not replaced");
     await page.reload();
@@ -339,10 +340,11 @@ test("the graph is quiet until one relationship is pointed at or selected", { ti
   const words = () => page.locator("#stage").evaluate(stage => stage.innerText.split("\n").map(t => t.trim()).filter(Boolean).length);
   await page.mouse.move(5, 5);
   const quiet = await words();
-  assert.ok(quiet <= 37 * 2 + 1 - 14, `only names and initials show, not ${quiet} texts`);
+  assert.ok(quiet <= 39 * 2 + 1 - 14 + 5, `only names, initials and group names show, not ${quiet} texts`);
   assert.equal(await relation.isVisible(), false);
   assert.equal(await page.locator("#edges text, #edges title").count(), 0);
-  assert.ok(await page.locator(".edge.is-scoped").count() > 10, "route and DLC lines stay dashed");
+  assert.equal(await page.locator(".edge.is-scoped:not([hidden])").count(), 0, "no ending is mixed into the shared story");
+  assert.ok(await page.locator(".edge.is-dlc:not([hidden])").count() > 5, "DLC lines are marked");
 
   await node(page, "kaya").locator(".node-face").hover();
   assert.equal(await relation.innerText(), "Adoptive siblings");
@@ -371,7 +373,7 @@ test("the graph is quiet until one relationship is pointed at or selected", { ti
   await node(page, "yui").click();
   await page.mouse.move(5, 5);
   assert.equal(await relation.isVisible(), false);
-  assert.ok(await words() <= 37 * 2 + 1);
+  assert.ok(await words() <= 39 * 2 + 1 + 5);
   await page.locator("#reset").click();
 
   // Keyboard: focus names the link, I shows its evidence.
@@ -416,11 +418,11 @@ test("touch: tapping a line shows its details inside the stage", { timeout: 3000
 test("only the centre's relationships are drawn, and the rest can be discovered", { timeout: 30000 }, async () => {
   const { context, page, problems } = await open();
   const state = () => page.evaluate(() => ({
-    drawn: [...document.querySelectorAll("#edges .edge")].filter(e => getComputedStyle(e.firstChild).opacity > 0.5).map(e => e.dataset.id).sort(),
-    visible: [...document.querySelectorAll("#edges .edge")].filter(e => getComputedStyle(e.firstChild).opacity > 0).length,
+    drawn: [...document.querySelectorAll("#edges .edge:not([hidden])")].filter(e => getComputedStyle(e.firstChild).opacity > 0.5).map(e => e.dataset.id).sort(),
+    visible: [...document.querySelectorAll("#edges .edge:not([hidden])")].filter(e => getComputedStyle(e.firstChild).opacity > 0).length,
     named: [...document.querySelectorAll(".node")].filter(n => getComputedStyle(n.querySelector(".node-name")).visibility === "visible").map(n => n.dataset.id).sort(),
   }));
-  const own = id => RELATIONSHIPS.filter(e => e.a === id || e.b === id);
+  const own = id => onRoute(RELATIONSHIPS, null).filter(e => e.a === id || e.b === id);
   const expected = id => ({
     drawn: own(id).map(e => e.id).sort(),
     visible: own(id).length,
@@ -428,7 +430,7 @@ test("only the centre's relationships are drawn, and the rest can be discovered"
   });
   await page.mouse.move(5, 5);
   assert.deepEqual(await state(), expected("iori"));
-  assert.equal(await page.locator(".node").count(), 37, "nobody is removed");
+  assert.equal(await page.locator(".node").count(), 39, "nobody is removed");
 
   // Focusing a muted character previews their links without recentring.
   await page.locator("#stage").focus();
@@ -448,4 +450,127 @@ test("only the centre's relationships are drawn, and the rest can be discovered"
   assert.deepEqual(await state(), expected("iori"));
   assert.deepEqual(problems, []);
   await context.close();
+});
+
+const drawn = page => page.evaluate(() => [...document.querySelectorAll("#edges .edge:not([hidden])")]
+  .filter(e => getComputedStyle(e.firstChild).opacity > 0.5).map(e => e.dataset.id).sort());
+const linksOf = (id, route) => onRoute(RELATIONSHIPS, route).filter(e => e.a === id || e.b === id).map(e => e.id).sort();
+
+test("each ending is its own view and keeps the centre and the zoom", { timeout: 45000 }, async () => {
+  const { context, page, problems } = await open();
+  const choose = name => page.getByRole("radio", { name, exact: true });
+  assert.ok(await choose("Shared story").isChecked());
+  await page.locator("#zoom-in").click();
+  const view = await transform(page);
+  for (const centred of ["iori", "yui"]) {
+    for (const [route, name] of Object.entries(ROUTES)) {
+      await choose(name).check();
+      await page.mouse.move(5, 5);
+      assert.equal(await centre(page), centred);
+      assert.deepEqual(await drawn(page), linksOf(centred, route), `${centred}, ${name}`);
+      assert.match(await page.locator("#announce").textContent(), new RegExp(`^${name}`));
+      if (centred === "iori") assert.equal(await transform(page), view, "the view stays put");
+    }
+    await choose("Shared story").check();
+    await page.mouse.move(5, 5);
+    assert.deepEqual(await drawn(page), linksOf(centred, null));
+    if (centred === "iori") { await page.locator("#reset").click(); await node(page, "yui").click(); }
+  }
+  // One pair, three endings.
+  await page.locator("#reset").click();
+  for (const [name, text] of [["A Ray of Light", "Fights beside him"], ["Flames of Resentment", ""], ["Entreat the Darkness", "Loses her faith in him"]]) {
+    await choose(name).check();
+    await node(page, "yui").locator(".node-face").hover();
+    assert.deepEqual((await page.locator("#relation strong").allInnerTexts()), ["Rival who admires him", text].filter(Boolean));
+    assert.equal((await node(page, "yui").getAttribute("aria-label")).includes("faith"), name === "Entreat the Darkness");
+    await page.mouse.move(5, 5);
+  }
+  // Reset keeps the chosen ending, and arrow keys move between endings.
+  await page.locator("#reset").click();
+  assert.ok(await choose("Entreat the Darkness").isChecked());
+  await choose("Entreat the Darkness").focus();
+  await page.keyboard.press("ArrowLeft");
+  assert.ok(await choose("Flames of Resentment").isChecked());
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("pointing at someone isolates them and their direct links", { timeout: 30000 }, async () => {
+  const { context, page, problems } = await open();
+  const strong = () => page.evaluate(() => [...document.querySelectorAll(".node")].filter(n => getComputedStyle(n).opacity > 0.5).map(n => n.dataset.id).sort());
+  const circle = (id, route) => [...new Set([id, ...onRoute(RELATIONSHIPS, route).filter(e => e.a === id || e.b === id).flatMap(e => [e.a, e.b])])].sort();
+  const check = async (id, route) => {
+    const shown = await strong();
+    assert.deepEqual(shown, circle(id, route), id);
+    assert.deepEqual(await drawn(page), linksOf(id, route), id);
+    return shown;
+  };
+  await page.mouse.move(5, 5);
+  const before = await drawn(page);
+  await node(page, "chiemon").locator(".node-face").hover();
+  const shown = await check("chiemon", null);
+  assert.ok(shown.includes("kaya") && !shown.includes("munenori"));
+  assert.ok(await node(page, "munenori").evaluate(n => getComputedStyle(n).opacity <= 0.2));
+  await page.mouse.move(5, 5);
+  assert.equal((await strong()).length, 39, "leaving restores everyone");
+  assert.deepEqual(await drawn(page), before);
+
+  // Someone the centre is not linked to, and someone with one link.
+  await node(page, "samson").evaluate(n => n.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })));
+  await check("samson", null);
+  await node(page, "samson").evaluate(n => n.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })));
+
+  // The ending changes who counts as linked.
+  await page.getByRole("radio", { name: "Entreat the Darkness" }).check();
+  await node(page, "chiemon").locator(".node-face").hover();
+  assert.ok((await check("chiemon", "darkness")).includes("are"));
+  await page.mouse.move(5, 5);
+
+  // Keyboard focus does the same, and blur restores.
+  await page.locator("#stage").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await check(await page.evaluate(() => document.activeElement.dataset.id), "darkness");
+  await page.locator("#legend summary").focus();
+  assert.equal((await strong()).length, 39);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("one person can have two links, and arrows show who acts", { timeout: 30000 }, async () => {
+  const { context, page } = await open();
+  const relation = page.locator("#relation");
+  await node(page, "circe").locator(".node-face").hover();
+  assert.deepEqual(await relation.locator("strong").allInnerTexts(), ["Recruitable ally", "Turns him into a pig"]);
+  await page.mouse.move(5, 5);
+  await page.locator("#stage").focus();
+  await page.keyboard.press("Tab");
+  while (await page.evaluate(() => document.activeElement.dataset.id) !== "circe") await page.keyboard.press("Tab");
+  await page.keyboard.press("i");
+  assert.match(await relation.innerText(), /Recruitable ally/);
+  await page.keyboard.press("i");
+  assert.match(await relation.innerText(), /^Circe \u2192 Miyamoto Iori\s+Turns him into a pig/);
+  await page.keyboard.press("i");
+  assert.equal(await relation.locator("p").count(), 0);
+  await context.close();
+});
+
+test("Explore leads to the Atlas from every kind of page", { timeout: 60000 }, async () => {
+  await Promise.all([[1440, 900], [390, 844]].map(async ([width, height]) => {
+    const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    for (const path of ["/", "/viewer/", "/dialogue/", "/archive/", "/research/", "/research/tools/translation/", "/about/"]) {
+      await page.goto(base + path, { waitUntil: "load" });
+      if (width < 700) await page.locator("[data-eigetsu-menu-toggle]").click();
+      const trigger = page.locator('[aria-controls="eigetsu-nav-explore"]');
+      if (width < 700) await trigger.click(); else await trigger.hover();
+      await page.locator("#eigetsu-nav-explore").getByRole("link", { name: "Character Atlas", exact: true }).click();
+      await page.waitForURL(base + "/atlas/");
+    }
+    const current = page.locator('#eigetsu-nav-explore a[aria-current="page"]');
+    assert.equal(await current.count(), 1);
+    assert.equal(await current.textContent(), "Character Atlas");
+    assert.ok(await page.locator(".eigetsu-nav-group.is-current").textContent().then(t => t.includes("Explore")));
+    await context.close();
+  }));
 });

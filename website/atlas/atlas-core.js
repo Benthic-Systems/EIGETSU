@@ -2,7 +2,7 @@
 // Pure graph functions for the Character Atlas: integrity, radial layout,
 // label text and local file-name matching. No DOM, so Node can test it.
 
-import { CLOSENESS } from "./atlas-data.js";
+import { CLOSENESS, GROUPS, MARKS } from "./atlas-data.js";
 
 export function validateAtlas({ characters, relationships, sources, routes, types, focus }) {
   const errors = [];
@@ -12,6 +12,8 @@ export function validateAtlas({ characters, relationships, sources, routes, type
     if (ids.has(c.id)) errors.push(`duplicate character ${c.id}`);
     ids.add(c.id);
     for (const field of ["name", "role", "kind", "initials"]) if (!c[field]) errors.push(`${c.id} lacks ${field}`);
+    if (!groupOf(c)) errors.push(`${c.id} has unknown kind ${c.kind}`);
+    if (c.also && !Object.hasOwn(MARKS, c.also)) errors.push(`${c.id} has unknown mark ${c.also}`);
   }
   if (!ids.has(focus)) errors.push(`unknown focus ${focus}`);
   const edgeIds = new Set();
@@ -22,17 +24,21 @@ export function validateAtlas({ characters, relationships, sources, routes, type
     for (const end of [e.a, e.b]) if (!ids.has(end)) errors.push(`${e.id} names unknown character ${end}`);
     if (e.a === e.b) errors.push(`${e.id} is a self link`);
     if (!Object.hasOwn(types, e.type)) errors.push(`${e.id} has unknown type ${e.type}`);
-    if (e.route && !Object.hasOwn(routes, e.route)) errors.push(`${e.id} has unknown route ${e.route}`);
+    if (e.route && e.dlc) errors.push(`${e.id} has both a route and a DLC`);
+    for (const route of routesOf(e)) if (!Object.hasOwn(routes, route)) errors.push(`${e.id} has unknown route ${route}`);
     if (e.dlc !== undefined && ![1, 2, 3].includes(e.dlc)) errors.push(`${e.id} has unknown DLC ${e.dlc}`);
     if (e.close !== undefined && ![1, 2, 3].includes(e.close)) errors.push(`${e.id} has unknown closeness ${e.close}`);
     if (!e.label || !e.note) errors.push(`${e.id} lacks a label or note`);
     if (!e.sources?.length || e.sources.some(s => !Object.hasOwn(sources, s))) errors.push(`${e.id} lacks a known source`);
     if (Boolean(e.where) !== Boolean(e.sources?.includes("game-text"))) errors.push(`${e.id} needs a scene with in-game text, and only then`);
-    const key = [e.a, e.b].sort().join("|") + "|" + (e.route ?? "");
-    if (seen.has(key)) errors.push(`${e.id} repeats a pair in the same scope`);
-    seen.add(key);
+    for (const route of e.route ? routesOf(e) : [""]) {
+      const key = [[e.a, e.b].sort().join("|"), route, e.type].join("|");
+      if (seen.has(key)) errors.push(`${e.id} repeats a pair in the same scope`);
+      seen.add(key);
+    }
   }
-  const reached = distances(characters, relationships, focus);
+  // Everyone must be reachable without choosing an ending.
+  const reached = distances(characters, onRoute(relationships, null), focus);
   for (const id of ids) if (!reached.has(id)) errors.push(`${id} is not connected`);
   return errors;
 }
@@ -52,8 +58,14 @@ export function distances(characters, relationships, focus) {
   return result;
 }
 
+export const routesOf = edge => edge.route ? [edge.route].flat() : [];
+
+// What one view shows: everything shared, and the chosen ending's own links.
+// Endings exclude each other, so no view ever mixes them.
+export const onRoute = (relationships, route) => relationships.filter(e => !e.route || routesOf(e).includes(route));
+
 export function scopeText(edge, routes) {
-  if (edge.route) return routes[edge.route];
+  if (edge.route) return routesOf(edge).map(route => routes[route]).join(", ");
   return edge.dlc ? `DLC ${edge.dlc}` : "";
 }
 
@@ -63,51 +75,126 @@ export function closeness(edge) {
   return edge.close ?? Math.min(3, CLOSENESS[edge.type] + (edge.route || edge.dlc ? 1 : 0));
 }
 
+export const groupOf = c => Object.keys(GROUPS).find(group => GROUPS[group].kinds.includes(c.kind));
+export const markOf = c => c.also ?? (Object.hasOwn(MARKS, c.kind) ? c.kind : null);
+
+// The original seven pairs: contracts that hold on every route.
+export function partners(relationships) {
+  const pairs = new Map();
+  for (const e of relationships) if (e.type === "contract" && !e.route && !e.dlc) pairs.set(e.a, e.b).set(e.b, e.a);
+  return pairs;
+}
+
 const MIN_ARC = 138;      // space between neighbours on one ring
 const FIRST_RADIUS = 165;
 const RING_GAP = 115;
 const ROUNDNESS = [0.3, 0.7]; // the inner rings stretch less, so near looks near
+const TURN = 2 * Math.PI;
 
 // Rings around the focus: its direct relationships by closeness, then everyone
-// else by number of links away. `stretch` makes the circles ellipses that suit
-// the shape of the stage. The result is deterministic.
-export function radialLayout(characters, relationships, focus, { stretchX = 1, stretchY = 1 } = {}) {
+// else. The closest ring uses the whole circle. Beyond it each group keeps to
+// its own sector, in a fixed order, and a ring that is full there continues on
+// the next. Someone without a link to the focus sits behind a partner who has
+// one. `stretch` makes the circles ellipses that suit the shape of the stage.
+// `web` is every relationship in any view. Untangling that, rather than the one
+// view, keeps characters in place when the ending changes.
+// The result is deterministic.
+export function radialLayout(characters, relationships, focus, { stretchX = 1, stretchY = 1, web = relationships } = {}) {
   const level = distances(characters, relationships, focus);
   const band = new Map();
   for (const e of relationships) {
     const id = e.a === focus ? e.b : e.b === focus ? e.a : null;
     if (id) band.set(id, Math.min(band.get(id) ?? 3, closeness(e)));
   }
-  const rings = new Map();
-  for (const c of characters) {
-    if (c.id === focus) continue;
-    const key = band.get(c.id) ?? level.get(c.id) + 2;
-    rings.set(key, [...(rings.get(key) ?? []), c.id]);
+  const pairs = partners(relationships);
+  const bands = [...new Set(band.values())].sort();
+  const others = characters.filter(c => c.id !== focus);
+  const inner = others.filter(c => band.get(c.id) === bands[0]).map(c => c.id);
+  const first = Math.max(FIRST_RADIUS, (inner.length * MIN_ARC) / TURN);
+  const radiusAt = ring => first + RING_GAP * ring;
+  const at = (angle, radius) => {
+    const ring = Math.max(0, (radius - first) / RING_GAP), low = Math.floor(ring);
+    const ease = (ROUNDNESS[low] ?? 1) + ((ROUNDNESS[low + 1] ?? 1) - (ROUNDNESS[low] ?? 1)) * (ring - low);
+    return { x: Math.sin(angle) * radius * (1 + (stretchX - 1) * ease), y: -Math.cos(angle) * radius * (1 + (stretchY - 1) * ease) };
+  };
+
+  // The ring each character would like, and who chooses first.
+  const wish = id => {
+    if (band.has(id)) return bands.indexOf(band.get(id));
+    const partner = pairs.get(id);
+    return band.has(partner) ? Math.max(1, bands.indexOf(band.get(partner)) + 1) : Math.max(2, bands.length);
+  };
+  const rank = id => band.get(id) ?? (band.has(pairs.get(id)) ? 4 : 5);
+  const pairKey = id => pairs.has(id) ? [id, pairs.get(id)].sort()[0] : id;
+  const sectors = Object.keys(GROUPS).map(group => {
+    const ids = others.filter(c => groupOf(c) === group && !inner.includes(c.id)).map(c => c.id)
+      .sort((m, n) => rank(m) - rank(n) || (pairKey(m) < pairKey(n) ? -1 : pairKey(m) > pairKey(n) ? 1 : 0));
+    const close = ids.filter(id => band.has(id) && wish(id) === 1).length;
+    return { group, ids, least: (Math.max(1, close) * MIN_ARC) / radiusAt(1) + 0.001, wants: ids.length };
+  }).filter(s => s.ids.length);
+  // Share the circle by size, but always leave room for the closer ties.
+  let free = sectors, left = TURN;
+  for (let tight = true; tight;) {
+    const total = free.reduce((sum, s) => sum + s.wants, 0);
+    for (const s of free) s.width = (left * s.wants) / total;
+    const short = free.filter(s => s.width < s.least);
+    for (const s of short) { s.width = s.least; left -= s.least; }
+    free = free.filter(s => !short.includes(s));
+    tight = short.length > 0 && free.length > 0;
   }
+  // The largest groups lie along the longer side of the stage.
+  let angle = (stretchY > stretchX ? 0 : -TURN / 4) - sectors[0].width / 2;
+  for (const s of sectors) { s.from = angle; s.to = angle += s.width; }
+
   const position = new Map([[focus, { x: 0, y: 0 }]]);
-  const groups = [];
-  let radius = FIRST_RADIUS - RING_GAP;
-  [...rings].sort((p, q) => p[0] - q[0]).forEach(([, ids], index) => {
-    radius = Math.max(radius + RING_GAP, (ids.length * MIN_ARC) / (2 * Math.PI));
-    const ease = ROUNDNESS[index] ?? 1;
-    // Spare slots let characters sit near their relations and clear of lines.
-    const slotCount = Math.max(ids.length, 3, Math.floor((2 * Math.PI * radius) / MIN_ARC));
-    const slots = Array.from({ length: slotCount }, (_, i) => {
-      const angle = (i / slotCount) * 2 * Math.PI;
-      return { x: Math.sin(angle) * radius * (1 + (stretchX - 1) * ease), y: -Math.cos(angle) * radius * (1 + (stretchY - 1) * ease) };
-    });
-    const held = Array.from({ length: slotCount }, () => null);
-    ids.forEach((id, i) => { held[Math.floor((i * slotCount) / ids.length)] = id; });
-    held.forEach((id, i) => { if (id) position.set(id, slots[i]); });
-    groups.push({ slots, held });
-  });
-  settle(position, groups, relationships, focus);
-  return { position, level, band };
+  const rows = [];
+  const fill = (ids, count, from, width, radius) => {
+    const slots = Array.from({ length: count }, (_, i) => at(from + ((i + 0.5) * width) / count, radius));
+    const held = Array.from({ length: count }, () => null);
+    for (const id of ids) {
+      // Start beside a partner who already has a place.
+      const near = position.get(pairs.get(id));
+      const open = slots.map((_, i) => i).filter(i => !held[i]);
+      const spot = near && id !== pairs.get(focus)
+        ? open.reduce((m, n) => span(slots[n].x - near.x, slots[n].y - near.y) < span(slots[m].x - near.x, slots[m].y - near.y) ? n : m) : open[0];
+      held[spot] = id;
+      position.set(id, slots[spot]);
+    }
+    rows.push({ slots, held });
+  };
+  let reach = first;
+  const home = new Map();
+  for (const s of sectors) {
+    const waiting = [...s.ids];
+    for (let ring = 1; waiting.length; ring++) {
+      const count = Math.max(1, Math.floor((s.width * radiusAt(ring)) / MIN_ARC));
+      const ready = waiting.filter(id => wish(id) <= ring).slice(0, count);
+      if (!ready.length) continue;
+      for (const id of ready) waiting.splice(waiting.indexOf(id), 1);
+      fill(ready, count, s.from, s.width, radiusAt(ring));
+      reach = Math.max(reach, radiusAt(ring));
+    }
+  }
+  const count = Math.max(inner.length, 3, Math.floor((TURN * first) / MIN_ARC));
+  fill(inner, count, -TURN / count / 2, TURN, first);
+  for (const c of others) {
+    const s = inner.includes(c.id) && sectors.find(entry => entry.group === groupOf(c));
+    if (s) home.set(c.id, at((s.from + s.to) / 2, first));
+  }
+  settle(position, rows, web, focus, pairs, home);
+  const outline = s => {
+    const pad = 9, near = first + RING_GAP / 2, far = reach + RING_GAP * 0.75, steps = Array.from({ length: 33 }, (_, i) => i / 32);
+    const arc = radius => steps.map(t => at(s.from + pad / radius + t * (s.width - (2 * pad) / radius), radius));
+    return [...arc(far), ...arc(near).reverse()];
+  };
+  return { position, level, band, sectors: sectors.map(s => ({ group: s.group, from: s.from, to: s.to, outline: outline(s) })), at, reach };
 }
 
-// Swap slots within a ring while that shortens or untangles the web. The lines
-// of the focus are always drawn, so keeping those clear matters most.
-function settle(position, groups, edges, focus) {
+// Swap slots within one row of a group while that shortens or untangles the
+// web. The lines of the focus are always drawn, so keeping those clear matters
+// most; then partners stay together, and `home` draws the closest ties toward
+// their own group.
+function settle(position, rows, edges, focus, pairs, home) {
   const weight = e => e.a === focus || e.b === focus ? 6 : 1;
   const touching = new Map();
   for (const e of edges) for (const id of [e.a, e.b]) touching.set(id, [...(touching.get(id) ?? []), e]);
@@ -116,17 +203,18 @@ function settle(position, groups, edges, focus) {
     let sum = 0;
     for (const e of own) {
       const p = position.get(e.a), q = position.get(e.b);
-      sum += span(p.x - q.x, p.y - q.y) + centreDetour(p, q);
-      for (const f of edges) if (!own.has(f) || f.id > e.id) sum += crosses(p, q, position.get(f.a), position.get(f.b)) ? 90 : 0;
+      sum += span(p.x - q.x, p.y - q.y) * (pairs.get(e.a) === e.b ? 8 : 0.5) + centreDetour(p, q);
+      for (const f of edges) if (!own.has(f) || f.id > e.id) sum += crosses(p, q, position.get(f.a), position.get(f.b)) ? 45 : 0;
       sum += passesBehind(p, q, all) * weight(e);
     }
+    for (const id of ids) if (home.has(id)) sum += span(position.get(id).x - home.get(id).x, position.get(id).y - home.get(id).y) * 4;
     const moved = ids.filter(Boolean).map(id => position.get(id));
     for (const f of edges) if (!own.has(f)) sum += passesBehind(position.get(f.a), position.get(f.b), moved) * weight(f);
     return sum;
   };
-  for (let pass = 0; pass < 5; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     let moved = false;
-    for (const { slots, held } of groups) {
+    for (const { slots, held } of rows) {
       for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) {
         const a = held[i], b = held[j];
         if (!a && !b) continue;

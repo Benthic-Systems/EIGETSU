@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Character Atlas view: draws the graph as buttons over an SVG, and handles
 // refocus, pan, zoom and portraits the visitor picks from their own files.
-import { CHARACTERS, DEFAULT_FOCUS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
-import { bow, chooseBends, IMAGE_NAME, matchPortraits, pointAt, radialLayout, scopeText } from "./atlas-core.js";
+import { CHARACTERS, DEFAULT_FOCUS, GROUPS, MARKS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
+import { bow, chooseBends, IMAGE_NAME, markOf, matchPortraits, onRoute, partners, pointAt, radialLayout, scopeText } from "./atlas-core.js";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage"), world = $("world");
@@ -14,6 +14,7 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const MAX_SCALE = 2.2;
 
 let focus = DEFAULT_FOCUS;
+let route = null;               // the chosen ending, or null for what all share
 let layout = null;
 let shown = new Map();          // positions on screen, also mid-animation
 let view = { x: 0, y: 0, scale: 1 };
@@ -39,6 +40,11 @@ const nodes = new Map(CHARACTERS.map(c => {
   button.dataset.id = c.id;
   const face = el("span", "node-face", c.initials);
   button.append(face, el("span", "node-name", shortOf(c)));
+  if (markOf(c)) {
+    const mark = el("span", "node-mark");
+    mark.dataset.mark = markOf(c);
+    button.append(mark);
+  }
   button.addEventListener("click", () => refocus(c.id));
   button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") hover(c.id); });
   button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") hover(null); });
@@ -49,22 +55,42 @@ const nodes = new Map(CHARACTERS.map(c => {
 
 const edges = RELATIONSHIPS.map(data => {
   const scope = scopeText(data, ROUTES);
-  const group = svg("g", { class: scope ? "edge is-scoped" : "edge", "data-type": data.type, "data-id": data.id });
+  const group = svg("g", { class: data.dlc ? "edge is-dlc" : scope ? "edge is-scoped" : "edge", "data-type": data.type, "data-id": data.id });
   const line = svg("path", { class: "edge-line" });
   group.append(line);
   $("edges").append(group);
   const sources = data.sources.map(id => SOURCES[id].title + (id === "game-text" ? ` (${data.where})` : "")).join("; ");
   return { data, scope, group, line, bend: 0, evidence: `${data.note} Source: ${sources}.` };
 });
-for (const [type, name] of [...Object.entries(RELATION_TYPES), ["scoped", "One route or DLC only"]]) {
+for (const [type, name] of [...Object.entries(RELATION_TYPES), ["scoped", "Chosen ending only"], ["dlc", "DLC"]]) {
   const item = el("li");
   const sample = svg("svg", { "aria-hidden": "true", viewBox: "0 0 32 10" });
-  const group = svg("g", { class: type === "scoped" ? "is-scoped" : "", "data-type": type === "scoped" ? "alliance" : type });
+  const group = svg("g", { class: type === "scoped" || type === "dlc" ? `is-${type}` : "", "data-type": Object.hasOwn(RELATION_TYPES, type) ? type : "alliance" });
   group.append(svg("path", { class: "edge-line", d: "M2 5H30" }));
   sample.append(group);
   item.append(sample, name);
   $("legend-list").append(item);
 }
+for (const [mark, name] of Object.entries(MARKS)) {
+  const item = el("li"), sample = el("span", "node-mark");
+  sample.dataset.mark = mark;
+  item.append(sample, name);
+  $("legend-marks").append(item);
+}
+
+// Each sector of the graph, and a band behind each Master and Servant.
+const sectors = new Map(Object.entries(GROUPS).map(([group, { name }]) => {
+  const area = svg("path", { class: "sector", "data-group": group });
+  const label = el("span", "sector-name", name);
+  $("sectors").append(area);
+  $("sector-names").append(label);
+  return [group, { area, label }];
+}));
+const pairs = [...partners(RELATIONSHIPS)].filter(([a, b]) => a < b).map(([a, b]) => {
+  const band = svg("path", { class: "pair" });
+  $("pairs").append(band);
+  return { a, b, band };
+});
 
 // ---- Geometry -----------------------------------------------------------
 // Half the portrait size in atlas.css: the centre, its direct links, the rest.
@@ -82,26 +108,69 @@ function draw() {
     const d = `M${p.x.toFixed(1)} ${p.y.toFixed(1)}Q${c.x.toFixed(1)} ${c.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
     edge.line.setAttribute("d", d);
   }
+  for (const { a, b, band } of pairs) {
+    const p = shown.get(a), q = shown.get(b);
+    band.setAttribute("d", `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`);
+  }
+}
+
+// Sector names go where the opening view has room for them, and then move with
+// the graph like everything else.
+function drawSectors() {
+  const taken = [...layout.position].map(([id, { x, y }]) => {
+    const r = radiusOf(id), half = layout.level.get(id) > 1 ? r : Math.max(r, 62);
+    return { l: x - half, r: x + half, t: y - r, b: y + r + 28 };
+  });
+  const cut = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  const seen = { l: -home.x / home.scale, r: (stage.clientWidth - home.x) / home.scale, t: -home.y / home.scale, b: (stage.clientHeight - home.y) / home.scale };
+  for (const [group, { area, label }] of sectors) {
+    const sector = layout.sectors.find(s => s.group === group);
+    area.toggleAttribute("hidden", !sector);
+    label.hidden = !sector;
+    if (!sector) continue;
+    area.setAttribute("d", `M${sector.outline.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`);
+    const w = label.offsetWidth / 2 + 6, h = label.offsetHeight / 2 + 4;
+    let best = null;
+    for (let radius = layout.reach + 40; radius > 220; radius -= 20) for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9]) {
+      const { x, y } = layout.at(sector.from + t * (sector.to - sector.from), radius);
+      const box = { l: x - w, r: x + w, t: y - h, b: y + h };
+      const outside = 4 * w * h - cut(box, seen);
+      const cost = taken.reduce((sum, other) => sum + cut(box, other), 0) * 4 + outside * 2 + (layout.reach - radius) * 0.5 + Math.abs(t - 0.5) * 60;
+      if (!best || cost < best.cost) best = { x, y, cost, box };
+    }
+    taken.push(best.box);
+    label.style.transform = `translate(${best.x}px, ${best.y}px) translate(-50%, -50%)`;
+  }
 }
 
 // ---- Focus --------------------------------------------------------------
 function directEdges(id) {
-  return edges.filter(edge => edge.data.a === id || edge.data.b === id);
+  return edges.filter(edge => edge.on && (edge.data.a === id || edge.data.b === id));
 }
+// Without an ending, a link that only some endings have is not shown.
+function chooseEdges() {
+  const on = new Set(onRoute(RELATIONSHIPS, route));
+  for (const edge of edges) {
+    edge.on = on.has(edge.data);
+    edge.group.toggleAttribute("hidden", !edge.on);
+  }
+}
+const titleOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "\u2192" : "and"} ${nameOf(byId.get(b))}`;
+const spokenOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "to" : "and"} ${nameOf(byId.get(b))}`;
 
 function describe() {
   for (const [id, { button }] of nodes) {
     const c = byId.get(id);
     const links = directEdges(id).filter(edge => edge.data.a === focus || edge.data.b === focus);
     const detail = id === focus ? "Current centre"
-      : links.length ? `${links.map(edge => edge.data.label + (edge.scope ? `, ${edge.scope}` : "")).join("; ")}, with ${nameOf(byId.get(focus))}`
-      : `Linked to ${directEdges(id).map(edge => nameOf(byId.get(edge.data.a === id ? edge.data.b : edge.data.a))).join(", ")}`;
+      : links.length ? `${links.map(edge => edge.data.label + (edge.scope ? `, ${shownScope(edge)}` : "")).join("; ")}, with ${nameOf(byId.get(focus))}`
+      : `Linked to ${[...new Set(directEdges(id).map(edge => nameOf(byId.get(edge.data.a === id ? edge.data.b : edge.data.a))))].join(", ")}`;
     const full = `${nameOf(c)}, ${c.role}`;
     button.setAttribute("aria-label", `${full.includes(shortOf(c)) ? "" : `${shortOf(c)}: `}${full}. ${detail}`);
     if (links.length) button.setAttribute("aria-description", links.map(edge => edge.evidence).join(" "));
     else button.removeAttribute("aria-description");
     button.classList.toggle("is-focus", id === focus);
-    button.classList.toggle("is-outer", layout.level.get(id) > 1);
+    button.classList.toggle("is-outer", !(layout.level.get(id) <= 1));
     if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
   }
   for (const edge of edges) {
@@ -120,22 +189,26 @@ function orderNodes() {
   if (active?.classList.contains("node")) active.focus({ preventScroll: true });
 }
 
-function arrange({ animate = false } = {}) {
+function arrange({ animate = false, keepView = false } = {}) {
+  chooseEdges();
   const aspect = stage.clientWidth / stage.clientHeight;
   const clamp = value => Math.max(1, Math.min(1.75, value));
-  layout = radialLayout(CHARACTERS, RELATIONSHIPS, focus, { stretchX: clamp(aspect), stretchY: clamp(1 / aspect) });
-  const bends = chooseBends(RELATIONSHIPS, layout.position);
-  for (const edge of edges) edge.bend = bends.get(edge.data.id);
+  const visible = onRoute(RELATIONSHIPS, route);
+  layout = radialLayout(CHARACTERS, visible, focus, { stretchX: clamp(aspect), stretchY: clamp(1 / aspect), web: RELATIONSHIPS });
+  const bends = chooseBends(visible, layout.position);
+  for (const edge of edges) edge.bend = bends.get(edge.data.id) ?? 0;
   describe();
   orderNodes();
   pinned = null;
   hover(null);
   home = framing();
+  drawSectors();
+  const target = keepView ? view : home;
   cancelAnimationFrame(animation);
   const finish = () => {
     shown = new Map(layout.position);
     stage.classList.remove("is-moving");
-    setView(home);
+    setView(target);
     draw();
   };
   if (!animate || reduced.matches) { finish(); return; }
@@ -149,7 +222,7 @@ function arrange({ animate = false } = {}) {
       const old = from.get(id);
       shown.set(id, { x: mix(old.x, to.x), y: mix(old.y, to.y) });
     }
-    setView({ x: mix(fromView.x, home.x), y: mix(fromView.y, home.y), scale: mix(fromView.scale, home.scale) });
+    setView({ x: mix(fromView.x, target.x), y: mix(fromView.y, target.y), scale: mix(fromView.scale, target.scale) });
     draw();
     animation = requestAnimationFrame(step);
   };
@@ -161,7 +234,28 @@ function refocus(id) {
   focus = id;
   arrange({ animate: true });
   const count = new Set(directEdges(id).map(edge => edge.data.a === id ? edge.data.b : edge.data.a)).size;
-  $("announce").textContent = `${nameOf(byId.get(id))} is now the centre, with ${count} direct ${count === 1 ? "relationship" : "relationships"}.`;
+  $("announce").textContent = `${nameOf(byId.get(id))} is now the centre, linked to ${count} ${count === 1 ? "character" : "characters"}.`;
+}
+
+// Changing the ending keeps the centre, the zoom and nearly every position.
+function chooseRoute(value) {
+  route = Object.hasOwn(ROUTES, value) ? value : null;
+  arrange({ animate: true, keepView: true });
+  const own = directEdges(focus).filter(edge => edge.data.route).map(edge => edge.data.label);
+  $("announce").textContent = route
+    ? `${ROUTES[route]}. ${own.length ? `For ${nameOf(byId.get(focus))} this ending adds: ${own.join("; ")}.` : `This ending adds nothing for ${nameOf(byId.get(focus))}.`}`
+    : "Shared story. Only relationships that hold on every route are shown.";
+}
+for (const [value, name] of [["", "Shared story"], ...Object.entries(ROUTES)]) {
+  const option = el("label", "route"), input = el("input");
+  input.type = "radio";
+  input.name = "route";
+  input.value = value;
+  input.checked = input.defaultChecked = !value;
+  input.autocomplete = "off";
+  input.addEventListener("change", () => chooseRoute(value));
+  option.append(input, el("span", "", name));
+  $("routes").append(option);
 }
 
 // ---- One relationship at a time -----------------------------------------
@@ -174,29 +268,32 @@ let named = null, pinned = null;
 
 function hover(id, single = null) {
   const between = id && id !== focus
-    ? directEdges(id).filter(edge => edge.data.a === focus || edge.data.b === focus).sort((m, n) => Boolean(m.scope) - Boolean(n.scope))[0] : null;
-  named = pinned ?? single ?? between ?? null;
+    ? directEdges(id).filter(edge => edge.data.a === focus || edge.data.b === focus).sort((m, n) => Boolean(m.scope) - Boolean(n.scope)) : [];
   const on = pinned ?? single;
+  const listed = on ? [on] : between;
+  named = listed[0] ?? null;
   stage.classList.toggle("has-hover", Boolean(on || id));
-  for (const edge of edges) edge.group.classList.toggle("is-lit", on ? edge === on : Boolean(id) && (edge.data.a === id || edge.data.b === id));
+  for (const edge of edges) edge.group.classList.toggle("is-lit", on ? edge === on : edge.on && Boolean(id) && (edge.data.a === id || edge.data.b === id));
   const ends = new Set(edges.filter(edge => edge.group.classList.contains("is-lit")).flatMap(edge => [edge.data.a, edge.data.b]));
+  if (id && !on) ends.add(id);
   for (const [other, { button }] of nodes) button.classList.toggle("is-linked", ends.has(other));
   relation.hidden = !named;
   relation.classList.toggle("is-pinned", Boolean(pinned));
   if (!named) return;
-  const { data, scope, evidence } = named;
+  const { data, evidence } = named;
   relation.dataset.type = data.type;
   relation.dataset.id = data.id;
-  relation.replaceChildren(el("strong", "", data.label));
-  if (scope) relation.append(el("small", "", scope));
-  if (pinned) relation.prepend(el("span", "", `${nameOf(byId.get(data.a))} and ${nameOf(byId.get(data.b))}`));
+  relation.replaceChildren(...listed.flatMap(edge => [el("strong", "", edge.data.label), ...(edge.scope ? [el("small", "", shownScope(edge))] : [])]));
+  if (pinned) relation.prepend(el("span", "", titleOf(data)));
   if (pinned) relation.append(el("p", "", evidence));
   placeRelation();
 }
+// A link two endings share is named after the one on screen.
+const shownScope = edge => edge.data.route ? ROUTES[route] : edge.scope;
 function pin(edge) {
   pinned = edge;
   hover(null);
-  if (edge) $("announce").textContent = `${nameOf(byId.get(edge.data.a))} and ${nameOf(byId.get(edge.data.b))}: ${edge.data.label}${edge.scope ? `, ${edge.scope}` : ""}. ${edge.evidence}`;
+  if (edge) $("announce").textContent = `${spokenOf(edge.data)}: ${edge.data.label}${edge.scope ? `, ${shownScope(edge)}` : ""}. ${edge.evidence}`;
 }
 
 // On the line, or beside it for the larger evidence, where it covers the
@@ -254,7 +351,7 @@ const fitScale = (box = bounds()) => {
 // or else the direct relationships; when even those do not fit, the rest is
 // reached by panning or zooming out.
 function framing() {
-  const readable = stage.clientWidth < 700 ? 0.68 : 0.74;
+  const readable = stage.clientWidth < 700 ? 0.68 : 0.7;
   const around = ({ l, r, t, b }) => ({ l: Math.min(l, -r), r: Math.max(r, -l), t: Math.min(t, -b), b: Math.max(b, -t) });
   const scale = [bounds(), bounds(1)].map(b => fitScale(around(b))).find(fit => fit >= readable) ?? readable;
   return { scale: Math.min(1.15, scale), x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
@@ -345,7 +442,7 @@ stage.addEventListener("keydown", event => {
   const act = {
     ArrowLeft: () => pan(60, 0), ArrowRight: () => pan(-60, 0), ArrowUp: () => pan(0, 60), ArrowDown: () => pan(0, -60),
     "+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": reset,
-    i: () => { const id = event.target.dataset.id; if (id) { const edge = pinned ? null : named; pin(edge); hover(id); } },
+    i: () => { const id = event.target.dataset.id; if (id) { const links = directEdges(id).filter(edge => id !== focus && (edge.data.a === focus || edge.data.b === focus)).sort((m, n) => Boolean(m.scope) - Boolean(n.scope)); pin(links[links.indexOf(pinned) + 1] ?? null); hover(id); } },
   }[event.key];
   if (act) { event.preventDefault(); act(); }
 });

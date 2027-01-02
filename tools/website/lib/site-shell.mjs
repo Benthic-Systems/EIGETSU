@@ -20,6 +20,7 @@ export const FOOTER_COLUMNS = Object.freeze([
       { label: "Asset Viewer", path: "viewer/" },
       { label: "Dialogue Viewer", path: "dialogue/" },
       { label: "Image Archive", path: "archive/" },
+      { label: "Character Atlas", path: "atlas/" },
       { label: "Translation Hub", path: "research/tools/translation/" },
     ],
   },
@@ -143,6 +144,7 @@ ${links}
     destination("◫", "Asset Viewer", "viewer/"),
     destination("▤", "Dialogue Viewer", "dialogue/"),
     destination("▧", "Image Archive", "archive/"),
+    destination("✦", "Character Atlas", "atlas/"),
     destination("⇄", "Translation Hub", "research/tools/translation/"),
   ].map((item) => "              " + item).join("\n");
   const researchLinks = [

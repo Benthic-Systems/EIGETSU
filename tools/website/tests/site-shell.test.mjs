@@ -37,7 +37,7 @@ test("the header has Explore and Research disclosures, direct About and the rele
   assert.match(header, /Read methods, datasets, tools and publications\./);
   assert.doesNotMatch(header, /class="eigetsu-nav-icon"/);
   assert.match(header, /href="\.\.\/about\/">About<\/a>/);
-  for (const label of ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Translation Hub",
+  for (const label of ["Asset Viewer", "Dialogue Viewer", "Image Archive", "Character Atlas", "Translation Hub",
     "Computer Graphics", "Dialogue and Narrative", "Game Data and Formats", "Community and Modding",
     "Development Tools", "Dialogue Workbench", "Searchable Publications"]) assert.ok(header.includes(label), label);
   assert.match(header, /data-eigetsu-whats-new hidden>What's New<\/button>/);

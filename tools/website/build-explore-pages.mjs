@@ -92,7 +92,6 @@ ${archiveDialog}<script type="module" src="../shared/theme/theme.js"></script>
 </html>
 `;
 
-// Staged route: registered as planned, noindex, and not linked from the shell.
 // Portraits a visitor picks are blob: URLs; nothing leaves the page.
 const atlas = `<!doctype html>
 <html lang="en">
@@ -100,7 +99,6 @@ const atlas = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#EDE6DA">
-  <meta name="robots" content="noindex">
   <script src="../shared/theme/theme-boot.js"></script>
   <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
   <link rel="stylesheet" href="../shared/theme/tokens.css">

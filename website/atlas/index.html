@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#EDE6DA">
-  <meta name="robots" content="noindex">
   <script src="../shared/theme/theme-boot.js"></script>
   <link rel="icon" type="image/svg+xml" href="../shared/theme/favicon.svg">
   <link rel="stylesheet" href="../shared/theme/tokens.css">
@@ -65,6 +64,7 @@
               <li><a href="../viewer/"><span class="eigetsu-nav-link-label">Asset Viewer</span></a></li>
               <li><a href="../dialogue/"><span class="eigetsu-nav-link-label">Dialogue Viewer</span></a></li>
               <li><a href="../archive/"><span class="eigetsu-nav-link-label">Image Archive</span></a></li>
+              <li><a href="../atlas/" aria-current="page"><span class="eigetsu-nav-link-label">Character Atlas</span></a></li>
               <li><a href="../research/tools/translation/"><span class="eigetsu-nav-link-label">Translation Hub</span></a></li>
             </ul>
           </div>
@@ -100,7 +100,6 @@
 <main id="main" tabindex="-1">
   <div class="atlas-head">
     <h1>Character Atlas</h1>
-    <p>Full spoilers. Select a character to centre them, or a line for details.</p>
     <div class="atlas-tools">
       <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
       <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
@@ -121,7 +120,10 @@
         <summary>Legend</summary>
         <div class="atlas-panel">
           <ul id="legend-list"></ul>
+          <ul id="legend-marks"></ul>
           <p>Lines show the links of the centred character. Point at anyone else to preview theirs.</p>
+          <p>Endings exclude each other. Links that hang on an earlier choice say so or are left out.</p>
+          <p id="atlas-scope">Based on <cite>Fate/Samurai Remnant</cite> and its DLC. The <cite>Fate/Grand Order</cite> collaboration is not included yet.</p>
           <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence.</p>
           <p>Initials in a dashed ring mean there is no verified portrait.</p>
         </div>
@@ -131,10 +133,18 @@
       <input id="folder-input" type="file" webkitdirectory multiple hidden>
     </div>
   </div>
+  <div class="atlas-sub">
+    <p>Full spoilers. Select a character or a line.</p>
+    <fieldset class="atlas-routes">
+      <legend class="sr-only">Ending</legend>
+      <div id="routes"></div>
+    </fieldset>
+  </div>
   <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
-    <p id="atlas-help" class="sr-only">Each character is a button. Activating one makes that character the centre and draws their relationships. Arrow keys pan, plus and minus zoom, and 0 resets while the graph has focus. On a character linked to the centre, I shows the evidence for the link.</p>
+    <p id="atlas-help" class="sr-only">Each character is a button. Activating one makes that character the centre and draws their relationships. Arrow keys pan, plus and minus zoom, and 0 resets while the graph has focus. On a character linked to the centre, I shows the evidence for each link in turn. The Ending choice above the graph changes which relationships are drawn.</p>
     <div id="world" class="atlas-world">
-      <svg id="edges" class="atlas-edges" aria-hidden="true" focusable="false"></svg>
+      <svg class="atlas-edges" aria-hidden="true" focusable="false"><g id="sectors"></g><g id="pairs"></g><g id="edges"></g></svg>
+      <div id="sector-names" aria-hidden="true"></div>
       <div id="nodes" class="atlas-nodes"></div>
     </div>
     <div id="relation" class="atlas-relation" aria-hidden="true" hidden></div>
@@ -155,6 +165,7 @@
           <li><a href="../viewer/">Asset Viewer</a></li>
           <li><a href="../dialogue/">Dialogue Viewer</a></li>
           <li><a href="../archive/">Image Archive</a></li>
+          <li><a href="../atlas/">Character Atlas</a></li>
           <li><a href="../research/tools/translation/">Translation Hub</a></li>
         </ul>
       </div>

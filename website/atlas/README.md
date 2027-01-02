@@ -1,6 +1,6 @@
 # Character Atlas
 
-An interactive web of character relationships at `/atlas/`. The route is staged: see `docs/website/PAGE-REGISTRY.md`.
+An interactive web of character relationships at `/atlas/`. It is linked from Explore.
 
 | File | Purpose |
 |---|---|
@@ -14,15 +14,27 @@ The graph is SVG lines and HTML buttons, with no library. Characters are then fo
 
 The graph shows portraits and short names only, and draws only the centred character's own relationships. Everyone else stays on the graph as a smaller, muted portrait; pointing at or focusing any character previews their links and names. Colour and line style give the kind of relationship, and dashed lines hold on one route or in one DLC. Pointing at a line, or at a character linked to the centre, names that one relationship. Selecting a line, or pressing I on a focused character, shows its note and sources. Screen readers get the relationship in each character's name and the evidence in its description. Do not add permanent text to lines.
 
+Pointing at or focusing a character fades everyone except them and the people they are linked to.
+
+## Groups
+
+Each character belongs to one of the `GROUPS` by `kind`, and each group keeps to its own sector of the graph. The closest ring is the exception: closeness to the centre comes first there. A Master and Servant stand together on a shared band. Small marks show Masters, Servants and rogue Servants; `also` gives a mark to someone in another group, such as a rogue Servant added by DLC.
+
+## Endings
+
+The three endings exclude each other, so the page shows either the shared story or one ending on top of it. A relationship without `route` must hold on every route. Set `route` only when a scene or the Logbook places it there; use a list when two endings share it. If the evidence does not settle it, say so in `note` instead of guessing.
+
+*Entreat the Darkness* can follow either earlier choice (pursue Yasuhiro or Assassin). Links that depend on that choice are not added to it: Lancer killing Yasuhiro, and how Dorothea's fight with Assassin ends. In *A Ray of Light* Yasuhiro is found dead and the scene names no killer. The optional joke ending and the *Fate/Grand Order* collaboration are not included.
+
 ## Adding a relationship
 
-Give each relationship a short original label, a one-line paraphrase in `note`, and at least one id from `SOURCES`. Set `route` or `dlc` when it holds only there. Do not copy game text. Leave out links that no source supports: a character who only shares a scene with Iori is not linked to him.
+Give each relationship a short original label, a one-line paraphrase in `note`, and at least one id from `SOURCES`. Set `route` or `dlc` when it holds only there, and `directed` when `a` does it to `b`. Do not copy game text. Leave out links that no source supports: a character who only shares a scene with Iori is not linked to him.
 
 Distance from the centre shows closeness in three broad bands. `CLOSENESS` gives each relationship type a band, and a link that holds only on one route or in one DLC counts one band lower. When two characters share several links, the closest counts. Set `close` on a relationship only where its type misleads: 1 for household, lifelong or contract ties, 2 for ties that shape the main story, 3 for temporary allies and acquaintances. This is an editorial layout choice, not a ranking from the game. Order within a band means nothing; it only keeps lines clear of portraits.
 
 Evidence levels are recorded on each source. `game-text` means the relationship was checked against the game's own English text; add `where` to name the scene in plain words, without quoting it. `logbook-index` is the weakest: those claims were checked against search summaries of a page that refused automated reading, so it is only used beside another source. Links marked only `articles` rest on secondary articles and should be confirmed in game.
 
-Two characters are named Miyamoto Musashi. `musashi-teacher` is the man who raised Iori; `musashi-berserker` is the woman from another world. Kaya and Ototachibana-hime are two characters sharing one body. Rider's two identities, Minamoto-no-Raikou and Ushi Gozen, are one character.
+Two characters are named Miyamoto Musashi. `musashi-teacher` is the man who raised Iori; `musashi-berserker` is the woman from another world. Kaya and Ototachibana-hime are two characters sharing one body. The Sword Saint is never named in the game, so the graph does not identify them with anyone. Rider's two identities, Minamoto-no-Raikou and Ushi Gozen, are one character.
 
 ## Portraits
 
@@ -30,7 +42,7 @@ No portraits ship with the page. **Portraits > Choose game folder** reads them f
 
 `atlas-portraits.js` lists five archives, one image sheet in each, and the place of every face. Nothing else in the folder is opened. A sheet must match its recorded SHA-256, so after a game update that changes one, those characters show initials until the sheet is checked again.
 
-32 of the 37 characters have a verified portrait. The game numbers its character sprites. Every face was checked by eye in the decoded sprite, against the number's entry in the game's own character name table and its name plate image:
+32 of the 39 characters have a verified portrait. The game numbers its character sprites. Every face was checked by eye in the decoded sprite, against the number's entry in the game's own character name table and its name plate image:
 
 - 1 to 7, 10, 21 to 27 and 31 to 38: name table, plate and face agree. Most Servants' plates give only the class.
 - 39 (Ototachibana-hime): name table and face. Her plate reads "Rogue Caster", which hides who she is.
@@ -38,7 +50,7 @@ No portraits ship with the page. **Portraits > Choose game folder** reads them f
 - 51 to 54 (downloadable characters): class plate and face. The name table uses these numbers for bosses, so it does not apply. In the same way 48 is "Ruler" in the table, but its sprite and plate are the Boss.
 - 7 (Yasuhiro) has an emblem in the main sheet, so his veiled map icon is used.
 
-The male Musashi, Sasaki Kojirou, Giovanni, Tsuchimikado Takatoshi and Mori Souiken have no sprite in these sets. They keep initials, in a dashed ring once portraits are loaded. Do not fill them with a likeness.
+The male Musashi, Sasaki Kojirou, Giovanni, Tsuchimikado Takatoshi, Mori Souiken, the Yagorou Gang and the Sword Saint have no sprite in these sets. They keep initials, in a dashed ring once portraits are loaded. Do not fill them with a likeness.
 
 A visitor can also choose an image for the centred character, which always wins, or a folder whose file names match a character id, name or alias (`iori.png`, `Zhou Yu.webp`). A name that could mean two characters is skipped and reported.
 
