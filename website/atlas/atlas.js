@@ -67,13 +67,15 @@ for (const [type, name] of [...Object.entries(RELATION_TYPES), ["scoped", "One r
 }
 
 // ---- Geometry -----------------------------------------------------------
+// Half the portrait size in atlas.css: the centre, its direct links, the rest.
+const radiusOf = id => [60, 40][layout.level.get(id)] ?? 26;
 const curve = edge => bow(shown.get(edge.data.a), shown.get(edge.data.b), edge.bend);
 
 function draw() {
   for (const [id, { button }] of nodes) {
     const { x, y } = shown.get(id);
     // The disc, not the whole button, sits on the graph point.
-    button.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${id === focus ? -60 : -40}px)`;
+    button.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${-radiusOf(id)}px)`;
   }
   for (const edge of edges) {
     const { p, q, c } = curve(edge);
@@ -99,6 +101,7 @@ function describe() {
     if (links.length) button.setAttribute("aria-description", links.map(edge => edge.evidence).join(" "));
     else button.removeAttribute("aria-description");
     button.classList.toggle("is-focus", id === focus);
+    button.classList.toggle("is-outer", layout.level.get(id) > 1);
     if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
   }
   for (const edge of edges) {
@@ -162,7 +165,8 @@ function refocus(id) {
 }
 
 // ---- One relationship at a time -----------------------------------------
-// Lines carry no text of their own. Pointing at a line, or at a character
+// Only the centre's own lines are drawn. Pointing at anyone else previews
+// theirs. Lines carry no text of their own. Pointing at a line, or at a character
 // linked to the centre, names that one relationship. Selecting a line also
 // shows its evidence until something else is selected.
 const relation = $("relation");
@@ -175,6 +179,8 @@ function hover(id, single = null) {
   const on = pinned ?? single;
   stage.classList.toggle("has-hover", Boolean(on || id));
   for (const edge of edges) edge.group.classList.toggle("is-lit", on ? edge === on : Boolean(id) && (edge.data.a === id || edge.data.b === id));
+  const ends = new Set(edges.filter(edge => edge.group.classList.contains("is-lit")).flatMap(edge => [edge.data.a, edge.data.b]));
+  for (const [other, { button }] of nodes) button.classList.toggle("is-linked", ends.has(other));
   relation.hidden = !named;
   relation.classList.toggle("is-pinned", Boolean(pinned));
   if (!named) return;
@@ -206,7 +212,7 @@ function placeRelation() {
     const x = keep(at.x * view.scale + view.x + right * (w + 14), w, stage.clientWidth), y = keep(at.y * view.scale + view.y + down * (h + 14), h, stage.clientHeight);
     let cost = 0;
     for (const [id, p] of shown) {
-      const r = (id === focus ? 60 : 40) * view.scale;
+      const r = radiusOf(id) * view.scale;
       const dx = w + r - Math.abs(p.x * view.scale + view.x - x), dy = h + r - Math.abs(p.y * view.scale + view.y - y);
       if (dx > 0 && dy > 0) cost += dx * dy * (id === named.data.a || id === named.data.b ? 8 : 1);
     }
@@ -215,11 +221,11 @@ function placeRelation() {
   relation.style.transform = `translate(${best.x}px, ${best.y}px) translate(-50%, -50%)`;
 }
 
-// The line nearest the pointer, with a wider reach for fingers.
+// The drawn line nearest the pointer, with a wider reach for fingers.
 function edgeAt(event) {
   const point = local(event), x = (point.x - view.x) / view.scale, y = (point.y - view.y) / view.scale;
   let found = null, nearest = (event.pointerType === "mouse" ? 9 : 22) / view.scale;
-  for (const edge of edges) {
+  for (const edge of directEdges(focus)) {
     const line = curve(edge);
     let from = line.p;
     for (let i = 1; i <= 24; i++) {

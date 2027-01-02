@@ -41,12 +41,12 @@ main:focus { outline: none; }
 [data-type="bond"] { --edge: var(--eigetsu-status-warning-text); }
 [data-type="conflict"] { --edge: var(--eigetsu-status-danger-text); }
 [data-type="origin"] { --edge: var(--eigetsu-text-primary); }
-.edge-line { fill: none; stroke: var(--edge); stroke-width: 1.5; opacity: 0.38; pointer-events: none; }
+.edge-line { fill: none; stroke: var(--edge); stroke-width: 1.5; opacity: 0; pointer-events: none; }
 [data-type="contract"] .edge-line { stroke-width: 3; }
 [data-type="origin"] .edge-line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 6; }
 .is-scoped .edge-line { stroke-dasharray: 8 6; }
 .is-direct .edge-line, .is-lit .edge-line { opacity: 1; }
-.atlas-stage.has-hover .edge:not(.is-lit) .edge-line { opacity: 0.16; }
+.atlas-stage.has-hover .is-direct:not(.is-lit) .edge-line { opacity: 0.16; }
 
 /* The one relationship being pointed at or selected. */
 .atlas-relation {
@@ -105,6 +105,11 @@ main:focus { outline: none; }
 .node-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; pointer-events: none; }
 .atlas-stage.has-portraits .node-face:not(:has(img)) { border-style: dashed; }
 .node-name { margin-top: 0.2rem; padding-inline: 0.3rem; border-radius: var(--eigetsu-radius-sm); background: var(--eigetsu-surface-sunken); font-size: 1rem; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+/* Everyone beyond the centre's own links stays reachable but quiet. */
+.node.is-outer { width: 6rem; }
+.node.is-outer .node-face { width: 3.25rem; height: 3.25rem; border-width: 1px; font-size: 1.1rem; }
+.node.is-outer:not(.is-linked, :hover, :focus-visible) .node-face img { opacity: 0.45; filter: grayscale(0.7); }
+.node.is-outer:not(.is-linked, :hover, :focus-visible) .node-name { visibility: hidden; }
 .node:hover .node-face { border-color: var(--eigetsu-accent); background: var(--eigetsu-surface-raised); }
 .node:focus-visible { outline: none; }
 .node:focus-visible .node-face { outline: 3px solid var(--eigetsu-focus); outline-offset: 3px; }

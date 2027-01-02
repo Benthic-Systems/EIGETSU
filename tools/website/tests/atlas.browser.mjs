@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { RELATIONSHIPS } from "../../../website/atlas/atlas-data.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
 const site = fileURLToPath(new URL("../../../website/", import.meta.url));
@@ -323,7 +324,7 @@ test("the graph is quiet until one relationship is pointed at or selected", { ti
   const words = () => page.locator("#stage").evaluate(stage => stage.innerText.split("\n").map(t => t.trim()).filter(Boolean).length);
   await page.mouse.move(5, 5);
   const quiet = await words();
-  assert.ok(quiet <= 37 * 2 + 1, `only names and initials show, not ${quiet} texts`);
+  assert.ok(quiet <= 37 * 2 + 1 - 14, `only names and initials show, not ${quiet} texts`);
   assert.equal(await relation.isVisible(), false);
   assert.equal(await page.locator("#edges text, #edges title").count(), 0);
   assert.ok(await page.locator(".edge.is-scoped").count() > 10, "route and DLC lines stay dashed");
@@ -389,6 +390,43 @@ test("touch: tapping a line shows its details inside the stage", { timeout: 3000
   await node(page, "takeru").locator(".node-face").tap();
   assert.equal(await centre(page), "takeru");
   assert.equal(await relation.isVisible(), false);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("only the centre's relationships are drawn, and the rest can be discovered", { timeout: 30000 }, async () => {
+  const { context, page, problems } = await open();
+  const state = () => page.evaluate(() => ({
+    drawn: [...document.querySelectorAll("#edges .edge")].filter(e => getComputedStyle(e.firstChild).opacity > 0.5).map(e => e.dataset.id).sort(),
+    visible: [...document.querySelectorAll("#edges .edge")].filter(e => getComputedStyle(e.firstChild).opacity > 0).length,
+    named: [...document.querySelectorAll(".node")].filter(n => getComputedStyle(n.querySelector(".node-name")).visibility === "visible").map(n => n.dataset.id).sort(),
+  }));
+  const own = id => RELATIONSHIPS.filter(e => e.a === id || e.b === id);
+  const expected = id => ({
+    drawn: own(id).map(e => e.id).sort(),
+    visible: own(id).length,
+    named: [...new Set([id, ...own(id).flatMap(e => [e.a, e.b])])].sort(),
+  });
+  await page.mouse.move(5, 5);
+  assert.deepEqual(await state(), expected("iori"));
+  assert.equal(await page.locator(".node").count(), 37, "nobody is removed");
+
+  // Focusing a muted character previews their links without recentring.
+  await page.locator("#stage").focus();
+  await page.keyboard.press("Tab");
+  while (await page.evaluate(() => document.activeElement.dataset.id) !== "samson") await page.keyboard.press("Tab");
+  const preview = await state();
+  assert.deepEqual(preview.drawn, own("samson").map(e => e.id).sort());
+  for (const id of ["samson", "takao"]) assert.ok(preview.named.includes(id), id);
+  assert.equal(await centre(page), "iori");
+
+  // Selecting them makes those links the graph.
+  await page.keyboard.press("Enter");
+  await page.locator("#portraits summary").focus();
+  assert.deepEqual(await state(), expected("samson"));
+  await page.locator("#reset").click();
+  await page.mouse.move(5, 5);
+  assert.deepEqual(await state(), expected("iori"));
   assert.deepEqual(problems, []);
   await context.close();
 });

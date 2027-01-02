@@ -12,7 +12,7 @@ An interactive web of character relationships at `/atlas/`. The route is staged:
 
 The graph is SVG lines and HTML buttons, with no library. Characters are then focusable, theme tokens apply directly, and nothing loads from another site. At this size a graph library would add weight without replacing much code.
 
-The graph shows portraits and short names only. Colour and line style give the kind of relationship, and dashed lines hold on one route or in one DLC. Pointing at a line, or at a character linked to the centre, names that one relationship. Selecting a line, or pressing I on a focused character, shows its note and sources. Screen readers get the relationship in each character's name and the evidence in its description. Do not add permanent text to lines.
+The graph shows portraits and short names only, and draws only the centred character's own relationships. Everyone else stays on the graph as a smaller, muted portrait; pointing at or focusing any character previews their links and names. Colour and line style give the kind of relationship, and dashed lines hold on one route or in one DLC. Pointing at a line, or at a character linked to the centre, names that one relationship. Selecting a line, or pressing I on a focused character, shows its note and sources. Screen readers get the relationship in each character's name and the evidence in its description. Do not add permanent text to lines.
 
 ## Adding a relationship
 
