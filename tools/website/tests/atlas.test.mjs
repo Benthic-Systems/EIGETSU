@@ -22,6 +22,7 @@ test("the integrity check catches broken data", () => {
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", b: "nobody" }] }), /unknown character nobody/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", sources: [] }] }), /lacks a known source/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", route: "made-up" }] }), /unknown route/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", sources: ["game-text"] }] }), /needs a scene/);
   assert.match(broken({ characters: [...CHARACTERS, { ...CHARACTERS[0], id: "loner" }] }), /loner is not connected/);
 });
 
@@ -45,7 +46,7 @@ test("identities stay distinct", () => {
 test("only supported characters link directly to Iori", () => {
   const distance = distances(CHARACTERS, RELATIONSHIPS, "iori");
   const outer = CHARACTERS.filter(c => distance.get(c.id) > 1).map(c => c.id).sort();
-  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "kishimojin", "saburou", "samson", "souiken",
+  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "saburou", "samson", "souiken",
     "takao", "takatoshi", "ushi-gozen", "yamabuki", "yasuhiro", "zhao-yun", "zhou-yu"]);
 });
 

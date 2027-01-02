@@ -16,6 +16,7 @@ let focus = DEFAULT_FOCUS;
 let layout = null;
 let shown = new Map();          // positions on screen, also mid-animation
 let view = { x: 0, y: 0, scale: 1 };
+const tools = stage.querySelector(".atlas-tools");
 let home = view;                // the framing used for a fresh layout
 let animation = 0;
 
@@ -52,7 +53,7 @@ const edges = RELATIONSHIPS.map(data => {
   const line = svg("path", { class: "edge-line" });
   const hit = svg("path", { class: "edge-hit" });
   const title = svg("title", {});
-  const sources = data.sources.map(id => SOURCES[id].title).join("; ");
+  const sources = data.sources.map(id => SOURCES[id].title + (id === "game-text" ? ` (${data.where})` : "")).join("; ");
   const summary = `${nameOf(byId.get(data.a))} and ${nameOf(byId.get(data.b))}: ${data.label}${scope ? ` (${scope})` : ""}\n${data.note}\nSource: ${sources}`;
   title.textContent = summary;
   hit.append(title);
@@ -240,7 +241,8 @@ function framing() {
   return {
     scale,
     x: stage.clientWidth / 2 - (all ? (box.l + box.r) / 2 : 0) * scale,
-    y: stage.clientHeight / 2 - (all ? (box.t + box.b) / 2 : 10) * scale,
+    // A cropped view is centred in the space below the toolbar.
+    y: all ? stage.clientHeight / 2 - (box.t + box.b) / 2 * scale : (stage.clientHeight + tools.offsetTop + tools.offsetHeight) / 2 - 10 * scale,
   };
 }
 function setView({ x, y, scale }) {

@@ -24,6 +24,7 @@ export function validateAtlas({ characters, relationships, sources, routes, type
     if (e.dlc !== undefined && ![1, 2, 3].includes(e.dlc)) errors.push(`${e.id} has unknown DLC ${e.dlc}`);
     if (!e.label || !e.note) errors.push(`${e.id} lacks a label or note`);
     if (!e.sources?.length || e.sources.some(s => !Object.hasOwn(sources, s))) errors.push(`${e.id} lacks a known source`);
+    if (Boolean(e.where) !== Boolean(e.sources?.includes("game-text"))) errors.push(`${e.id} needs a scene with in-game text, and only then`);
     const key = [e.a, e.b].sort().join("|") + "|" + (e.route ?? "");
     if (seen.has(key)) errors.push(`${e.id} repeats a pair in the same scope`);
     seen.add(key);

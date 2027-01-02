@@ -5,7 +5,8 @@
 //
 // Edge fields: a / b (character ids), type (RELATION_TYPES), label, sources
 // (SOURCES ids), note (what the source supports) and, when it applies,
-// route (ROUTES id) or dlc (1-3).
+// route (ROUTES id) or dlc (1-3). where says in plain words which scene to
+// replay, and is required with the "game-text" source.
 
 export const DEFAULT_FOCUS = "iori";
 
@@ -19,6 +20,11 @@ export const SOURCES = {
     title: "Official site, DLC",
     url: "https://www.koeitecmoamerica.com/fate-sr/dlc/",
     level: "official",
+  },
+  "game-text": {
+    title: "Fate/Samurai Remnant, in-game text",
+    url: "https://www.koeitecmoamerica.com/fate-sr/",
+    level: "primary",
   },
   "logbook": {
     title: "In-game Logbook biographies (secondary transcription)",
@@ -132,29 +138,29 @@ export const RELATIONSHIPS = [
   { id: "iori-arjuna", a: "iori", b: "arjuna", type: "alliance", label: "Foe turned ally", sources: ["logbook"], note: "Attacks on sight, then agrees to an alliance." },
   { id: "iori-cu", a: "iori", b: "cu-chulainn", type: "alliance", label: "Foe turned ally", sources: ["logbook"], note: "After a misunderstanding and a serious bout he promises his help." },
   { id: "iori-aria", a: "iori", b: "aria", type: "bond", label: "Takes a liking to him", sources: ["logbook", "material"], note: "She asks for his eye in her search for beautiful things." },
-  { id: "iori-circe", a: "iori", b: "circe", type: "alliance", label: "Recruitable ally", sources: ["articles"], note: "She turns Iori into a pig when they meet, and can then be recruited." },
+  { id: "iori-circe", a: "iori", b: "circe", type: "alliance", label: "Recruitable ally", sources: ["game-text", "articles"], where: "Rogue Caster's trial in Koishikawa", note: "She turns Iori into a pig when they meet, and can then be recruited." },
   { id: "iori-li-shuwen", a: "iori", b: "li-shuwen", type: "conflict", label: "Tests his resolve", sources: ["logbook"], note: "Fights Iori twice, then points him toward Shousetsu." },
   { id: "iori-gilgamesh", a: "iori", b: "gilgamesh", type: "alliance", label: "Wants him as a retainer", sources: ["logbook"], note: "The Boss advises Iori and presses him to enter his service." },
-  { id: "iori-ototachibana", a: "iori", b: "ototachibana", type: "bond", label: "Heals his poison", sources: ["articles"], note: "Acting through Kaya, she heals the bite Assassin leaves on Iori." },
+  { id: "iori-ototachibana", a: "iori", b: "ototachibana", type: "bond", label: "Tends his poison", sources: ["game-text", "articles"], where: "the night after the Yokosuka battle", note: "She comes to him in Kaya's form while he is ill. That she cures the bite is from the articles." },
 
   // Kaya, Saber and the spirit within Kaya.
   { id: "takeru-ototachibana", a: "takeru", b: "ototachibana", type: "family", label: "Spouses in life", sources: ["logbook", "material"], note: "Ototachibana was Takeru's wife." },
   { id: "kaya-ototachibana", a: "kaya", b: "ototachibana", type: "origin", label: "Possession", sources: ["logbook", "material"], note: "Two people sharing one body. Kaya is the host; Ototachibana is the fifteenth Servant." },
   { id: "kaya-aria", a: "kaya", b: "aria", type: "bond", label: "Close friends", sources: ["logbook"], note: "They become close during the Ritual." },
-  { id: "kaya-chiemon", a: "kaya", b: "chiemon", type: "conflict", label: "Abducts her", sources: ["logbook"], note: "Chiemon raids Iori's house and takes Kaya." },
+  { id: "kaya-chiemon", a: "kaya", b: "chiemon", type: "conflict", label: "Abducts her", sources: ["logbook", "game-text"], where: "the kidnapping and pursuit in Chapter III", note: "Chiemon and Lancer raid Iori's house and take Kaya, before any route split." },
   { id: "kaya-musashi-teacher", a: "kaya", b: "musashi-teacher", type: "family", label: "Adoptive father", sources: ["articles"], note: "Musashi adopted Kaya before the Ogasawara family did." },
 
   // The two Musashi and their circle.
   { id: "musashi-two", a: "musashi-teacher", b: "musashi-berserker", type: "origin", label: "Counterparts, two worlds", sources: ["logbook", "material"], note: "Two separate people with one name, from different worlds." },
   { id: "musashi-kojirou", a: "musashi-teacher", b: "kojirou", type: "conflict", label: "Rivals", sources: ["logbook", "articles"], note: "The Logbook credits Iori's final technique to his father's rival." },
-  { id: "musashi-codex", a: "musashi-teacher", b: "crimson-codex", type: "bond", label: "Companion, former owner", sources: ["articles"], note: "The grimoire travelled with Musashi and was left to Iori." },
+  { id: "musashi-codex", a: "musashi-teacher", b: "crimson-codex", type: "bond", label: "Companion, former owner", sources: ["game-text", "articles"], where: "the first morning at Iori's house", note: "Musashi left the grimoire to Iori. That it travelled with him is from the articles." },
 
   // Masters, Servants and retainers.
   { id: "zheng-are", a: "zheng", b: "are", type: "contract", label: "Second contract", route: "light", sources: ["logbook"], note: "After each loses his partner. The Logbook also records it in one variant of Entreat the Darkness." },
-  { id: "zheng-cai", a: "zheng", b: "cai-yulian", type: "alliance", label: "Sworn retainer", sources: ["logbook-index"], note: "A nun sworn to Zheng who acts as his advisor." },
+  { id: "zheng-cai", a: "zheng", b: "cai-yulian", type: "alliance", label: "Serves him", sources: ["game-text", "logbook-index"], where: "her introduction to Iori", note: "A monk in Zheng's service whose people patrol Edo for him." },
   { id: "zheng-dorothea", a: "zheng", b: "dorothea", type: "bond", label: "Restores his resolve", route: "light", sources: ["logbook"], note: "She visits him after his defeat and her words renew his vow." },
-  { id: "dorothea-giovanni", a: "dorothea", b: "giovanni", type: "alliance", label: "Attendant", sources: ["logbook", "logbook-index"], note: "The Logbook names Giovanni as Dorothea's attendant." },
-  { id: "dorothea-yui", a: "dorothea", b: "yui", type: "conflict", label: "Holds her captive", sources: ["logbook"], note: "The Coyett family captures Shousetsu after Rider's defeat." },
+  { id: "dorothea-giovanni", a: "dorothea", b: "giovanni", type: "alliance", label: "Attendant", sources: ["logbook", "game-text"], where: "his visit before the decisive battle", note: "Giovanni is Dorothea's attendant and brings her news of Shousetsu." },
+  { id: "dorothea-yui", a: "dorothea", b: "yui", type: "conflict", label: "Takes her into custody", sources: ["logbook", "game-text"], where: "the aftermath of Rider's defeat", note: "Shousetsu lets herself be taken to the Coyett residence without resistance." },
   { id: "chiemon-yui", a: "chiemon", b: "yui", type: "alliance", label: "Uneasy alliance", sources: ["logbook"], note: "Each treats the other as a pawn until Shousetsu ends it." },
   { id: "chiemon-souiken", a: "chiemon", b: "souiken", type: "teaching", label: "Taught him magecraft", sources: ["material"], note: "Souiken taught Chiemon the basics." },
   { id: "yui-souiken", a: "yui", b: "souiken", type: "origin", label: "Created her", sources: ["logbook", "material"], note: "Shousetsu is a homunculus made by Souiken." },
@@ -165,7 +171,7 @@ export const RELATIONSHIPS = [
   { id: "yasuhiro-takao", a: "yasuhiro", b: "takao", type: "alliance", label: "Secret arrangement", sources: ["logbook"], note: "She cooperates with the organizer in return for a promise." },
   { id: "takao-samson", a: "takao", b: "samson", type: "bond", label: "Calms him", sources: ["logbook"], note: "She quiets him, and he becomes Yoshiwara's guardian." },
   { id: "musashi-samson", a: "musashi-berserker", b: "samson", type: "alliance", label: "Defend Yoshiwara", sources: ["logbook", "material"], note: "The two Berserkers who guard Yoshiwara." },
-  { id: "takao-yamabuki", a: "takao", b: "yamabuki", type: "bond", label: "Admirer", sources: ["logbook-index"], note: "A courtesan of the same house who idolizes Takao." },
+  { id: "takao-yamabuki", a: "takao", b: "yamabuki", type: "bond", label: "Admirer", sources: ["game-text", "logbook-index"], where: "the search for Takao in Yoshiwara", note: "A courtesan of the same house who is devoted to Takao and fears for her." },
   { id: "yoshinaka-ushi-gozen", a: "yoshinaka", b: "ushi-gozen", type: "conflict", label: "Hunts the Evil Ogre", sources: ["logbook"], note: "Yoshinaka pursues Rider as an ogre with a grudge against the world." },
   { id: "yoshinaka-jeanne", a: "yoshinaka", b: "jeanne", type: "conflict", label: "Hunts her as a cohort", sources: ["logbook"], note: "He also pursues Lancer, as the ogre's cohort." },
   { id: "cu-gilgamesh", a: "cu-chulainn", b: "gilgamesh", type: "conflict", label: "Instant dislike", sources: ["logbook"], note: "He takes against the Boss at their first meeting." },
@@ -175,17 +181,18 @@ export const RELATIONSHIPS = [
   { id: "iori-yui-light", a: "iori", b: "yui", type: "alliance", label: "Fights beside him", route: "light", sources: ["logbook"], note: "She shields Iori and helps recover the vessel at the cost of her life." },
   { id: "iori-zheng-light", a: "iori", b: "zheng", type: "conflict", label: "Fight for the vessel", route: "light", sources: ["logbook"], note: "Zheng and Caster take the vessel and are defeated." },
   { id: "kaya-jeanne-flames", a: "kaya", b: "jeanne", type: "conflict", label: "Abducts her again", route: "flames", sources: ["logbook"], note: "On Chiemon's order Lancer takes Kaya to Edo Castle." },
-  { id: "chiemon-are-darkness", a: "chiemon", b: "are", type: "conflict", label: "Destroy each other", route: "darkness", sources: ["logbook"], note: "Route assigned from the surrounding events; the entry does not name it." },
+  { id: "chiemon-are-darkness", a: "chiemon", b: "are", type: "conflict", label: "Destroy each other", route: "darkness", sources: ["logbook", "game-text"], where: "the events after Iori's refusal", note: "Their duel costs Zheng his second contract. Route inferred from the order of events." },
 
   // Downloadable episodes.
-  { id: "gilgamesh-ibuki", a: "gilgamesh", b: "ibuki", type: "conflict", label: "Sealed her away", dlc: 1, sources: ["articles"], note: "The Boss seals her and builds the tournament to drain her power." },
-  { id: "yasuhiro-ibuki", a: "yasuhiro", b: "ibuki", type: "origin", label: "Summoned her", dlc: 1, sources: ["articles"], note: "He calls her but cannot control her." },
+  { id: "gilgamesh-ibuki", a: "gilgamesh", b: "ibuki", type: "conflict", label: "Sealed her away", dlc: 1, sources: ["game-text", "articles"], where: "Ibuki-Douji's entrance at the championship", note: "The Boss seals her and builds the tournament to drain her power." },
+  { id: "yasuhiro-ibuki", a: "yasuhiro", b: "ibuki", type: "origin", label: "Summoned her", dlc: 1, sources: ["game-text", "articles"], where: "Yasuhiro's side of the championship", note: "He calls her but cannot control her." },
   { id: "saburou-ibuki", a: "saburou", b: "ibuki", type: "bond", label: "Rescued him", dlc: 1, sources: ["articles"], note: "She once brought him back to the human world; he calls her elder sister." },
-  { id: "iori-ibuki", a: "iori", b: "ibuki", type: "alliance", label: "Offers her help", dlc: 1, sources: ["articles"], note: "After the tournament she offers Iori and Saber her help." },
+  { id: "iori-ibuki", a: "iori", b: "ibuki", type: "alliance", label: "Offers her help", dlc: 1, sources: ["game-text", "articles"], where: "her visit after the championship", note: "After the tournament she offers Iori and Saber her help." },
   { id: "iori-munenori", a: "iori", b: "munenori", type: "alliance", label: "Joint investigation", dlc: 2, sources: ["official-dlc"], note: "Attacks Iori, apologizes, then offers to help find the street killer." },
   { id: "sukenoshin-munenori", a: "sukenoshin", b: "munenori", type: "bond", label: "Good friends", dlc: 2, sources: ["official-dlc"], note: "The official page calls them good friends." },
   { id: "munenori-musashi", a: "munenori", b: "musashi-berserker", type: "conflict", label: "Old duel, another world", dlc: 2, sources: ["official-dlc"], note: "They fought to the death in another world. This is the female Musashi." },
   { id: "yui-zhao-yun", a: "yui", b: "zhao-yun", type: "alliance", label: "Partners", dlc: 3, sources: ["official-dlc"], note: "Turned into a child, Shousetsu chooses to partner with Rogue Rider." },
-  { id: "yui-kishimojin", a: "yui", b: "kishimojin", type: "bond", label: "Turned her into a child", dlc: 3, sources: ["articles"], note: "Meant as affection; Shousetsu later offers to anchor her to this world." },
-  { id: "zhao-yun-kishimojin", a: "zhao-yun", b: "kishimojin", type: "conflict", label: "Took his young prince", dlc: 3, sources: ["official-dlc", "articles"], note: "The official page says a bird monster took the prince; the articles identify it with her." },
+  { id: "yui-kishimojin", a: "yui", b: "kishimojin", type: "bond", label: "Turned her into a child", dlc: 3, sources: ["game-text", "articles"], where: "the reunion in Iriya", note: "Meant as affection. Shousetsu offers to anchor her, but Kishimojin lets her go." },
+  { id: "iori-kishimojin", a: "iori", b: "kishimojin", type: "alliance", label: "Becomes her anchor", dlc: 3, sources: ["game-text"], where: "the reunion in Iriya", note: "She asks Iori to keep her in this world so she can watch over Shousetsu from afar." },
+  { id: "zhao-yun-kishimojin", a: "zhao-yun", b: "kishimojin", type: "conflict", label: "Took his young prince", dlc: 3, sources: ["official-dlc", "game-text"], where: "the fight in Iriya", note: "He fights her to free the young prince Liu Shan." },
 ];

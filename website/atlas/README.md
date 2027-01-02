@@ -15,7 +15,7 @@ The graph is SVG lines and HTML buttons, with no library. Characters are then fo
 
 Give each relationship a short original label, a one-line paraphrase in `note`, and at least one id from `SOURCES`. Set `route` or `dlc` when it holds only there. Do not copy game text. Leave out links that no source supports: a character who only shares a scene with Iori is not linked to him.
 
-Evidence levels are recorded on each source. `logbook-index` is the weakest: those claims were checked against search summaries of a page that refused automated reading, and should be confirmed in game. DLC links marked `articles` rest on secondary articles.
+Evidence levels are recorded on each source. `game-text` means the relationship was checked against the game's own English text; add `where` to name the scene in plain words, without quoting it. `logbook-index` is the weakest: those claims were checked against search summaries of a page that refused automated reading, so it is only used beside another source. Links marked only `articles` rest on secondary articles and should be confirmed in game.
 
 Two characters are named Miyamoto Musashi. `musashi-teacher` is the man who raised Iori; `musashi-berserker` is the woman from another world. Kaya and Ototachibana-hime are two characters sharing one body. Rider's two identities, Minamoto-no-Raikou and Ushi Gozen, are one character.
 
