@@ -1309,7 +1309,9 @@ const urls = new Map();
 const chosen = new Set();       // characters whose image the visitor picked
 const say = text => { $("portrait-status").textContent = text; };
 
-const database = spoilerSafe?null:new Promise((resolve, reject) => {
+const publicPortraits=safeCatalogue?.geometry.portraitIds;
+const publicPortraitIds=new Set(publicPortraits?.values());
+const database = new Promise((resolve, reject) => {
   const request = indexedDB.open("eigetsu-atlas", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("portraits");
   request.onsuccess = () => resolve(request.result);
@@ -1317,7 +1319,6 @@ const database = spoilerSafe?null:new Promise((resolve, reject) => {
 });
 database?.catch(() => {});       // portraits still work for this visit
 async function store(mode, work) {
-  if(spoilerSafe)throw Error("Portrait storage is withheld while spoiler protection is on.");
   const transaction = (await database).transaction("portraits", mode);
   const result = work(transaction.objectStore("portraits"));
   return new Promise((resolve, reject) => {
@@ -1331,7 +1332,7 @@ function facesOf(id) {
 let usePortraits=true;
 function updateInspectorPortrait(){
   if(!mapSelection)return;
-  const holder=$("map-portrait"), url=!spoilerSafe&&usePortraits && urls.get(mapSelection);
+  const holder=$("map-portrait"), url=usePortraits && urls.get(mapSelection);
   holder.classList.toggle("is-obscured",Boolean(byId.get(mapSelection)?.masked));
   if(!url){holder.replaceChildren(byId.get(mapSelection).initials);return;}
   const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
@@ -1344,17 +1345,17 @@ $("toggle-portraits").addEventListener("click",()=>{
   updateInspectorPortrait();
 });
 function countPortraits() {
-  $("portrait-count").textContent=spoilerSafe?"Portraits withheld":urls.size?urls.size+" of "+CHARACTERS.length+" portraits loaded":"No portraits loaded";
+  $("portrait-count").textContent=spoilerSafe?`${urls.size} public portraits loaded`:urls.size?urls.size+" of "+CHARACTERS.length+" portraits loaded":"No portraits loaded";
   $("toggle-portraits").hidden=urls.size===0;
   updateInspectorPortrait();
-  $("clear-images").hidden = urls.size === 0;
+  $("clear-images").hidden = spoilerSafe || urls.size === 0;
   for (const host of [stage, workspace, castPanel]) host.classList.toggle("has-portraits", urls.size > 0);
   updateFallbackTitles();
 }
 function updateFallbackTitles() {
   const any = urls.size > 0;
   for (const c of CHARACTERS) {
-    const text = spoilerSafe ? (c.masked?"Character concealed by spoiler protection":"Portrait withheld by spoiler protection") : urls.has(c.id) ? ""
+    const text = spoilerSafe ? (urls.has(c.id)?"":publicPortraitIds.has(c.id)?"No verified public portrait loaded":c.masked?"Character concealed by spoiler protection":"Portrait withheld by spoiler protection") : urls.has(c.id) ? ""
       : `Initials for ${nameOf(c)}: ${any ? "no verified portrait exists" : "no portrait loaded"}.`;
     for (const face of facesOf(c.id)) {
       if (text) face.title = text;
@@ -1372,7 +1373,7 @@ function showInitials(id) {
   countPortraits();
 }
 async function showPortrait(id, blob) {
-  if(spoilerSafe)return false;
+  if(spoilerSafe&&!publicPortraitIds.has(id))return false;
   if (blob.size > MAX_BYTES) return false;
   const url = URL.createObjectURL(blob);
   const image = new Image();
@@ -1426,20 +1427,22 @@ const GAME = "game/", REMOVED = "game-removed";
 const list = ids => ids.map(id => nameOf(byId.get(id))).join(", ");
 
 async function useGame(open) {
-  if(spoilerSafe)return 0;
   say("Reading portraits from the game files…");
   const { readPortraits, SHEETS } = await import("./atlas-portraits.js");
   let used = 0, visit = false;
+  const sheets=spoilerSafe?SHEETS.map(sheet=>({...sheet,sprites:Object.fromEntries(Object.entries(sheet.sprites).filter(([id])=>publicPortraits.has(id)))})).filter(sheet=>Object.keys(sheet.sprites).length):SHEETS;
   const { missing, changed } = await readPortraits(open, async (id, { side, pixels }) => {
+    const displayId=spoilerSafe?publicPortraits.get(id):id;
     const canvas = el("canvas");
     canvas.width = canvas.height = side;
     canvas.getContext("2d").putImageData(new ImageData(pixels, side), 0, 0);
     const blob = await new Promise(done => canvas.toBlob(done));
-    if (!chosen.has(id) && !await showPortrait(id, blob)) return;
+    if (!chosen.has(id) && !await showPortrait(displayId, blob)) return;
     used++;
     try { await store("readwrite", table => table.put(blob, GAME + id)); } catch { visit = true; }
-  });
+  },sheets);
   if (used) store("readwrite", table => table.delete(REMOVED)).catch(() => {});
+  if(spoilerSafe){say(`${used} verified public portraits loaded. Unreviewed and custom images remain withheld.`);return used;}
   const known = new Set(SHEETS.flatMap(sheet => Object.keys(sheet.sprites)));
   const without = CHARACTERS.filter(c => !known.has(c.id)).map(c => c.id);
   say(!used && !changed.length ? "No game files were found there. Choose the folder that holds FateSamuraiRemnant.exe." : [
@@ -1466,7 +1469,6 @@ async function rememberedGame() {
   } catch { return null; }
 }
 $("pick-game").addEventListener("click", async () => {
-  if(spoilerSafe)return;
   if (typeof showDirectoryPicker !== "function") { $("game-input").click(); return; }
   try {
     await useGame(await archiveOpener(await showDirectoryPicker({ mode: "read", id: "eigetsu-game" })));
@@ -1475,7 +1477,6 @@ $("pick-game").addEventListener("click", async () => {
   }
 });
 $("game-input").addEventListener("change", async event => {
-  if(spoilerSafe){event.target.value="";return;}
   const { ARCHIVE_FOLDER } = await import("./atlas-portraits.js");
   const files = [...event.target.files];
   event.target.value = "";
@@ -1533,8 +1534,16 @@ $("confirm-remove").addEventListener("click",async () => {
 });
 
 async function restorePortraits() {
-  if(spoilerSafe)return;
   try {
+    if(spoilerSafe){
+      if(await store("readonly",table=>table.get(REMOVED)))return;
+      for(const [raw,id] of publicPortraits){
+        const blob=await store("readonly",table=>table.get(GAME+raw));
+        if(blob&&!urls.has(id))await showPortrait(id,blob);
+      }
+      if(!urls.size){const handle=await rememberedGame();if(handle)await useGame(await archiveOpener(handle));}
+      return;
+    }
     const keys = await store("readonly", table => table.getAllKeys());
     for (const c of CHARACTERS) {
       const key = [c.id, GAME + c.id].find(k => keys.includes(k));
@@ -1554,19 +1563,19 @@ stage.tabIndex = 0;
 renderCast();
 renderLegend();
 if(spoilerSafe){
-  $("atlas-help").textContent="This spoiler-protected graph keeps the Shared Story topology, with class names and withheld identities and relationship details. Connectivity itself can imply spoilers. Select a character to highlight connections. Cast includes neutral placeholders. Select a line for permitted introductory notes or a concealed record; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
+  $("atlas-help").textContent="This spoiler-protected graph keeps the Shared Story topology, with publicly promoted names, class labels and withheld identities and relationship details. Connectivity itself can imply spoilers. Select a character to highlight connections. Cast includes neutral placeholders. Select a line for permitted introductory notes or a concealed record; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
   const about=$("legend").querySelector(".atlas-legend-method");
   for(const paragraph of about.querySelectorAll("p"))paragraph.remove();
-  const intro=el("p","","Spoiler protection preserves the full Shared Story graph and its connections, but uses class names and neutral placeholders. Protected relationship labels, evidence, identities, routes, DLC and portraits are withheld. The visible topology can still imply spoilers. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
+  const intro=el("p","","Spoiler protection preserves the full Shared Story graph and its connections, but uses names and appearances revealed in official pre-release marketing, class labels where true identities were not disclosed, and neutral placeholders. Only reviewed local game portrait crops can appear; custom images are withheld. Protected relationship details, identities, routes and DLC are withheld. The visible topology can still imply spoilers. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
   about.insertBefore(intro,about.querySelector("h3"));
   about.append(el("p","","Research references inform layout and evidence review; they are not sources for individual game claims."));
   const legal=el("p","","Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. ");const link=el("a","","Licensing and rights");link.href="../about/#licensing";legal.append(link);about.append(legal);
   $("legend").querySelector('.atlas-role-key [data-role="dlc"]').remove();
   const hiddenKey=el("span","","Hidden characters");hiddenKey.dataset.role="hidden";$("legend").querySelector(".atlas-role-key").append(hiddenKey);
   $("portrait-safe-note").hidden=false;
-  for(const id of ["pick-game","pick-folder","pick-image","toggle-portraits","clear-images"])$(id).hidden=true;
+  for(const id of ["pick-folder","pick-image","toggle-portraits","clear-images"])$(id).hidden=true;
   for(const paragraph of $("portraits").querySelectorAll(".atlas-panel > p"))if(paragraph.id!=="portrait-safe-note"&&paragraph.id!=="portrait-status")paragraph.hidden=true;
-  $("portrait-count").textContent="Portraits withheld";
+  $("portrait-count").textContent="0 public portraits loaded";
 }
 countPortraits();
 layoutRatio=stage.clientWidth/Math.max(1,stage.clientHeight);arrange();

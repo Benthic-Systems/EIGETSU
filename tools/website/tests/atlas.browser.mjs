@@ -848,7 +848,7 @@ test("Legend About exposes all five research references without external page re
 test("default spoiler protection preserves the Shared Story graph while masking identity and evidence surfaces",async()=>{
   const {context,page,problems}=await open({spoilerSafe:true});
   const rendered=()=>page.evaluate(()=>[document.body.innerText,...document.querySelectorAll("*")].flatMap(e=>typeof e==="string"?[e]:["aria-label","aria-description","title","alt","data-id","data-a","data-b","data-person","data-edge","data-record","data-dyad","href","src"].map(a=>e.getAttribute(a)||"")).join("\n"));
-  const forbidden=/Yamato Takeru|Ototachibana|ototachibana|Raikou|Ushi Gozen|ushi-gozen|Hieda-no-Are|Kouga Saburou|Zhou Yu|Jeanne d.Arc|Miyamoto Musashi|Kiso Yoshinaka|Arjuna|Cú Chulainn|Tamamo Aria|Circe|Li Shuwen|Samson|Gilgamesh|Ibuki-Douji|Munenori|Zhao Yun|Kishimojin|Yagyu Sword Chronicles|Bailong and the Crimson Demon|Entreat the Darkness|Spouses in life|Possession|Tends his poison|Makeshift contract|Rogue Ruler/i;
+  const forbidden=/Yamato Takeru|Ototachibana|ototachibana|Raikou|Ushi Gozen|ushi-gozen|Hieda-no-Are|Kouga Saburou|Zhou Yu|Jeanne d.Arc|Kiso Yoshinaka|Samson|Gilgamesh|Ibuki-Douji|Munenori|Zhao Yun|Kishimojin|Yagyu Sword Chronicles|Bailong and the Crimson Demon|Entreat the Darkness|Spouses in life|Possession|Tends his poison|Makeshift contract|Rogue Ruler/i;
   assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
   assert.equal(await page.locator("#mobile-context option").count(),1);
   assert.equal(await page.locator("#routes input").count(),1);
@@ -890,9 +890,9 @@ test("default spoiler protection preserves the Shared Story graph while masking 
   await page.keyboard.press("Escape");
   assert.ok(await page.locator("#relation").isVisible(),"dismiss legend without dismissing safe evidence");
   await page.locator("#portraits > summary").click();
-  assert.equal(await page.locator("#pick-game").isVisible(),false);
+  assert.equal(await page.locator("#pick-game").isVisible(),true);
   assert.equal(await page.locator("#pick-image").isVisible(),false);
-  assert.match(await page.locator("#portrait-safe-note").innerText(),/withheld/);
+  assert.match(await page.locator("#portrait-safe-note").innerText(),/stay hidden/);
   assert.equal(await page.locator(".node-face img,.cast-face img").count(),0);
   assert.doesNotMatch(await rendered(),forbidden);
   assert.deepEqual(problems,[]);await context.close();
@@ -955,7 +955,7 @@ test("protected visits suppress automatic site release notes and never decode a 
     canvas.getContext("2d").fillRect(0,0,32,32);
     const blob=await new Promise(done=>canvas.toBlob(done));
     const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("eigetsu-atlas",1);req.onsuccess=()=>resolve(req.result);req.onerror=reject;});
-    await new Promise((resolve,reject)=>{const tx=db.transaction("portraits","readwrite");tx.objectStore("portraits").put(blob,"ototachibana");tx.oncomplete=resolve;tx.onerror=reject;});
+    await new Promise((resolve,reject)=>{const tx=db.transaction("portraits","readwrite");const store=tx.objectStore("portraits");store.put(blob,"ototachibana");store.put(blob,"game/ototachibana");store.put(blob,"game/iori");store.put(blob,"class-saber");store.put(blob,"takeru");tx.oncomplete=resolve;tx.onerror=reject;});
     db.close();
   });
   await page.reload();await page.locator('#nodes [data-id="ototachibana"] img').waitFor();
@@ -965,7 +965,9 @@ test("protected visits suppress automatic site release notes and never decode a 
   await page.waitForTimeout(200);
   assert.equal(await page.locator(".eigetsu-release-dialog").count(),0);
   assert.equal(await page.locator("[data-eigetsu-whats-new]").isVisible(),false);
-  assert.equal(await page.locator(".node-face img,.cast-face img").count(),0);
+  await page.locator('#nodes [data-id="iori"] img').waitFor();
+  assert.equal(await page.locator(".node-face img,.cast-face img").count(),2);
+  assert.equal(await page.locator('[data-id="class-saber"] img').count(),0);
   assert.equal(await page.locator('[data-id="ototachibana"]').count(),0);
   // Set the release marker back to the current ID prior to revealing to
   // isolate portrait restoration from the separately tested release popup.

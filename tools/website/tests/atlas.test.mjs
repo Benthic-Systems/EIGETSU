@@ -327,15 +327,20 @@ test("spoiler-safe projection preserves Shared Story topology while concealing n
   assert.equal(safe.RELATIONSHIPS.filter(e=>e.type==="contract").length,7);
   assert.equal(safe.RELATIONSHIPS.filter(e=>e.protected).length,47);
   const classes=safe.CHARACTERS.filter(c=>c.kind==="servant"||c.kind==="rogue");
-  assert.ok(classes.every(c=>/^(Rogue )?(Saber|Archer|Lancer|Rider|Caster|Assassin|Berserker)$/.test(c.name)));
-  assert.ok(classes.every(c=>c.aliases.length===0));
+  const revealedNames=["Miyamoto Musashi","Arjuna","Cú Chulainn","Tamamo Aria","Circe","Li Shuwen"];
+  assert.ok(classes.every(c=>revealedNames.includes(c.name)||/^(Rogue )?(Saber|Archer|Lancer|Rider|Caster|Assassin|Berserker)$/.test(c.name)));
+  for(const name of revealedNames)assert.ok(classes.some(c=>c.name===name));
+  assert.equal(safe.CHARACTERS.find(c=>c.id==="yasuhiro").name,"Tsuchimikado Yasuhiro");
+  assert.ok(safe.CHARACTERS.find(c=>c.id===safe.geometry.characterIds.get("sukenoshin")).masked);
+  assert.equal(safe.geometry.portraitIds.size,23);
+  assert.ok(!safe.geometry.portraitIds.has("ototachibana")&&!safe.geometry.portraitIds.has("ushi-gozen"));
   assert.ok(safe.CHARACTERS.filter(c=>c.masked).every(c=>c.initials==="?"&&/^hidden-character-/.test(c.id)&&c.aliases.length===0));
   assert.ok(safe.RELATIONSHIPS.every(e=>!e.route&&!e.dlc&&!e.scenario&&!e.where&&!e.makeshift&&!e.directed));
   assert.ok(safe.RELATIONSHIPS.filter(e=>e.protected).every(e=>e.type==="interaction"&&e.label==="Hidden relationship"&&e.sources[0]==="withheld"));
   assert.equal(Object.keys(safe.ROUTES).length,0);
   assert.equal(safe.SOURCES.introductory.url,undefined);
   assert.equal(safe.SOURCES.withheld.url,undefined);
-  assert.doesNotMatch(JSON.stringify(safe),/Ototachibana|ototachibana|Yamato Takeru|takeru|Ushi Gozen|Raikou|Gilgamesh|Miyamoto Musashi|Zhou Yu|Jeanne d.Arc|Possession|Spouses in life/i);
+  assert.doesNotMatch(JSON.stringify(safe),/Ototachibana|ototachibana|Yamato Takeru|takeru|Ushi Gozen|Raikou|Gilgamesh|Zhou Yu|Jeanne d.Arc|Possession|Spouses in life/i);
   for(const original of shared){
     const record=safe.RELATIONSHIPS.find(e=>e.id===safe.geometry.recordIds.get(original.id));
     assert.equal(record.a,safe.geometry.characterIds.get(original.a));

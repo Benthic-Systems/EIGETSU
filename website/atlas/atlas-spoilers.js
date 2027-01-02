@@ -27,7 +27,7 @@ export function saveSpoilerProtection(win, protect) {
   catch { return false; }
 }
 
-// Explicitly permitted introductory identities. Everything else is withheld by
+// Explicitly permitted pre-release official character profiles and announcements. Everything else is withheld by
 // default, including future additions to the full character catalogue.
 const known = {
   iori:["iori","Miyamoto Iori","Iori","Saber's Master","master","MI",[]],
@@ -37,25 +37,24 @@ const known = {
   yasuhiro:["yasuhiro","Tsuchimikado Yasuhiro","Yasuhiro","Caster's Master","master","TY",[]],
   dorothea:["dorothea","Dorothea Coyett","Dorothea","Assassin's Master","master","DC",[]],
   takao:["takao","Takao Dayu","Takao","Associated with Berserker","master","TD",[]],
-  kaya:["kaya","Kaya","Kaya","Iori's sister","story","K",[]],
-  "musashi-teacher":["iori-teacher","Iori's teacher","Teacher","Swordsman","past","IT",[]],
+  kaya:["kaya","Ogasawara Kaya","Kaya","Iori's sister","story","K",[]],
+  "musashi-teacher":["iori-teacher","Miyamoto Musashi (Iori’s teacher)","Teacher Musashi","Swordsman","past","IT",[]],
   "crimson-codex":["crimson-codex","Crimson Codex","Crimson Codex","Living grimoire","story","Cx",[]],
-  sukenoshin:["sukenoshin","Arai Sukenoshin","Sukenoshin","Constable","story","AS",[]],
-  // Servant true names, alternate identities, initials, aliases and personal
-  // histories are deliberately not copied into the presentation catalogue.
+  // True names only when explicitly given in prerelease official material.
+  // All other class labels and permitted names are deliberately spelled out.
   takeru:["class-saber","Saber","Saber","Servant","servant","S",[]],
   "zhou-yu":["class-archer","Archer","Archer","Servant","servant","A",[]],
   jeanne:["class-lancer","Lancer","Lancer","Servant","servant","L",[]],
   "ushi-gozen":["class-rider","Rider","Rider","Servant","servant","R",[]],
   are:["class-caster","Caster","Caster","Servant","servant","C",[]],
   saburou:["class-assassin","Assassin","Assassin","Servant","servant","As",[]],
-  "musashi-berserker":["class-berserker","Berserker","Berserker","Servant","servant","B",[]],
+  "musashi-berserker":["class-berserker","Miyamoto Musashi","Musashi (Berserker)","Berserker-class Servant","servant","B",["Berserker"]],
   yoshinaka:["rogue-saber","Rogue Saber","Rogue Saber","Rogue Servant","rogue","RS",[]],
-  arjuna:["rogue-archer","Rogue Archer","Rogue Archer","Rogue Servant","rogue","RA",[]],
-  "cu-chulainn":["rogue-lancer","Rogue Lancer","Rogue Lancer","Rogue Servant","rogue","RL",[]],
-  aria:["rogue-rider","Rogue Rider","Rogue Rider","Rogue Servant","rogue","RR",[]],
-  circe:["rogue-caster","Rogue Caster","Rogue Caster","Rogue Servant","rogue","RC",[]],
-  "li-shuwen":["rogue-assassin","Rogue Assassin","Rogue Assassin","Rogue Servant","rogue","RAs",[]],
+  arjuna:["rogue-archer","Arjuna","Arjuna","Rogue Archer","rogue","RA",["Rogue Archer"]],
+  "cu-chulainn":["rogue-lancer","Cú Chulainn","Cú Chulainn","Rogue Lancer","rogue","RL",["Rogue Lancer"]],
+  aria:["rogue-rider","Tamamo Aria","Aria","Rogue Rider","rogue","RR",["Rogue Rider"]],
+  circe:["rogue-caster","Circe","Circe","Rogue Caster","rogue","RC",["Rogue Caster"]],
+  "li-shuwen":["rogue-assassin","Li Shuwen","Li Shuwen","Rogue Assassin","rogue","RAs",["Rogue Assassin"]],
   samson:["rogue-berserker","Rogue Berserker","Rogue Berserker","Rogue Servant","rogue","RB",[]],
   gilgamesh:["boss-person","Boss","Boss","Character","story","?",[]],
 };
@@ -74,6 +73,11 @@ const introductory = [
   ["iori-musashi-teacher","Teacher","Iori learned swordsmanship from his teacher."],
   ["iori-codex","Magecraft instruction","The Crimson Codex teaches Iori magecraft."],
 ];
+
+// Local hash-checked portrait crops for previously promoted appearances.
+// Rider is deliberately omitted pending a comparison of the precise crop
+// against the original black-armour artwork. No user-picked images qualify.
+const promotedPortraits=new Set(["iori","zheng","chiemon","yui","yasuhiro","dorothea","takao","kaya","crimson-codex","takeru","zhou-yu","jeanne","are","saburou","musashi-berserker","yoshinaka","arjuna","cu-chulainn","aria","circe","li-shuwen","samson","gilgamesh"]);
 
 export function createSpoilerSafeCatalogue() {
   const ids=new Map();
@@ -109,7 +113,7 @@ export function createSpoilerSafeCatalogue() {
     RELATION_TYPES:{...full.RELATION_TYPES,contract:"Ritual pairing",interaction:"Hidden relationship"},
     SOURCES:{introductory:{title:"Introductory character roles; detailed evidence is withheld",level:"Introductory overview"},
       withheld:{title:"Sources withheld",level:"Spoiler protection"}},
-    geometry:{characterIds:ids,recordIds},
+    geometry:{characterIds:ids,recordIds,portraitIds:new Map([...promotedPortraits].map(id=>[id,ids.get(id)]))},
   };
 }
 
