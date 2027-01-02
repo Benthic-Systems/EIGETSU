@@ -140,9 +140,64 @@ function graphOf(characters, relationships) {
   const radii=cast.map((c,i)=>Math.min(47,19+7.8*(Math.sqrt(adjacent[i].size)-1)));
   return {cast,index,adjacent,pairs:[...pairs.values()],radii};
 }
-function geometry(pts,radii){
+// Class anchors come only from shared-story Master/Servant contract records.
+// A nearby unpaired character is not a faction member: unique direct-neighbour
+// affinity is a placement heuristic, irrespective of the edge's relationship
+// type (including conflict). Ties and characters without a direct tie stay free.
+export function factionLayoutGroups(characters, relationships) {
+  const shared=relationships.filter(sharedEdge);
+  const byId=new Map(characters.map(c=>[c.id,c]));
+  const seen=new Set();
+  const anchors=dyads(shared).filter(({a,b})=>{
+    const key=[a,b].sort().join("|");
+    if(seen.has(key)||byId.get(a)?.kind!=="master"||byId.get(b)?.kind!=="servant")return false;
+    seen.add(key);
+    return true;
+  });
+  const owner=new Map();
+  anchors.forEach(({a,b},i)=>{owner.set(a,i);owner.set(b,i);});
+  const graph=graphOf(characters,shared);
+  const placement=new Map(owner);
+  for(const [i,c] of graph.cast.entries()){
+    if(owner.has(c.id))continue;
+    const counts=anchors.map(()=>0);
+    for(const j of graph.adjacent[i]){
+      const group=owner.get(graph.cast[j].id);
+      if(group!==undefined)counts[group]++;
+    }
+    const max=Math.max(0,...counts);
+    if(max>0&&counts.filter(n=>n===max).length===1)placement.set(c.id,counts.indexOf(max));
+  }
+  return {anchors,placement};
+}
+
+function factionCandidate(pts,g,groupOf,sharedPairs,frameIndices,aspect){
+  const box=geometry(pts,g.radii,frameIndices),ratio=box.w/box.h;
+  const sx=ratio<aspect?Math.min(1.18,aspect/ratio):1;
+  const sy=ratio>aspect?Math.min(1.18,ratio/aspect):1;
+  for(const p of pts){p.x*=sx;p.y*=sy;}
+  const adjusted=geometry(pts,g.radii,frameIndices);
+  let within=0,between=0,wi=0,be=0,overlap=0;
+  const active=new Set(sharedPairs.flatMap(e=>[e.a,e.b]));
+  for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){
+    if(!active.has(i)||!active.has(j))continue;
+    const a=pts[i],b=pts[j],dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y),d=Math.hypot(dx,dy);
+    if(groupOf[i]>=0&&groupOf[i]===groupOf[j]){within+=d;wi++;}
+    else{between+=d;be++;}
+    if(dx<144&&dy<g.radii[i]+g.radii[j]+35)overlap++;
+  }
+  const separation=wi&&be?(between/be)/Math.max(1,within/wi):1;
+  const mean=sharedPairs.reduce((s,e)=>s+Math.hypot(pts[e.a].x-pts[e.b].x,pts[e.a].y-pts[e.b].y),0)/Math.max(1,sharedPairs.length);
+  // Objective is geometry only: crossings, edge length, footprint, aspect and
+  // proximity of the class anchors. No changes to relationship or degree data.
+  return crossings(pts,sharedPairs)*2+crossings(pts,g.pairs)*.15+mean*.03
+    +Math.sqrt(box.w*box.h)*.02+Math.abs(Math.log(adjusted.w/adjusted.h/aspect))*25
+    -35*separation+20*overlap;
+}
+function geometry(pts,radii,indices=null){
   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
   for(let i=0;i<pts.length;i++){
+    if(indices&&!indices.has(i))continue;
     const p=pts[i], rad=radii[i], half=Math.max(rad,70);
     l=Math.min(l,p.x-half);r=Math.max(r,p.x+half);t=Math.min(t,p.y-rad);b=Math.max(b,p.y+rad+22);
   }
@@ -182,6 +237,15 @@ function topologicalLayout(characters,relationships,{aspect=1.6}={}){
   const g=graphOf(characters,relationships), {cast,adjacent,pairs,radii}=g,n=cast.length;
   if(!n)return {position:new Map(),radii:new Map(),degree:new Map()};
   if(n===1)return {position:new Map([[cast[0].id,{x:0,y:0}]]),radii:new Map([[cast[0].id,radii[0]]]),degree:new Map([[cast[0].id,0]])};
+  // Only dense contexts that contain all seven documented class anchors use
+  // this placement. Sparse DLC and optional episodes retain their own layout.
+  const factions=factionLayoutGroups(characters,relationships),
+    grouped=factions.anchors.length>=7,
+    groupOf=cast.map(c=>grouped?(factions.placement.get(c.id)??-1):-1),
+    clusters=factions.anchors.map((_,i)=>cast.flatMap((c,j)=>groupOf[j]===i?[j]:[])),
+    shared=grouped?graphOf(characters,relationships.filter(sharedEdge)):null,
+    sharedPairs=shared?shared.pairs.map(e=>({a:g.index.get(shared.cast[e.a].id),b:g.index.get(shared.cast[e.b].id)})):[],
+    frameIndices=grouped?new Set(relationships.filter(e=>!e.dlc&&!e.scenario).flatMap(e=>[g.index.get(e.a),g.index.get(e.b)])):null;
   let best=null;
   const k=n<9?125:138, desiredAspect=n<9?Math.min(1.25,aspect):Math.max(.62,Math.min(1.65,aspect));
   for(let run=0;run<4;run++){
@@ -199,6 +263,25 @@ function topologicalLayout(characters,relationships,{aspect=1.6}={}){
         const f=d*d/k*e.weight/d;
         delta[e.a].x+=dx*f;delta[e.a].y+=dy*f;delta[e.b].x-=dx*f;delta[e.b].y-=dy*f;
       }
+      if(grouped){
+        const centers=clusters.map(group=>({
+          x:group.reduce((s,i)=>s+pts[i].x,0)/group.length,
+          y:group.reduce((s,i)=>s+pts[i].y,0)/group.length
+        }));
+        for(let a=0;a<clusters.length;a++){
+          const center=centers[a];
+          for(const i of clusters[a]){
+            delta[i].x+=(center.x-pts[i].x)*.7;
+            delta[i].y+=(center.y-pts[i].y)*.7;
+          }
+          for(let b=a+1;b<clusters.length;b++){
+            const dx=centers[b].x-center.x||.001,dy=centers[b].y-center.y||.001,d=Math.hypot(dx,dy);
+            const force=.3*k*k/d;
+            for(const i of clusters[a]){delta[i].x-=dx/d*force;delta[i].y-=dy/d*force;}
+            for(const i of clusters[b]){delta[i].x+=dx/d*force;delta[i].y+=dy/d*force;}
+          }
+        }
+      }
       const temp=k*.28*(1-tick/220)+.25;
       for(let i=0;i<n;i++){
         const v=delta[i],d=Math.hypot(v.x,v.y)||1,step=Math.min(temp,d*.08);
@@ -213,10 +296,16 @@ function topologicalLayout(characters,relationships,{aspect=1.6}={}){
     for(let j=0;j<12;j++){
       const angle=j*Math.PI/12, cos=Math.cos(angle),sin=Math.sin(angle);
       const p=pts.map(q=>({x:cos*q.x-sin*q.y,y:sin*q.x+cos*q.y}));separate(p,radii,30);
+      if(grouped){
+        const energy=factionCandidate(p,g,groupOf,sharedPairs,frameIndices,desiredAspect);
+        if(!best||energy<best.energy)best={pts:p,energy};
+        continue;
+      }
       const box=geometry(p,radii);
       const cost=Math.abs(Math.log(box.w/box.h/desiredAspect)) + Math.sqrt(box.w*box.h)/4000;
       if(!oriented||cost<oriented.cost)oriented={p,box,cost};
     }
+    if(grouped)continue;
     const pp=oriented.p, box=geometry(pp,radii);
     const cross=crossings(pp,pairs),mean=pairs.reduce((s,e)=>s+Math.hypot(pp[e.a].x-pp[e.b].x,pp[e.a].y-pp[e.b].y),0)/Math.max(1,pairs.length);
     const energy=cross*2+mean*.045+Math.sqrt(box.w*box.h)*.02+oriented.cost*20;
@@ -225,8 +314,8 @@ function topologicalLayout(characters,relationships,{aspect=1.6}={}){
   // A small expansion along the shorter screen axis, never a compression.
   // Cap at 18% instead of stretching the graph to the entire viewport.
   const box=geometry(best.pts,radii), goal=Math.max(.62,Math.min(1.65,aspect));
-  const sx=box.w/box.h<goal?Math.min(1.18,goal*box.h/box.w):1;
-  const sy=box.w/box.h>goal?Math.min(1.18,box.w/(goal*box.h)):1;
+  const sx=!grouped&&box.w/box.h<goal?Math.min(1.18,goal*box.h/box.w):1;
+  const sy=!grouped&&box.w/box.h>goal?Math.min(1.18,box.w/(goal*box.h)):1;
   return {position:new Map(cast.map((c,i)=>[c.id,{x:best.pts[i].x*sx,y:best.pts[i].y*sy}])),radii:new Map(cast.map((c,i)=>[c.id,radii[i]])),degree:new Map(cast.map((c,i)=>[c.id,adjacent[i].size]))};
 }
 
