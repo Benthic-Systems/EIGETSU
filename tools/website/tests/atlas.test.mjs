@@ -316,3 +316,27 @@ test("all parallel record paths occupy separate physical curves, independent of 
     }
   }
 });
+
+
+test("spoiler-safe projection includes only introductory pairings and opaque withheld characters",async()=>{
+  const {createSpoilerSafeCatalogue,introductoryLayout}=await import("../../../website/atlas/atlas-spoilers.js");
+  const safe=createSpoilerSafeCatalogue();
+  assert.equal(safe.CHARACTERS.length,CHARACTERS.length);
+  assert.equal(new Set(safe.CHARACTERS.map(c=>c.id)).size,CHARACTERS.length);
+  assert.equal(safe.RELATIONSHIPS.length,10);
+  assert.equal(safe.RELATIONSHIPS.filter(e=>e.type==="contract").length,7);
+  const classes=safe.CHARACTERS.filter(c=>c.kind==="servant"||c.kind==="rogue");
+  assert.ok(classes.every(c=>/^(Rogue )?(Saber|Archer|Lancer|Rider|Caster|Assassin|Berserker)$/.test(c.name)));
+  assert.ok(classes.every(c=>c.aliases.length===0));
+  assert.ok(safe.CHARACTERS.filter(c=>c.masked).every(c=>c.initials==="?"&&/^hidden-character-/.test(c.id)&&c.aliases.length===0));
+  assert.ok(safe.RELATIONSHIPS.every(e=>!e.route&&!e.dlc&&!e.scenario&&!e.where&&!e.makeshift&&e.sources[0]==="introductory"));
+  assert.equal(Object.keys(safe.ROUTES).length,0);
+  assert.equal(safe.SOURCES.introductory.url,undefined);
+  assert.doesNotMatch(JSON.stringify(safe),/Ototachibana|ototachibana|Yamato Takeru|takeru|Ushi Gozen|Raikou|Gilgamesh|Miyamoto Musashi|Zhou Yu|Jeanne d.Arc|Possession|Spouses in life/i);
+  for(const aspect of [.65,1.65]){
+    const layout=introductoryLayout(safe.CHARACTERS,safe.RELATIONSHIPS,{aspect});
+    assert.equal(layout.position.size,17);
+    for(const e of safe.RELATIONSHIPS){assert.ok(layout.position.has(e.a)&&layout.position.has(e.b));}
+    const points=[...layout.position.values()];assert.equal(new Set(points.map(p=>p.x+","+p.y)).size,17);
+  }
+});

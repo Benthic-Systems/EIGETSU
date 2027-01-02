@@ -30,7 +30,9 @@ const browser = await chromium.launch();
 test.after(async () => { await browser.close(); server.close(); });
 
 async function open(options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
+  const { spoilerSafe=false,...browserOptions }=options;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...browserOptions });
+  if(!spoilerSafe)await context.addInitScript(()=>{if(!localStorage.getItem("eigetsu-atlas-spoilers"))localStorage.setItem("eigetsu-atlas-spoilers","full");});
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", error => problems.push(error.message));
@@ -839,5 +841,130 @@ test("Legend About exposes all five research references without external page re
     "https://arxiv.org/abs/2505.24553","https://arxiv.org/abs/2507.04852"]);
   assert.ok(await links.evaluateAll(es=>es.every(e=>e.target==="_blank"&&e.rel.includes("noopener")&&e.rel.includes("noreferrer"))));
   assert.match(await page.locator("#atlas-references").innerText(),/not the adopted solver/);
+  assert.deepEqual(problems,[]);await context.close();
+});
+
+
+test("default spoiler protection projects an introductory graph and hides all true-name and plot surfaces",async()=>{
+  const {context,page,problems}=await open({spoilerSafe:true});
+  const rendered=()=>page.evaluate(()=>[document.body.innerText,...document.querySelectorAll("*")].flatMap(e=>typeof e==="string"?[e]:["aria-label","aria-description","title","alt","data-id","data-a","data-b","data-person","data-edge","data-record","data-dyad","href","src"].map(a=>e.getAttribute(a)||"")).join("\n"));
+  const forbidden=/Yamato Takeru|Ototachibana|ototachibana|Raikou|Ushi Gozen|ushi-gozen|Hieda-no-Are|Kouga Saburou|Zhou Yu|Jeanne d.Arc|Miyamoto Musashi|Kiso Yoshinaka|Arjuna|Cú Chulainn|Tamamo Aria|Circe|Li Shuwen|Samson|Gilgamesh|Ibuki-Douji|Munenori|Zhao Yun|Kishimojin|Yagyu Sword Chronicles|Bailong and the Crimson Demon|Entreat the Darkness|Spouses in life|Possession|Tends his poison|Makeshift contract|Rogue Ruler/i;
+  assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
+  assert.equal(await page.locator("#mobile-context option").count(),1);
+  assert.equal(await page.locator("#routes input").count(),1);
+  assert.equal((await drawn(page)).length,10);
+  assert.ok((await drawn(page)).every(id=>id.startsWith("intro-")));
+  assert.equal(await page.locator(".node-face img,.cast-face img").count(),0);
+  await page.locator("#cast-toggle").click();
+  assert.equal(await page.locator(".cast-node").count(),39);
+  assert.ok(await page.locator('.cast-node[data-id^="hidden-character"] .is-obscured').count()>0);
+  assert.equal(await page.locator('.cast-node[data-id^="hidden-character"] .cast-mark').count(),0);
+  await page.locator("#cast-search").fill("Ototachibana");
+  assert.equal(await page.locator("#cast-count").innerText(),"0");
+  await page.locator("#cast-search").fill("Yamato Takeru");
+  assert.equal(await page.locator("#cast-count").innerText(),"0");
+  await page.locator("#clear-cast-search").click();
+  assert.equal(await page.locator('.cast-node[data-id="class-saber"] .cast-name').innerText(),"Saber");
+  assert.equal(await page.locator('.cast-node[data-id="rogue-saber"] .cast-name').innerText(),"Rogue Saber");
+  await page.locator('.cast-node[data-id^="hidden-character"]').first().click();
+  assert.match(await page.locator("#map-inspector-name").innerText(),/^Hidden character/);
+  assert.ok(await page.locator("#map-portrait.is-obscured").count());
+  assert.equal(await page.locator("#map-evidence button").count(),0);
+  await page.locator("#return-cast").click();
+  await page.locator("#cast-bank [data-id=iori]").click();
+  await page.locator(".map-evidence-link").first().click();
+  assert.match(await page.locator("#relation").innerText(),/Introductory/);
+  assert.equal(await page.locator("#relation a").count(),0);
+  await page.locator("#legend > summary").click();
+  await page.locator("#legend .atlas-legend-method > summary").click();
+  assert.match(await page.locator("#legend .atlas-panel").innerText(),/display protection, not a security boundary/);
+  assert.doesNotMatch(await rendered(),forbidden);
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#relation").isVisible(),"dismiss legend without dismissing safe evidence");
+  await page.locator("#portraits > summary").click();
+  assert.equal(await page.locator("#pick-game").isVisible(),false);
+  assert.equal(await page.locator("#pick-image").isVisible(),false);
+  assert.match(await page.locator("#portrait-safe-note").innerText(),/withheld/);
+  assert.equal(await page.locator(".node-face img,.cast-face img").count(),0);
+  assert.doesNotMatch(await rendered(),forbidden);
+  assert.deepEqual(problems,[]);await context.close();
+});
+
+test("spoiler disclosure requires confirmation, persists, preserves the full graph and returns to a clean protected visit",async()=>{
+  const {context,page,problems}=await open({spoilerSafe:true});
+  await page.locator("#spoiler-toggle").click();
+  assert.ok(await page.locator("#spoiler-confirm").isVisible());
+  await page.keyboard.press("Escape");assert.equal(await page.locator("#spoiler-confirm").isVisible(),false);
+  assert.equal((await drawn(page)).length,10);
+  await page.locator("#spoiler-toggle").click();
+  await page.locator("#spoiler-cancel").click();
+  assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
+  await Promise.all([page.waitForNavigation(),page.locator("#spoiler-toggle").click().then(()=>page.locator("#spoiler-reveal").click())]);
+  await page.locator("#nodes .node").first().waitFor();
+  assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"false");
+  assert.deepEqual(await drawn(page),inScope(RELATIONSHIPS,"").map(e=>e.id).sort());
+  await page.reload();await page.locator("#nodes .node").first().waitFor();
+  assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"false");
+  await chooseCast(page,"ototachibana");
+  assert.match(await page.locator("#map-inspector-name").innerText(),/Ototachibana/);
+  await page.locator('#routes input[value="darkness"]').check();
+  await Promise.all([page.waitForNavigation(),page.locator("#spoiler-toggle").click()]);
+  await page.locator("#nodes .node").first().waitFor();
+  assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
+  assert.equal(await page.locator("#map-inspector").isVisible(),false);
+  assert.equal(await page.locator("#relation").isVisible(),false);
+  assert.equal(await page.locator("#mobile-context option").count(),1);
+  assert.equal(await page.locator('[data-id="ototachibana"]').count(),0);
+  await page.reload();await page.locator("#nodes .node").first().waitFor();
+  assert.equal(await page.locator("#spoiler-toggle").getAttribute("aria-pressed"),"true");
+  assert.deepEqual(problems,[]);await context.close();
+});
+
+test("spoiler-safe mobile and First Light/Last Light keep the reveal control accessible",async()=>{
+  for (const colorScheme of ["light","dark"]){
+    const {context,page,problems}=await open({spoilerSafe:true,viewport:{width:320,height:568},colorScheme,isMobile:true,hasTouch:true});
+    assert.equal(await page.locator("#spoiler-toggle").isVisible(),true);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollHeight-innerHeight),0);
+    await page.locator("#spoiler-toggle").tap();
+    assert.ok(await page.locator("#spoiler-confirm").isVisible());
+    const bounds=await page.locator("#spoiler-confirm").boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=320&&bounds.y>=0&&bounds.y+bounds.height<=568);
+    await page.locator("#spoiler-cancel").tap();
+    await page.locator("#cast-toggle").tap();
+    assert.equal(await page.locator(".cast-node[data-id^=hidden-character] .is-obscured").first().isVisible(),true);
+    assert.equal(await page.locator(".cast-face img").count(),0);
+    assert.deepEqual(problems,[]);await context.close();
+  }
+});
+
+
+test("protected visits suppress automatic site release notes and never decode a saved hidden portrait",async()=>{
+  const {context,page,problems}=await open();
+  // Store a synthetic image under a real withheld character ID using the
+  // existing private portrait store; never use extracted game imagery.
+  await page.evaluate(async()=>{
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=32;
+    canvas.getContext("2d").fillRect(0,0,32,32);
+    const blob=await new Promise(done=>canvas.toBlob(done));
+    const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("eigetsu-atlas",1);req.onsuccess=()=>resolve(req.result);req.onerror=reject;});
+    await new Promise((resolve,reject)=>{const tx=db.transaction("portraits","readwrite");tx.objectStore("portraits").put(blob,"ototachibana");tx.oncomplete=resolve;tx.onerror=reject;});
+    db.close();
+  });
+  await page.reload();await page.locator('#nodes [data-id="ototachibana"] img').waitFor();
+  await page.evaluate(()=>{localStorage.setItem("eigetsu-theme","dark");localStorage.setItem("eigetsu-website-release","unseen-release");});
+  await Promise.all([page.waitForNavigation(),page.locator("#spoiler-toggle").click()]);
+  await page.locator("#nodes .node").first().waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".eigetsu-release-dialog").count(),0);
+  assert.equal(await page.locator("[data-eigetsu-whats-new]").isVisible(),false);
+  assert.equal(await page.locator(".node-face img,.cast-face img").count(),0);
+  assert.equal(await page.locator('[data-id="ototachibana"]').count(),0);
+  // Set the release marker back to the current ID prior to revealing to
+  // isolate portrait restoration from the separately tested release popup.
+  await page.evaluate(()=>localStorage.setItem("eigetsu-website-release",window.EIGETSU_RELEASES[0].id));
+  await page.locator("#spoiler-toggle").click();
+  await Promise.all([page.waitForNavigation(),page.locator("#spoiler-reveal").click()]);
+  await page.locator('#nodes [data-id="ototachibana"] img').waitFor();
+  assert.equal(await page.locator('#cast-bank [data-id="ototachibana"] img').count(),1);
   assert.deepEqual(problems,[]);await context.close();
 });

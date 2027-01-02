@@ -2,13 +2,39 @@
 // Character Atlas view: a story-scoped network with a cast directory.
 // Plain SVG and HTML buttons. Portraits stay in the visitor's browser.
 import * as catalogue from "./atlas-data.js";
-import { CHARACTERS, DEFAULT_FOCUS, GROUPS, MARKS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
+import { DEFAULT_FOCUS } from "./atlas-data.js";
+import { readSpoilerProtection, saveSpoilerProtection, createSpoilerSafeCatalogue, introductoryLayout } from "./atlas-spoilers.js";
+const spoilerSafe=readSpoilerProtection(window);
+const { CHARACTERS,GROUPS,MARKS,RELATION_TYPES,RELATIONSHIPS,ROUTES,SOURCES }=spoilerSafe?createSpoilerSafeCatalogue():catalogue;
 import {
-  bow, chooseBends, overviewLayout, dyads, fileKey, groupOf, IMAGE_NAME, markOf, matchPortraits,
+  bow, chooseBends, overviewLayout, dyads, fileKey, groupOf as originalGroupOf, IMAGE_NAME, markOf, matchPortraits,
   inScope, sharedEdge, pointAt, scopeText, trimCurve, networkStats, recordContext,
 } from "./atlas-core.js";
 
 const $ = id => document.getElementById(id);
+const groupOf=c=>c.masked?"hidden":originalGroupOf(c);
+document.documentElement.classList.toggle("atlas-spoiler-safe",spoilerSafe);
+const spoilerToggle=$("spoiler-toggle"), spoilerConfirm=$("spoiler-confirm");
+spoilerToggle.setAttribute("aria-pressed",String(spoilerSafe));
+spoilerToggle.textContent=spoilerSafe?"Show full story":"Hide spoilers";
+$("spoiler-caption").textContent=spoilerSafe?"Spoiler protection on":"Full story & DLC spoilers";
+spoilerToggle.title=spoilerSafe?"Reveal true names, unabridged story and DLC details":"Return to spoiler-safe overview";
+spoilerToggle.addEventListener("click",()=>{
+  if(spoilerSafe){$("spoiler-error").hidden=true;spoilerConfirm.showModal();$("spoiler-cancel").focus();}
+  else {
+    if(saveSpoilerProtection(window,true))location.reload();
+    else { const url=new URL(location.href);url.searchParams.set("spoilers","safe");location.replace(url); }
+  }
+});
+$("spoiler-cancel").addEventListener("click",()=>spoilerConfirm.close());
+spoilerConfirm.addEventListener("close",()=>spoilerToggle.focus({preventScroll:true}));
+$("spoiler-reveal").addEventListener("click",()=>{
+  if(saveSpoilerProtection(window,false)){
+    const url=new URL(location.href);url.searchParams.delete("spoilers");
+    if(url.href!==location.href)location.replace(url);else location.reload();
+  }
+  else $("spoiler-error").hidden=false;
+});
 const stage = $("stage"), world = $("world"), workspace = $("workspace"), castPanel = $("cast");
 const nodesLayer = $("nodes"), edgesLayer = $("edges"), defs = $("edge-defs");
 const relation = $("relation"), fitButton = $("fit"), castToggle = $("cast-toggle"), castReopen = $("cast-reopen");
@@ -98,6 +124,7 @@ const nodes = new Map(CHARACTERS.map(c => {
   button.dataset.role = groupOf(c);
   const face = el("span", "node-face", c.initials);
   face.dataset.initials=c.initials;
+  face.classList.toggle("is-obscured",Boolean(c.masked));
   const name = el("span", "node-name", shortOf(c));
   button.append(face, name);
   if (markOf(c)) {
@@ -126,9 +153,10 @@ function castButton(c) {
   button.dataset.role = groupOf(c);
   const face = el("span", "cast-face", c.initials);
   face.dataset.initials=c.initials;
+  face.classList.toggle("is-obscured",Boolean(c.masked));
   const name = el("span", "cast-name", shortOf(c));
   const identity = el("span","cast-identity");
-  identity.append(name,el("small","cast-context-status","No links here"),el("small","cast-match-reason"));
+  identity.append(name,el("small","cast-context-status",spoilerSafe?"Details withheld":"No links here"),el("small","cast-match-reason"));
   button.append(face, identity);
   if (markOf(c)) {
     const mark = el("span", "cast-mark");
@@ -185,7 +213,7 @@ function renderCast() {
         row.dataset.dyad = `${a}|${b}`;
         if (edge.makeshift) row.dataset.makeshift = "true";
         row.setAttribute("role", "group");
-        row.setAttribute("aria-label", `${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${edge.makeshift ? "makeshift contract" : "formal contract"}`);
+        row.setAttribute("aria-label", `${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${spoilerSafe?"ritual pairing":edge.makeshift ? "makeshift contract" : "formal contract"}`);
         const bridge = el("span", "cast-bridge");
         bridge.setAttribute("aria-hidden", "true");
         bridge.append(bridgeSvg(edge.makeshift));
@@ -261,6 +289,7 @@ function updateCastCount() {
 // ---- Legend -------------------------------------------------------------
 function renderLegend() {
   for (const [type, name] of Object.entries(RELATION_TYPES)) {
+    if(spoilerSafe&&!RELATIONSHIPS.some(edge=>edge.type===type))continue;
     const item = el("li");
     const s = sample("0 0 36 12");
     const g = svg("g", { "data-type": type });
@@ -281,7 +310,7 @@ function renderLegend() {
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H29", "marker-end": "url(#arrow-conflict)" }));
     s.append(g);
   });
-  channel("Alternate ending or other base-game event: a diamond marks its scope.", s => {
+  if(!spoilerSafe)channel("Alternate ending or other base-game event: a diamond marks its scope.", s => {
     const g = svg("g", { "data-type": "bond" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ route: true });
@@ -289,7 +318,7 @@ function renderLegend() {
     g.append(marks);
     s.append(g);
   });
-  channel("DLC only: an outlined square sits on the line.", s => {
+  if(!spoilerSafe)channel("DLC only: an outlined square sits on the line.", s => {
     const g = svg("g", { "data-type": "alliance" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ dlc: 1 });
@@ -297,7 +326,7 @@ function renderLegend() {
     g.append(marks);
     s.append(g);
   });
-  channel("Makeshift contract: \u2248 sits on the line and on its cast bridge.", s => {
+  if(!spoilerSafe)channel("Makeshift contract: \u2248 sits on the line and on its cast bridge.", s => {
     const g = svg("g", { "data-type": "contract" });
     g.append(svg("path", { class: "edge-line legend-line", d: "M2 7H38" }));
     const marks = makeMarks({ makeshift: true });
@@ -305,7 +334,7 @@ function renderLegend() {
     g.append(marks);
     s.append(g);
   });
-  channel("Formal contract: a solid bridge in the cast bank.", s => {
+  channel(spoilerSafe?"Ritual pairing: a solid bridge in Cast.":"Formal contract: a solid bridge in the cast bank.", s => {
     const g = svg("g", { class: "legend-bridge" });
     g.append(svg("path", { class: "bridge-line", d: "M4 7H36" }));
     s.append(g);
@@ -340,9 +369,9 @@ document.addEventListener("keydown", event => {
 }, true);
 
 const radiusOf = id => layout.radii.get(id) ?? 22;
-const shownScope = edge => recordContext(edge.data);
+const shownScope = edge => spoilerSafe?"Introductory overview":recordContext(edge.data);
 const sourceText = edge => edge.sources.join("; ");
-const evidenceOf = edge => `${recordContext(edge.data)}. ${edge.data.note} Source: ${sourceText(edge)}.`;
+const evidenceOf = edge => `${shownScope(edge)}. ${edge.data.note} Source: ${sourceText(edge)}.`;
 const titleOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "\u2192" : "and"} ${nameOf(byId.get(b))}`;
 const spokenOf = ({ a, b, directed }) => `${nameOf(byId.get(a))} ${directed ? "to" : "and"} ${nameOf(byId.get(b))}`;
 const curve = edge => bow(shown.get(edge.data.a), shown.get(edge.data.b), edge.bend);
@@ -394,7 +423,7 @@ function describe(scopeChanged = true) {
     const c=byId.get(id);
     const unavailable=!shown.has(id);
     button.classList.toggle("is-unlinked",unavailable);
-    button.setAttribute("aria-label", nameOf(c)+", "+c.role+(unavailable?". No recorded links in this context; select for other contexts.":""));
+    button.setAttribute("aria-label", nameOf(c)+", "+c.role+(unavailable?(spoilerSafe?". Details withheld by spoiler protection.":". No recorded links in this context; select for other contexts."):""));
       button.classList.toggle("is-current",id===mapSelection);
     button.setAttribute("aria-pressed",String(id===mapSelection));
   }
@@ -424,19 +453,19 @@ function arrange(keepView = false, preservePin=false) {
   const aspect=stageRatio<.9?.65:1.65;
   const wide=stageRatio>=1.6, anchorKey=aspect+":"+wide;
   if(!anchors.has(anchorKey)){
-    const anchor=overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
+    const anchor=spoilerSafe?introductoryLayout(CHARACTERS,RELATIONSHIPS,{aspect}):overviewLayout(CHARACTERS,RELATIONSHIPS,{aspect});
     // The desktop frame had unused horizontal space; retain relative topology
     // while adding measured separation without reducing the vertical fit.
-    if(wide)for(const point of anchor.position.values())point.x*=1.15;
+    if(wide&&!spoilerSafe)for(const point of anchor.position.values())point.x*=1.15;
     anchors.set(anchorKey,anchor);
   }
   const canonical=anchors.get(anchorKey);
   mainFrame=mainContext(route)?{position:new Map([...canonical.position].filter(([id])=>mainIds.has(id))),radii:canonical.radii}:null;
   const key=anchorKey+":"+route+":"+scenario;
   if(!maps.has(key)){
-    const map=overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
+    const map=spoilerSafe?introductoryLayout(CHARACTERS,visible,{aspect}):overviewLayout(CHARACTERS,visible,{aspect,anchor:canonical});
     if(mainContext(route)){
-      const shared=overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
+      const shared=spoilerSafe?map:overviewLayout(CHARACTERS,inScope(RELATIONSHIPS,"",""),{aspect,anchor:canonical});
       for(const [id,radius] of shared.radii)if(map.radii.has(id))map.radii.set(id,radius);
     }
     maps.set(key,{map,bends:chooseBends(visible,map.position,map.radii)});
@@ -475,7 +504,7 @@ function arrange(keepView = false, preservePin=false) {
   const note=$("aggregate-note");
   note.hidden=false;
   const specificCount=visible.filter(specific).length;
-  note.textContent=route==="dlc1" ? championshipMessage(specificCount) :
+  note.textContent=spoilerSafe?"Introductory relationships only. Later details stay hidden.":route==="dlc1" ? championshipMessage(specificCount) :
     Object.hasOwn(ROUTES,route) ? specificCount+" ending-specific records emphasized; shared story stays visible." :
     route==="boss" ? "Optional ending, shown on its own." : route==="base-events" ? "Not assigned to a main ending." : route.startsWith("dlc") ? "Separate DLC story." : "Choose an ending to highlight what it adds.";
   $("fullscreen-context").textContent=route==="dlc1" ? championshipFullscreen() :
@@ -563,8 +592,8 @@ function renderMapInspector() {
   }
   if(!links.length){
     const empty=el("div","map-empty");
-    empty.append(el("p","","No relationship is recorded for this character in this context."));
-    const choices=[["",""],...Object.keys(ROUTES).map(k=>[k,""]),["boss",""],["base-events",""],["base-events","servant-control"],["dlc1",""],["dlc2",""],["dlc3",""]];
+    empty.append(el("p","",spoilerSafe?"Further details are withheld in the spoiler-safe overview.":"No relationship is recorded for this character in this context."));
+    const choices=spoilerSafe?[]:[["",""],...Object.keys(ROUTES).map(k=>[k,""]),["boss",""],["base-events",""],["base-events","servant-control"],["dlc1",""],["dlc2",""],["dlc3",""]];
     for(const [key,variant] of choices){
       if(key===route&&variant===scenario)continue;
       if(!inScope(RELATIONSHIPS,key,variant).some(e=>e.a===mapSelection||e.b===mapSelection))continue;
@@ -600,7 +629,7 @@ $("clear-map-selection").addEventListener("click",()=>{
   hoverId=null;refreshHighlight();
 });
 // A story context is a single choice, not a set of additive filters.
-const contexts = [
+const contexts = spoilerSafe?[["Story",[["","Spoiler-safe overview"]]]]:[
   ["Story", [["", "Shared story"], ["base-events", "Other events"]]],
   ["Endings", [...Object.entries(ROUTES), ["boss", "Boss ending"]]],
   ["DLC", [["dlc1", "Keian Command Championship"], ["dlc2", "Yagyu Sword Chronicles"], ["dlc3", "Bailong and the Crimson Demon"]]],
@@ -608,7 +637,7 @@ const contexts = [
 const contextLabels = new Map(contexts.flatMap(([, rows]) => rows));
 const factions = ["saber", "archer", "lancer", "rider", "berserker", "assassin", "caster"];
 const storedVariants = new Map();
-for(const faction of factions){
+for(const faction of (spoilerSafe?[]:factions)){
   const entry=catalogue.SCENARIOS["keian-"+faction];
   const item=el("li","");
   const branch=el("button","championship-emphasis",entry.label);
@@ -643,7 +672,7 @@ function chooseBranch(value,restoreFocus=true){
   if(restoreFocus&&!document.activeElement?.closest("#championship-chips"))$("championship-outcomes").querySelector("summary").focus({preventScroll:true});
 }
 $("championship-all").addEventListener("click",()=>chooseBranch(""));
-for(const faction of ["",...factions.map(f=>"keian-"+f)]){
+for(const faction of (spoilerSafe?[]:["",...factions.map(f=>"keian-"+f)])){
   const b=el("button","championship-chip",faction?faction.slice(6).replace(/^./,x=>x.toUpperCase())+(faction==="keian-caster"?" (special)":""):"All seven");
   b.type="button";b.dataset.faction=faction;b.setAttribute("aria-pressed",String(!faction));
   b.addEventListener("click",()=>chooseBranch(faction));$("championship-chips").append(b);
@@ -666,12 +695,12 @@ function renderVariants() {
   $("variant-label").textContent = tournament ? "Faction ending" : "Scene";
   scenarioSelect.replaceChildren(...variants.map(([id, name]) => optionEl(id, name)));
   scenarioSelect.value = scenario;
-  const detail = catalogue.SCENARIOS?.[boss ? "boss" : scenario]?.outcome ?? "";
+  const detail = spoilerSafe?"":catalogue.SCENARIOS?.[boss ? "boss" : scenario]?.outcome ?? "";
   $("outcome").hidden = !detail;
   $("outcome").textContent = detail;
 }
 function chooseRoute(value, variant = null) {
-  if (!contextLabels.has(value)) return;
+  if (!contextLabels.has(value) || (spoilerSafe&&value!=="")) return;
   closeAtlasMenus();
   const keepView=mainContext(route)&&mainContext(value);
   const previousSelection=mapSelection;
@@ -734,8 +763,8 @@ function safeArea() {
 }
 const fitScale = (box,area={w:stage.clientWidth,h:stage.clientHeight}) => Math.min(area.w / Math.max(1, box.r - box.l), area.h / Math.max(1, box.b - box.t));
 function framing() {
-  const box=bounds(),scale=Math.min(1.6,fitScale(box,{w:Math.max(100,stage.clientWidth-12),h:Math.max(100,stage.clientHeight-42)}));
-  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:(stage.clientHeight-42)/2-(box.t+box.b)*scale/2};
+  const box=bounds(),scale=Math.min(1.6,fitScale(box,{w:Math.max(100,stage.clientWidth-12),h:Math.max(100,stage.clientHeight-(spoilerSafe?74:42))}));
+  return {scale,x:stage.clientWidth/2-(box.l+box.r)*scale/2,y:(stage.clientHeight-(spoilerSafe?74:42))/2-(box.t+box.b)*scale/2};
 }
 function setView({ x, y, scale }, moving=false) {
   if(!moving){cancelAnimationFrame(cameraMotion);cameraMotion=0;}
@@ -788,8 +817,8 @@ function updateStatus() {
   const total=shown.size,unlinked=CHARACTERS.length-total;
   const message=count+" of "+CHARACTERS.length+" shown"+(offscreen?" · "+offscreen+" offscreen":"")+(behind?" · "+behind+" behind panel":"");
   stageStatus.textContent=message;
-  stageStatus.title=total+" of "+CHARACTERS.length+" cast members have a recorded link in this story.";
-  $("unlinked-cast").hidden=!unlinked;$("unlinked-cast").textContent=unlinked+" not linked here";
+  stageStatus.title=spoilerSafe?total+" introductory characters have links shown. Other details are withheld.":total+" of "+CHARACTERS.length+" cast members have a recorded link in this story.";
+  $("unlinked-cast").hidden=!unlinked;$("unlinked-cast").textContent=unlinked+(spoilerSafe?" details withheld":" not linked here");
   clearTimeout(statusTimer);statusTimer=setTimeout(()=>{stageStatus.setAttribute("aria-label",message);},180);
 }
 function fitAll() {
@@ -1266,14 +1295,15 @@ const urls = new Map();
 const chosen = new Set();       // characters whose image the visitor picked
 const say = text => { $("portrait-status").textContent = text; };
 
-const database = new Promise((resolve, reject) => {
+const database = spoilerSafe?null:new Promise((resolve, reject) => {
   const request = indexedDB.open("eigetsu-atlas", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("portraits");
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
-database.catch(() => {});       // portraits still work for this visit
+database?.catch(() => {});       // portraits still work for this visit
 async function store(mode, work) {
+  if(spoilerSafe)throw Error("Portrait storage is withheld while spoiler protection is on.");
   const transaction = (await database).transaction("portraits", mode);
   const result = work(transaction.objectStore("portraits"));
   return new Promise((resolve, reject) => {
@@ -1287,7 +1317,8 @@ function facesOf(id) {
 let usePortraits=true;
 function updateInspectorPortrait(){
   if(!mapSelection)return;
-  const holder=$("map-portrait"), url=usePortraits && urls.get(mapSelection);
+  const holder=$("map-portrait"), url=!spoilerSafe&&usePortraits && urls.get(mapSelection);
+  holder.classList.toggle("is-obscured",Boolean(byId.get(mapSelection)?.masked));
   if(!url){holder.replaceChildren(byId.get(mapSelection).initials);return;}
   const img=new Image();img.alt="";img.src=url;holder.replaceChildren(img);
 }
@@ -1299,7 +1330,7 @@ $("toggle-portraits").addEventListener("click",()=>{
   updateInspectorPortrait();
 });
 function countPortraits() {
-  $("portrait-count").textContent=urls.size?urls.size+" of "+CHARACTERS.length+" portraits loaded":"No portraits loaded";
+  $("portrait-count").textContent=spoilerSafe?"Portraits withheld":urls.size?urls.size+" of "+CHARACTERS.length+" portraits loaded":"No portraits loaded";
   $("toggle-portraits").hidden=urls.size===0;
   updateInspectorPortrait();
   $("clear-images").hidden = urls.size === 0;
@@ -1309,7 +1340,7 @@ function countPortraits() {
 function updateFallbackTitles() {
   const any = urls.size > 0;
   for (const c of CHARACTERS) {
-    const text = urls.has(c.id) ? ""
+    const text = spoilerSafe ? (c.masked?"Character concealed by spoiler protection":"Portrait withheld by spoiler protection") : urls.has(c.id) ? ""
       : `Initials for ${nameOf(c)}: ${any ? "no verified portrait exists" : "no portrait loaded"}.`;
     for (const face of facesOf(c.id)) {
       if (text) face.title = text;
@@ -1327,6 +1358,7 @@ function showInitials(id) {
   countPortraits();
 }
 async function showPortrait(id, blob) {
+  if(spoilerSafe)return false;
   if (blob.size > MAX_BYTES) return false;
   const url = URL.createObjectURL(blob);
   const image = new Image();
@@ -1354,6 +1386,7 @@ async function adopt(id, file) {
 }
 
 async function useFolder(files) {
+  if(spoilerSafe)return;
   const named = new Map();
   const repeated = new Set();
   for (const file of files) { if (named.has(file.name)) repeated.add(file.name); else named.set(file.name, file); }
@@ -1379,6 +1412,7 @@ const GAME = "game/", REMOVED = "game-removed";
 const list = ids => ids.map(id => nameOf(byId.get(id))).join(", ");
 
 async function useGame(open) {
+  if(spoilerSafe)return 0;
   say("Reading portraits from the game files…");
   const { readPortraits, SHEETS } = await import("./atlas-portraits.js");
   let used = 0, visit = false;
@@ -1418,6 +1452,7 @@ async function rememberedGame() {
   } catch { return null; }
 }
 $("pick-game").addEventListener("click", async () => {
+  if(spoilerSafe)return;
   if (typeof showDirectoryPicker !== "function") { $("game-input").click(); return; }
   try {
     await useGame(await archiveOpener(await showDirectoryPicker({ mode: "read", id: "eigetsu-game" })));
@@ -1426,6 +1461,7 @@ $("pick-game").addEventListener("click", async () => {
   }
 });
 $("game-input").addEventListener("change", async event => {
+  if(spoilerSafe){event.target.value="";return;}
   const { ARCHIVE_FOLDER } = await import("./atlas-portraits.js");
   const files = [...event.target.files];
   event.target.value = "";
@@ -1442,8 +1478,9 @@ async function folderFiles(handle, depth = 0, found = []) {
 }
 
 let imageTarget = DEFAULT_FOCUS;
-$("pick-image").addEventListener("click", () => { imageTarget = mapSelection || DEFAULT_FOCUS; $("image-input").click(); });
+$("pick-image").addEventListener("click", () => { if(spoilerSafe)return;imageTarget = mapSelection || DEFAULT_FOCUS; $("image-input").click(); });
 $("image-input").addEventListener("change", async event => {
+  if(spoilerSafe){event.target.value="";return;}
   const [file] = event.target.files;
   event.target.value = "";
   if (!file) return;
@@ -1452,6 +1489,7 @@ $("image-input").addEventListener("change", async event => {
   say(done === true ? `Portrait set for ${name}.` : done ? `Portrait set for ${name}, for this visit only.` : "That file could not be used as an image.");
 });
 $("pick-folder").addEventListener("click", async () => {
+  if(spoilerSafe)return;
   if (typeof showDirectoryPicker !== "function") { $("folder-input").click(); return; }
   try {
     const handle = await showDirectoryPicker({ mode: "read", id: "eigetsu-atlas" });
@@ -1462,6 +1500,7 @@ $("pick-folder").addEventListener("click", async () => {
   }
 });
 $("folder-input").addEventListener("change", async event => {
+  if(spoilerSafe){event.target.value="";return;}
   const files = [...event.target.files].filter(file => IMAGE_NAME.test(file.name)).slice(0, MAX_FILES);
   event.target.value = "";
   await useFolder(files);
@@ -1470,6 +1509,7 @@ function cancelRemoval(focus=true){$("confirm-removal").hidden=true;$("clear-ima
 $("clear-images").addEventListener("click",()=>{$("clear-images").hidden=true;$("confirm-removal").hidden=false;$("removal-message").textContent="Remove "+urls.size+" saved "+(urls.size===1?"image?":"images?");$("cancel-remove").focus();});
 $("cancel-remove").addEventListener("click",()=>cancelRemoval());
 $("confirm-remove").addEventListener("click",async () => {
+  if(spoilerSafe)return;
   $("confirm-removal").hidden=true;
   for (const id of [...urls.keys()]) showInitials(id);
   chosen.clear();
@@ -1479,6 +1519,7 @@ $("confirm-remove").addEventListener("click",async () => {
 });
 
 async function restorePortraits() {
+  if(spoilerSafe)return;
   try {
     const keys = await store("readonly", table => table.getAllKeys());
     for (const c of CHARACTERS) {
@@ -1498,6 +1539,21 @@ async function restorePortraits() {
 stage.tabIndex = 0;
 renderCast();
 renderLegend();
+if(spoilerSafe){
+  $("atlas-help").textContent="This spoiler-safe graph shows introductory links only, with class names and withheld character details. Select a character to highlight the displayed connections. Cast includes neutral placeholders. Select a line for introductory evidence; I cycles links. Arrow keys pan, plus and minus zoom, F fits, and Escape dismisses the topmost layer. Reveal full story explicitly to explore later details.";
+  const about=$("legend").querySelector(".atlas-legend-method");
+  for(const paragraph of about.querySelectorAll("p"))paragraph.remove();
+  const intro=el("p","","Spoiler protection shows a limited introductory overview, class names and neutral placeholders. Later evidence, identities, routes, DLC and portraits are withheld. Distances do not imply relationships. This is display protection, not a security boundary; the static full dataset and other pages are not protected.");
+  about.insertBefore(intro,about.querySelector("h3"));
+  about.append(el("p","","Research references inform layout and evidence review; they are not sources for individual game claims."));
+  const legal=el("p","","Not affiliated with TYPE-MOON, Koei Tecmo or Marvelous. ");const link=el("a","","Licensing and rights");link.href="../about/#licensing";legal.append(link);about.append(legal);
+  $("legend").querySelector('.atlas-role-key [data-role="dlc"]').remove();
+  const hiddenKey=el("span","","Hidden characters");hiddenKey.dataset.role="hidden";$("legend").querySelector(".atlas-role-key").append(hiddenKey);
+  $("portrait-safe-note").hidden=false;
+  for(const id of ["pick-game","pick-folder","pick-image","toggle-portraits","clear-images"])$(id).hidden=true;
+  for(const paragraph of $("portraits").querySelectorAll(".atlas-panel > p"))if(paragraph.id!=="portrait-safe-note"&&paragraph.id!=="portrait-status")paragraph.hidden=true;
+  $("portrait-count").textContent="Portraits withheld";
+}
 countPortraits();
 layoutRatio=stage.clientWidth/Math.max(1,stage.clientHeight);arrange();
 let viewport={w:innerWidth,h:innerHeight};

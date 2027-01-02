@@ -1018,3 +1018,62 @@ html.atlas-fullscreen .atlas-fullscreen-context,html.atlas-fullscreen .atlas-exi
 #atlas-references{padding-left:20px;margin:6px 0 12px;display:grid;gap:8px}
 #atlas-references li{display:list-item}
 #atlas-references small{display:block;color:var(--eigetsu-text-secondary);font-size:12px;line-height:16px}
+/* Spoiler protection is a first-class, explicit context control. */
+.spoiler-control{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--eigetsu-text-secondary);position:absolute;top:2px;right:20px}
+.spoiler-control button,.spoiler-actions button{font:600 12px/16px var(--eigetsu-font-body);color:var(--eigetsu-text-primary);background:var(--eigetsu-surface-panel);border:1px solid var(--eigetsu-border-control);border-radius:6px;padding:4px 8px;cursor:pointer;min-height:26px}
+#spoiler-toggle[aria-pressed=true]{background:var(--eigetsu-selected-fill)}
+.spoiler-control button:hover,.spoiler-actions button:hover{background:var(--eigetsu-surface-raised)}
+.spoiler-control button:focus-visible,.spoiler-actions button:focus-visible{outline:2px solid var(--eigetsu-focus);outline-offset:2px}
+.atlas-routes{min-height:64px}
+.scope-set{padding-top:28px}
+.scope-group-title{top:9px}
+.atlas-spoiler-safe .atlas-routes{min-height:48px}
+.atlas-spoiler-safe .scope-set{padding-top:10px}
+.atlas-spoiler-safe .scope-group-title{display:none}
+.atlas-spoiler-safe #routes{max-width:calc(100% - 280px)}
+.atlas-spoiler-safe #routes .route span{background:none;border-color:transparent;cursor:default}
+.atlas-spoiler-safe #routes .route input{cursor:default}
+.atlas-spoiler-safe #stage-name{font-size:20px}
+.atlas-spoiler-safe #portrait-safe-note{color:var(--eigetsu-text-secondary);font-size:13px;line-height:18px}
+.atlas-spoiler-safe .portrait-removal{display:none}
+[data-role="hidden"]{--map-ink:var(--eigetsu-text-secondary)}
+.is-obscured{position:relative;color:transparent!important;border-style:dashed!important;background:var(--eigetsu-surface-sunken)!important}
+.is-obscured::after{content:"";position:absolute;inset:22%;background:var(--eigetsu-text-secondary);opacity:.75;mask-image:radial-gradient(ellipse 23% 23% at 50% 24%,black 96%,transparent 100%),radial-gradient(ellipse 49% 52% at 50% 106%,black 95%,transparent 100%);filter:blur(1px);pointer-events:none}
+#spoiler-confirm{max-width:min(460px,calc(100vw - 24px));padding:20px;border:1px solid var(--eigetsu-border-control);border-radius:10px;background:var(--eigetsu-surface-overlay);color:var(--eigetsu-text-primary);box-shadow:var(--eigetsu-shadow-overlay)}
+#spoiler-confirm::backdrop{background:color-mix(in srgb,var(--eigetsu-surface-chrome) 78%,transparent)}
+#spoiler-confirm h2{font:400 24px/1.2 var(--eigetsu-font-display);margin:0 0 12px}
+#spoiler-confirm p{font:400 13px/1.5 var(--eigetsu-font-body);margin:0 0 16px}
+.spoiler-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.spoiler-actions button{min-height:40px;padding:8px 12px;font-size:13px}
+#spoiler-reveal{background:var(--eigetsu-selected-fill)}
+html.atlas-fullscreen .atlas-routes{min-height:44px}
+html.atlas-fullscreen .spoiler-control{top:6px}
+html.atlas-fullscreen .atlas-mobile-scope{max-width:calc(100% - 280px)}
+@media(max-width:900px){
+  .atlas-routes{min-height:44px}
+  .atlas-mobile-scope{max-width:calc(100% - 290px)}
+  .spoiler-control{right:12px;top:6px}
+  .atlas-spoiler-safe .atlas-routes{min-height:44px}
+}
+@media(max-width:600px){
+  .atlas-routes,.atlas-spoiler-safe .atlas-routes,html.atlas-fullscreen .atlas-routes{padding:4px 12px 0;display:flex;flex-direction:column;min-height:0}
+  .spoiler-control,html.atlas-fullscreen .spoiler-control{position:static;order:-1;justify-content:space-between;min-height:36px;padding-bottom:3px}
+  .spoiler-control button{min-height:32px}
+  .atlas-mobile-scope,html.atlas-fullscreen .atlas-mobile-scope{max-width:none;width:100%;padding:0 0 4px}
+  .atlas-spoiler-safe .atlas-mobile-scope{display:none}
+  .atlas-spoiler-safe #stage-name{display:block;font-size:16px}
+  .atlas-spoiler-safe #stage-links{font-size:11px}
+  .atlas-spoiler-safe .atlas-aggregate-note{font-size:12px}
+}
+@media(pointer:coarse){.spoiler-control button,.spoiler-actions button{min-height:44px}}
+@media(max-height:530px) and (min-width:601px){
+  .atlas-routes{min-height:40px}
+  .atlas-mobile-scope{max-width:calc(100% - 290px)}
+  .spoiler-control{top:3px}
+}
+
+
+@media(min-width:601px){
+  .atlas-spoiler-safe #routes,.atlas-spoiler-safe .atlas-mobile-scope{display:none}
+  .atlas-spoiler-safe .spoiler-control{left:20px;right:20px;top:8px;justify-content:space-between}
+}

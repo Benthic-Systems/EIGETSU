@@ -274,6 +274,9 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
       await go("");
       const theme = width === 1440 ? "light" : "dark";
       await evaluate("EIGETSUTheme.set(" + JSON.stringify(theme) + ")");
+      // The shared dialog contract is exercised in Atlas full-story mode.
+      // Protected Atlas visits intentionally omit these site-wide spoilers.
+      await evaluate("localStorage.setItem('eigetsu-atlas-spoilers','full')");
       for (const path of pagesUnderTest) {
         await go(path);
         assert.equal(await opened(), false, "no repeated prompt: " + path);
