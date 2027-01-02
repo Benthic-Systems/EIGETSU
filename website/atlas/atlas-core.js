@@ -97,12 +97,15 @@ export function radialLayout(characters, relationships, focus, { stretchX = 1, s
     groups.push({ slots, held });
     radius = outer;
   }
-  settle(position, groups, relationships.filter(e => e.a !== focus && e.b !== focus));
+  const direct = relationships.filter(e => e.a === focus || e.b === focus);
+  const close = new Set(direct.filter(e => e.type === "contract" || e.type === "family").map(e => e.a === focus ? e.b : e.a));
+  settle(position, groups, relationships.filter(e => !direct.includes(e)), close);
   return { position, level, radius };
 }
 
-// Swap slots within a ring while that shortens or untangles the web.
-function settle(position, groups, edges) {
+// Swap slots within a ring while that shortens or untangles the web. The
+// closest ties of the focus are drawn toward it.
+function settle(position, groups, edges, close) {
   const touching = new Map();
   for (const e of edges) for (const id of [e.a, e.b]) touching.set(id, [...(touching.get(id) ?? []), e]);
   const local = (ids, all) => {
@@ -114,6 +117,7 @@ function settle(position, groups, edges) {
       for (const f of edges) if (!own.has(f) || f.id > e.id) sum += crosses(p, q, position.get(f.a), position.get(f.b)) ? 90 : 0;
       sum += passesBehind(p, q, all);
     }
+    for (const id of ids) if (close.has(id)) sum += span(position.get(id).x, position.get(id).y) * 4;
     const moved = ids.filter(Boolean).map(id => position.get(id));
     for (const f of edges) if (!own.has(f)) sum += passesBehind(position.get(f.a), position.get(f.b), moved);
     return sum;

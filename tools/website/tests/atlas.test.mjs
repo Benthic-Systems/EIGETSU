@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { CHARACTERS, DEFAULT_FOCUS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "../../../website/atlas/atlas-data.js";
 import { chooseBends, distances, matchPortraits, obstruction, radialLayout, validateAtlas } from "../../../website/atlas/atlas-core.js";
+import { crop, readPortraits, SHEETS } from "../../../website/atlas/atlas-portraits.js";
+import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const read = path => readFile(new URL(path, root), "utf8");
@@ -89,6 +91,46 @@ test("portrait files match exact names and never guess", () => {
     "Saber.jpg", "Miyamoto Musashi.png", "musashi-teacher.png", "iori-old.png", "notes.txt", "kaya.svg"]);
   assert.deepEqual([...matched], [["iori", "Miyamoto Iori.png"], ["cu-chulainn", "cu-chulainn.webp"], ["takeru", "Saber.jpg"], ["musashi-teacher", "musashi-teacher.png"]]);
   assert.deepEqual(ambiguous, ["Cú Chulainn.png", "Miyamoto Musashi.png"]);
+});
+
+test("the game portrait map is complete and names each character once", () => {
+  const ids = SHEETS.flatMap(sheet => Object.keys(sheet.sprites));
+  assert.equal(new Set(ids).size, ids.length);
+  const without = CHARACTERS.filter(c => !ids.includes(c.id)).map(c => c.id).sort();
+  assert.deepEqual(without, ["giovanni", "kojirou", "musashi-teacher", "souiken", "takatoshi"], "only characters with no portrait in the game");
+  assert.equal(ids.length + without.length, CHARACTERS.length, "no unknown characters");
+  const numbers = SHEETS.flatMap(sheet => Object.values(sheet.sprites).map(([number]) => number));
+  assert.equal(new Set(numbers).size, numbers.length);
+  for (const sheet of SHEETS) {
+    assert.match(sheet.archive, /^0x[0-9a-f]{8}\.fdata$/);
+    assert.match(sheet.sha256, /^[0-9a-f]{64}$/);
+  }
+});
+
+test("game portraits are read by exact archive, and a changed file is refused", async () => {
+  const { archive, sheet } = syntheticArchive();
+  const read = async (bytes, entry = sheet) => {
+    const asked = [], shown = new Map();
+    const result = await readPortraits(async name => { asked.push(name); return bytes && new Blob([bytes]); }, (id, image) => shown.set(id, image), [entry]);
+    return { ...result, asked, shown };
+  };
+  const good = await read(archive);
+  assert.deepEqual(good.asked, [sheet.archive]);
+  assert.deepEqual([good.missing, good.changed], [[], []]);
+  assert.equal(good.shown.get("iori").side, 28);
+  assert.deepEqual([...good.shown.get("iori").pixels.slice(0, 4)], [200, 0, 0, 255]);
+  assert.deepEqual([...good.shown.get("takeru").pixels.slice(-4)], [0, 200, 0, 255]);
+
+  const altered = Buffer.from(archive);
+  altered[altered.length - 1] ^= 1;
+  for (const bytes of [altered, archive.subarray(0, 200), Buffer.from("short")]) {
+    const bad = await read(bytes);
+    assert.deepEqual(bad.changed, ["iori", "takeru"]);
+    assert.equal(bad.shown.size, 0);
+  }
+  assert.deepEqual((await read(archive, { ...sheet, fileId: 5 })).changed, ["iori", "takeru"]);
+  assert.deepEqual((await read(null)).missing, ["iori", "takeru"]);
+  assert.throws(() => crop({ width: 8, height: 8, rgba: new Uint8ClampedArray(256) }, 4, 0, 8, 1), /outside/);
 });
 
 test("the staged route is unlinked, noindex and self-contained", async () => {

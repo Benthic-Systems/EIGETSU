@@ -10,7 +10,7 @@ main:focus { outline: none; }
 
 .atlas-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 1.25rem; max-width: 72rem; margin-inline: auto; padding: 0.25rem clamp(1rem, 4vw, 2rem) 0.75rem; }
 .atlas-head h1 { margin: 0; font: 400 clamp(1.9rem, 3.4vw, 2.5rem)/1.15 var(--eigetsu-font-display); }
-.atlas-head p { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.875rem; }
+.atlas-head p { flex: 1 1 12rem; margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.875rem; }
 
 /* The stage leaves the header and a strip of page visible, so a phone can
    still scroll past it. */
@@ -100,6 +100,7 @@ main:focus { outline: none; }
   font: 400 1.5rem/1 var(--eigetsu-font-display);
 }
 .node-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; pointer-events: none; }
+.atlas-stage.has-portraits .node-face:not(:has(img)) { border-style: dashed; }
 .node-name, .node-role { max-width: 100%; padding-inline: 0.25rem; background: var(--eigetsu-surface-sunken); }
 .node-name { margin-top: 0.2rem; font-size: 0.94rem; font-weight: 700; line-height: 1.2; border-radius: var(--eigetsu-radius-sm); }
 .node-role { color: var(--eigetsu-text-secondary); font-size: 0.8rem; line-height: 1.25; text-wrap: balance; border-radius: var(--eigetsu-radius-sm); }
@@ -111,10 +112,9 @@ main:focus { outline: none; }
 .node.is-focus .node-name { font-size: 1.1rem; }
 
 /* ---- Controls -------------------------------------------------------- */
-.atlas-tools, .atlas-legend { position: absolute; z-index: 2; cursor: default; user-select: text; -webkit-user-select: text; touch-action: auto; }
-.atlas-tools { top: 0.75rem; right: 0.75rem; display: flex; gap: 0.4rem; }
-.atlas-legend { left: 0.75rem; bottom: 0.75rem; }
-.atlas-stage :is(.atlas-tools, .atlas-panel) button, .atlas-menu > summary {
+/* The controls sit above the graph, so they never cover a character. */
+.atlas-tools { position: relative; z-index: 2; display: flex; align-self: center; gap: 0.4rem; margin-left: auto; }
+.atlas-tools button, .atlas-menu > summary {
   min-width: 44px;
   min-height: 44px;
   padding: 0 0.8rem;
@@ -125,14 +125,14 @@ main:focus { outline: none; }
   font: 700 0.84rem/1.2 var(--eigetsu-font-body);
   cursor: pointer;
 }
-.atlas-stage :is(.atlas-tools, .atlas-panel) button:hover, .atlas-menu > summary:hover { border-color: var(--eigetsu-focus); }
+.atlas-tools button:hover, .atlas-menu > summary:hover { border-color: var(--eigetsu-focus); }
 .atlas-tools > button[aria-label] { font-size: 1.15rem; }
-.atlas-menu { position: relative; }
-.atlas-legend { position: absolute; }
 .atlas-menu > summary { display: inline-flex; align-items: center; list-style: none; }
 .atlas-menu > summary::-webkit-details-marker { display: none; }
 .atlas-panel {
   position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
   width: min(17rem, calc(100vw - 1.5rem));
   padding: 0.85rem;
   border: 1px solid var(--eigetsu-border-default);
@@ -141,8 +141,7 @@ main:focus { outline: none; }
   box-shadow: var(--eigetsu-shadow-2);
   font-size: 0.8rem;
 }
-.atlas-tools .atlas-panel { top: calc(100% + 0.4rem); right: 0; display: grid; gap: 0.45rem; }
-.atlas-legend .atlas-panel { bottom: calc(100% + 0.4rem); left: 0; }
+#portraits .atlas-panel { display: grid; gap: 0.45rem; }
 .atlas-panel p { margin: 0.3rem 0 0; color: var(--eigetsu-text-secondary); }
 .atlas-panel p:empty { display: none; }
 .atlas-panel a { color: var(--eigetsu-text-link); }
@@ -154,7 +153,9 @@ main:focus { outline: none; }
 
 @media (max-width: 600px) {
   .atlas-head { padding-bottom: 0.5rem; }
-  .atlas-stage { height: max(24rem, calc(100svh - 13rem)); }
+  .atlas-tools { justify-content: space-between; width: 100%; margin: 0.4rem 0 0; }
+  .atlas-tools > button, .atlas-menu > summary { padding-inline: 0.6rem; }
+  .atlas-stage { height: max(24rem, calc(100svh - 16.2rem)); }
 }
 @media (forced-colors: active) {
   .edge-line { stroke: CanvasText; }

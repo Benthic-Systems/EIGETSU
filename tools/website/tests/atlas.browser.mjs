@@ -3,11 +3,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
 const site = fileURLToPath(new URL("../../../website/", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".json": "application/json" };
@@ -119,7 +120,14 @@ test("layout and themes hold at common sizes", { timeout: 45000 }, async () => {
     await page.locator("#legend summary").click();
     assert.equal(await page.locator("#legend li").count(), 8);
     const panel = await page.locator("#legend .atlas-panel").boundingBox(), area = await page.locator("#stage").boundingBox();
-    assert.ok(panel.x >= 0 && panel.y >= area.y && panel.x + panel.width <= width, `${width}px legend`);
+    assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= width, `${width}px legend`);
+    const tools = await page.locator(".atlas-tools").boundingBox();
+    assert.ok(tools.x >= 0 && tools.x + tools.width <= width && tools.y + tools.height <= area.y, `${width}px controls stay clear of the graph`);
+    // The centre and its closest ties are in view from the start.
+    for (const id of ["iori", "takeru"]) {
+      const face = await node(page, id).locator(".node-face").boundingBox();
+      assert.ok(face.x >= 0 && face.x + face.width <= width && face.y >= area.y && face.y + face.height <= area.y + area.height, `${width}px ${id}`);
+    }
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#legend").evaluate(e => e.open), false);
     assert.deepEqual(problems, []);
@@ -211,6 +219,90 @@ test("local portraits: one image, a folder, bad files, reload and removal", { ti
     await page.locator(".node.is-focus").waitFor();
     await page.waitForTimeout(300);
     assert.equal(await page.locator(".node-face img").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+    await context.close();
+  }
+});
+
+test("game portraits: folder input, picked image wins, removal, and the Asset Viewer's folder", { timeout: 45000 }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), "eigetsu-atlas-"));
+  const { archive, sheet } = syntheticArchive();
+  const { context, page, problems } = await open();
+  try {
+    // Only the list of sheets is replaced; the reader and the page are real.
+    await context.route("**/atlas/atlas-portraits.js", async route => {
+      const source = await readFile(join(site, "atlas/atlas-portraits.js"), "utf8");
+      await route.fulfill({ contentType: "text/javascript", body: source.replace("export const SHEETS = [", `export const SHEETS = ${JSON.stringify([sheet])};\nexport const REAL = [`) });
+    });
+    const status = text => page.waitForFunction(t => document.querySelector("#portrait-status").textContent.includes(t), text);
+    const colour = id => node(page, id).locator("img").evaluate(image => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const draw = canvas.getContext("2d");
+      draw.drawImage(image, 0, 0, 1, 1);
+      return [...draw.getImageData(0, 0, 1, 1).data].slice(0, 3).join();
+    });
+    await writeFile(join(folder, "other.txt"), "");
+    await page.locator("#portraits summary").click();
+    await page.locator("#game-input").setInputFiles(folder);
+    await status("No game files were found");
+    assert.equal(await page.locator(".node-face img").count(), 0);
+
+    await mkdir(join(folder, "b6e28c40"));
+    await writeFile(join(folder, "b6e28c40", sheet.archive), archive);
+    await page.locator("#game-input").setInputFiles(folder);
+    await status("2 of 37 portraits loaded");
+    await status("No verified portrait exists for");
+    assert.equal(await colour("iori"), "200,0,0");
+    assert.equal(await colour("takeru"), "0,200,0");
+    assert.equal(await node(page, "yui").locator(".node-face").textContent(), "YS");
+    assert.equal(await node(page, "yui").locator(".node-face").evaluate(e => getComputedStyle(e).borderTopStyle), "dashed");
+
+    const blue = Buffer.from((await page.evaluate(() => {
+      const canvas = document.createElement("canvas"), draw = canvas.getContext("2d");
+      draw.fillStyle = "#0000c8";
+      draw.fillRect(0, 0, 300, 300);
+      return canvas.toDataURL("image/png");
+    })).split(",")[1], "base64");
+    await page.locator("#image-input").setInputFiles({ name: "mine.png", mimeType: "image/png", buffer: blue });
+    await status("Portrait set for Miyamoto Iori");
+    await page.locator("#game-input").setInputFiles(folder);
+    await status("2 of 37 portraits loaded");
+    const mine = await colour("iori");
+    assert.notEqual(mine, "200,0,0", "a picked image is not replaced");
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll(".node-face img").length === 2);
+    assert.equal(await colour("iori"), mine);
+
+    // A folder remembered by the Asset Viewer. The browser's private file
+    // system gives a real directory handle without a picker.
+    await page.evaluate(async ([name, bytes]) => {
+      const game = await (await navigator.storage.getDirectory()).getDirectoryHandle("game", { create: true });
+      const file = await (await game.getDirectoryHandle("b6e28c40", { create: true })).getFileHandle(name, { create: true });
+      const writer = await file.createWritable();
+      await writer.write(new Uint8Array(bytes));
+      await writer.close();
+      const { createFolderStore, folderSnapshot } = await import("../viewer/folder-store.js");
+      const store = createFolderStore();
+      await store.save(folderSnapshot("game", []), game, (await store.state()).revision);
+    }, [sheet.archive, [...archive]]);
+    await page.locator("#portraits summary").click();
+    await page.locator("#clear-images").click();
+    await status("Portraits removed");
+    await page.reload();
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator(".node-face img").count(), 0, "removal is remembered");
+
+    await page.evaluate(() => new Promise((done, fail) => {
+      const request = indexedDB.deleteDatabase("eigetsu-atlas");
+      request.onsuccess = done;
+      request.onerror = fail;
+      request.onblocked = done;
+    }));
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll(".node-face img").length === 2);
     assert.deepEqual(problems, []);
   } finally {
     await rm(folder, { recursive: true, force: true });

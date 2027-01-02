@@ -101,6 +101,34 @@
   <div class="atlas-head">
     <h1>Character Atlas</h1>
     <p>Full story and DLC spoilers. Select a character to place them at the centre.</p>
+    <div class="atlas-tools">
+      <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button id="reset" type="button">Reset</button>
+      <details id="portraits" class="atlas-menu">
+        <summary>Portraits</summary>
+        <div class="atlas-panel">
+          <button id="pick-game" type="button">Choose game folder</button>
+          <button id="pick-image" type="button">Choose image for Iori</button>
+          <button id="pick-folder" type="button">Choose image folder</button>
+          <button id="clear-images" type="button" hidden>Remove portraits</button>
+          <p>Portraits come from your own copy of <cite>Fate/Samurai Remnant</cite>. Choose its installation folder. They stay in this browser.</p>
+          <p>You can also use your own images. In a folder, files match by character name, such as <code>miyamoto-iori.png</code>.</p>
+          <p id="portrait-status" role="status"></p>
+        </div>
+      </details>
+      <details id="legend" class="atlas-menu">
+        <summary>Legend</summary>
+        <div class="atlas-panel">
+          <ul id="legend-list"></ul>
+          <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Hover a line for its source.</p>
+          <p>Initials in a dashed ring mean there is no verified portrait.</p>
+        </div>
+      </details>
+      <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+      <input id="game-input" type="file" webkitdirectory multiple hidden>
+      <input id="folder-input" type="file" webkitdirectory multiple hidden>
+    </div>
   </div>
   <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
     <p id="atlas-help" class="sr-only">Each character is a button. Activating one makes that character the centre. Arrow keys pan, plus and minus zoom, and 0 resets while the graph has focus.</p>
@@ -109,30 +137,6 @@
       <div id="labels" class="atlas-labels" aria-hidden="true"></div>
       <div id="nodes" class="atlas-nodes"></div>
     </div>
-    <div class="atlas-tools" data-atlas-ui>
-      <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
-      <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
-      <button id="reset" type="button">Reset</button>
-      <details id="portraits" class="atlas-menu">
-        <summary>Portraits</summary>
-        <div class="atlas-panel">
-          <button id="pick-image" type="button">Choose image for Iori</button>
-          <button id="pick-folder" type="button">Choose image folder</button>
-          <button id="clear-images" type="button" hidden>Remove portraits</button>
-          <p>Use image files you are allowed to use. They stay in this browser. In a folder, files match by character name, such as <code>miyamoto-iori.png</code>.</p>
-          <p id="portrait-status" role="status"></p>
-        </div>
-      </details>
-      <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
-      <input id="folder-input" type="file" webkitdirectory multiple hidden>
-    </div>
-    <details id="legend" class="atlas-menu atlas-legend" data-atlas-ui>
-      <summary>Legend</summary>
-      <div class="atlas-panel">
-        <ul id="legend-list"></ul>
-        <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Hover a line for its source.</p>
-      </div>
-    </details>
     <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
   </section>
   <p id="announce" class="sr-only" role="status"></p>

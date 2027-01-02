@@ -16,7 +16,6 @@ let focus = DEFAULT_FOCUS;
 let layout = null;
 let shown = new Map();          // positions on screen, also mid-animation
 let view = { x: 0, y: 0, scale: 1 };
-const tools = stage.querySelector(".atlas-tools");
 let home = view;                // the framing used for a fresh layout
 let animation = 0;
 
@@ -221,28 +220,27 @@ function highlight(id, single = null) {
 }
 
 // ---- Pan and zoom -------------------------------------------------------
-function bounds() {
-  const points = [...layout.position.values()];
+function bounds(reach = Infinity) {
+  const points = [...layout.position].filter(([id]) => layout.level.get(id) <= reach).map(([, p]) => p);
   return {
     l: Math.min(...points.map(p => p.x)) - 62, r: Math.max(...points.map(p => p.x)) + 62,
     t: Math.min(...points.map(p => p.y)) - 40, b: Math.max(...points.map(p => p.y)) + 84,
   };
 }
-const fitScale = () => {
-  const box = bounds();
+const fitScale = (box = bounds()) => {
   return Math.min(stage.clientWidth / (box.r - box.l), stage.clientHeight / (box.b - box.t));
 };
-// Show everyone when names stay readable; otherwise centre on the focus and
-// let the outer cast be reached by panning or zooming out.
+// Show everyone when names stay readable, or else the direct relationships.
+// When even those do not fit, the focus is centred and the rest is reached by
+// panning or zooming out.
 function framing() {
-  const fit = fitScale(), readable = stage.clientWidth < 700 ? 0.78 : 0.82;
-  const scale = Math.min(1.15, Math.max(fit, readable));
-  const box = bounds(), all = fit >= readable;
+  const readable = 0.78;
+  const box = [bounds(), bounds(1)].find(b => fitScale(b) >= readable);
+  const scale = box ? Math.min(1.15, fitScale(box)) : readable;
   return {
     scale,
-    x: stage.clientWidth / 2 - (all ? (box.l + box.r) / 2 : 0) * scale,
-    // A cropped view is centred in the space below the toolbar.
-    y: all ? stage.clientHeight / 2 - (box.t + box.b) / 2 * scale : (stage.clientHeight + tools.offsetTop + tools.offsetHeight) / 2 - 10 * scale,
+    x: stage.clientWidth / 2 - (box ? (box.l + box.r) / 2 : 0) * scale,
+    y: stage.clientHeight / 2 - (box ? (box.t + box.b) / 2 : 10) * scale,
   };
 }
 function setView({ x, y, scale }) {
@@ -278,7 +276,7 @@ const local = event => { const r = stage.getBoundingClientRect(); return { x: ev
 const spread = () => { const [a, b] = [...pointers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
 
 stage.addEventListener("pointerdown", event => {
-  if (event.target.closest("[data-atlas-ui]") || (event.pointerType === "mouse" && event.button !== 0)) return;
+  if (event.pointerType === "mouse" && event.button !== 0) return;
   if (!pointers.size) { travelled = 0; dragged = false; }
   pointers.set(event.pointerId, local(event));
 });
@@ -309,13 +307,13 @@ stage.addEventListener("click", event => {
   dragged = false;
 }, true);
 stage.addEventListener("wheel", event => {
-  if (event.target.closest("[data-atlas-ui]") || stage.classList.contains("is-moving")) return;
+  if (stage.classList.contains("is-moving")) return;
   event.preventDefault();
   const { x, y } = local(event);
   zoom(Math.exp(-Math.max(-120, Math.min(120, event.deltaY * (event.deltaMode ? 30 : 1))) * 0.0018), x, y);
 }, { passive: false });
 stage.addEventListener("keydown", event => {
-  if (event.target.closest("[data-atlas-ui]") || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
   const act = {
     ArrowLeft: () => pan(60, 0), ArrowRight: () => pan(-60, 0), ArrowUp: () => pan(0, 60), ArrowDown: () => pan(0, -60),
     "+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": reset,
@@ -342,6 +340,7 @@ document.addEventListener("keydown", event => {
 // Chosen images are kept as blobs in this browser only.
 const MAX_BYTES = 24 * 1024 * 1024, MAX_FILES = 5000, MAX_DEPTH = 4;
 const urls = new Map();
+const chosen = new Set();       // characters whose image the visitor picked
 const say = text => { $("portrait-status").textContent = text; };
 
 const database = new Promise((resolve, reject) => {
@@ -360,11 +359,15 @@ async function store(mode, work) {
   });
 }
 
+function countPortraits() {
+  $("clear-images").hidden = urls.size === 0;
+  stage.classList.toggle("has-portraits", urls.size > 0);
+}
 function showInitials(id) {
   nodes.get(id).face.replaceChildren(byId.get(id).initials);
   if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
   urls.delete(id);
-  $("clear-images").hidden = urls.size === 0;
+  countPortraits();
 }
 async function showPortrait(id, blob) {
   if (blob.size > MAX_BYTES) return false;
@@ -377,11 +380,12 @@ async function showPortrait(id, blob) {
   showInitials(id);
   urls.set(id, url);
   nodes.get(id).face.replaceChildren(image);
-  $("clear-images").hidden = false;
+  countPortraits();
   return true;
 }
 async function adopt(id, file) {
   if (!await showPortrait(id, file)) return false;
+  chosen.add(id);
   try { await store("readwrite", table => table.put(file, id)); return true; } catch { return "visit"; }
 }
 
@@ -404,6 +408,65 @@ async function useFolder(files) {
     visit ? "They could not be saved for the next visit." : "",
   ].filter(Boolean).join(" "));
 }
+
+// ---- Portraits from the game folder ---------------------------------------
+// Kept under "game/<id>", so an image the visitor picked always wins.
+const GAME = "game/", REMOVED = "game-removed";
+const list = ids => ids.map(id => nameOf(byId.get(id))).join(", ");
+
+async function useGame(open) {
+  say("Reading portraits from the game files…");
+  const { readPortraits, SHEETS } = await import("./atlas-portraits.js");
+  let used = 0, visit = false;
+  const { missing, changed } = await readPortraits(open, async (id, { side, pixels }) => {
+    const canvas = el("canvas");
+    canvas.width = canvas.height = side;
+    canvas.getContext("2d").putImageData(new ImageData(pixels, side), 0, 0);
+    const blob = await new Promise(done => canvas.toBlob(done));
+    if (!chosen.has(id) && !await showPortrait(id, blob)) return;
+    used++;
+    try { await store("readwrite", table => table.put(blob, GAME + id)); } catch { visit = true; }
+  });
+  if (used) store("readwrite", table => table.delete(REMOVED)).catch(() => {});
+  const known = new Set(SHEETS.flatMap(sheet => Object.keys(sheet.sprites)));
+  const without = CHARACTERS.filter(c => !known.has(c.id)).map(c => c.id);
+  say(!used && !changed.length ? "No game files were found there. Choose the folder that holds FateSamuraiRemnant.exe." : [
+    `${used} of ${CHARACTERS.length} portraits loaded from the game files.`,
+    changed.length ? `Skipped, because this game version differs from the one checked: ${list(changed)}.` : "",
+    missing.length ? `Not in this folder: ${list(missing)}.` : "",
+    `No verified portrait exists for ${list(without)}.`,
+    visit ? "They could not be saved for the next visit." : "",
+  ].filter(Boolean).join(" "));
+  return used;
+}
+// Opens archives by exact name. The rest of the folder is never listed.
+async function archiveOpener(handle) {
+  const { ARCHIVE_FOLDER } = await import("./atlas-portraits.js");
+  const folder = await handle.getDirectoryHandle(ARCHIVE_FOLDER).catch(() => handle);
+  return name => folder.getFileHandle(name).then(file => file.getFile()).catch(() => null);
+}
+// The game folder the visitor asked the Asset Viewer to remember, if any.
+async function rememberedGame() {
+  try {
+    const { createFolderStore, folderPermission } = await import("../viewer/folder-store.js");
+    const handle = (await createFolderStore().state()).record?.handle;
+    return handle && await folderPermission(handle) === "granted" ? handle : null;
+  } catch { return null; }
+}
+$("pick-game").addEventListener("click", async () => {
+  if (typeof showDirectoryPicker !== "function") { $("game-input").click(); return; }
+  try {
+    await useGame(await archiveOpener(await showDirectoryPicker({ mode: "read", id: "eigetsu-game" })));
+  } catch (error) {
+    if (error.name !== "AbortError") say("That folder could not be read.");
+  }
+});
+$("game-input").addEventListener("change", async event => {
+  const { ARCHIVE_FOLDER } = await import("./atlas-portraits.js");
+  const files = [...event.target.files];
+  event.target.value = "";
+  await useGame(async name => files.find(file => file.webkitRelativePath.endsWith(`${ARCHIVE_FOLDER}/${name}`)) ?? null);
+});
 
 async function folderFiles(handle, depth = 0, found = []) {
   for await (const [name, child] of handle.entries()) {
@@ -441,19 +504,25 @@ $("folder-input").addEventListener("change", async event => {
 });
 $("clear-images").addEventListener("click", async () => {
   for (const id of [...urls.keys()]) showInitials(id);
-  try { await store("readwrite", table => table.clear()); say("Portraits removed."); }
+  chosen.clear();
+  try { await store("readwrite", table => { table.clear(); return table.put(true, REMOVED); }); say("Portraits removed."); }
   catch { say("Portraits hidden. Saved copies could not be removed."); }
   $("pick-image").focus();
 });
 
 async function restorePortraits() {
   try {
-    const ids = await store("readonly", table => table.getAllKeys());
-    for (const id of ids) {
-      if (!byId.has(id)) continue;
-      const blob = await store("readonly", table => table.get(id));
-      if (blob && !urls.has(id)) await showPortrait(id, blob);
+    const keys = await store("readonly", table => table.getAllKeys());
+    for (const c of CHARACTERS) {
+      const key = [c.id, GAME + c.id].find(k => keys.includes(k));
+      const blob = key && await store("readonly", table => table.get(key));
+      if (!blob || urls.has(c.id)) continue;
+      if (key === c.id) chosen.add(c.id);
+      await showPortrait(c.id, blob);
     }
+    if (keys.includes(REMOVED) || keys.some(key => key.startsWith(GAME))) return;
+    const handle = await rememberedGame();
+    if (handle) await useGame(await archiveOpener(handle));
   } catch { /* storage is unavailable; initials remain */ }
 }
 
