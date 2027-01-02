@@ -156,7 +156,7 @@ function passesBehind(p, q, others) {
     const t = ((o.x - p.x) * dx + (o.y - p.y) * dy) / square;
     if (t <= 0 || t >= 1) continue;
     const gap = span(p.x + t * dx - o.x, p.y + t * dy - o.y);
-    if (gap < 48) cost += (48 - gap) * 5;
+    if (gap < 56) cost += (56 - gap) * 5;
   }
   return cost;
 }
@@ -186,12 +186,12 @@ export const pointAt = ({ p, q, c }, t) => ({
 });
 
 // How deeply a line runs into the portrait discs of uninvolved characters.
-export function obstruction(edge, bend, position, radius = 38) {
+export function obstruction(edge, bend, position, radius = 46) {
   const line = bow(position.get(edge.a), position.get(edge.b), bend);
   let sum = 0;
   for (const [id, o] of position) {
     if (id === edge.a || id === edge.b) continue;
-    const reach = o.x === 0 && o.y === 0 ? radius + 18 : radius;
+    const reach = o.x === 0 && o.y === 0 ? radius + 20 : radius;
     let nearest = Infinity;
     for (let i = 1; i < 40; i++) {
       const at = pointAt(line, i / 40);
@@ -234,7 +234,7 @@ export const fileKey = value => value.normalize("NFKD").toLowerCase().replace(IM
 export function matchPortraits(characters, names) {
   const owners = new Map();
   for (const c of characters) {
-    for (const key of new Set([c.id, c.name, c.short ?? c.id, ...c.aliases].map(fileKey))) {
+    for (const key of new Set([c.id, c.name, ...c.aliases].map(fileKey))) {
       if (!owners.has(key)) owners.set(key, new Set());
       owners.get(key).add(c.id);
     }

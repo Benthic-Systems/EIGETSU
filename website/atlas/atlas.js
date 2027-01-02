@@ -8,6 +8,7 @@ const $ = id => document.getElementById(id);
 const stage = $("stage"), world = $("world");
 const SVG = "http://www.w3.org/2000/svg";
 const byId = new Map(CHARACTERS.map(c => [c.id, c]));
+const shortOf = c => c.short ?? c.name;
 const nameOf = c => c.tag ? `${c.name} (${c.tag})` : c.name;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const MAX_SCALE = 2.2;
@@ -37,12 +38,12 @@ const nodes = new Map(CHARACTERS.map(c => {
   button.type = "button";
   button.dataset.id = c.id;
   const face = el("span", "node-face", c.initials);
-  button.append(face, el("span", "node-name", nameOf(c)), el("span", "node-role", c.role));
+  button.append(face, el("span", "node-name", shortOf(c)));
   button.addEventListener("click", () => refocus(c.id));
-  button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") highlight(c.id); });
-  button.addEventListener("pointerleave", () => highlight(null));
-  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { highlight(c.id); reveal(c.id); } });
-  button.addEventListener("blur", () => highlight(null));
+  button.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") hover(c.id); });
+  button.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") hover(null); });
+  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) { reveal(c.id); hover(c.id); } });
+  button.addEventListener("blur", () => hover(null));
   return [c.id, { button, face }];
 }));
 
@@ -50,25 +51,10 @@ const edges = RELATIONSHIPS.map(data => {
   const scope = scopeText(data, ROUTES);
   const group = svg("g", { class: scope ? "edge is-scoped" : "edge", "data-type": data.type, "data-id": data.id });
   const line = svg("path", { class: "edge-line" });
-  const hit = svg("path", { class: "edge-hit" });
-  const title = svg("title", {});
-  const sources = data.sources.map(id => SOURCES[id].title + (id === "game-text" ? ` (${data.where})` : "")).join("; ");
-  const summary = `${nameOf(byId.get(data.a))} and ${nameOf(byId.get(data.b))}: ${data.label}${scope ? ` (${scope})` : ""}\n${data.note}\nSource: ${sources}`;
-  title.textContent = summary;
-  hit.append(title);
-  group.append(line, hit);
+  group.append(line);
   $("edges").append(group);
-  const label = el("span", "edge-label", data.label);
-  label.dataset.type = data.type;
-  label.title = summary;
-  if (scope) label.append(el("small", "", scope));
-  $("labels").append(label);
-  const edge = { data, scope, group, line, hit, label, bend: 0 };
-  for (const target of [group, label]) {
-    target.addEventListener("pointerenter", () => highlight(null, edge));
-    target.addEventListener("pointerleave", () => highlight(null));
-  }
-  return edge;
+  const sources = data.sources.map(id => SOURCES[id].title + (id === "game-text" ? ` (${data.where})` : "")).join("; ");
+  return { data, scope, group, line, bend: 0, evidence: `${data.note} Source: ${sources}.` };
 });
 for (const [type, name] of [...Object.entries(RELATION_TYPES), ["scoped", "One route or DLC only"]]) {
   const item = el("li");
@@ -87,47 +73,12 @@ function draw() {
   for (const [id, { button }] of nodes) {
     const { x, y } = shown.get(id);
     // The disc, not the whole button, sits on the graph point.
-    button.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${id === focus ? -48 : -32}px)`;
+    button.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${id === focus ? -60 : -40}px)`;
   }
   for (const edge of edges) {
     const { p, q, c } = curve(edge);
     const d = `M${p.x.toFixed(1)} ${p.y.toFixed(1)}Q${c.x.toFixed(1)} ${c.y.toFixed(1)} ${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
     edge.line.setAttribute("d", d);
-    edge.hit.setAttribute("d", d);
-  }
-}
-
-// Every relationship keeps its label unless the label would cover a character
-// or another label; those appear when the character or line is highlighted.
-function placeLabels() {
-  const taken = [];
-  for (const [id, { button }] of nodes) {
-    const { x, y } = shown.get(id), top = id === focus ? 48 : 32;
-    const half = button.offsetWidth / 2;
-    taken.push({ l: x - top, r: x + top, t: y - top, b: y + top });
-    taken.push({ l: x - half + 6, r: x + half - 6, t: y + top, b: y - top + button.offsetHeight });
-  }
-  const overlap = box => taken.reduce((sum, o) =>
-    sum + Math.max(0, Math.min(box.r, o.r) - Math.max(box.l, o.l)) * Math.max(0, Math.min(box.b, o.b) - Math.max(box.t, o.t)), 0);
-  const direct = edge => edge.data.a === focus || edge.data.b === focus;
-  const size = edge => { const { p, q } = curve(edge); return Math.hypot(p.x - q.x, p.y - q.y); };
-  const order = [...edges].sort((m, n) => direct(n) - direct(m) || size(m) - size(n));
-  for (const edge of order) {
-    const line = curve(edge);
-    const w = edge.label.offsetWidth / 2 + 2, h = edge.label.offsetHeight / 2 + 2;
-    const reversed = edge.data.b === focus;
-    let best = null;
-    for (const step of [0.55, 0.6, 0.5, 0.65, 0.45, 0.7, 0.4, 0.75, 0.35, 0.3, 0.8, 0.25]) {
-      const at = pointAt(line, reversed ? 1 - step : step);
-      const box = { l: at.x - w, r: at.x + w, t: at.y - h, b: at.y + h };
-      const cost = overlap(box);
-      if (!best || cost < best.cost) best = { at, box, cost };
-      if (cost === 0) break;
-    }
-    const crowded = best.cost > (direct(edge) ? 260 : 0);
-    edge.label.style.transform = `translate(${best.at.x}px, ${best.at.y}px) translate(-50%, -50%)`;
-    edge.label.classList.toggle("is-crowded", crowded);
-    if (!crowded) taken.push(best.box);
   }
 }
 
@@ -141,18 +92,19 @@ function describe() {
     const c = byId.get(id);
     const links = directEdges(id).filter(edge => edge.data.a === focus || edge.data.b === focus);
     const detail = id === focus ? "Current centre"
-      : links.length ? `${links.map(edge => edge.label.firstChild.data + (edge.scope ? `, ${edge.scope}` : "")).join("; ")}, with ${nameOf(byId.get(focus))}`
+      : links.length ? `${links.map(edge => edge.data.label + (edge.scope ? `, ${edge.scope}` : "")).join("; ")}, with ${nameOf(byId.get(focus))}`
       : `Linked to ${directEdges(id).map(edge => nameOf(byId.get(edge.data.a === id ? edge.data.b : edge.data.a))).join(", ")}`;
-    button.setAttribute("aria-label", `${nameOf(c)}, ${c.role}. ${detail}`);
+    const full = `${nameOf(c)}, ${c.role}`;
+    button.setAttribute("aria-label", `${full.includes(shortOf(c)) ? "" : `${shortOf(c)}: `}${full}. ${detail}`);
+    if (links.length) button.setAttribute("aria-description", links.map(edge => edge.evidence).join(" "));
+    else button.removeAttribute("aria-description");
     button.classList.toggle("is-focus", id === focus);
     if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
   }
   for (const edge of edges) {
-    const direct = edge.data.a === focus || edge.data.b === focus;
-    edge.group.classList.toggle("is-direct", direct);
-    edge.label.classList.toggle("is-direct", direct);
+    edge.group.classList.toggle("is-direct", edge.data.a === focus || edge.data.b === focus);
   }
-  $("pick-image").textContent = `Choose image for ${byId.get(focus).short ?? nameOf(byId.get(focus))}`;
+  $("pick-image").textContent = `Choose image for ${shortOf(byId.get(focus))}`;
 }
 
 // Tab order follows the graph: the centre, then each ring clockwise.
@@ -173,7 +125,8 @@ function arrange({ animate = false } = {}) {
   for (const edge of edges) edge.bend = bends.get(edge.data.id);
   describe();
   orderNodes();
-  highlight(null);
+  pinned = null;
+  hover(null);
   home = framing();
   cancelAnimationFrame(animation);
   const finish = () => {
@@ -181,7 +134,6 @@ function arrange({ animate = false } = {}) {
     stage.classList.remove("is-moving");
     setView(home);
     draw();
-    placeLabels();
   };
   if (!animate || reduced.matches) { finish(); return; }
   const from = new Map(shown), start = performance.now(), fromView = view;
@@ -209,14 +161,76 @@ function refocus(id) {
   $("announce").textContent = `${nameOf(byId.get(id))} is now the centre, with ${count} direct ${count === 1 ? "relationship" : "relationships"}.`;
 }
 
-function highlight(id, single = null) {
-  const on = id || single;
-  stage.classList.toggle("has-hover", Boolean(on));
-  for (const edge of edges) {
-    const lit = edge === single || (id && (edge.data.a === id || edge.data.b === id));
-    edge.group.classList.toggle("is-lit", Boolean(lit));
-    edge.label.classList.toggle("is-lit", Boolean(lit));
+// ---- One relationship at a time -----------------------------------------
+// Lines carry no text of their own. Pointing at a line, or at a character
+// linked to the centre, names that one relationship. Selecting a line also
+// shows its evidence until something else is selected.
+const relation = $("relation");
+let named = null, pinned = null;
+
+function hover(id, single = null) {
+  const between = id && id !== focus
+    ? directEdges(id).filter(edge => edge.data.a === focus || edge.data.b === focus).sort((m, n) => Boolean(m.scope) - Boolean(n.scope))[0] : null;
+  named = pinned ?? single ?? between ?? null;
+  const on = pinned ?? single;
+  stage.classList.toggle("has-hover", Boolean(on || id));
+  for (const edge of edges) edge.group.classList.toggle("is-lit", on ? edge === on : Boolean(id) && (edge.data.a === id || edge.data.b === id));
+  relation.hidden = !named;
+  relation.classList.toggle("is-pinned", Boolean(pinned));
+  if (!named) return;
+  const { data, scope, evidence } = named;
+  relation.dataset.type = data.type;
+  relation.dataset.id = data.id;
+  relation.replaceChildren(el("strong", "", data.label));
+  if (scope) relation.append(el("small", "", scope));
+  if (pinned) relation.prepend(el("span", "", `${nameOf(byId.get(data.a))} and ${nameOf(byId.get(data.b))}`));
+  if (pinned) relation.append(el("p", "", evidence));
+  placeRelation();
+}
+function pin(edge) {
+  pinned = edge;
+  hover(null);
+  if (edge) $("announce").textContent = `${nameOf(byId.get(edge.data.a))} and ${nameOf(byId.get(edge.data.b))}: ${edge.data.label}${edge.scope ? `, ${edge.scope}` : ""}. ${edge.evidence}`;
+}
+
+// On the line, or beside it for the larger evidence, where it covers the
+// fewest portraits and above all not the two it describes. Always on the stage.
+function placeRelation() {
+  if (!named) return;
+  const w = relation.offsetWidth / 2, h = relation.offsetHeight / 2;
+  const keep = (value, half, size) => Math.max(half + 8, Math.min(size - half - 8, value));
+  let best = null;
+  const beside = pinned ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]] : [];
+  for (const t of [0.5, 0.42, 0.58, 0.34, 0.66]) for (const [right, down] of [[0, 0], ...beside]) {
+    const at = pointAt(curve(named), t);
+    const x = keep(at.x * view.scale + view.x + right * (w + 14), w, stage.clientWidth), y = keep(at.y * view.scale + view.y + down * (h + 14), h, stage.clientHeight);
+    let cost = 0;
+    for (const [id, p] of shown) {
+      const r = (id === focus ? 60 : 40) * view.scale;
+      const dx = w + r - Math.abs(p.x * view.scale + view.x - x), dy = h + r - Math.abs(p.y * view.scale + view.y - y);
+      if (dx > 0 && dy > 0) cost += dx * dy * (id === named.data.a || id === named.data.b ? 8 : 1);
+    }
+    if (!best || cost < best.cost) best = { x, y, cost };
   }
+  relation.style.transform = `translate(${best.x}px, ${best.y}px) translate(-50%, -50%)`;
+}
+
+// The line nearest the pointer, with a wider reach for fingers.
+function edgeAt(event) {
+  const point = local(event), x = (point.x - view.x) / view.scale, y = (point.y - view.y) / view.scale;
+  let found = null, nearest = (event.pointerType === "mouse" ? 9 : 22) / view.scale;
+  for (const edge of edges) {
+    const line = curve(edge);
+    let from = line.p;
+    for (let i = 1; i <= 24; i++) {
+      const to = pointAt(line, i / 24), dx = to.x - from.x, dy = to.y - from.y;
+      const t = Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+      const gap = Math.hypot(from.x + t * dx - x, from.y + t * dy - y);
+      if (gap < nearest) { nearest = gap; found = edge; }
+      from = to;
+    }
+  }
+  return found;
 }
 
 // ---- Pan and zoom -------------------------------------------------------
@@ -224,7 +238,7 @@ function bounds(reach = Infinity) {
   const points = [...layout.position].filter(([id]) => layout.level.get(id) <= reach).map(([, p]) => p);
   return {
     l: Math.min(...points.map(p => p.x)) - 62, r: Math.max(...points.map(p => p.x)) + 62,
-    t: Math.min(...points.map(p => p.y)) - 40, b: Math.max(...points.map(p => p.y)) + 84,
+    t: Math.min(...points.map(p => p.y)) - 66, b: Math.max(...points.map(p => p.y)) + 76,
   };
 }
 const fitScale = (box = bounds()) => {
@@ -234,7 +248,7 @@ const fitScale = (box = bounds()) => {
 // When even those do not fit, the focus is centred and the rest is reached by
 // panning or zooming out.
 function framing() {
-  const readable = 0.78;
+  const readable = stage.clientWidth < 700 ? 0.68 : 0.78;
   const box = [bounds(), bounds(1)].find(b => fitScale(b) >= readable);
   const scale = box ? Math.min(1.15, fitScale(box)) : readable;
   return {
@@ -252,6 +266,7 @@ function setView({ x, y, scale }) {
     y: Math.min(h / 2 - box.t * scale, Math.max(h / 2 - box.b * scale, y)),
   };
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+  placeRelation();
 }
 function zoom(factor, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
   const scale = Math.min(MAX_SCALE, Math.max(Math.min(0.3, fitScale()), view.scale * factor));
@@ -281,6 +296,11 @@ stage.addEventListener("pointerdown", event => {
   pointers.set(event.pointerId, local(event));
 });
 stage.addEventListener("pointermove", event => {
+  if (event.pointerType === "mouse" && !event.buttons && !pinned && !event.target.closest(".node") && !stage.classList.contains("is-moving")) {
+    const edge = edgeAt(event);
+    stage.classList.toggle("on-line", Boolean(edge));
+    if (edge !== named) hover(null, edge);
+  }
   const before = pointers.get(event.pointerId);
   if (!before || stage.classList.contains("is-moving")) return;
   const now = local(event);
@@ -306,6 +326,12 @@ stage.addEventListener("click", event => {
   if (dragged && event.detail > 0) { event.preventDefault(); event.stopPropagation(); }
   dragged = false;
 }, true);
+stage.addEventListener("click", event => {
+  if (event.target.closest(".node, .relation") || stage.classList.contains("is-moving")) return;
+  const edge = edgeAt(event);
+  pin(edge === pinned ? null : edge);
+});
+stage.addEventListener("pointerleave", () => { if (!stage.contains(document.activeElement) || !document.activeElement.matches(".node:focus-visible")) hover(null); });
 stage.addEventListener("wheel", event => {
   if (stage.classList.contains("is-moving")) return;
   event.preventDefault();
@@ -317,6 +343,7 @@ stage.addEventListener("keydown", event => {
   const act = {
     ArrowLeft: () => pan(60, 0), ArrowRight: () => pan(-60, 0), ArrowUp: () => pan(0, 60), ArrowDown: () => pan(0, -60),
     "+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": reset,
+    i: () => { const id = event.target.dataset.id; if (id) { const edge = pinned ? null : named; pin(edge); hover(id); } },
   }[event.key];
   if (act) { event.preventDefault(); act(); }
 });
@@ -333,6 +360,7 @@ const menus = [$("portraits"), $("legend")];
 document.addEventListener("pointerdown", event => { for (const menu of menus) if (!menu.contains(event.target)) menu.open = false; });
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
+  if (pinned) pin(null);
   for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
 });
 
@@ -530,8 +558,6 @@ async function restorePortraits() {
 stage.tabIndex = 0;
 shown = new Map(CHARACTERS.map(c => [c.id, { x: 0, y: 0 }]));
 arrange();
-// Text sizes change once the site fonts arrive.
-document.fonts?.ready.then(() => { if (!stage.classList.contains("is-moving")) placeLabels(); });
 let size = `${stage.clientWidth}x${stage.clientHeight}`;
 new ResizeObserver(() => {
   const next = `${stage.clientWidth}x${stage.clientHeight}`;

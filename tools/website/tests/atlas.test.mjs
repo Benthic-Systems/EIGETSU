@@ -35,6 +35,9 @@ test("the seven original pairs are the only unscoped contracts", () => {
 });
 
 test("identities stay distinct", () => {
+  const labels = CHARACTERS.map(c => c.short ?? c.name);
+  assert.equal(new Set(labels).size, labels.length, "graph labels are unique");
+  for (const label of labels) assert.ok(label.length <= 16, label);
   assert.equal(between("iori", "musashi-teacher")[0].type, "family");
   assert.notEqual(between("iori", "musashi-berserker")[0].type, "family");
   assert.equal(between("musashi-teacher", "musashi-berserker")[0].type, "origin");
@@ -69,12 +72,12 @@ for (const [shape, stretch] of [["wide", { stretchX: 1.75, stretchY: 1 }], ["tal
       for (const [id] of points) assert.equal(level.get(id), distance.get(id));
       for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
         const gap = Math.hypot(points[i][1].x - points[j][1].x, points[i][1].y - points[j][1].y);
-        assert.ok(gap > 76, `${c.id}: ${points[i][0]} and ${points[j][0]} are ${gap.toFixed(0)}px apart`);
+        assert.ok(gap > 110, `${c.id}: ${points[i][0]} and ${points[j][0]} are ${gap.toFixed(0)}px apart`);
       }
       // A line through another portrait would suggest a link that is not there.
       const bends = chooseBends(RELATIONSHIPS, position);
       for (const e of RELATIONSHIPS) {
-        const depth = obstruction(e, bends.get(e.id), position, 32);
+        const depth = obstruction(e, bends.get(e.id), position, 40);
         assert.ok(depth <= 12, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
       }
     }
@@ -88,7 +91,7 @@ test("the layout is deterministic", () => {
 
 test("portrait files match exact names and never guess", () => {
   const { matched, ambiguous } = matchPortraits(CHARACTERS, ["Miyamoto Iori.png", "cu-chulainn.webp", "Cú Chulainn.png",
-    "Saber.jpg", "Miyamoto Musashi.png", "musashi-teacher.png", "iori-old.png", "notes.txt", "kaya.svg"]);
+    "Saber.jpg", "Miyamoto Musashi.png", "musashi-teacher.png", "iori-old.png", "Musashi.png", "notes.txt", "kaya.svg"]);
   assert.deepEqual([...matched], [["iori", "Miyamoto Iori.png"], ["cu-chulainn", "cu-chulainn.webp"], ["takeru", "Saber.jpg"], ["musashi-teacher", "musashi-teacher.png"]]);
   assert.deepEqual(ambiguous, ["Cú Chulainn.png", "Miyamoto Musashi.png"]);
 });

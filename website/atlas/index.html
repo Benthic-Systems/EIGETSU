@@ -100,7 +100,7 @@
 <main id="main" tabindex="-1">
   <div class="atlas-head">
     <h1>Character Atlas</h1>
-    <p>Full story and DLC spoilers. Select a character to place them at the centre.</p>
+    <p>Full spoilers. Select a character to centre them, or a line for details.</p>
     <div class="atlas-tools">
       <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
       <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
@@ -121,7 +121,7 @@
         <summary>Legend</summary>
         <div class="atlas-panel">
           <ul id="legend-list"></ul>
-          <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Hover a line for its source.</p>
+          <p>Selected relationships only. Sources: <a href="https://www.koeitecmoamerica.com/fate-sr/characters/" rel="noopener noreferrer" target="_blank">official site</a> and <a href="https://typemoon.fandom.com/wiki/Encyclopedia/FSR" rel="noopener noreferrer" target="_blank">Logbook transcription</a>, with wiki articles for some supporting and DLC links. Select a line for its evidence.</p>
           <p>Initials in a dashed ring mean there is no verified portrait.</p>
         </div>
       </details>
@@ -131,12 +131,12 @@
     </div>
   </div>
   <section id="stage" class="atlas-stage" aria-label="Character relationship graph" aria-describedby="atlas-help">
-    <p id="atlas-help" class="sr-only">Each character is a button. Activating one makes that character the centre. Arrow keys pan, plus and minus zoom, and 0 resets while the graph has focus.</p>
+    <p id="atlas-help" class="sr-only">Each character is a button. Activating one makes that character the centre. Arrow keys pan, plus and minus zoom, and 0 resets while the graph has focus. On a character linked to the centre, I shows the evidence for the link.</p>
     <div id="world" class="atlas-world">
       <svg id="edges" class="atlas-edges" aria-hidden="true" focusable="false"></svg>
-      <div id="labels" class="atlas-labels" aria-hidden="true"></div>
       <div id="nodes" class="atlas-nodes"></div>
     </div>
+    <div id="relation" class="atlas-relation" aria-hidden="true" hidden></div>
     <noscript><p class="atlas-noscript">The Character Atlas needs JavaScript to draw the graph.</p></noscript>
   </section>
   <p id="announce" class="sr-only" role="status"></p>

@@ -309,3 +309,86 @@ test("game portraits: folder input, picked image wins, removal, and the Asset Vi
     await context.close();
   }
 });
+
+// A point on a line that is clear of portraits, in page coordinates.
+const onLine = (page, id) => page.evaluate(id => {
+  const line = document.querySelector(`.edge[data-id="${id}"] path`), matrix = line.getScreenCTM(), length = line.getTotalLength();
+  const at = line.getPointAtLength(length * 0.55);
+  return [at.x * matrix.a + matrix.e, at.y * matrix.d + matrix.f];
+}, id);
+
+test("the graph is quiet until one relationship is pointed at or selected", { timeout: 45000 }, async () => {
+  const { context, page, problems } = await open();
+  const relation = page.locator("#relation");
+  const words = () => page.locator("#stage").evaluate(stage => stage.innerText.split("\n").map(t => t.trim()).filter(Boolean).length);
+  await page.mouse.move(5, 5);
+  const quiet = await words();
+  assert.ok(quiet <= 37 * 2 + 1, `only names and initials show, not ${quiet} texts`);
+  assert.equal(await relation.isVisible(), false);
+  assert.equal(await page.locator("#edges text, #edges title").count(), 0);
+  assert.ok(await page.locator(".edge.is-scoped").count() > 10, "route and DLC lines stay dashed");
+
+  await node(page, "kaya").locator(".node-face").hover();
+  assert.equal(await relation.innerText(), "Adoptive siblings");
+  await node(page, "takeru").locator(".node-face").hover();
+  assert.equal(await relation.innerText(), "Master and Servant", "the link that holds everywhere comes first");
+  await page.mouse.move(5, 5);
+  assert.equal(await relation.isVisible(), false);
+
+  const spot = await onLine(page, "iori-kaya");
+  await page.mouse.move(...spot);
+  assert.equal(await relation.innerText(), "Adoptive siblings");
+  await page.mouse.click(...spot);
+  assert.match(await relation.innerText(), /Miyamoto Iori and Ogasawara Kaya[\s\S]*adopted by Musashi[\s\S]*Source: /);
+  const bubble = await relation.boundingBox();
+  for (const id of ["iori", "kaya"]) {
+    const face = await node(page, id).locator(".node-face").boundingBox();
+    assert.ok(face.x >= bubble.x + bubble.width || face.x + face.width <= bubble.x || face.y >= bubble.y + bubble.height || face.y + face.height <= bubble.y, `${id} stays visible`);
+  }
+  assert.match(await page.locator("#announce").textContent(), /Adoptive siblings\. .*Source: /);
+  await page.mouse.move(5, 5);
+  assert.equal(await relation.isVisible(), true, "a selected line keeps its details");
+  await page.keyboard.press("Escape");
+  assert.equal(await relation.isVisible(), false);
+
+  // Recentring never brings labels back.
+  await node(page, "yui").click();
+  await page.mouse.move(5, 5);
+  assert.equal(await relation.isVisible(), false);
+  assert.ok(await words() <= 37 * 2 + 1);
+  await page.locator("#reset").click();
+
+  // Keyboard: focus names the link, I shows its evidence.
+  await page.locator("#stage").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await relation.isVisible(), false, "the centre has no link to itself");
+  await page.keyboard.press("Tab");
+  const id = await page.evaluate(() => document.activeElement.dataset.id);
+  const named = await relation.locator("strong").innerText();
+  const spoken = await node(page, id).evaluate(e => [e.getAttribute("aria-label"), e.getAttribute("aria-description")]);
+  assert.ok(spoken[0].includes(named));
+  assert.match(spoken[1], /Source: /);
+  await page.keyboard.press("i");
+  assert.match(await relation.innerText(), /Source: /);
+  await page.keyboard.press("i");
+  assert.equal(await relation.locator("p").count(), 0);
+  assert.match(await node(page, "takeru").getAttribute("aria-label"), /^Saber: Yamato Takeru, Saber\.|^Yamato Takeru, Saber\./);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("touch: tapping a line shows its details inside the stage", { timeout: 30000 }, async () => {
+  const { context, page, problems } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const relation = page.locator("#relation");
+  const [x, y] = await onLine(page, "iori-kaya");
+  await page.touchscreen.tap(x + 6, y + 6);
+  assert.match(await relation.innerText(), /Source: /);
+  const [box, area] = [await relation.boundingBox(), await page.locator("#stage").boundingBox()];
+  assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= area.y && box.y + box.height <= area.y + area.height);
+  assert.equal(await centre(page), "iori");
+  await node(page, "takeru").locator(".node-face").tap();
+  assert.equal(await centre(page), "takeru");
+  assert.equal(await relation.isVisible(), false);
+  assert.deepEqual(problems, []);
+  await context.close();
+});

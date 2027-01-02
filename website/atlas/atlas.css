@@ -42,34 +42,37 @@ main:focus { outline: none; }
 [data-type="conflict"] { --edge: var(--eigetsu-status-danger-text); }
 [data-type="origin"] { --edge: var(--eigetsu-text-primary); }
 .edge-line { fill: none; stroke: var(--edge); stroke-width: 1.5; opacity: 0.38; pointer-events: none; }
-.edge-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
 [data-type="contract"] .edge-line { stroke-width: 3; }
 [data-type="origin"] .edge-line { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 6; }
 .is-scoped .edge-line { stroke-dasharray: 8 6; }
 .is-direct .edge-line, .is-lit .edge-line { opacity: 1; }
 .atlas-stage.has-hover .edge:not(.is-lit) .edge-line { opacity: 0.16; }
 
-.edge-label {
+/* The one relationship being pointed at or selected. */
+.atlas-relation {
   position: absolute;
+  z-index: 2;
   top: 0;
   left: 0;
+  display: grid;
   width: max-content;
-  max-width: 8.4rem;
-  padding: 0.05rem 0.4rem 0.1rem;
+  max-width: min(20rem, calc(100% - 1rem));
+  padding: 0.25rem 0.65rem 0.3rem;
+  border: 1px solid var(--edge);
   border-radius: var(--eigetsu-radius-sm);
-  background: var(--eigetsu-surface-sunken);
-  color: var(--eigetsu-text-secondary);
-  font-size: 0.8rem;
-  line-height: 1.25;
+  background: var(--eigetsu-surface-overlay);
+  box-shadow: var(--eigetsu-shadow-2);
+  color: var(--eigetsu-text-primary);
+  font-size: 0.875rem;
+  line-height: 1.3;
   text-align: center;
-  text-wrap: balance;
+  pointer-events: none;
 }
-.edge-label.is-direct { color: var(--eigetsu-text-primary); }
-.edge-label small { display: block; font-size: 0.74rem; color: var(--eigetsu-text-secondary); }
-.edge-label.is-crowded { visibility: hidden; }
-.edge-label.is-lit { visibility: visible; z-index: 1; color: var(--eigetsu-text-primary); box-shadow: 0 0 0 1px var(--edge); }
-.atlas-stage.has-hover .edge-label:not(.is-lit) { opacity: 0.25; }
-.atlas-stage.is-moving .atlas-labels { visibility: hidden; }
+.atlas-relation :is(span, small, p) { margin: 0; color: var(--eigetsu-text-secondary); font-size: 0.78rem; }
+.atlas-relation.is-pinned { gap: 0.15rem; padding: 0.55rem 0.8rem 0.65rem; cursor: auto; pointer-events: auto; }
+.atlas-relation p { margin-top: 0.2rem; }
+.atlas-stage.is-moving .atlas-relation { visibility: hidden; }
+.atlas-stage.on-line { cursor: pointer; }
 
 /* ---- Characters ------------------------------------------------------ */
 .node {
@@ -78,7 +81,7 @@ main:focus { outline: none; }
   left: 0;
   display: grid;
   justify-items: center;
-  width: 8rem;
+  width: 9rem;
   padding: 0;
   border: 0;
   background: none;
@@ -90,8 +93,8 @@ main:focus { outline: none; }
 .node-face {
   display: grid;
   place-items: center;
-  width: 4rem;
-  height: 4rem;
+  width: 5rem;
+  height: 5rem;
   overflow: hidden;
   border: 2px solid var(--eigetsu-border-control);
   border-radius: 50%;
@@ -101,15 +104,13 @@ main:focus { outline: none; }
 }
 .node-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; pointer-events: none; }
 .atlas-stage.has-portraits .node-face:not(:has(img)) { border-style: dashed; }
-.node-name, .node-role { max-width: 100%; padding-inline: 0.25rem; background: var(--eigetsu-surface-sunken); }
-.node-name { margin-top: 0.2rem; font-size: 0.94rem; font-weight: 700; line-height: 1.2; border-radius: var(--eigetsu-radius-sm); }
-.node-role { color: var(--eigetsu-text-secondary); font-size: 0.8rem; line-height: 1.25; text-wrap: balance; border-radius: var(--eigetsu-radius-sm); }
+.node-name { margin-top: 0.2rem; padding-inline: 0.3rem; border-radius: var(--eigetsu-radius-sm); background: var(--eigetsu-surface-sunken); font-size: 1rem; font-weight: 700; line-height: 1.25; white-space: nowrap; }
 .node:hover .node-face { border-color: var(--eigetsu-accent); background: var(--eigetsu-surface-raised); }
 .node:focus-visible { outline: none; }
 .node:focus-visible .node-face { outline: 3px solid var(--eigetsu-focus); outline-offset: 3px; }
-.node.is-focus { width: 10rem; z-index: 1; cursor: inherit; }
-.node.is-focus .node-face { width: 6rem; height: 6rem; border: 3px solid var(--eigetsu-accent-warm); font-size: 2.2rem; background: var(--eigetsu-surface-raised); color: var(--eigetsu-text-primary); }
-.node.is-focus .node-name { font-size: 1.1rem; }
+.node.is-focus { width: 11rem; z-index: 1; cursor: inherit; }
+.node.is-focus .node-face { width: 7.5rem; height: 7.5rem; border: 3px solid var(--eigetsu-accent-warm); font-size: 2.2rem; background: var(--eigetsu-surface-raised); color: var(--eigetsu-text-primary); }
+.node.is-focus .node-name { font-size: 1.2rem; }
 
 /* ---- Controls -------------------------------------------------------- */
 /* The controls sit above the graph, so they never cover a character. */
@@ -152,6 +153,7 @@ main:focus { outline: none; }
 .atlas-noscript { padding: 1rem; }
 
 @media (max-width: 600px) {
+  .node-name { font-size: 1.12rem; }
   .atlas-head { padding-bottom: 0.5rem; }
   .atlas-tools { justify-content: space-between; width: 100%; margin: 0.4rem 0 0; }
   .atlas-tools > button, .atlas-menu > summary { padding-inline: 0.6rem; }
