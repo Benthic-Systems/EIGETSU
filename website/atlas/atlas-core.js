@@ -100,19 +100,19 @@ export function dyads(relationships) {
 }
 
 const TURN = 2 * Math.PI;
-const MIN_ARC = 104;          // space between neighbours on a closeness ring
-const BAND_BASE = [0, 132, 236, 340];
-const RING_GAP = 104;
-const CONTEXT_GAP = 88;
-const CONTEXT_ARC = 96;
+const MIN_ARC = 152;          // generous space between neighbours on a closeness ring
+const BAND_BASE = [0, 196, 320, 448];
+const RING_GAP = 148;
+const CONTEXT_GAP = 136;
+const CONTEXT_ARC = 140;
 const MAX_CONTEXT = 12;
-const EDGE_CLEAR = 38;        // keep a focus link clear of unmarked discs
+const EDGE_CLEAR = 58;        // keep a focus link clear of unmarked discs
 // The sizes below mirror atlas.css: focus, direct neighbour, one-hop context.
 // A node occupies its portrait disc and the name strip beneath it.
 const SIZES = {
-  0: { radius: 48, labelHalf: 70, labelHeight: 22 },
-  1: { radius: 28, labelHalf: 58, labelHeight: 18 },
-  2: { radius: 22, labelHalf: 46, labelHeight: 15 },
+  0: { radius: 48, labelHalf: 80, labelHeight: 26 },
+  1: { radius: 30, labelHalf: 70, labelHeight: 22 },
+  2: { radius: 24, labelHalf: 56, labelHeight: 18 },
 };
 export const LOW_DEGREE = 3;
 
@@ -132,14 +132,14 @@ function crowding(a, b) {
   const sa = SIZES[a.level], sb = SIZES[b.level];
   let cost = 0;
   const discs = Math.hypot(a.x - b.x, a.y - b.y) - sa.radius - sb.radius;
-  if (discs < 12) cost += (12 - discs) ** 2 * 16;
+  if (discs < 28) cost += (28 - discs) ** 2 * 14;
   const gapA = discStripGap(b.x, b.y, sb.radius, a.x, sa.labelHalf, a.y + sa.radius, a.y + sa.radius + sa.labelHeight);
-  if (gapA < 5) cost += (5 - gapA) ** 2 * 18;
+  if (gapA < 12) cost += (12 - gapA) ** 2 * 16;
   const gapB = discStripGap(a.x, a.y, sa.radius, b.x, sb.labelHalf, b.y + sb.radius, b.y + sb.radius + sb.labelHeight);
-  if (gapB < 5) cost += (5 - gapB) ** 2 * 18;
+  if (gapB < 12) cost += (12 - gapB) ** 2 * 16;
   const strips = boxGap(
     a.x, a.y, sa.labelHalf, a.y + sa.radius, a.y + sa.radius + sa.labelHeight,
-    b.x, b.y, sb.labelHalf, b.y + sb.radius, b.y + sb.radius + sb.labelHeight, 4,
+    b.x, b.y, sb.labelHalf, b.y + sb.radius, b.y + sb.radius + sb.labelHeight, 10,
   );
   if (strips) cost += strips * 2.2;
   return cost;
@@ -180,7 +180,9 @@ export function constellationLayout(characters, relationships, focus, { aspect =
   for (const key of sortIds(direct.keys())) buckets.get(direct.get(key)).push(key);
   const present = [1, 2, 3].filter(band => buckets.get(band).length);
 
-  const root = Math.sqrt(Math.max(0.72, Math.min(2.2, aspect)));
+  // A gentle elliptical stretch keeps inner bands nearer than outer bands at
+  // every aspect ratio, while still using the width of a full-page canvas.
+  const root = Math.max(0.95, Math.min(1.22, 1 + (Math.max(0.72, Math.min(2.2, aspect)) - 1) * 0.18));
   const stretchX = root, stretchY = 1 / root;
   const at = (angle, radius) => ({ x: Math.sin(angle) * radius * stretchX, y: -Math.cos(angle) * radius * stretchY });
 
@@ -248,7 +250,7 @@ export function constellationLayout(characters, relationships, focus, { aspect =
   let contextRadius = 0;
   if (context.length) {
     const fit = (context.length * CONTEXT_ARC) / TURN;
-    contextRadius = Math.max(reach ? reach + CONTEXT_GAP : CONTEXT_GAP, fit, 210);
+    contextRadius = Math.max(reach ? reach + CONTEXT_GAP : CONTEXT_GAP, fit, 280);
     let best = null;
     for (let step = 0; step < 72; step++) {
       const start = (step / 72) * TURN;
@@ -354,7 +356,7 @@ export function chooseBends(relationships, position) {
   }
   const bends = new Map();
   for (const group of pairs.values()) {
-    const shifts = [0, 10, -10, 20, -20, 30, -30, 42, -42];
+    const shifts = [0, 10, -10, 20, -20, 30, -30, 42, -42, 56, -56, 72, -72, 90, -90, 112, -112];
     const offset = i => group.length > 1 ? (i ? 14 : -14) : 0;
     let best = null;
     for (const shift of shifts) {

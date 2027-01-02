@@ -59,14 +59,17 @@ test("identities stay distinct", () => {
   assert.deepEqual(between("takao", "musashi-teacher"), []);
   assert.equal(between("kaya", "ototachibana")[0].type, "origin");
   assert.equal(between("takeru", "ototachibana")[0].type, "family");
-  assert.deepEqual(between("takeru", "kaya"), []);
+  assert.deepEqual(between("takeru", "kaya").map(e => e.id), ["takeru-kaya-rescue"]);
+  assert.equal(between("takeru", "kaya")[0].directed, true);
+  assert.equal(between("takeru", "kaya")[0].type, "bond");
+  assert.equal(between("takeru", "kaya")[0].a, "takeru");
 });
 
 // Iori's circle is pinned, so a new direct link is a deliberate, sourced change.
 test("only supported characters link directly to Iori", () => {
   const distance = distances(CHARACTERS, RELATIONSHIPS, "iori");
   const outer = CHARACTERS.filter(c => distance.get(c.id) > 1).map(c => c.id).sort();
-  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "saburou", "samson", "souiken",
+  assert.deepEqual(outer, ["are", "cai-yulian", "giovanni", "jeanne", "samson", "souiken",
     "takao", "takatoshi", "ushi-gozen", "yamabuki", "yasuhiro", "zhao-yun", "zhou-yu"]);
 });
 
@@ -79,7 +82,7 @@ test("rogue Servants and every episode are represented", () => {
 });
 
 // A portrait disc and the name strip beneath it occupy space around the node point.
-const SIZE = { 0: { radius: 48, half: 70, height: 22 }, 1: { radius: 28, half: 58, height: 18 }, 2: { radius: 22, half: 46, height: 15 } };
+const SIZE = { 0: { radius: 48, half: 80, height: 26 }, 1: { radius: 30, half: 70, height: 22 }, 2: { radius: 24, half: 56, height: 18 } };
 const strip = (point, size) => ({
   x: point.x, hw: size.half, top: point.y + size.radius, bottom: point.y + size.radius + size.height,
 });
@@ -106,18 +109,18 @@ for (const [shape, aspect] of [["wide", 1.8], ["desktop", 1.5], ["square", 1.2]]
       const items = [...layout.position].map(([id, point]) => ({ id, point, size: SIZE[layout.level.get(id)] }));
       for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
         const a = items[i], b = items[j];
-        assert.ok(discGap(a.point, b.point, a.size, b.size) >= 20, `${c.id}: ${a.id} and ${b.id} discs crowd`);
-        assert.ok(discStrip(a.point, a.size.radius, strip(b.point, b.size)) >= 0, `${c.id}: ${a.id} covers ${b.id}'s name`);
-        assert.ok(discStrip(b.point, b.size.radius, strip(a.point, a.size)) >= 0, `${c.id}: ${b.id} covers ${a.id}'s name`);
+        assert.ok(discGap(a.point, b.point, a.size, b.size) >= 44, `${c.id}: ${a.id} and ${b.id} discs crowd`);
+        assert.ok(discStrip(a.point, a.size.radius, strip(b.point, b.size)) >= 20, `${c.id}: ${a.id} covers ${b.id}'s name`);
+        assert.ok(discStrip(b.point, b.size.radius, strip(a.point, a.size)) >= 20, `${c.id}: ${b.id} covers ${a.id}'s name`);
         const sa = strip(a.point, a.size), sb = strip(b.point, b.size);
         const ox = Math.min(sa.x + sa.hw, sb.x + sb.hw) - Math.max(sa.x - sa.hw, sb.x - sb.hw);
         const oy = Math.min(sa.bottom, sb.bottom) - Math.max(sa.top, sb.top);
-        assert.ok(ox <= 0 || oy <= 0, `${c.id}: ${a.id} and ${b.id} name strips overlap`);
+        assert.ok(ox <= -8 || oy <= -8, `${c.id}: ${a.id} and ${b.id} name strips crowd`);
       }
       const bends = chooseBends(shared.filter(e => e.a === c.id || e.b === c.id), layout.position);
       for (const e of shared.filter(e => e.a === c.id || e.b === c.id)) {
         const depth = obstruction(e, bends.get(e.id), layout.position, 34);
-        assert.ok(depth <= 16, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
+        assert.ok(depth <= 12, `${c.id}: ${e.id} runs ${depth.toFixed(0)}px into another portrait`);
       }
     }
   });
@@ -141,7 +144,7 @@ test("closeness bands put Iori's four closest ties on the inner ring", () => {
 });
 
 test("low-degree centres gain muted one-hop context", () => {
-  for (const id of ["takeru", "zheng", "arjuna", "samson"]) {
+  for (const id of ["zheng", "arjuna", "samson"]) {
     const layout = constellationLayout(CHARACTERS, onRoute(RELATIONSHIPS, null), id);
     const count = direct(id).length;
     assert.ok(count <= LOW_DEGREE, `${id} is low degree`);
@@ -257,6 +260,32 @@ test("game portraits are read by exact archive, and a changed file is refused", 
   assert.throws(() => crop({ width: 8, height: 8, rgba: new Uint8ClampedArray(256) }, 4, 0, 8, 1), /outside/);
 });
 
+test("wide spacing and label clearance hold for every centre on every ending", () => {
+  for (const aspect of [0.95, 1.2, 1.5, 1.8]) {
+    for (const route of [null, ...Object.keys(ROUTES)]) {
+      const rels = onRoute(RELATIONSHIPS, route);
+      for (const c of CHARACTERS) {
+        const layout = constellationLayout(CHARACTERS, rels, c.id, { aspect });
+        const items = [...layout.position].map(([id, point]) => ({ id, point, size: SIZE[layout.level.get(id)] }));
+        for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+          const a = items[i], b = items[j];
+          assert.ok(discGap(a.point, b.point, a.size, b.size) >= 44, `${route ?? "shared"}/${c.id}/${aspect}: ${a.id},${b.id} discs crowd`);
+          assert.ok(discStrip(a.point, a.size.radius, strip(b.point, b.size)) >= 20, `${c.id}: ${a.id} covers ${b.id}'s name`);
+          assert.ok(discStrip(b.point, b.size.radius, strip(a.point, a.size)) >= 20, `${c.id}: ${b.id} covers ${a.id}'s name`);
+          const sa = strip(a.point, a.size), sb = strip(b.point, b.size);
+          const ox = Math.min(sa.x + sa.hw, sb.x + sb.hw) - Math.max(sa.x - sa.hw, sb.x - sb.hw);
+          const oy = Math.min(sa.bottom, sb.bottom) - Math.max(sa.top, sb.top);
+          assert.ok(ox <= -8 || oy <= -8, `${c.id}: ${a.id},${b.id} name strips crowd`);
+        }
+        const bends = chooseBends(rels.filter(e => e.a === c.id || e.b === c.id), layout.position);
+        for (const e of rels.filter(e => e.a === c.id || e.b === c.id)) {
+          assert.ok(obstruction(e, bends.get(e.id), layout.position, 34) <= 12, `${c.id}: ${e.id} crosses a portrait`);
+        }
+      }
+    }
+  }
+});
+
 test("the page is registered, linked from Explore and self-contained", async () => {
   const html = await read("website/atlas/index.html");
   const registry = JSON.parse(await read("website/pages.json"));
@@ -271,6 +300,16 @@ test("the page is registered, linked from Explore and self-contained", async () 
   assert.match(html, /<aside id="cast"/);
   assert.match(html, /<div id="relation" class="atlas-relation" role="group"/);
   assert.match(html, /Arrowheads point from the one who acts to the one acted on\./);
+  const template = await read("tools/website/templates/atlas-main.html");
+  assert.ok(html.includes(template.trim()), "generated Atlas page includes the current template");
+  for (const id of ["fit", "cast-toggle", "cast-reopen", "fullscreen", "exit-fullscreen", "cast-search", "cast-focus-name", "stage-status"]) {
+    assert.match(html, new RegExp(`id="${id}"`), id);
+  }
+  assert.match(html, /makeshift Takao–Musashi contract, also written out as/);
+  const css = await read("website/atlas/atlas.css");
+  assert.match(css, /grid-template-columns: minmax\(0, 3fr\) minmax\(15rem, 1fr\)/, "75/25 workspace split");
+  assert.match(css, /html\.atlas-fullscreen/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
   assert.equal((html.match(/class="eigetsu-theme-control"/g) ?? []).length, 1);
   assert.ok((await read("website/sitemap.xml")).includes("/EIGETSU/atlas/"));
   for (const other of ["index", "404", "about/index", "archive/index", "viewer/index", "dialogue/index", "research/index", "research/tools/index", "research/tools/translation/index", "research/tools/dialogue-workbench/index"]) {
@@ -278,8 +317,20 @@ test("the page is registered, linked from Explore and self-contained", async () 
   }
   assert.match(html, /default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:;/);
   assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:src|href)="https?:(?!\/\/benthic-systems\.github\.io\/EIGETSU\/atlas\/")/);
-  const css = await read("website/atlas/atlas.css");
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i);
   const files = await readdir(new URL("website/atlas/", root));
   assert.deepEqual(files.filter(name => !/\.(?:js|css|html|md)$/.test(name)), [], "no images ship with the page");
+});
+
+test("new evidence-backed relationships are directed and distinguish rescue, poison and DLC aid", () => {
+  for (const [id, a, b, type, dlc] of [
+    ["saburou-iori-poison", "saburou", "iori", "conflict", undefined],
+    ["takeru-kaya-rescue", "takeru", "kaya", "bond", undefined],
+    ["ibuki-takeru-aid", "ibuki", "takeru", "alliance", 1],
+  ]) {
+    const e = RELATIONSHIPS.find(e => e.id === id);
+    assert.deepEqual([e.a, e.b, e.type, e.dlc, e.directed, e.route], [a, b, type, dlc, true, undefined]);
+    assert.ok(e.sources.includes("game-text") && e.where);
+  }
+  assert.deepEqual(between("takao", "iori"), []);
 });

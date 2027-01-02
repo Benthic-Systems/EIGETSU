@@ -3,25 +3,28 @@
 // Plain SVG and HTML buttons. Portraits stay in the visitor's browser.
 import { CHARACTERS, DEFAULT_FOCUS, GROUPS, MARKS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "./atlas-data.js";
 import {
-  bow, chooseBends, constellationLayout, dyads, groupOf, IMAGE_NAME, markOf, matchPortraits,
+  bow, chooseBends, constellationLayout, dyads, fileKey, groupOf, IMAGE_NAME, markOf, matchPortraits,
   onRoute, pointAt, scopeText, trimCurve,
 } from "./atlas-core.js";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage"), world = $("world"), workspace = $("workspace"), castPanel = $("cast");
 const nodesLayer = $("nodes"), edgesLayer = $("edges"), bandsLayer = $("bands"), defs = $("edge-defs");
-const relation = $("relation");
+const relation = $("relation"), fitButton = $("fit"), castToggle = $("cast-toggle"), castReopen = $("cast-reopen");
+const fullscreenButton = $("fullscreen"), exitFullscreen = $("exit-fullscreen");
+const castSearch = $("cast-search"), castFocusName = $("cast-focus-name"), stageStatus = $("stage-status");
 const SVG = "http://www.w3.org/2000/svg";
 const byId = new Map(CHARACTERS.map(c => [c.id, c]));
 const shortOf = c => c.short ?? c.name;
 const nameOf = c => c.tag ? `${c.name} (${c.tag})` : c.name;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const MAX_SCALE = 2.2;
+const MAX_SCALE = 2.6;
+const FULLSCREEN_CLASS = "atlas-fullscreen";
 
-// Sizes mirror atlas.css: focus, direct neighbour, muted one-hop context.
-const RADIUS = { 0: 48, 1: 28, 2: 22 };
-const LABEL_HALF = { 0: 70, 1: 58, 2: 46 };
-const LABEL_BOTTOM = { 0: 26, 1: 22, 2: 20 };
+// Sizes mirror atlas.css and atlas-core.js: focus, direct neighbour, muted one-hop context.
+const RADIUS = { 0: 48, 1: 30, 2: 24 };
+const LABEL_HALF = { 0: 80, 1: 70, 2: 56 };
+const LABEL_BOTTOM = { 0: 26, 1: 22, 2: 18 };
 
 let focus = DEFAULT_FOCUS;
 let route = null;               // chosen ending, or null for what all share
@@ -49,7 +52,7 @@ const sample = (viewBox = "0 0 40 14") => svg("svg", { viewBox, class: "legend-s
 for (const type of Object.keys(RELATION_TYPES)) {
   const marker = svg("marker", {
     id: `arrow-${type}`, class: "arrow-marker", "data-type": type, viewBox: "0 0 10 10",
-    refX: "9", refY: "5", markerWidth: "9", markerHeight: "9", orient: "auto-start-reverse", markerUnits: "userSpaceOnUse",
+    refX: "9.2", refY: "5", markerWidth: "10.5", markerHeight: "10.5", orient: "auto-start-reverse", markerUnits: "userSpaceOnUse",
   });
   marker.append(svg("path", { d: "M0 0.4 L10 5 L0 9.6 Z" }));
   defs.append(marker);
@@ -109,6 +112,10 @@ const nodes = new Map(CHARACTERS.map(c => {
 }));
 
 const cast = new Map();
+const dyadRows = new Map();
+const closedGroups = new Set();
+let castMatches = new Set(CHARACTERS.map(c => c.id));
+const castSections = new Map();
 function castButton(c) {
   const button = el("button", "cast-node");
   button.type = "button";
@@ -142,41 +149,99 @@ function renderCast() {
   const bank = $("cast-bank");
   bank.replaceChildren();
   cast.clear();
+  dyadRows.clear();
+  castSections.clear();
   for (const [key, group] of Object.entries(GROUPS)) {
     const section = el("section", "cast-group");
     section.dataset.group = key;
-    const title = el("h3", "", group.name);
+    const title = el("h3");
     title.id = `cast-group-${key}`;
+    const members = key === "pair" ? dyads(RELATIONSHIPS).flatMap(d => [d.a, d.b])
+      : CHARACTERS.filter(x => groupOf(x) === key).map(x => x.id);
+    const toggle = el("button", "cast-group-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-controls", `cast-list-${key}`);
+    toggle.append(document.createTextNode(group.name), el("span", "cast-group-count", String(members.length)));
+    toggle.addEventListener("click", () => {
+      if (closedGroups.has(key)) closedGroups.delete(key); else closedGroups.add(key);
+      applyCastFilter();
+    });
+    title.append(toggle);
     section.setAttribute("aria-labelledby", title.id);
     section.append(title);
+    let list;
     if (key === "pair") {
-      const list = el("div", "cast-list cast-dyads");
+      list = el("div", "cast-list cast-dyads");
       for (const { a, b, edge } of dyads(RELATIONSHIPS)) {
         const row = el("div", "cast-dyad");
         row.dataset.dyad = `${a}|${b}`;
         if (edge.makeshift) row.dataset.makeshift = "true";
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", `${nameOf(byId.get(a))} and ${nameOf(byId.get(b))}: ${edge.makeshift ? "makeshift contract" : "formal contract"}`);
         const bridge = el("span", "cast-bridge");
         bridge.setAttribute("aria-hidden", "true");
         bridge.append(bridgeSvg(edge.makeshift));
         const left = castButton(byId.get(a)), right = castButton(byId.get(b));
         row.append(left, bridge, right);
+        if (edge.makeshift) row.append(el("span", "cast-bridge-text", "\u2248 makeshift"));
         list.append(row);
-        cast.set(a, { button: left, face: left.querySelector(".cast-face") });
-        cast.set(b, { button: right, face: right.querySelector(".cast-face") });
+        cast.set(a, { button: left, face: left.querySelector(".cast-face"), group: key });
+        cast.set(b, { button: right, face: right.querySelector(".cast-face"), group: key });
+        dyadRows.set(a, row);
+        dyadRows.set(b, row);
       }
-      section.append(list);
     } else {
-      const list = el("div", "cast-list");
+      list = el("div", "cast-list");
       for (const c of CHARACTERS.filter(x => groupOf(x) === key)) {
         const btn = castButton(c);
         list.append(btn);
-        cast.set(c.id, { button: btn, face: btn.querySelector(".cast-face") });
+        cast.set(c.id, { button: btn, face: btn.querySelector(".cast-face"), group: key });
       }
-      section.append(list);
     }
+    list.id = `cast-list-${key}`;
+    section.append(list);
+    castSections.set(key, { section, toggle, list, members });
     bank.append(section);
   }
-  $("cast-count").textContent = String(CHARACTERS.length);
+  bank.append(el("p", "atlas-cast-empty", "No characters match that search."));
+  applyCastFilter();
+}
+
+const searchText = c => [
+  c.name, c.short, c.id, ...c.aliases, c.role, GROUPS[groupOf(c)].name,
+  markOf(c) ? MARKS[markOf(c)] : "",
+].filter(Boolean).map(fileKey).join(" ");
+const searchIndex = new Map(CHARACTERS.map(c => [c.id, searchText(c)]));
+
+function applyCastFilter() {
+  const terms = castSearch.value.normalize("NFKD").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const searching = terms.length > 0;
+  const matches = new Set(CHARACTERS.filter(c => terms.every(term => searchIndex.get(c.id).includes(term))).map(c => c.id));
+  castMatches = matches;
+  for (const [id, entry] of cast) {
+    entry.button.hidden = searching && !matches.has(id);
+    entry.button.classList.toggle("is-match", searching && matches.has(id));
+  }
+  for (const [key, { toggle, list, members }] of castSections) {
+    const inGroup = searching ? members.some(id => matches.has(id)) : !closedGroups.has(key);
+    list.hidden = !inGroup;
+    toggle.setAttribute("aria-expanded", String(inGroup));
+    toggle.parentElement.hidden = searching && !inGroup;
+    if (key === "pair") for (const row of list.querySelectorAll(".cast-dyad")) {
+      const [a, b] = row.dataset.dyad.split("|");
+      row.hidden = searching && !matches.has(a) && !matches.has(b);
+    }
+  }
+  $("cast-bank").querySelector(".atlas-cast-empty").hidden = !searching || matches.size > 0;
+  updateCastCount();
+}
+function updateCastCount() {
+  const total = CHARACTERS.length, shown = castMatches.size;
+  const count = $("cast-count");
+  count.textContent = String(shown);
+  count.parentElement.replaceChildren(count, document.createTextNode(
+    castSearch.value.trim() ? ` of ${total} found` : " characters"));
 }
 
 // ---- Legend -------------------------------------------------------------
@@ -298,6 +363,7 @@ function draw() {
     edge.marks.style.display = "";
     edge.marks.setAttribute("transform", `translate(${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`);
   }
+  updateStatus();
   placeRelation();
 }
 
@@ -336,6 +402,7 @@ function describe() {
     button.classList.toggle("is-current", id === focus);
     if (id === focus) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
   }
+  castFocusName.textContent = nameOf(byId.get(focus));
   $("pick-image").textContent = `Choose image for ${shortOf(byId.get(focus))}`;
 }
 
@@ -412,7 +479,7 @@ function refocus(id) {
   if (!byId.has(id) || id === focus) return;
   focus = id;
   arrange({ animate: true });
-  const count = new Set(edges.filter(e => e.drawn).map(e => e.data.a === id ? e.data.b : e.data.a)).size;
+  const count = new Set(edges.filter(e => e.on).map(e => e.data.a === id ? e.data.b : e.data.a)).size;
   $("announce").textContent = `${nameOf(byId.get(id))} is now the centre, linked to ${count} ${count === 1 ? "character" : "characters"}.`;
 }
 
@@ -420,7 +487,7 @@ function refocus(id) {
 function chooseRoute(value) {
   route = Object.hasOwn(ROUTES, value) ? value : null;
   arrange({ animate: true, keepView: true });
-  const own = edges.filter(e => e.drawn && e.data.route).map(e => e.data.label);
+  const own = edges.filter(e => e.on && e.data.route).map(e => e.data.label);
   $("announce").textContent = route
     ? `${ROUTES[route]}. ${own.length ? `For ${nameOf(byId.get(focus))} this ending adds: ${own.join("; ")}.` : `This ending adds nothing for ${nameOf(byId.get(focus))}.`}`
     : "Shared story. Only relationships that hold on every route are shown.";
@@ -453,12 +520,12 @@ function bounds(reach = Infinity) {
 const around = ({ l, r, t, b }) => ({ l: Math.min(l, -r), r: Math.max(r, -l), t: Math.min(t, -b), b: Math.max(b, -t) });
 const fitScale = box => Math.min(stage.clientWidth / Math.max(1, box.r - box.l), stage.clientHeight / Math.max(1, box.b - box.t));
 // The focus always sits in the middle. Everyone shows when names stay readable,
-// otherwise as much as stays readable; the rest is reached by pan or the cast.
+// otherwise as much as stays readable; Fit, pan or the cast reaches the rest.
 function framing() {
   const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight);
-  const readable = w < 520 ? 0.58 : w < 700 ? 0.62 : 0.64;
+  const readable = w < 520 ? 0.58 : w < 760 ? 0.62 : 0.68;
   const scale = [bounds(), bounds(1)].map(box => fitScale(around(box))).find(fit => fit >= readable) ?? readable;
-  return { scale: Math.min(1.15, scale), x: w / 2, y: h / 2 };
+  return { scale: Math.min(1.5, scale), x: w / 2, y: h / 2 };
 }
 function setView({ x, y, scale }) {
   const box = bounds(), w = stage.clientWidth, h = stage.clientHeight;
@@ -468,7 +535,46 @@ function setView({ x, y, scale }) {
     y: Math.min(h / 2 - box.t * scale, Math.max(h / 2 - box.b * scale, y)),
   };
   world.style.transform = `translate(${view.x.toFixed(1)}px, ${view.y.toFixed(1)}px) scale(${view.scale})`;
+  updateStatus();
   placeRelation();
+}
+// Honest stage accounting: offstage characters are never silently missing.
+function updateStatus() {
+  const area = stage.getBoundingClientRect();
+  let visible = 0;
+  for (const [id, point] of shown) {
+    const level = layout?.level.get(id);
+    if (level === undefined) continue;
+    const x = point.x * view.scale + view.x, y = point.y * view.scale + view.y;
+    if (x >= 0 && x <= area.width && y >= 0 && y <= area.height) visible++;
+  }
+  const total = shown.size;
+  stageStatus.textContent = visible === total
+    ? `${total} of ${CHARACTERS.length} on stage`
+    : `${visible} of ${total} shown · ${total - visible} beyond stage — use Fit or pan`;
+}
+function fitAll() {
+  setView({ scale: Math.min(MAX_SCALE, fitScale(bounds())), x: stage.clientWidth / 2, y: stage.clientHeight / 2 });
+  $("announce").textContent = `Fit ${shown.size} characters on the stage.`;
+}
+function setCastCollapsed(collapsed) {
+  if (workspace.classList.contains("is-cast-collapsed") === collapsed) return;
+  if (collapsed && castPanel.contains(document.activeElement)) castToggle.focus({ preventScroll: true });
+  workspace.classList.toggle("is-cast-collapsed", collapsed);
+  castToggle.setAttribute("aria-expanded", String(!collapsed));
+  castToggle.textContent = collapsed ? "Show cast" : "Hide cast";
+  castReopen.hidden = !collapsed;
+  if (collapsed) castReopen.focus({ preventScroll: true });
+  arrange();
+}
+function setFullscreen(on) {
+  if (document.documentElement.classList.contains(FULLSCREEN_CLASS) === on) return;
+  document.documentElement.classList.toggle(FULLSCREEN_CLASS, on);
+  fullscreenButton.setAttribute("aria-pressed", String(on));
+  fullscreenButton.textContent = on ? "Exit fullscreen" : "Fullscreen";
+  exitFullscreen.hidden = !on;
+  (on ? exitFullscreen : fullscreenButton).focus({ preventScroll: true });
+  arrange();
 }
 function zoom(factor, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
   const scale = Math.min(MAX_SCALE, Math.max(Math.min(0.3, fitScale(bounds())), view.scale * factor));
@@ -494,6 +600,12 @@ function reset() {
 $("reset").addEventListener("click", reset);
 $("zoom-in").addEventListener("click", () => zoom(1.3));
 $("zoom-out").addEventListener("click", () => zoom(1 / 1.3));
+fitButton.addEventListener("click", fitAll);
+castToggle.addEventListener("click", () => setCastCollapsed(!workspace.classList.contains("is-cast-collapsed")));
+castReopen.addEventListener("click", () => setCastCollapsed(false));
+fullscreenButton.addEventListener("click", () => setFullscreen(!document.documentElement.classList.contains(FULLSCREEN_CLASS)));
+exitFullscreen.addEventListener("click", () => setFullscreen(false));
+castSearch.addEventListener("input", applyCastFilter);
 
 // ---- Isolation and the evidence card ------------------------------------
 function setHover(id) {
@@ -668,20 +780,37 @@ function placeRelation() {
     const offsets = pinned ? [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 9], [0, -9]] : [[0, 0]];
     for (const [right, down] of offsets) spots.push([keepValue(px + right * (w + 14), w, sw), keepValue(py + down * (h + 14), h, sh), px, py]);
   }
-  // On a narrow stage the largest evidence card may only fit along an edge.
-  if (pinned) for (const x of [keepValue(sw / 2, w, sw), keepValue(w + 10, w, sw), keepValue(sw - w - 10, w, sw)]) {
-    for (const y of [keepValue(h + 10, h, sh), keepValue(sh - h - 10, h, sh)]) spots.push([x, y, sw / 2, sh / 2]);
+  // On a narrow stage the largest evidence card may only fit along an edge;
+  // search the open space too, so labels and portraits stay clear.
+  if (pinned) {
+    for (const x of [keepValue(sw / 2, w, sw), keepValue(w + 10, w, sw), keepValue(sw - w - 10, w, sw)]) {
+      for (const y of [keepValue(h + 10, h, sh), keepValue(sh - h - 10, h, sh)]) spots.push([x, y, sw / 2, sh / 2]);
+    }
+    const stepX = Math.max(28, (sw - 2 * w) / 8), stepY = Math.max(28, (sh - 2 * h) / 6);
+    for (let x = keepValue(w + 8, w, sw); x <= keepValue(sw - w - 8, w, sw) + 0.1; x += stepX) {
+      for (let y = keepValue(h + 8, h, sh); y <= keepValue(sh - h - 8, h, sh) + 0.1; y += stepY) {
+        spots.push([x, y, sw / 2, sh / 2]);
+      }
+    }
+  }
+  const boxes = [];
+  for (const [id, p] of shown) {
+    const level = layout.level.get(id);
+    if (level === undefined) continue;
+    const r = RADIUS[level] * view.scale + 4;
+    const nx = p.x * view.scale + view.x, ny = p.y * view.scale + view.y;
+    // Include the name strip, not just the portrait disc, in label clearance.
+    const halfW = Math.max(r, (LABEL_HALF[level] ?? 56) * view.scale);
+    const top = ny - r, bottom = ny + r + (LABEL_BOTTOM[level] ?? 18) * view.scale;
+    boxes.push({ id, nx, top, halfW, bottom, weight: id === named.data.a || id === named.data.b ? 60 : 1 });
   }
   let best = null;
   for (const [x, y, px, py] of spots) {
     let cost = Math.hypot(x - px, y - py) * 2;
-    for (const [id, p] of shown) {
-      const level = layout.level.get(id);
-      if (level === undefined) continue;
-      const r = RADIUS[level] * view.scale + 4;
-      const nx = p.x * view.scale + view.x, ny = p.y * view.scale + view.y;
-      const dx = w + r - Math.abs(nx - x), dy = h + r - Math.abs(ny - y);
-      if (dx > 0 && dy > 0) cost += dx * dy * (id === named.data.a || id === named.data.b ? 60 : 1);
+    for (const box of boxes) {
+      const dx = w + box.halfW - Math.abs(box.nx - x);
+      const dy = Math.max(0, Math.min(y + h, box.bottom) - Math.max(y - h, box.top));
+      if (dx > 0 && dy > 0) cost += dx * dy * box.weight;
     }
     if (!best || cost < best.cost) best = { x, y, cost };
   }
@@ -792,6 +921,7 @@ stage.addEventListener("keydown", event => {
     ArrowLeft: () => pan(60, 0), ArrowRight: () => pan(-60, 0),
     ArrowUp: () => pan(0, 60), ArrowDown: () => pan(0, -60),
     "+": () => zoom(1.25), "=": () => zoom(1.25), "-": () => zoom(0.8), "0": reset,
+    "f": fitAll, "F": fitAll,
   }[event.key];
   if (act) { event.preventDefault(); act(); }
 });
@@ -806,7 +936,8 @@ document.addEventListener("pointerdown", event => {
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   if (pinned) { unpin(true); return; }
-  for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+  for (const menu of menus) if (menu.open) { menu.open = false; menu.querySelector("summary").focus(); return; }
+  if (document.documentElement.classList.contains(FULLSCREEN_CLASS)) setFullscreen(false);
 });
 
 // ---- Local portraits ----------------------------------------------------
@@ -838,6 +969,18 @@ function facesOf(id) {
 function countPortraits() {
   $("clear-images").hidden = urls.size === 0;
   for (const host of [stage, workspace, castPanel]) host.classList.toggle("has-portraits", urls.size > 0);
+  updateFallbackTitles();
+}
+function updateFallbackTitles() {
+  const any = urls.size > 0;
+  for (const c of CHARACTERS) {
+    const text = urls.has(c.id) ? ""
+      : `Initials for ${nameOf(c)}: ${any ? "no verified portrait exists" : "no portrait loaded"}.`;
+    for (const face of facesOf(c.id)) {
+      if (text) face.title = text;
+      else face.removeAttribute("title");
+    }
+  }
 }
 function showInitials(id) {
   for (const face of facesOf(id)) {
@@ -1016,6 +1159,7 @@ async function restorePortraits() {
 stage.tabIndex = 0;
 renderCast();
 renderLegend();
+countPortraits();
 shown = new Map(CHARACTERS.map(c => [c.id, { x: 0, y: 0 }]));
 arrange();
 let size = `${stage.clientWidth}x${stage.clientHeight}`;

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { RELATIONSHIPS, ROUTES } from "../../../website/atlas/atlas-data.js";
+import { CHARACTERS, RELATIONSHIPS, ROUTES } from "../../../website/atlas/atlas-data.js";
 import { onRoute } from "../../../website/atlas/atlas-core.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
@@ -53,7 +53,7 @@ test("desktop: Iori first, cast bank, refocus, reset, pan, zoom and keyboard", {
   const { context, page, problems } = await open();
   assert.equal(await centre(page), "iori");
   const home = await transform(page);
-  assert.equal(await page.locator("#nodes .node").count(), 25, "Iori and his direct neighbours");
+  assert.equal(await page.locator("#nodes .node").count(), 26, "Iori and his direct neighbours");
   assert.equal(await page.locator(".cast-node").count(), 39, "every character is in the cast bank");
   assert.equal(await cast(page, "iori").getAttribute("aria-current"), "true");
   assert.equal(await page.locator("#cast-count").textContent(), "39");
@@ -169,8 +169,8 @@ test("layout, cast bank and themes hold at common sizes", { timeout: 90000 }, as
 
 test("phone: tap, cast grid, drag, pinch, and the shared menu", { timeout: 45000 }, async () => {
   const { context, page, problems } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  await cast(page, "takeru").tap();
-  assert.equal(await centre(page), "takeru");
+  await cast(page, "samson").tap();
+  assert.equal(await centre(page), "samson");
   assert.ok(await page.locator("#nodes .node.is-context").count() > 0, "low-degree view has muted one-hop context");
   await page.locator("#reset").tap();
   assert.equal(await centre(page), "iori");
@@ -450,7 +450,7 @@ test("only focus-incident relationships are drawn, with independent style channe
   const { context, page, problems } = await open();
   await page.mouse.move(5, 5);
   assert.deepEqual(await drawn(page), linksOf("iori", null));
-  assert.equal(await page.locator("#nodes .node").count(), 25, "Iori and his direct neighbours");
+  assert.equal(await page.locator("#nodes .node").count(), 26, "Iori and his direct neighbours");
 
   await page.locator("#legend summary").click();
   assert.equal(await page.locator("#legend-list li").count(), 7);
@@ -465,9 +465,15 @@ test("only focus-incident relationships are drawn, with independent style channe
   // Base stroke pattern belongs to the relationship type, not the scope channel.
   const style = type => page.locator(`.edge[data-type="${type}"]:not([hidden]) .edge-line`).first()
     .evaluate(e => getComputedStyle(e).strokeDasharray);
+  const legendStyle = type => page.locator(`#legend-list [data-type="${type}"] .edge-line`)
+    .evaluate(e => getComputedStyle(e).strokeDasharray);
   assert.match(await style("alliance"), /9px[, ]+5px/);
   assert.equal(await style("contract"), "none");
-  assert.equal(await style("bond"), "none");
+  assert.match(await style("bond"), /2px[, ]+5px/);
+  assert.match(await legendStyle("family"), /13px[, ]+3px/);
+  assert.match(await legendStyle("teaching"), /6px[, ]+4px/);
+  assert.match(await legendStyle("conflict"), /16px[, ]+4px/);
+  assert.match(await legendStyle("origin"), /0\.1px[, ]+6px/);
   await page.keyboard.press("Escape");
 
   await cast(page, "takao").click();
@@ -508,13 +514,13 @@ test("hover and keyboard focus isolate one-hop neighbours in both the stage and 
   assert.equal((await linked()).bank.length, 0);
 
   // A low-degree centre gains muted one-hop context without mixing in routes.
-  await cast(page, "takeru").click();
+  await cast(page, "samson").click();
   assert.ok(await page.locator("#nodes .node.is-context").count() > 0);
   assert.equal(await page.locator("#nodes .node.is-context .node-face").first()
     .evaluate(e => getComputedStyle(e).opacity < 1), true);
   assert.equal(await page.locator("#nodes .node.is-context .node-face").first()
     .evaluate(e => getComputedStyle(e).color !== getComputedStyle(document.querySelector(".node.is-focus .node-face")).color), true);
-  assert.deepEqual(await drawn(page), linksOf("takeru", null));
+  assert.deepEqual(await drawn(page), linksOf("samson", null));
   await page.locator("#reset").click();
   assert.deepEqual(problems, []);
   await context.close();
@@ -671,4 +677,272 @@ test("Explore leads to the Atlas from every kind of page", { timeout: 60000 }, a
     assert.ok(await page.locator(".eigetsu-nav-group.is-current").textContent().then(t => t.includes("Explore")));
     await context.close();
   }));
+});
+
+// ---- Wide-page visual refinement ----------------------------------------
+const metrics = page => page.evaluate(() => {
+  const stage = document.querySelector("#stage").getBoundingClientRect();
+  const workspace = document.querySelector("#workspace").getBoundingClientRect();
+  const faces = [...document.querySelectorAll("#nodes .node-face")].map(e => e.getBoundingClientRect());
+  let minGap = Infinity;
+  for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) {
+    minGap = Math.min(minGap, Math.hypot(
+      faces[i].x + faces[i].width / 2 - faces[j].x - faces[j].width / 2,
+      faces[i].y + faces[i].height / 2 - faces[j].y - faces[j].height / 2) - (faces[i].width + faces[j].width) / 2);
+  }
+  const names = [...document.querySelectorAll("#nodes .node-name")].map(e => e.getBoundingClientRect());
+  const clipped = names.filter(b => b.left < stage.left - 1 || b.right > stage.right + 1
+    || b.top < stage.top - 1 || b.bottom > stage.bottom + 1).length;
+  return {
+    workspacePct: workspace.width / innerWidth,
+    stageShare: stage.width / workspace.width,
+    stageHeight: stage.height,
+    scale: Number(document.querySelector("#world").style.transform.match(/scale\(([\d.]+)\)/)[1]),
+    minGap: Math.round(minGap),
+    clipped,
+  };
+});
+
+test("the near edge-to-edge workspace and generous node separation scale to 4K", { timeout: 90000 }, async () => {
+  const sizes = [[1366, 768], [1440, 900], [1920, 1080], [2560, 1440], [3840, 2160]];
+  const observed = [];
+  for (const [width, height] of sizes) {
+    const { context, page, problems } = await open({ viewport: { width, height } });
+    const m = await metrics(page);
+    observed.push(m);
+    assert.ok(m.workspacePct >= 0.9 && m.workspacePct <= 0.96, `${width}px workspace is ${Math.round(m.workspacePct * 100)}% of the viewport`);
+    assert.ok(m.stageShare >= 0.7 && m.stageShare <= 0.76, `${width}px graph share is ${Math.round(m.stageShare * 100)}%`);
+    assert.ok(m.minGap >= 30, `${width}px nodes are only ${m.minGap}px apart`);
+    if (width >= 1440) assert.equal(m.clipped, 0, `${width}px clips ${m.clipped} names`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+  for (let i = 1; i < observed.length; i++) {
+    assert.ok(observed[i].scale >= observed[i - 1].scale, `scale should grow from width ${sizes[i - 1][0]} to ${sizes[i][0]}`);
+    assert.ok(observed[i].stageHeight > observed[i - 1].stageHeight, `height should grow from width ${sizes[i - 1][0]} to ${sizes[i][0]}`);
+  }
+});
+
+test("the cast directory searches supported names and classes, collapses, scrolls and labels the makeshift pair", { timeout: 45000 }, async () => {
+  const { context, page, problems } = await open();
+  const search = page.locator("#cast-search");
+  const count = page.locator("#cast-count");
+  const visibleCast = () => page.locator("#cast-bank .cast-node:visible").evaluateAll(els => els.map(e => e.dataset.id).sort());
+
+  await search.fill("Koxinga");
+  assert.equal(await count.textContent(), "1");
+  assert.match(await page.locator(".atlas-cast-meta").textContent(), /1 of 39 found/);
+  assert.deepEqual(await visibleCast(), ["zheng"]);
+  await search.fill("Rogue Saber");
+  assert.deepEqual(await visibleCast(), ["munenori", "yoshinaka"]);
+  await search.fill("DLC 2");
+  assert.deepEqual(await visibleCast(), ["munenori"]);
+  await search.fill("Saber");
+  assert.ok((await visibleCast()).includes("takeru"), "alias matches");
+  assert.ok((await visibleCast()).includes("yoshinaka"), "class alias matches");
+  await search.fill("Koga Saburo");
+  assert.deepEqual(await visibleCast(), ["saburou"], "historical alias matches");
+  await search.fill("no-such-person");
+  assert.equal(await count.textContent(), "0");
+  assert.equal(await page.locator(".atlas-cast-empty").isVisible(), true);
+  await search.fill("");
+  assert.equal(await count.textContent(), "39");
+  assert.equal(await (await visibleCast()).length, 39);
+  assert.equal(await page.locator(".atlas-cast-empty").isVisible(), false);
+
+  const toggle = page.locator('.cast-group[data-group="pair"] .cast-group-toggle');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("#cast-list-pair").isVisible(), false);
+  await toggle.click();
+  assert.equal(await page.locator("#cast-list-pair").isVisible(), true);
+
+  const makeshift = page.locator('.cast-dyad[data-makeshift="true"]');
+  assert.match(await makeshift.locator(".cast-bridge-text").textContent(), /≈ makeshift/);
+  assert.match(await makeshift.getAttribute("aria-label"), /makeshift contract/);
+  assert.match(await page.locator('.cast-dyad:not([data-makeshift])').first().getAttribute("aria-label"), /formal contract/);
+
+  await search.fill("Koxinga");
+  await cast(page, "zheng").click();
+  assert.equal(await centre(page), "zheng");
+  assert.equal(await page.locator("#cast-focus-name").textContent(), "Zheng Chenggong");
+  assert.equal(await cast(page, "zheng").getAttribute("aria-current"), "true");
+
+  await search.fill("");
+  await page.locator("#cast").evaluate(e => { e.scrollTop = 240; });
+  assert.ok(await page.locator("#cast").evaluate(e => e.scrollTop) > 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollTop), 0, "cast scrolls independently");
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("fit, hide cast and fullscreen widen the view and account for offstage characters", { timeout: 60000 }, async () => {
+  const { context, page, problems } = await open();
+  const hostWidth = () => page.locator("#stage").evaluate(e => Math.round(e.getBoundingClientRect().width));
+  const baseWidth = await hostWidth();
+  assert.match(await page.locator("#stage-status").textContent(), /^26 of 39 on stage/);
+
+  await page.locator("#zoom-in").click();
+  await page.locator("#zoom-in").click();
+  assert.match(await page.locator("#stage-status").textContent(), /beyond stage/);
+  await page.locator("#fit").click();
+  assert.match(await page.locator("#stage-status").textContent(), /^26 of 39 on stage/);
+
+  await page.locator("#cast-toggle").click();
+  assert.equal(await page.locator("#workspace").evaluate(e => e.classList.contains("is-cast-collapsed")), true);
+  assert.equal(await page.locator("#cast-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("#cast-reopen").isVisible(), true);
+  assert.ok(await hostWidth() > baseWidth * 1.3, "the graph widens when the cast is hidden");
+  await page.locator("#cast-reopen").click();
+  assert.equal(await hostWidth(), baseWidth);
+
+  await page.locator("#fullscreen").click();
+  assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), true);
+  assert.equal(await page.locator("#fullscreen").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#exit-fullscreen").isVisible(), true);
+  // Wait for the platform scrollbar/layout update, then insist on the same full viewport.
+  await page.waitForFunction(() => {
+    const r = document.querySelector("#workspace").getBoundingClientRect();
+    return Math.abs(r.width - innerWidth) < 2 && Math.abs(r.height - innerHeight) < 2 && Math.abs(r.x) < 2 && Math.abs(r.y) < 2;
+  });
+  const area = await page.locator("#workspace").boundingBox();
+  assert.ok(Math.abs(area.width - 1440) < 2 && Math.abs(area.height - 900) < 2, "fullscreen fills the viewport");
+  assert.ok(Math.abs(area.x) < 2 && Math.abs(area.y) < 2, "fullscreen begins at viewport origin");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), false);
+  await page.locator("#fullscreen").click();
+  await page.locator("#exit-fullscreen").click();
+  assert.equal(await page.locator("html").evaluate(e => e.classList.contains("atlas-fullscreen")), false);
+  assert.deepEqual(problems, []);
+  await context.close();
+
+  // On a phone, offstage characters are counted and Fit reveals them.
+  const phone = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await phone.page.locator("#zoom-in").tap();
+  await phone.page.locator("#zoom-in").tap();
+  assert.match(await phone.page.locator("#stage-status").textContent(), /beyond stage — use Fit or pan/);
+  await phone.page.locator("#fit").tap();
+  assert.match(await phone.page.locator("#stage-status").textContent(), /^26 of (39 on stage|26 shown)/);
+  const fitScaleValue = await scale(phone.page);
+  assert.ok(fitScaleValue < 0.5, "Fit zooms out to show the whole constellation");
+  await phone.page.locator("#cast-toggle").tap();
+  assert.equal(await phone.page.locator("#workspace").evaluate(e => e.classList.contains("is-cast-collapsed")), true);
+  await phone.page.locator("#cast-reopen").tap();
+  assert.equal(await phone.page.locator("#cast").isVisible(), true);
+  assert.deepEqual(phone.problems, []);
+  await phone.context.close();
+});
+
+test("high- and low-degree centres across every ending keep their links, count and inspector sound", { timeout: 120000 }, async () => {
+  const { context, page, problems } = await open();
+  const ids = ["iori", "yui", "takeru", "samson", "arjuna", "chiemon", "kaya", "musashi-teacher", "takao",
+    "zheng", "dorothea", "circe", "sword-saint", "yagorou", "ibuki", "munenori", "zhao-yun", "li-shuwen"];
+  const choose = name => page.getByRole("radio", { name, exact: true });
+  let states = 0;
+  for (const id of ids) {
+    await cast(page, id).click();
+    assert.equal(await centre(page), id);
+    for (const [value, name] of [["", "Shared story"], ...Object.entries(ROUTES)]) {
+      await choose(name).check();
+      await page.mouse.move(5, 5);
+      assert.deepEqual(await drawn(page), linksOf(id, value), `${id}, ${name}`);
+      assert.equal(await page.locator("#relation").isVisible(), false, "no persistent edge labels");
+      const count = await page.locator("#nodes .node").count();
+      const neighbours = new Set(onRoute(RELATIONSHIPS, value).filter(e => e.a === id || e.b === id)
+        .flatMap(e => [e.a === id ? e.b : e.a])).size;
+      assert.ok(count >= neighbours + 1, `${id}, ${name} shows direct links`);
+      assert.match(await page.locator("#stage-status").textContent(), /^\d+ of \d+/);
+      const character = CHARACTERS.find(c => c.id === id);
+      assert.equal(await page.locator("#cast-focus-name").textContent(),
+        character.tag ? `${character.name} (${character.tag})` : character.name,
+        `${id}, ${name} cast selection stays named`);
+      states++;
+    }
+  }
+  assert.equal(states, ids.length * 4);
+  await choose("Shared story").check();
+  for (const id of ["iori", "takeru", "takao", "yui"]) {
+    await cast(page, id).click();
+    const edges = await drawn(page);
+    if (!edges.length) continue;
+    const spot = await onLine(page, edges[0]);
+    await page.mouse.click(...spot);
+    const card = await page.locator("#relation").boundingBox(), area = await page.locator("#stage").boundingBox();
+    assert.ok(card.x >= area.x && card.x + card.width <= area.x + area.width
+      && card.y >= area.y && card.y + card.height <= area.y + area.height, `${id} inspector stays on stage`);
+    await page.locator(".relation-close").click();
+    await page.mouse.move(5, 5);
+    assert.equal(await page.locator("#relation").isVisible(), false, `${id} stays closed after dismiss`);
+  }
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("dimmed cast stays interactive and initials explain the missing-portrait fallback", { timeout: 45000 }, async () => {
+  const { context, page, problems } = await open();
+  await node(page, "kaya").locator(".node-face").hover();
+  const dimmed = await page.locator("#cast-bank .cast-node:not(.is-linked)").first()
+    .evaluate(e => ({ opacity: Number(getComputedStyle(e).opacity), cursor: getComputedStyle(e).cursor }));
+  assert.ok(dimmed.opacity >= 0.5, `dimmed cast is ${dimmed.opacity}, not disabled-looking`);
+  assert.equal(dimmed.cursor, "pointer");
+  await page.mouse.move(5, 5);
+
+  await syntheticPortraits(page);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll("#cast-bank .cast-face img").length === 12);
+  const fallback = page.locator('.node[data-id="sword-saint"] .node-face');
+  assert.equal(await fallback.locator("img").count(), 0);
+  assert.match(await fallback.getAttribute("title"), /no verified portrait/);
+  assert.equal(await fallback.evaluate(e => getComputedStyle(e).borderTopStyle), "dashed");
+  assert.equal(await cast(page, "iori").locator(".cast-face").getAttribute("title"), null);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test("after screenshots: wide graph, dark theme, search, collapsed cast, fullscreen and 4K", { timeout: 120000 }, async () => {
+  await mkdir(shots, { recursive: true });
+  const save = async (page, name, full = false) => {
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: join(shots, `atlas-after-${name}.png`), fullPage: full });
+  };
+  for (const [name, width, height] of [["desktop-1440", 1440, 900], ["desktop-1920", 1920, 1080],
+    ["desktop-3840", 3840, 2160], ["tablet-768", 768, 1024], ["mobile-390", 390, 844]]) {
+    const { context, page, problems } = await open({ viewport: { width, height }, deviceScaleFactor: 1 });
+    await syntheticPortraits(page);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelectorAll("#cast-bank .cast-face img").length === 12);
+    await save(page, name, width < 900);
+    if (width === 1440) {
+      await page.locator("#cast-search").fill("Rogue Saber");
+      await save(page, "search");
+      await page.locator("#cast-search").fill("");
+      await page.evaluate(() => document.querySelector('[data-eigetsu-theme-value="dark"]').click());
+      await save(page, "dark");
+      await page.evaluate(() => document.querySelector('[data-eigetsu-theme-value="light"]').click());
+      await page.locator("#cast-toggle").click();
+      await save(page, "cast-hidden");
+      await page.locator("#cast-reopen").click();
+      await page.locator("#fullscreen").click();
+      await save(page, "fullscreen");
+      await page.locator("#exit-fullscreen").click();
+      await page.locator("#fit").click();
+      await save(page, "fit");
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} overflow`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+});
+
+test("reviewed new relationships are visible, directed and correctly scoped", async () => {
+  const { context, page, problems } = await open();
+  assert.ok((await drawn(page)).includes("saburou-iori-poison"));
+  assert.equal(await page.locator('.edge[data-id="saburou-iori-poison"] .edge-line[marker-end]').count(), 1);
+  await cast(page, "takeru").click();
+  assert.ok((await drawn(page)).includes("takeru-kaya-rescue"));
+  assert.ok((await drawn(page)).includes("ibuki-takeru-aid"));
+  assert.equal(await page.locator('.edge[data-id="ibuki-takeru-aid"].is-dlc').count(), 1);
+  assert.equal(await page.locator('.edge[data-id="takeru-kaya-rescue"].is-route').count(), 0);
+  assert.deepEqual(problems, []);
+  await context.close();
 });
