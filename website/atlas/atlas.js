@@ -206,11 +206,11 @@ function placeRelation() {
   const w = relation.offsetWidth / 2, h = relation.offsetHeight / 2;
   const keep = (value, half, size) => Math.max(half + 8, Math.min(size - half - 8, value));
   let best = null;
-  const beside = pinned ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]] : [];
+  const beside = pinned ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [0, 9], [0, -9]] : []; // the last two reach the stage edges
   for (const t of [0.5, 0.42, 0.58, 0.34, 0.66]) for (const [right, down] of [[0, 0], ...beside]) {
     const at = pointAt(curve(named), t);
     const x = keep(at.x * view.scale + view.x + right * (w + 14), w, stage.clientWidth), y = keep(at.y * view.scale + view.y + down * (h + 14), h, stage.clientHeight);
-    let cost = 0;
+    let cost = Math.hypot(x - at.x * view.scale - view.x, y - at.y * view.scale - view.y) * 2;
     for (const [id, p] of shown) {
       const r = radiusOf(id) * view.scale;
       const dx = w + r - Math.abs(p.x * view.scale + view.x - x), dy = h + r - Math.abs(p.y * view.scale + view.y - y);
@@ -250,18 +250,14 @@ function bounds(reach = Infinity) {
 const fitScale = (box = bounds()) => {
   return Math.min(stage.clientWidth / (box.r - box.l), stage.clientHeight / (box.b - box.t));
 };
-// Show everyone when names stay readable, or else the direct relationships.
-// When even those do not fit, the focus is centred and the rest is reached by
-// panning or zooming out.
+// The focus always sits in the middle. Everyone shows when names stay readable,
+// or else the direct relationships; when even those do not fit, the rest is
+// reached by panning or zooming out.
 function framing() {
-  const readable = stage.clientWidth < 700 ? 0.68 : 0.78;
-  const box = [bounds(), bounds(1)].find(b => fitScale(b) >= readable);
-  const scale = box ? Math.min(1.15, fitScale(box)) : readable;
-  return {
-    scale,
-    x: stage.clientWidth / 2 - (box ? (box.l + box.r) / 2 : 0) * scale,
-    y: stage.clientHeight / 2 - (box ? (box.t + box.b) / 2 : 10) * scale,
-  };
+  const readable = stage.clientWidth < 700 ? 0.68 : 0.74;
+  const around = ({ l, r, t, b }) => ({ l: Math.min(l, -r), r: Math.max(r, -l), t: Math.min(t, -b), b: Math.max(b, -t) });
+  const scale = [bounds(), bounds(1)].map(b => fitScale(around(b))).find(fit => fit >= readable) ?? readable;
+  return { scale: Math.min(1.15, scale), x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
 }
 function setView({ x, y, scale }) {
   const box = bounds(), w = stage.clientWidth, h = stage.clientHeight;

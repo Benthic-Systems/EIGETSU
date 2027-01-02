@@ -2,6 +2,8 @@
 // Pure graph functions for the Character Atlas: integrity, radial layout,
 // label text and local file-name matching. No DOM, so Node can test it.
 
+import { CLOSENESS } from "./atlas-data.js";
+
 export function validateAtlas({ characters, relationships, sources, routes, types, focus }) {
   const errors = [];
   const ids = new Set();
@@ -22,6 +24,7 @@ export function validateAtlas({ characters, relationships, sources, routes, type
     if (!Object.hasOwn(types, e.type)) errors.push(`${e.id} has unknown type ${e.type}`);
     if (e.route && !Object.hasOwn(routes, e.route)) errors.push(`${e.id} has unknown route ${e.route}`);
     if (e.dlc !== undefined && ![1, 2, 3].includes(e.dlc)) errors.push(`${e.id} has unknown DLC ${e.dlc}`);
+    if (e.close !== undefined && ![1, 2, 3].includes(e.close)) errors.push(`${e.id} has unknown closeness ${e.close}`);
     if (!e.label || !e.note) errors.push(`${e.id} lacks a label or note`);
     if (!e.sources?.length || e.sources.some(s => !Object.hasOwn(sources, s))) errors.push(`${e.id} lacks a known source`);
     if (Boolean(e.where) !== Boolean(e.sources?.includes("game-text"))) errors.push(`${e.id} needs a scene with in-game text, and only then`);
@@ -54,58 +57,58 @@ export function scopeText(edge, routes) {
   return edge.dlc ? `DLC ${edge.dlc}` : "";
 }
 
-const MIN_ARC = 138;      // space between neighbours on one ring
-const CROWDED = 9;        // a larger direct circle is staggered over two rings
-const FIRST_RADIUS = 200;
-const RING_GAP = 130;
-
-// Rings around the focus. Direct relationships come first and everyone else
-// follows by distance. `stretch` makes the circles ellipses that suit the
-// shape of the stage. The result is deterministic.
-export function radialLayout(characters, relationships, focus, { stretchX = 1, stretchY = 1 } = {}) {
-  const distance = distances(characters, relationships, focus);
-  const levels = new Map();
-  for (const c of characters) {
-    const d = distance.get(c.id) ?? Infinity;
-    if (d === 0) continue;
-    if (!levels.has(d)) levels.set(d, []);
-    levels.get(d).push(c.id);
-  }
-  const at = (radius, angle) => ({
-    x: Math.sin(angle) * radius * stretchX,
-    y: -Math.cos(angle) * radius * stretchY,
-  });
-  const position = new Map([[focus, { x: 0, y: 0 }]]);
-  const level = new Map([[focus, 0]]);
-  const groups = [];
-  let radius = FIRST_RADIUS - RING_GAP;
-  for (const [d, ids] of [...levels].sort((p, q) => p[0] - q[0])) {
-    const staggered = d === 1 && ids.length > CROWDED;
-    const count = Math.max(ids.length, d === 1 ? 3 : 1);
-    // A staggered circle alternates two radii, so neighbours need half the arc.
-    const fit = (count * MIN_ARC) / (2 * Math.PI) / (staggered ? 2 : 1);
-    radius = Math.max(radius + RING_GAP, fit);
-    const outer = staggered ? radius + RING_GAP : radius;
-    // Outer rings have spare slots so characters can sit near their relations.
-    const slotCount = d === 1 ? count + (staggered ? count % 2 : 0)
-      : Math.max(count, Math.floor((2 * Math.PI * radius) / MIN_ARC));
-    const slots = Array.from({ length: slotCount }, (_, i) =>
-      at(staggered && i % 2 ? outer : radius, (i / slotCount) * 2 * Math.PI));
-    const held = Array.from({ length: slotCount }, () => null);
-    ids.forEach((id, i) => { held[Math.floor((i * slotCount) / ids.length)] = id; });
-    held.forEach((id, i) => { if (id) { position.set(id, slots[i]); level.set(id, d); } });
-    groups.push({ slots, held });
-    radius = outer;
-  }
-  const direct = relationships.filter(e => e.a === focus || e.b === focus);
-  const close = new Set(direct.filter(e => e.type === "contract" || e.type === "family").map(e => e.a === focus ? e.b : e.a));
-  settle(position, groups, relationships.filter(e => !direct.includes(e)), close);
-  return { position, level, radius };
+// Broad bands, never an exact order: the nearest link between the two counts,
+// and a link that holds on one route or in one DLC only counts one band lower.
+export function closeness(edge) {
+  return edge.close ?? Math.min(3, CLOSENESS[edge.type] + (edge.route || edge.dlc ? 1 : 0));
 }
 
-// Swap slots within a ring while that shortens or untangles the web. The
-// closest ties of the focus are drawn toward it.
-function settle(position, groups, edges, close) {
+const MIN_ARC = 138;      // space between neighbours on one ring
+const FIRST_RADIUS = 165;
+const RING_GAP = 115;
+const ROUNDNESS = [0.3, 0.7]; // the inner rings stretch less, so near looks near
+
+// Rings around the focus: its direct relationships by closeness, then everyone
+// else by number of links away. `stretch` makes the circles ellipses that suit
+// the shape of the stage. The result is deterministic.
+export function radialLayout(characters, relationships, focus, { stretchX = 1, stretchY = 1 } = {}) {
+  const level = distances(characters, relationships, focus);
+  const band = new Map();
+  for (const e of relationships) {
+    const id = e.a === focus ? e.b : e.b === focus ? e.a : null;
+    if (id) band.set(id, Math.min(band.get(id) ?? 3, closeness(e)));
+  }
+  const rings = new Map();
+  for (const c of characters) {
+    if (c.id === focus) continue;
+    const key = band.get(c.id) ?? level.get(c.id) + 2;
+    rings.set(key, [...(rings.get(key) ?? []), c.id]);
+  }
+  const position = new Map([[focus, { x: 0, y: 0 }]]);
+  const groups = [];
+  let radius = FIRST_RADIUS - RING_GAP;
+  [...rings].sort((p, q) => p[0] - q[0]).forEach(([, ids], index) => {
+    radius = Math.max(radius + RING_GAP, (ids.length * MIN_ARC) / (2 * Math.PI));
+    const ease = ROUNDNESS[index] ?? 1;
+    // Spare slots let characters sit near their relations and clear of lines.
+    const slotCount = Math.max(ids.length, 3, Math.floor((2 * Math.PI * radius) / MIN_ARC));
+    const slots = Array.from({ length: slotCount }, (_, i) => {
+      const angle = (i / slotCount) * 2 * Math.PI;
+      return { x: Math.sin(angle) * radius * (1 + (stretchX - 1) * ease), y: -Math.cos(angle) * radius * (1 + (stretchY - 1) * ease) };
+    });
+    const held = Array.from({ length: slotCount }, () => null);
+    ids.forEach((id, i) => { held[Math.floor((i * slotCount) / ids.length)] = id; });
+    held.forEach((id, i) => { if (id) position.set(id, slots[i]); });
+    groups.push({ slots, held });
+  });
+  settle(position, groups, relationships, focus);
+  return { position, level, band };
+}
+
+// Swap slots within a ring while that shortens or untangles the web. The lines
+// of the focus are always drawn, so keeping those clear matters most.
+function settle(position, groups, edges, focus) {
+  const weight = e => e.a === focus || e.b === focus ? 6 : 1;
   const touching = new Map();
   for (const e of edges) for (const id of [e.a, e.b]) touching.set(id, [...(touching.get(id) ?? []), e]);
   const local = (ids, all) => {
@@ -115,11 +118,10 @@ function settle(position, groups, edges, close) {
       const p = position.get(e.a), q = position.get(e.b);
       sum += span(p.x - q.x, p.y - q.y) + centreDetour(p, q);
       for (const f of edges) if (!own.has(f) || f.id > e.id) sum += crosses(p, q, position.get(f.a), position.get(f.b)) ? 90 : 0;
-      sum += passesBehind(p, q, all);
+      sum += passesBehind(p, q, all) * weight(e);
     }
-    for (const id of ids) if (close.has(id)) sum += span(position.get(id).x, position.get(id).y) * 4;
     const moved = ids.filter(Boolean).map(id => position.get(id));
-    for (const f of edges) if (!own.has(f)) sum += passesBehind(position.get(f.a), position.get(f.b), moved);
+    for (const f of edges) if (!own.has(f)) sum += passesBehind(position.get(f.a), position.get(f.b), moved) * weight(f);
     return sum;
   };
   for (let pass = 0; pass < 5; pass++) {

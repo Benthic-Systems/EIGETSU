@@ -118,6 +118,8 @@ test("layout and themes hold at common sizes", { timeout: 45000 }, async () => {
       assert.equal(await page.locator("html").getAttribute("data-eigetsu-theme"), theme === "dark" ? "last-light" : "first-light");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px overflow`);
     }
+    // Short lines must stay within reach of a pointer.
+    for (const id of ["iori-kaya", "iori-codex", "iori-musashi-teacher", "iori-takeru-darkness"]) assert.ok(await onLine(page, id), `${width}px ${id}`);
     await page.locator("#legend summary").click();
     assert.equal(await page.locator("#legend li").count(), 8);
     const panel = await page.locator("#legend .atlas-panel").boundingBox(), area = await page.locator("#stage").boundingBox();
@@ -125,10 +127,20 @@ test("layout and themes hold at common sizes", { timeout: 45000 }, async () => {
     const tools = await page.locator(".atlas-tools").boundingBox();
     assert.ok(tools.x >= 0 && tools.x + tools.width <= width && tools.y + tools.height <= area.y, `${width}px controls stay clear of the graph`);
     // The centre and its closest ties are in view from the start.
-    for (const id of ["iori", "takeru"]) {
+    const anchors = ["takeru", "kaya", "crimson-codex", "musashi-teacher"];
+    for (const id of ["iori", ...anchors]) {
       const face = await node(page, id).locator(".node-face").boundingBox();
       assert.ok(face.x >= 0 && face.x + face.width <= width && face.y >= area.y && face.y + face.height <= area.y + area.height, `${width}px ${id}`);
     }
+    const nearest = await page.evaluate(() => {
+      const middle = e => { const b = e.querySelector(".node-face").getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+      const [x, y] = middle(document.querySelector(".node.is-focus"));
+      const away = e => { const [p, q] = middle(e); return Math.hypot(p - x, q - y); };
+      return [...document.querySelectorAll(".node:not(.is-focus)")].sort((a, b) => away(a) - away(b)).slice(0, 4).map(e => e.dataset.id);
+    });
+    assert.deepEqual(nearest.sort(), [...anchors].sort(), `${width}px closest ties`);
+    const middle = await node(page, "iori").locator(".node-face").boundingBox();
+    assert.ok(Math.abs(middle.x + middle.width / 2 - width / 2) < 2, `${width}px Iori is in the middle`);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#legend").evaluate(e => e.open), false);
     assert.deepEqual(problems, []);
@@ -311,11 +323,14 @@ test("game portraits: folder input, picked image wins, removal, and the Asset Vi
   }
 });
 
-// A point on a line that is clear of portraits, in page coordinates.
+// The middle of the part of a line that is clear of portraits, in page
+// coordinates, or null when the pointer cannot reach it.
 const onLine = (page, id) => page.evaluate(id => {
   const line = document.querySelector(`.edge[data-id="${id}"] path`), matrix = line.getScreenCTM(), length = line.getTotalLength();
-  const at = line.getPointAtLength(length * 0.55);
-  return [at.x * matrix.a + matrix.e, at.y * matrix.d + matrix.f];
+  const clear = Array.from({ length: 101 }, (_, i) => line.getPointAtLength(length * i / 100))
+    .map(at => [at.x * matrix.a + matrix.e, at.y * matrix.d + matrix.f])
+    .filter(at => { const hit = document.elementFromPoint(...at); return hit?.closest("#stage") && !hit.closest(".node"); });
+  return clear[clear.length >> 1] ?? null;
 }, id);
 
 test("the graph is quiet until one relationship is pointed at or selected", { timeout: 45000 }, async () => {
@@ -382,10 +397,14 @@ test("touch: tapping a line shows its details inside the stage", { timeout: 3000
   const { context, page, problems } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const relation = page.locator("#relation");
   const [x, y] = await onLine(page, "iori-kaya");
-  await page.touchscreen.tap(x + 6, y + 6);
+  await page.touchscreen.tap(x + 3, y + 3);
   assert.match(await relation.innerText(), /Source: /);
   const [box, area] = [await relation.boundingBox(), await page.locator("#stage").boundingBox()];
   assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= area.y && box.y + box.height <= area.y + area.height);
+  for (const id of ["iori", "kaya"]) {
+    const face = await node(page, id).locator(".node-face").boundingBox();
+    assert.ok(face.y >= box.y + box.height || face.y + face.height <= box.y || face.x >= box.x + box.width || face.x + face.width <= box.x, `${id} stays visible`);
+  }
   assert.equal(await centre(page), "iori");
   await node(page, "takeru").locator(".node-face").tap();
   assert.equal(await centre(page), "takeru");

@@ -18,6 +18,8 @@ The graph shows portraits and short names only, and draws only the centred chara
 
 Give each relationship a short original label, a one-line paraphrase in `note`, and at least one id from `SOURCES`. Set `route` or `dlc` when it holds only there. Do not copy game text. Leave out links that no source supports: a character who only shares a scene with Iori is not linked to him.
 
+Distance from the centre shows closeness in three broad bands. `CLOSENESS` gives each relationship type a band, and a link that holds only on one route or in one DLC counts one band lower. When two characters share several links, the closest counts. Set `close` on a relationship only where its type misleads: 1 for household, lifelong or contract ties, 2 for ties that shape the main story, 3 for temporary allies and acquaintances. This is an editorial layout choice, not a ranking from the game. Order within a band means nothing; it only keeps lines clear of portraits.
+
 Evidence levels are recorded on each source. `game-text` means the relationship was checked against the game's own English text; add `where` to name the scene in plain words, without quoting it. `logbook-index` is the weakest: those claims were checked against search summaries of a page that refused automated reading, so it is only used beside another source. Links marked only `articles` rest on secondary articles and should be confirmed in game.
 
 Two characters are named Miyamoto Musashi. `musashi-teacher` is the man who raised Iori; `musashi-berserker` is the woman from another world. Kaya and Ototachibana-hime are two characters sharing one body. Rider's two identities, Minamoto-no-Raikou and Ushi Gozen, are one character.

@@ -7,6 +7,11 @@
 // (SOURCES ids), note (what the source supports) and, when it applies,
 // route (ROUTES id) or dlc (1-3). where says in plain words which scene to
 // replay, and is required with the "game-text" source.
+//
+// close (1-3) overrides the distance from the centre that CLOSENESS gives the
+// type. It is an editorial layout choice, not a ranking taken from the game:
+// 1 household, lifelong or contract ties; 2 ties that shape the main story;
+// 3 temporary allies and acquaintances. Use it only where the type misleads.
 
 export const DEFAULT_FOCUS = "iori";
 
@@ -65,6 +70,8 @@ export const RELATION_TYPES = {
   conflict: "Conflict",
   origin: "Identity or origin",
 };
+
+export const CLOSENESS = { contract: 1, family: 1, teaching: 2, origin: 2, bond: 2, conflict: 2, alliance: 3 };
 
 // kind: master | servant | rogue | story | dlc
 // short is the label on the graph when the full name is longer than needed.
@@ -129,24 +136,24 @@ export const RELATIONSHIPS = [
   { id: "iori-musashi-teacher", a: "iori", b: "musashi-teacher", type: "family", label: "Adoptive father, teacher", sources: ["official-characters", "logbook"], note: "The male Musashi of this world raised and trained Iori, and died before the game." },
   { id: "iori-musashi-berserker", a: "iori", b: "musashi-berserker", type: "conflict", label: "Farewell duel", sources: ["logbook"], note: "She is another world's Musashi, not the man who raised him. She asks Iori for a duel." },
   { id: "iori-kojirou", a: "iori", b: "kojirou", type: "teaching", label: "Second teacher", sources: ["articles", "logbook"], note: "Iori studied under his late master's rival; the Logbook confirms the technique's origin." },
-  { id: "iori-codex", a: "iori", b: "crimson-codex", type: "teaching", label: "Teaches magecraft", sources: ["material"], note: "Iori learned jewel magecraft from the grimoire." },
+  { id: "iori-codex", a: "iori", b: "crimson-codex", type: "teaching", label: "Teaches magecraft", close: 1, sources: ["material"], note: "Iori learned jewel magecraft from the grimoire." },
   { id: "iori-sukenoshin", a: "iori", b: "sukenoshin", type: "bond", label: "Friend, gives him work", sources: ["articles", "official-dlc"], note: "The constable brings Iori jobs around Edo." },
-  { id: "iori-zheng", a: "iori", b: "zheng", type: "alliance", label: "Temporary alliance", sources: ["logbook"], note: "Zheng proposes a pact with Iori and Saber." },
-  { id: "iori-dorothea", a: "iori", b: "dorothea", type: "alliance", label: "Enemy, then ally", sources: ["logbook"], note: "She attacks him first, then allies temporarily after losing control of Assassin." },
+  { id: "iori-zheng", a: "iori", b: "zheng", type: "alliance", label: "Temporary alliance", close: 2, sources: ["logbook"], note: "Zheng proposes a pact with Iori and Saber." },
+  { id: "iori-dorothea", a: "iori", b: "dorothea", type: "alliance", label: "Enemy, then ally", close: 2, sources: ["logbook"], note: "She attacks him first, then allies temporarily after losing control of Assassin." },
   { id: "iori-chiemon", a: "iori", b: "chiemon", type: "conflict", label: "Enemies", sources: ["logbook"], note: "Chiemon sees a demon like himself behind Iori's manner and despises him." },
   { id: "iori-yui", a: "iori", b: "yui", type: "bond", label: "Rival who admires him", sources: ["logbook", "material"], note: "She attacks him, is later saved by him and sees hope in his conduct." },
   { id: "iori-yoshinaka", a: "iori", b: "yoshinaka", type: "alliance", label: "Pledges his aid", sources: ["logbook"], note: "Rogue Saber fights beside Iori and Saber." },
   { id: "iori-arjuna", a: "iori", b: "arjuna", type: "alliance", label: "Foe turned ally", sources: ["logbook"], note: "Attacks on sight, then agrees to an alliance." },
   { id: "iori-cu", a: "iori", b: "cu-chulainn", type: "alliance", label: "Foe turned ally", sources: ["logbook"], note: "After a misunderstanding and a serious bout he promises his help." },
-  { id: "iori-aria", a: "iori", b: "aria", type: "bond", label: "Takes a liking to him", sources: ["logbook", "material"], note: "She asks for his eye in her search for beautiful things." },
+  { id: "iori-aria", a: "iori", b: "aria", type: "bond", label: "Takes a liking to him", close: 3, sources: ["logbook", "material"], note: "She asks for his eye in her search for beautiful things." },
   { id: "iori-circe", a: "iori", b: "circe", type: "alliance", label: "Recruitable ally", sources: ["game-text", "articles"], where: "Rogue Caster's trial in Koishikawa", note: "She turns Iori into a pig when they meet, and can then be recruited." },
-  { id: "iori-li-shuwen", a: "iori", b: "li-shuwen", type: "conflict", label: "Tests his resolve", sources: ["logbook"], note: "Fights Iori twice, then points him toward Shousetsu." },
+  { id: "iori-li-shuwen", a: "iori", b: "li-shuwen", type: "conflict", label: "Tests his resolve", close: 3, sources: ["logbook"], note: "Fights Iori twice, then points him toward Shousetsu." },
   { id: "iori-gilgamesh", a: "iori", b: "gilgamesh", type: "alliance", label: "Wants him as a retainer", sources: ["logbook"], note: "The Boss advises Iori and presses him to enter his service." },
   { id: "iori-ototachibana", a: "iori", b: "ototachibana", type: "bond", label: "Tends his poison", sources: ["game-text", "articles"], where: "the night after the Yokosuka battle", note: "She comes to him in Kaya's form while he is ill. That she cures the bite is from the articles." },
 
   // Kaya, Saber and the spirit within Kaya.
   { id: "takeru-ototachibana", a: "takeru", b: "ototachibana", type: "family", label: "Spouses in life", sources: ["logbook", "material"], note: "Ototachibana was Takeru's wife." },
-  { id: "kaya-ototachibana", a: "kaya", b: "ototachibana", type: "origin", label: "Possession", sources: ["logbook", "material"], note: "Two people sharing one body. Kaya is the host; Ototachibana is the fifteenth Servant." },
+  { id: "kaya-ototachibana", a: "kaya", b: "ototachibana", type: "origin", label: "Possession", close: 1, sources: ["logbook", "material"], note: "Two people sharing one body. Kaya is the host; Ototachibana is the fifteenth Servant." },
   { id: "kaya-aria", a: "kaya", b: "aria", type: "bond", label: "Close friends", sources: ["logbook"], note: "They become close during the Ritual." },
   { id: "kaya-chiemon", a: "kaya", b: "chiemon", type: "conflict", label: "Abducts her", sources: ["logbook", "game-text"], where: "the kidnapping and pursuit in Chapter III", note: "Chiemon and Lancer raid Iori's house and take Kaya, before any route split." },
   { id: "kaya-musashi-teacher", a: "kaya", b: "musashi-teacher", type: "family", label: "Adoptive father", sources: ["articles"], note: "Musashi adopted Kaya before the Ogasawara family did." },

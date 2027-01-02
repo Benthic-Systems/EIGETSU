@@ -90,6 +90,9 @@ main:focus { outline: none; }
   text-align: center;
   cursor: pointer;
 }
+/* Only the portrait and name take the pointer, so short lines can be tapped. */
+.node { pointer-events: none; }
+.node-face, .node-name { pointer-events: auto; }
 .node-face {
   display: grid;
   place-items: center;

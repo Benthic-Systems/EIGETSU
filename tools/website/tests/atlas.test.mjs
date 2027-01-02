@@ -2,8 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { CHARACTERS, DEFAULT_FOCUS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "../../../website/atlas/atlas-data.js";
-import { chooseBends, distances, matchPortraits, obstruction, radialLayout, validateAtlas } from "../../../website/atlas/atlas-core.js";
+import { CHARACTERS, CLOSENESS, DEFAULT_FOCUS, RELATION_TYPES, RELATIONSHIPS, ROUTES, SOURCES } from "../../../website/atlas/atlas-data.js";
+import { chooseBends, closeness, distances, matchPortraits, obstruction, radialLayout, validateAtlas } from "../../../website/atlas/atlas-core.js";
 import { crop, readPortraits, SHEETS } from "../../../website/atlas/atlas-portraits.js";
 import { syntheticArchive } from "./fixtures/atlas-archive.mjs";
 
@@ -24,6 +24,7 @@ test("the integrity check catches broken data", () => {
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", b: "nobody" }] }), /unknown character nobody/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", sources: [] }] }), /lacks a known source/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", route: "made-up" }] }), /unknown route/);
+  assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", close: 4 }] }), /unknown closeness 4/);
   assert.match(broken({ relationships: [...RELATIONSHIPS, { ...edge, id: "x", sources: ["game-text"] }] }), /needs a scene/);
   assert.match(broken({ characters: [...CHARACTERS, { ...CHARACTERS[0], id: "loner" }] }), /loner is not connected/);
 });
@@ -64,12 +65,19 @@ test("rogue Servants and every episode are represented", () => {
 for (const [shape, stretch] of [["wide", { stretchX: 1.75, stretchY: 1 }], ["tall", { stretchX: 1, stretchY: 1.65 }]]) {
   test(`every centre gives a readable ${shape} layout`, { concurrency: true }, () => {
     for (const c of CHARACTERS) {
-      const { position, level } = radialLayout(CHARACTERS, RELATIONSHIPS, c.id, stretch);
+      const { position, level, band } = radialLayout(CHARACTERS, RELATIONSHIPS, c.id, stretch);
       assert.equal(position.size, CHARACTERS.length);
       assert.deepEqual(position.get(c.id), { x: 0, y: 0 });
       const distance = distances(CHARACTERS, RELATIONSHIPS, c.id);
       const points = [...position];
       for (const [id] of points) assert.equal(level.get(id), distance.get(id));
+      // The closest band is always nearest. Outer rings are ellipses, which can
+      // overlap in plain distance, so those move outward on average.
+      const away = key => points.filter(([id]) => id !== c.id && (band.get(id) ?? 4) === key).map(([, p]) => Math.hypot(p.x, p.y));
+      const mean = list => list.reduce((sum, n) => sum + n, 0) / list.length;
+      const present = [1, 2, 3, 4].map(away).filter(list => list.length);
+      assert.ok(Math.max(...present[0]) < Math.min(Infinity, ...present.slice(1).flat()), `${c.id}: the closest band is nearest`);
+      for (let i = 1; i < present.length; i++) assert.ok(mean(present[i - 1]) < mean(present[i]), `${c.id}: bands move outward`);
       for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
         const gap = Math.hypot(points[i][1].x - points[j][1].x, points[i][1].y - points[j][1].y);
         assert.ok(gap > 110, `${c.id}: ${points[i][0]} and ${points[j][0]} are ${gap.toFixed(0)}px apart`);
@@ -83,6 +91,18 @@ for (const [shape, stretch] of [["wide", { stretchX: 1.75, stretchY: 1 }], ["tal
     }
   });
 }
+
+test("closeness is a broad editorial band", () => {
+  assert.deepEqual(Object.keys(CLOSENESS).sort(), Object.keys(RELATION_TYPES).sort());
+  assert.equal(closeness({ type: "contract" }), 1);
+  assert.equal(closeness({ type: "contract", route: "any" }), 2);
+  assert.equal(closeness({ type: "alliance", dlc: 1 }), 3);
+  assert.equal(closeness({ type: "alliance", close: 1 }), 1);
+  const { band } = radialLayout(CHARACTERS, RELATIONSHIPS, "iori");
+  const inBand = key => [...band].filter(([, b]) => b === key).map(([id]) => id).sort();
+  assert.deepEqual(inBand(1), ["crimson-codex", "kaya", "musashi-teacher", "takeru"]);
+  assert.deepEqual(inBand(2), ["chiemon", "dorothea", "kojirou", "musashi-berserker", "ototachibana", "sukenoshin", "yui", "zheng"]);
+});
 
 test("the layout is deterministic", () => {
   const once = () => JSON.stringify([...radialLayout(CHARACTERS, RELATIONSHIPS, "iori").position]);
