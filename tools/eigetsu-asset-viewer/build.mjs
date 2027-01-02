@@ -3,7 +3,7 @@ import {mkdir, readdir, lstat, copyFile, readFile, writeFile} from "node:fs/prom
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {makeSourceZip, sourceArchiveBytes} from "./source-archive.mjs";
-import {sourceRoots, viewerFiles as files, sourceArchiveTests as tests, fontFiles as fonts, sharedTheme, sharedShell, generatedOutputs} from "./tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, sourceArchiveTests as tests, fontFiles as fonts, sharedTheme, sharedShell, generatedOutputs, publicBuildProfile, publicViewerHtml} from "./tools/modules.mjs";
 
 const root=path.dirname(fileURLToPath(import.meta.url)), dist=path.join(root,"dist");
 const outputs=[...files,...generatedOutputs.map(output=>output.file)];
@@ -112,8 +112,15 @@ if(process.argv.includes("--website")){
   }
   for(const name of outputs){
     const dest=await checkOutput(target,name);
-    const input=name==="style.css"||name==="index.html" ? path.join(root,"src",name) : path.join(dist,name);
-    await copyFile(await safeFile(input),dest);
+    if(name==="build-profile.js"){
+      await writeFile(dest,publicBuildProfile);
+    }else if(name==="index.html"){
+      const input=await safeFile(path.join(root,"src",name));
+      await writeFile(dest,publicViewerHtml(await readFile(input,"utf8")));
+    }else{
+      const input=name==="style.css" ? path.join(root,"src",name) : path.join(dist,name);
+      await copyFile(await safeFile(input),dest);
+    }
   }
   console.log("Copied "+outputs.length+" files to website/viewer.");
 }

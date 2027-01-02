@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join, dirname, resolve, sep} from "node:path";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, sharedShell, sourceArchiveTests as tests, generatedOutputs} from "../tools/modules.mjs";
+import {sourceRoots, viewerFiles as files, fontFiles as fonts, sharedTheme, sharedShell, sourceArchiveTests as tests, generatedOutputs, publicBuildProfile, publicViewerHtml} from "../tools/modules.mjs";
 import {sourceArchiveBytes} from "../source-archive.mjs";
 
 const site = new URL("../../../website/", import.meta.url);
@@ -66,11 +66,18 @@ test("landing page links to the viewer and the viewer uses the shared shell", as
   }
 });
 
-test("published files match the viewer source and include matching GPL source", async () => {
+test("published files match the public viewer build and include matching GPL source", async () => {
   assert.deepEqual((await readdir(viewer)).sort(), [...files, ...generatedOutputs.map(output=>output.file)].sort());
   for (const name of files) {
-    assert.deepEqual(await readFile(new URL(name, viewer)), await readFile(new URL(name, source)), name);
+    const expected = name === "build-profile.js" ? Buffer.from(publicBuildProfile) :
+      name === "index.html" ? Buffer.from(publicViewerHtml(await readFile(new URL(name, source), "utf8"))) :
+      await readFile(new URL(name, source));
+    assert.deepEqual(await readFile(new URL(name, viewer)), expected, name);
   }
+  const publishedHtml = await readFile(new URL("index.html", viewer), "utf8");
+  assert.doesNotMatch(publishedHtml, /id="studio-(?:toggle|panel|title)"/, "published viewer has no Studio entry");
+  assert.match(await readFile(new URL("build-profile.js", viewer), "utf8"), /export const PUBLIC_BUILD = true;/);
+  assert.match(await readFile(new URL("build-profile.js", source), "utf8"), /export const PUBLIC_BUILD = false;/);
   const zip = await readFile(new URL("eigetsu-source.zip", viewer));
   const entries = new Map();
   let offset = 0;
@@ -112,6 +119,11 @@ test("published files match the viewer source and include matching GPL source", 
     }
     await promisify(execFile)(process.execPath, ["build.mjs"], {cwd:temporary});
     assert.deepEqual(await readFile(join(temporary, "dist/eigetsu-source.zip")), zip, "Standalone source rebuild");
+    // The downloaded source still builds a local Studio review workspace.
+    assert.match(await readFile(join(temporary, "dist/build-profile.js"), "utf8"), /export const PUBLIC_BUILD = false;/);
+    const standaloneHtml = await readFile(join(temporary, "dist/index.html"), "utf8");
+    assert.match(standaloneHtml, /id="studio-toggle"/);
+    assert.match(standaloneHtml, /id="studio-panel"/);
   } finally {
     await rm(temporary, {recursive:true, force:true, maxRetries:5, retryDelay:200});
   }

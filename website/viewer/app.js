@@ -83,8 +83,21 @@ import {createStudioLinks,completeScan} from "./iori-appearance-ui.js";
 import {importApprovedIoriFiles} from "./iori-approved-import.js";
 import {createIoriCharmHost} from "./iori-charm-host.js";
 import {readIoriCharmSidecar} from "./iori-charm-sidecar.js";
+import {PUBLIC_BUILD} from "./build-profile.js";
 
 const $=id=>document.getElementById(id);
+function stripPublicStudioRoute(){
+  if(!PUBLIC_BUILD)return;
+  for(const id of ["studio-toggle","studio-panel","i-studio"])$(id)?.remove();
+  try{
+    const url=new URL(location.href);
+    if(url.searchParams.has("studio")){
+      url.searchParams.delete("studio");
+      history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+    }
+  }catch{}
+}
+stripPublicStudioRoute();
 // Standalone previews have no sibling applications. The hosted viewer does.
 if(/\/viewer\/(?:index\.html)?$/.test(location.pathname)){ const dl=$("dialogue-link"); if(dl) dl.hidden=false; const al=$("archive-link"); if(al) al.hidden=false; }
 const library=[
@@ -9444,6 +9457,7 @@ function setupCompareLayout(){
 }
 // Studio: pose, parts and view first; local files and physics after.
 function setupStudioLayout(){
+  if(PUBLIC_BUILD)return;
   const side=document.querySelector(".studio-inspector");
   if(!side)return;
   const cards=[...side.querySelectorAll(":scope>.studio-card")];
@@ -10310,7 +10324,8 @@ function studioEvidenceText(){
     " map ranges bound from a pinned local map; unsupported or unmapped meshes keep their original colors. Approximate viewer preview only; no game fidelity claim.";
   return "Artist-authored local geometry (54 meshes per pose) only; the two approved JSON files contain no textures. Optional texture ranges require a separately pinned local map. Native mounting semantics and attachment identity remain unverified; no game fidelity claim.";
 }
-studioLinks=createStudioLinks({
+const noopStudioLinks={attach(){},stop(){},reset(){},availability(){},detach(){}};
+studioLinks=PUBLIC_BUILD?noopStudioLinks:createStudioLinks({
   $,context:()=>({folder,folderGeneration,autoLinkEnabled,group:viewport?.studioSceneGroup,
     modelGeneration:studioModelGeneration,
     objects:studioObjectsGeneration===folderGeneration?studioObjects:null,
@@ -10329,9 +10344,11 @@ studioLinks=createStudioLinks({
   refresh:()=>{if(studioMode){viewport?.request();syncStatusCounts();$("studio-evidence").textContent=studioEvidenceText();}}
 });
 function studioRouteEnabled(){
+  if(PUBLIC_BUILD)return false;
   try{return new URL(location.href).searchParams.get("studio")==="1";}catch{return false;}
 }
 function writeStudioRoute(enabled,{replace=false}={}){
+  if(PUBLIC_BUILD)return;
   try{
     const url=new URL(location.href);
     if(enabled)url.searchParams.set("studio","1");else url.searchParams.delete("studio");
@@ -10354,8 +10371,8 @@ function refreshPrimaryWorkspaceNav(){
     {folder:"Game folder",catalog:"Catalog",preview:"Preview",compare:"Compare",studio:"Iori Mounting Studio"}[active];
 }
 function refreshStudioToggle(){
-  const button=$("studio-toggle");if(!button)return;
-  button.title=compareIsActive()?"Close Compare and open the synthetic Iori Mounting Studio workspace":"Open the synthetic Iori Mounting Studio workspace";
+  const button=$("studio-toggle");
+  if(button)button.title=compareIsActive()?"Close Compare and open the synthetic Iori Mounting Studio workspace":"Open the synthetic Iori Mounting Studio workspace";
   refreshPrimaryWorkspaceNav();
 }
 function attachStudioCanvas(){
@@ -10490,7 +10507,7 @@ async function showStudioPose(poseId,imported=undefined){
   void studioLinks.attach(scene,approvedStudioProfile?.version,viewport.studioSceneGroup);
   viewport?.request();return true;
 }function enterStudio({focus=true}={}){
-  if(compareIsActive()||libraryTab!=="files")return false;
+  if(PUBLIC_BUILD||compareIsActive()||libraryTab!=="files")return false;
   if(studioMode)return true;
   studioMode=true;
   const workspace=document.querySelector(".workspace");
@@ -10506,6 +10523,7 @@ async function showStudioPose(poseId,imported=undefined){
   return true;
 }
 function leaveStudio({history="none",focus=true}={}){
+  if(PUBLIC_BUILD){studioMode=false;return;}
   if(!studioMode){refreshStudioToggle();return;}
   invalidateStudioCharm();studioMode=false;
   document.querySelector(".stage").removeAttribute("data-studio-mode");
@@ -10522,6 +10540,12 @@ function leaveStudio({history="none",focus=true}={}){
   if(focus)$("asset-title").focus({preventScroll:true});
 }
 function syncStudioRoute(){
+  if(PUBLIC_BUILD){
+    if(studioMode)leaveStudio({focus:false});
+    stripPublicStudioRoute();
+    refreshStudioToggle();
+    return;
+  }
   refreshStudioToggle();
   if(!studioBootReady)return;
   if(!studioRouteEnabled()){if(studioMode)leaveStudio({focus:false});return;}
@@ -10537,6 +10561,7 @@ function syncStudioRoute(){
   }
   enterStudio();
 }
+if(!PUBLIC_BUILD){
 $("studio-toggle").addEventListener("click",()=>{
   if(studioMode){leaveStudio({history:"push"});return;}
   // Studio borrows the preview canvas: leave Compare and any browse workspace
@@ -10606,6 +10631,7 @@ document.addEventListener("click",event=>{
   if(event.target.closest("#library-list .asset-row, #folder-panel .asset-row, #open, #folder-tab, #catalog-tab, #files-tab"))
     leaveStudio({history:"replace",focus:false});
 },true);
+}
 
 function cancelPendingNavigation(){
   ++navigationGeneration;
