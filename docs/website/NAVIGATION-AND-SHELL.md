@@ -100,7 +100,7 @@ The brand is always the moon plus **EIGETSU**. Page identity belongs in the page
 
 Footer columns:
 
-- **Explore:** Asset Viewer, Dialogue Viewer, Image Archive.
+- **Explore:** Asset Viewer, Dialogue Viewer, Image Archive, Character Atlas.
 - **Research:** Computer Graphics, Dialogue and Narrative Research, Game Data and Formats, Community and Modding, Development Tools, Searchable Publications.
 - **About:** Project Overview, Roadmap, Contributing, Credits and Acknowledgements, Licensing.
 

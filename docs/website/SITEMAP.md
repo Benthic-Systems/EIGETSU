@@ -34,6 +34,7 @@ Verified against `main` at `149ec7b` on 2026-12-27. Phase E (2026-12-24) moved t
 /dialogue/                          Dialogue Viewer (Story | Reader | Research)
 /dialogue/archive.html              Permanent redirect to Dialogue Workbench
 /archive/                           Image Archive
+/atlas/                             Character Atlas
 /shared/theme/*                     Shared design system (not pages)
 /fonts/*                            Shared fonts
 /dialogue/demo-api/*                Synthetic hosted dialogue data
@@ -62,6 +63,7 @@ Development-only HTML (not deployed): `tools/dialogue-viewer/index.html`, `tools
 /viewer/                                      Asset Viewer
 /dialogue/                                    Dialogue Viewer (Story | Reader | Research)
 /archive/                                     Image Archive
+/atlas/                                       Character Atlas
 /404.html                                     Not found
 /robots.txt                                   Crawler policy
 /sitemap.xml                                  Generated sitemap
@@ -80,6 +82,7 @@ graph TD
   Home --> Dialogue["/dialogue/ · Dialogue Viewer"]
   Dialogue --> Modes["Modes: Story · Reader · Research"]
   Home --> Images["/archive/ · Image Archive"]
+  Home --> Atlas["/atlas/ · Character Atlas"]
 
   Research --> CG["/research/computer-graphics/"]
   Research --> DN["/research/dialogue-narrative/"]
@@ -112,7 +115,7 @@ graph TD
 │ Asset Viewer     Computer Graphics      Project Overview             │
 │ Dialogue Viewer  Dialogue and Narrative Roadmap                      │
 │ Image Archive    Game Data and Formats  Contributing                 │
-│                  Community and Modding  Credits and Acknowledgements │
+│ Character Atlas  Community and Modding  Credits and Acknowledgements │
 │                  Development Tools      Licensing                    │
 │                  Searchable Publications                             │
 │                                                                      │

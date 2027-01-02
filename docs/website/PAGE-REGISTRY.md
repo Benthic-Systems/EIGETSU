@@ -48,6 +48,7 @@ Status meanings:
 | `asset-viewer` | `/viewer/` | Asset Viewer · EIGETSU | explore | `explore-home` | live | Asset Viewer team | `tools/eigetsu-asset-viewer/src/` -> `website/viewer/` (generated) |
 | `dialogue-viewer` | `/dialogue/` | Dialogue Viewer · EIGETSU | explore | `explore-home` | live | Dialogue Viewer team | `tools/dialogue-viewer/` -> `website/dialogue/` (generated) |
 | `image-archive` | `/archive/` | Image Archive · EIGETSU | explore | `explore-home` | live | Image Archive maintainer | `website/archive/` (hand-authored + catalog) |
+| `character-atlas` | `/atlas/` | Character Atlas · EIGETSU | explore | `explore-home` | live | Website maintainers | `website/atlas/` (hand-authored) + `tools/website/templates/atlas-main.html` |
 | `research-home` | `/research/` | Research · EIGETSU | research | - | live | Research documentation owner | `research/` + `tools/website/build-research.mjs` |
 | `research-computer-graphics` | `/research/computer-graphics/` | Computer Graphics · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
 | `research-dialogue-narrative` | `/research/dialogue-narrative/` | Dialogue and Narrative Research · EIGETSU Research | research | `research-home` | live | Research documentation owner | taxonomy + generated hub |
@@ -61,7 +62,7 @@ Status meanings:
 | `not-found` | `/404.html` | Page not found · EIGETSU | global | - | live | Website maintainers | `tools/website/build-static.mjs` -> `website/404.html` |
 | `legacy-workbench` | `/dialogue/archive.html` | Dialogue Workbench has moved · EIGETSU | legacy | - | redirect | Dialogue Viewer team | Static redirect stub -> `dialogue-workbench` |
 
-Titles are the canonical target titles; all four `live` Explore pages, the built Research pages and the About page carry these exact titles.
+Titles are the canonical target titles; all `live` Explore pages, the built Research pages and the About page carry these exact titles.
 
 Notes on the two Workbench rows:
 

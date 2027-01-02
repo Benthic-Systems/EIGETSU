@@ -250,7 +250,7 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     assert.equal(await opened(), false, "stale automatic check cannot reopen after manual dismissal");
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: helpAgain.identifier });
 
-    const pages = ["", "404.html", "viewer/", "dialogue/", "archive/", "research/", "about/",
+    const pages = ["", "404.html", "viewer/", "dialogue/", "archive/", "atlas/", "research/", "about/",
       "research/computer-graphics/", "research/dialogue-narrative/", "research/game-data-formats/",
       "research/community-modding/", "research/publications/", "research/publications/r-2026-901/",
       "research/publications/r-2026-902/", "research/publications/r-2026-903/",
@@ -266,7 +266,7 @@ test("website releases across pages, themes and storage modes", { timeout: 12000
     }
     const sourceScaffold = process.env.EIGETSU_SOURCE_SCAFFOLD === "1";
     const pagesUnderTest = sourceScaffold ? pages.filter(path => rendered.includes(path)) : pages;
-    const expectedPageCount = sourceScaffold ? pagesUnderTest.filter(path => path !== "404.html").length : 18;
+    const expectedPageCount = sourceScaffold ? pagesUnderTest.filter(path => path !== "404.html").length : 19;
     assert.equal(rendered.filter(path => path !== "404.html").length, expectedPageCount);
     assert.deepEqual(pagesUnderTest.slice().sort(), rendered.sort(), "all rendered pages are covered");
     for (const width of [1440, 390]) {

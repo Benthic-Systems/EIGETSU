@@ -38,7 +38,7 @@ test("landing page links to the viewer and the viewer uses the shared shell", as
   assert.doesNotMatch(html, /<li aria-current="page">Asset Viewer<\/li>/);
   assert.doesNotMatch(html, /id="dialogue-link"|id="archive-link"/);
   assert.match(html, /is not affiliated with TYPE-MOON, Koei Tecmo or Marvelous\./);
-  const shellLinks = new Set(["../", "../viewer/", "../research/", "../about/", "../archive/", "../dialogue/", "../about/#licensing",
+  const shellLinks = new Set(["../", "../viewer/", "../research/", "../about/", "../archive/", "../atlas/", "../dialogue/", "../about/#licensing",
     "../research/computer-graphics/", "../research/dialogue-narrative/", "../research/game-data-formats/",
     "../research/community-modding/", "../research/tools/", "../research/tools/dialogue-workbench/",
     "../research/tools/translation/", "../research/publications/"]);
