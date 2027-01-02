@@ -101,7 +101,7 @@ function assertNoStudioMarkup(){
     const studioUse=[...document.querySelectorAll("use")].filter(el=>el.getAttribute("href")==="#i-studio"||
       el.getAttributeNS("http://www.w3.org/1999/xlink","href")==="#i-studio").length;
     const studioText=/Iori Mounting Studio/i.test(document.body.textContent||"");
-    const studioControls=document.querySelectorAll('#studio-toggle,#studio-panel,#studio-title,#studio-return,[aria-label="Iori Mounting Studio"],[data-studio-preset]').length;
+    const studioControls=document.querySelectorAll('#studio-toggle,#studio-panel,#studio-title,#studio-return,[aria-label="Iori Mounting Studio"],[data-studio-preset],#iori-native-panel,#native-iori-frame,[data-native-pose]').length;
     const workspace=document.querySelector(".workspace"),stage=document.querySelector(".stage");
     return {ids,studioUse,studioText,studioControls,
       workspaceStudio:workspace.dataset.studioMode||null,stageStudio:stage.dataset.studioMode||null,

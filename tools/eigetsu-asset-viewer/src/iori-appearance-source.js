@@ -8,8 +8,8 @@ import {roleFromUsage, APPROXIMATION_LABEL, UNKNOWN_ENGINE_STATE} from "./sample
 
 const MiB = 1024 * 1024;
 export const LINK_LIMITS = Object.freeze({
-  review: 4*MiB, models: 4, slots: 256, textures: 96, entries: 1_000_000, stages: 4096,
-  file: 48*MiB, input: 128*MiB, parsedModels: 64*MiB, appearance: 48*MiB,
+  review: 4*MiB, models: 11, slots: 256, textures: 96, entries: 1_000_000, stages: 4096,
+  file: 48*MiB, input: 128*MiB, parsedModels: 64*MiB, appearance: 96*MiB,
   vertices: 500_000, indices: 3_000_000, pixels: 4096*4096, meshes: 53
 });
 
@@ -70,7 +70,7 @@ async function strictChain(model, objects, read, lookup, live) {
     result.g1tIds.every((id, i) => id === model.textures[i].fileId), "stale-texture-chain");
 }
 
-export function localSources({folder, objects}, models, readEntry, live, signal) {
+export function localSources({folder, objects}, models, readEntry, live, signal, budget = LINK_LIMITS.appearance) {
   function authorized() {
     live();
     check(!signal.aborted && folder.connected === true && folder.finished === true &&
@@ -102,8 +102,13 @@ export function localSources({folder, objects}, models, readEntry, live, signal)
     return entry;
   }
   let input = 0, retained = 0, parsed = 0, textureEntries = 0;
+  // The host passes the budget remaining beside any retained view, so active
+  // plus staged reservations never exceed the appearance limit at any instant.
   function reserve(n) {
-    check((retained += n) <= LINK_LIMITS.appearance, "appearance-limit");
+    const next = retained + n;
+    check(Number.isSafeInteger(next) && next <= budget,
+      budget < LINK_LIMITS.appearance ? "appearance-combined-limit" : "appearance-limit");
+    retained = next;
   }
   async function read(ext, id, hash) {
     authorized();

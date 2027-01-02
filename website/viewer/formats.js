@@ -1274,9 +1274,9 @@ export function parseG1M(input) {
       limited(renderedV,MAX_VERTICES,"Preview vertex count");limited(renderedI,MAX_INDICES,"Preview index count");
       if(extraBlend && !mergeBlend && !jointOnlyExtra)warnings.push("Submesh " + subIndex + " has unsupported additional blend layers; skinning is disabled.");
       // Weight attributes hold 1-4 float components per layer (type 2 is
-      // three, type 3 is four); joint attributes are always four bytes.
+      // three, type 3 is four); joint attributes are four unsigned bytes (type 5) or four unsigned shorts (type 7).
       const weightWidth=attr=>{
-        const layout=attr ? vectorLayout(attr.type,1) : null;
+        const layout=attr?.type===0 ? {bytes:4,width:4} : attr ? vectorLayout(attr.type,1) : null;
         // Only 32-bit float weights are read; half and packed types stay unsupported.
         return layout && layout.bytes===4 ? Math.min(4,layout.width/4)*4 : 0;
       };
@@ -1286,7 +1286,8 @@ export function parseG1M(input) {
       };
       const validJoint=attr=>{
         const buffer=attr && buffers[attr.buffer];
-        return attr?.type===5 && !!buffer && vs+vc<=buffer.count && attr.offset+4<=buffer.stride;
+        const width=attr?.type===5?4:attr?.type===7?8:0;
+        return width>0 && !!buffer && vs+vc<=buffer.count && attr.offset+width<=buffer.stride;
       };
       const validWeightLayout=validWeight(weightAttr);
       const validJointLayout=validJoint(jointAttr);
@@ -1297,7 +1298,8 @@ export function parseG1M(input) {
       const validRigid=rigid && !!skeleton && !!rigidEntry && rigidEntry.joint<skeleton.joints.length;
       if(rigid && !validRigid)warnings.push("Submesh " + subIndex + " has an unavailable rigid palette; skinning is disabled.");
       let weights=(rigid ? validRigid : (!extraBlend || mergeBlend || jointOnlyExtra) && validWeightLayout && validJointLayout && validExtraBlend) ? new Float32Array(vc*4) : null;
-      let joints=weights ? new Uint8Array(vc*4) : null;
+      const wideJoints=!rigid && jointAttrs.some(a=>a.type===7);
+      let joints=weights ? (wideJoints?new Uint16Array(vc*4):new Uint8Array(vc*4)) : null;
       const positions=new Float32Array(vc*3), normals=new Float32Array(vc*3), uvs=new Float32Array(vc*2);
       // Optional streams are allocated only when the layout declares them;
       // the flags turn false when a vertex read fails.
@@ -1331,7 +1333,8 @@ export function parseG1M(input) {
             for(let k=0;k<components;k++) {
               const w=v.getFloat32(wBuffer.at+(vs+j)*wBuffer.stride+wAttr.offset+k*4,true);
               if(!Number.isFinite(w) || w<0)validWeights=false;
-              if(w>0)influences.push({weight:w,joint:v.getUint8(jBuffer.at+(vs+j)*jBuffer.stride+jAttr.offset+k)});
+              if(w>0){const at=jBuffer.at+(vs+j)*jBuffer.stride+jAttr.offset;
+                influences.push({weight:w,joint:jAttr.type===7?v.getUint16(at+2*k,true):v.getUint8(at+k)});}
             }
           }
           influences.sort((a,b)=>b.weight-a.weight);
@@ -1349,7 +1352,7 @@ export function parseG1M(input) {
         if(jointOnlyExtra)for(const attr of jointAttrs.slice(1)) {
           const jBuffer=buffers[attr.buffer];
           if(!jBuffer)continue;
-          for(let k=0;k<4;k++)if(v.getUint8(jBuffer.at+(vs+j)*jBuffer.stride+attr.offset+k))extraJointEntries++;
+          for(let k=0;k<4;k++)if(attr.type===7?v.getUint16(jBuffer.at+(vs+j)*jBuffer.stride+attr.offset+2*k,true):v.getUint8(jBuffer.at+(vs+j)*jBuffer.stride+attr.offset+k))extraJointEntries++;
         }
       }
       const hasNormals=present.normals, hasUV=present.uv, hasTangent=present.tangent, hasUV1=present.uv1;

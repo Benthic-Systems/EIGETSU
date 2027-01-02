@@ -2,12 +2,40 @@
 // Studio borrows the active group's position, normal and element buffers.
 // Only new VAOs, UV buffers and private textures belong to this handle.
 const GPU_LIMIT = 56 * 1024 * 1024;
+const PRIVATE_REVIEW_GPU_LIMIT = 72 * 1024 * 1024;
 const COMBINED_GPU_LIMIT = 96 * 1024 * 1024;
+
+// Admission uses the exact per-part UV allocation and one RGBA upload per
+// distinct image object. No GPU objects are created until the plan fits.
+export function studioGPUAdmission(group, plan, previousGPU = 0, reviewedLargePlan = false) {
+  const parts = new Set(), images = new Set();
+  let bytes = 0;
+  const add = n => {
+    requireStage(Number.isSafeInteger(n) && n > 0 && Number.isSafeInteger(bytes + n));
+    bytes += n;
+  };
+  requireStage(Number.isSafeInteger(previousGPU) && previousGPU >= 0);
+  for (const r of plan.ranges) {
+    if (!parts.has(r.part)) {
+      const mesh = group.partMeshes.get(r.part);
+      requireStage(r.part !== "prop-unassigned" && Number.isSafeInteger(mesh?.studioVertices) && mesh.studioVertices > 0);
+      add(mesh.studioVertices * 8); parts.add(r.part);
+    }
+    const image = r.visible && r.indices > 0 ? r.binding?.image : null;
+    if (image && !images.has(image)) {
+      requireStage(Number.isSafeInteger(image.width) && image.width > 0 && Number.isSafeInteger(image.height) && image.height > 0);
+      add(4 * image.width * image.height); images.add(image);
+    }
+  }
+  const limit = reviewedLargePlan === true ? PRIVATE_REVIEW_GPU_LIMIT : GPU_LIMIT;
+  requireStage(bytes <= limit && bytes <= COMBINED_GPU_LIMIT - previousGPU);
+  return bytes;
+}
 function requireStage(ok) {
   if (!ok) throw new Error("Studio appearance staging failed.");
 }
 
-export function stageAppearance(view, group, plan, signal, {decodeBC7, alphaClass}) {
+export function stageAppearance(view, group, plan, signal, {decodeBC7, alphaClass, reviewedLargePlan = false}) {
   const gl = view.gl;
   const state = () => !signal.aborted && !group.disposed && !view.disposed &&
     view.studioSceneGroup === group && !gl.isContextLost();
@@ -19,6 +47,7 @@ export function stageAppearance(view, group, plan, signal, {decodeBC7, alphaClas
   const previousGPU = group.appearance?.active?.gpuBytes ?? 0;
   requireStage(group.poseId === plan.poseId && !view.inputAttributes &&
     view.attrs.length === 3 && view.attrs.every(a => a >= 0));
+  const admitted = studioGPUAdmission(group, plan, previousGPU, reviewedLargePlan);
   const savedVAO = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
   const savedArray = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
   const savedTexture = gl.getParameter(gl.TEXTURE_BINDING_2D);
@@ -27,7 +56,7 @@ export function stageAppearance(view, group, plan, signal, {decodeBC7, alphaClas
   let disposed = false, used = 0;
   function reserve(bytes) {
     requireStage(Number.isSafeInteger(bytes) && bytes > 0 &&
-      (used += bytes) <= GPU_LIMIT && used + previousGPU <= COMBINED_GPU_LIMIT);
+      (used += bytes) <= admitted && used + previousGPU <= COMBINED_GPU_LIMIT);
   }
   function dispose() {
     if (disposed) return;
@@ -102,6 +131,7 @@ export function stageAppearance(view, group, plan, signal, {decodeBC7, alphaClas
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, base.ib);
       check();
     }
+    requireStage(used === admitted);
     return {value:{draws, plan, bytes:used, gpuBytes:used}, dispose};
   } catch (error) {
     dispose();

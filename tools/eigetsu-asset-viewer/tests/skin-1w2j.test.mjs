@@ -17,7 +17,7 @@ const SABER = "b6e28c40\\0x81cec982\\000000001d30_b5ed3fea.g1m";
 // Minimal GM1G walk over a real G1M: reads the weight stream of every record
 // with one weight layer and two joint layers, in parser vertex order, and
 // counts the non-zero entries of the second joint stream.
-function rawJointOnly(buffer) {
+function rawJointOnly(buffer, wideRecords = null) {
   const v = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   const tag = at => String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3));
   const first = v.getUint32(12, true), count = v.getUint32(20, true);
@@ -80,6 +80,32 @@ function rawJointOnly(buffer) {
     const attributes = layouts[header[1]] ?? [];
     const weights = attributes.filter(a => a.sem === 1);
     const joints = attributes.filter(a => a.sem === 2);
+    if (wideRecords) {
+      if (!wideRecords.has(i)) continue;
+      assert.ok(weights.length === joints.length || (weights.length === 1 && joints.length === 2));
+      assert.ok(weights.some(a => a.type === 0) || joints.some(a => a.type === 7), "newly supported byte layout");
+      const rows = [];
+      for (const [, vs, vc] of primitives) for (let j = vs; j < vs + vc; j++) {
+        const influences = [];
+        for (const [layer, w] of weights.entries()) {
+          const g = joints[layer], wb = buffers[w.buffer], gb = buffers[g.buffer];
+          assert.ok(w.type >= 0 && w.type <= 3 && [5, 7].includes(g.type));
+          for (let k = 0; k <= w.type; k++) {
+            const weight = v.getFloat32(wb.start + j * wb.stride + w.offset + 4 * k, true);
+            assert.ok(Number.isFinite(weight) && weight >= 0);
+            const addr = gb.start + j * gb.stride + g.offset;
+            const joint = g.type === 7 ? v.getUint16(addr + 2 * k, true) : v.getUint8(addr + k);
+            if (weight) influences.push([weight, joint]);
+          }
+        }
+        // The shader can use the four strongest influences, as in the golden synthetic fixture.
+        influences.sort(([a], [b]) => b - a);
+        const four = influences.slice(0, 4), sum = four.reduce((s, [w]) => s + w, 0);
+        assert.ok(sum > 0);
+        rows.push(four.map(([w, ji]) => [w / sum, ji]));
+      }
+      perRecord.set(i, rows); continue;
+    }
     if (header[0] & 2 || weights.length !== 1 || joints.length !== 2) continue;
     const components = Math.min(4, (weights[0].type === 2 ? 3 : weights[0].type === 3 ? 4 : 0));
     const weightBuffer = buffers[weights[0].buffer];
@@ -184,7 +210,7 @@ function walk(dir) {
 
 // Per-model counts on the real extraction: Saber's 1w+2j records now carry a
 // skin, while other rejection causes are untouched.
-test("corpus: 1w+2j records are skinned (Saber 51, F006 16, F088 76 ordinary submeshes)",
+test("corpus: 1w+2j records are skinned (Saber 51, F006 19, F088 78 ordinary submeshes)",
   { skip: !existsSync(payload(SABER)) ? "extraction not present" : false, timeout: 600000 }, () => {
   const saber = parseG1M(readFileSync(payload(SABER)));
   assert.equal(saber.submeshes.length, 51);
@@ -192,9 +218,24 @@ test("corpus: 1w+2j records are skinned (Saber 51, F006 16, F088 76 ordinary sub
   assert.ok(saber.submeshes.every(submesh => submesh.skin), "every ordinary submesh of Saber is skinned after the fix");
   assert.ok(!saber.warnings.some(w => /additional blend layers/.test(w)));
   const f006 = parseG1M(readFileSync(payload("b6e28c40\\0xaf7c2e8a\\00000006a720_8fa9f676.g1m")));
-  assert.equal(f006.submeshes.filter(submesh => submesh.skin).length, 16);
+  assert.equal(f006.submeshes.filter(submesh => submesh.skin).length, 19);
   const f088 = parseG1M(readFileSync(payload("b6e28c40\\0xb1f7d825\\0000003d35e0_6f1f12e9.g1m")));
-  assert.equal(f088.submeshes.filter(submesh => submesh.skin).length, 76);
+  assert.equal(f088.submeshes.filter(submesh => submesh.skin).length, 78);
+  for (const [model, file, indices] of [
+    [f006, "b6e28c40/0xaf7c2e8a/00000006a720_8fa9f676.g1m", [0, 3, 18]],
+    [f088, "b6e28c40/0xb1f7d825/0000003d35e0_6f1f12e9.g1m", [40, 45]]
+  ]) {
+    const meshes = indices.map(i => model.submeshes.find(m => m.index === i));
+    const raw = rawJointOnly(readFileSync(payload(file)), new Set(meshes.map(m => m.sourceIndex)));
+    for (const m of meshes) {
+      const rows = raw.get(m.sourceIndex);
+      assert.equal(rows.length, m.skin.weights.length / 4);
+      for (const [vi, row] of rows.entries()) for (const [slot, [w, joint]] of row.entries()) {
+        assert.equal(m.skin.joints[vi * 4 + slot], joint);
+        assert.ok(Math.abs(m.skin.weights[vi * 4 + slot] - w) < 1e-6);
+      }
+    }
+  }
 });
 
 test("corpus: Saber 1w+2j weight-sum distribution and finite/nonnegative weights",

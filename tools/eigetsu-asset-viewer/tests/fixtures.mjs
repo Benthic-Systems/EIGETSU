@@ -58,7 +58,7 @@ function skeletonSection(joints,mapping,version,overrides) {
   return chunk;
 }
 export function g1m({start=0,indices=[0,1,2,0,2,3],positions=null,primitive=3,positionType=2,stride=32,normalOffset=12,uvOffset=24,indexBits=16,
-  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,clothIndexTypes=[5,5,5,5],clothIndexValues=null,clothDeform=false,tangentOffset=null,uv1Offset=null,g1mm=null}={}) {
+  skeleton=0,skeletonVersion=32,mapping=null,jointOverrides={},palettes=0,textureStages=0,materials=0,sockets=0,paletteIndex=0,materialIndex=0,groupIndex=0,submeshFlags=0,params=null,stageIndices=null,stageTypes=null,blend=false,jointValue=0,jointType=5,jointLayer=0,extraBlend=false,extraJointOnly=false,jointOnlyValue=0,extraWeightValues=null,extraWeightOffset=32,submeshes=null,weightValues=[1,0,0,0],weightType=3,extraWeightLayer=1,extraJointLayer=1,mixedUV=false,meshGroups=null,meshGroupList1=null,coll=null,nuno=null,clothStreams=false,clothIndexTypes=[5,5,5,5],clothIndexValues=null,clothDeform=false,tangentOffset=null,uv1Offset=null,g1mm=null}={}) {
   if(clothStreams){
     positionType=3;
     normalOffset=16;
@@ -111,13 +111,14 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],positions=null,primitive=3,po
     vertex=cat(vertex,duplicate);
   }
   const vertexCount=(start+pointCount)*(mixedUV?2:1);
-  const jointStride=extraJointOnly?8:4;
+  const jointStride=jointType===7||extraJointOnly?8:4;
   const jointData=blend?Buffer.from(Array.from({length:(start+pointCount)*jointStride},(_,i)=>{
     const slot=i%jointStride;
     if(slot===0)return jointValue;
     if(extraJointOnly && slot===4)return jointOnlyValue;
     return 0;
   })):null;
+  if(blend && jointType===7)for(let i=0;i<start+pointCount;i++)jointData.writeUInt16LE(jointValue,i*jointStride);
   const vbRecord=blend
     ?cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex,u32(0),u32(jointStride),u32(start+pointCount),u32(0),jointData)
     :cat(u32(0),u32(stride),u32(vertexCount),u32(0),vertex);
@@ -129,7 +130,7 @@ export function g1m({start=0,indices=[0,1,2,0,2,3],positions=null,primitive=3,po
       attr(88,clothIndexTypes[0],2),attr(stride===120?96:92,clothIndexTypes[1],4),
       attr(stride===120?104:96,clothIndexTypes[2],11),attr(stride===120?112:100,clothIndexTypes[3],5,5))
     :blend
-    ?cat(u32(1),u32(2),u32(0),u32(1),u32(5+(extraBlend?2:0)+(extraJointOnly?1:0)),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,weightType,1),attr(0,5,2,jointLayer,1),
+    ?cat(u32(1),u32(2),u32(0),u32(1),u32(5+(extraBlend?2:0)+(extraJointOnly?1:0)),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),attr(32,weightType,1),attr(0,jointType,2,jointLayer,1),
       extraBlend?[attr(extraWeightOffset,weightType,1,extraWeightLayer),attr(0,5,2,extraJointLayer,1)]:[],
       extraJointOnly?[attr(4,5,2,extraJointLayer,1)]:[])
     :cat(u32(1),u32(1),u32(0),u32(3+(tangentOffset!==null?1:0)+(uv1Offset!==null?1:0)),attr(0,positionType,0),attr(normalOffset,2,3),attr(uvOffset,1,5),

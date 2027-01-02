@@ -268,6 +268,11 @@
     <main class="stage" id="main" data-asset-kind="none" tabindex="-1">
 
       <div id="preview-panel">
+      <section id="iori-native-panel" hidden aria-label="Iori native pose test"><strong>Iori · native pose preview</strong>
+        <button type="button" data-native-pose="neutral">Neutral</button>
+        <button type="button" data-native-pose="np-v2">Blackbox NP</button>
+        <button type="button" id="native-iori-frame" title="Frame the current pose">Frame pose</button>
+        <span id="iori-native-status" role="status">Select a pose for your local Iori model.</span></section>
       <div class="stage-heading">
         <button id="expand-library" class="rail-expand icon-button" type="button" aria-label="Expand asset library" title="Show library"><svg class="icon" aria-hidden="true"><use href="#i-dock-left"/></svg></button>
         <div class="stage-title-line">
@@ -910,6 +915,14 @@
               <p id="studio-loaded-state" class="field-note" role="status" aria-live="polite">Synthetic example · Current pose: Neutral</p>
               <button id="studio-use-synthetic" class="secondary" type="button" hidden>Use synthetic example</button>
               <p class="field-note">Files are checked against approved hashes and kept in this browser session. No upload or local path is used.</p>
+              <label class="studio-import-label" id="studio-oneclick-label">Private poses: select both bundles once per tab</label>
+              <p class="field-note">Private review candidate. Select both private JSON files once, or choose one for the current pose. Each contains its approved profile pair and texture map. Every byte is checked against private trusted pins before import; the file stays on this device, nothing is uploaded, and the folder permission flow is unchanged.</p>
+              <div class="studio-presets" role="group" aria-labelledby="studio-oneclick-label">
+                <button type="button" id="studio-oneclick-neutral">One-click · Approved Neutral (v1)</button>
+                <button type="button" id="studio-oneclick-np">One-click · Blackbox NP (v2)</button>
+              </div>
+              <input id="studio-oneclick-file" multiple class="studio-file-picker" type="file" accept=".json,application/json" hidden>
+              <p id="studio-oneclick-status" class="field-note" role="status" aria-live="polite"></p>
               <div id="studio-parts" class="studio-parts" role="group" aria-label="Scene part visibility"></div>
             </section>
             <section class="studio-card" aria-labelledby="studio-charm-title">
@@ -947,6 +960,11 @@
                 <button type="button" id="studio-unlink">Unlink both poses</button>
               </div>
               <p class="field-note" role="status" aria-live="polite" id="studio-link-status"></p>
+              <p class="field-note">Scan the connected folder for topology and resource-chain candidates. A matching vertex count and triangle corner stream do not prove vertex identity, so this scan reports candidates and keeps the current appearance until verified source-to-pose correspondence is available.</p>
+              <div class="studio-link-actions">
+                <button type="button" id="studio-source-resolve">Resolve from game folder</button>
+              </div>
+              <p class="field-note" role="status" aria-live="polite" id="studio-source-status"></p>
               <fieldset id="studio-bindings" aria-label="Mesh visibility and texture selection" hidden></fieldset>
               <button type="button" id="studio-apply" hidden>Apply selections</button>
             </section>

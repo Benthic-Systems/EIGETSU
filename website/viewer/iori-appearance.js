@@ -186,14 +186,15 @@ export async function inspectStudioReview(ctx, request, live) {
       ({model, submesh, material, texture, entry, slice, type, stage}))}));
 }
 
-async function plan(ctx, {bytes, reviewedSha256, selected}, readEntry, live, signal) {
+async function plan(ctx, {bytes, reviewedSha256, selected}, readEntry, live, signal, budget) {
   check(await digest(bytes) === reviewedSha256, "unreviewed-map");
   live();
   const map = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
   const ids = validateMap(map, ctx);
   for (const id of selected.keys()) check(ids.has(id), "unknown-override");
   const triangles = await posedRanges(map, ctx.scene, live);
-  const source = localSources(ctx, map.models, readEntry, live, signal);
+  check(budget > 0, "appearance-combined-limit");
+  const source = localSources(ctx, map.models, readEntry, live, signal, budget);
   const ranges = [], byModel = new Map();
   for (const r of map.ranges) {
     const selection = selected.get(keyOf(r));
@@ -256,7 +257,7 @@ function release(handle) {
 // No asynchronous presentation step can expose a stale candidate.
 export function createIoriAppearance({current, readEntry, stage = value => ({value, dispose(){}})}) {
   check([current, readEntry, stage].every(f => typeof f === "function"), "invalid-host");
-  let active = null, running = null, pending = null, closed = false;
+  let active = null, activeBytes = 0, running = null, pending = null, closed = false;
   function valid(scope) {
     try {
       const now = currentScope(current);
@@ -266,6 +267,7 @@ export function createIoriAppearance({current, readEntry, stage = value => ({val
   function clear() {
     const old = active;
     active = null;
+    activeBytes = 0;
     release(old?.handle);
   }
   function cancel() {
@@ -287,13 +289,17 @@ export function createIoriAppearance({current, readEntry, stage = value => ({val
       try {
         job.signal?.addEventListener("abort", abort, {once:true});
         live();
-        const candidate = await plan(job.scope, job.request, readEntry, live, controller.signal);
+        // Retained-view accounting: a staged plan may reserve only the budget
+        // remaining beside the active view's committed reservation bytes.
+        const candidate = await plan(job.scope, job.request, readEntry, live, controller.signal,
+          LINK_LIMITS.appearance - activeBytes);
         live();
         handle = await stage(candidate, controller.signal);
         live();
         check(handle?.value != null && typeof handle.dispose === "function", "invalid-stage");
         const old = active;
         active = {scope:job.scope, handle};
+        activeBytes = candidate.bytes;
         handle = null;
         release(old?.handle);
         job.resolve({ok:true, linked:candidate.linked, bytes:candidate.bytes});
